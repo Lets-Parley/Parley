@@ -76,6 +76,14 @@ function show(env: Envelope | undefined, sessionId = "sess-1") {
 }
 
 describe("PresentPage", () => {
+  // A direct load of this route is a new document. The saved choice lives in
+  // localStorage; the page has to pin it onto <html> or the OS scheme wins.
+  it.each(["light", "dark"] as const)("pins a stored %s theme on a direct load", (theme) => {
+    localStorage.setItem("parley:theme", theme);
+    show(poker(false));
+    expect(document.documentElement.getAttribute("data-theme")).toBe(theme);
+  });
+
   it("marks a disconnected presentation as showing the last received state", () => {
     mockStatus = "stale";
     show(poker(true));

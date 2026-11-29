@@ -1,4 +1,4 @@
-import { useDocumentTitle } from "../lib/ui";
+import { useDocumentTitle, useTheme } from "../lib/ui";
 import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useSession } from "../lib/useSession";
@@ -32,6 +32,9 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
   const session = useSession(id);
   const env = session.data;
   useDocumentTitle(env ? `${env.title} - Parley` : undefined);
+  // This page has no theme control. useTheme is what copies the saved
+  // light/dark choice onto <html>; a direct load otherwise follows the OS.
+  useTheme();
   if (session.isLoading) {
     return <p className="p-8 text-center text-ink-faint">Pulling up a chair…</p>;
   }
