@@ -891,6 +891,29 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const isTableTucked = isDraftingOnTable;
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
+  // One table. Before a story is dealt it keeps the seats and drops the
+  // cards, so the room shows who is here without looking like a round.
+  const roomTable = (hasRound: boolean) => (
+    <Table
+      seated={seated}
+      spectators={spectators}
+      online={online}
+      votedUserIds={hasRound ? (current?.votedUserIds ?? []) : []}
+      votes={hasRound ? votes : new Map()}
+      revealed={hasRound && env.revealed}
+      consensus={hasRound && (results?.consensus ?? false)}
+      facilitatorId={env.facilitatorId}
+      meId={me.id}
+      cueState={hasRound ? cueState : null}
+      status={status}
+      kicked={hasRound ? kicked : null}
+      onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
+      antics={hasRound && (st.antics ?? false)}
+      roundVersion={st.roundVersion ?? 0}
+      deck={st.deck.values}
+      hasRound={hasRound}
+    />
+  );
 
   return (
     // pb-36 (pb-24 once the hand is a strip) is on the page, not the left column: the story queue is a sibling
@@ -1097,47 +1120,33 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {isTableAreaShown && (
         <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
-          <Table
-            seated={seated}
-            spectators={spectators}
-            online={online}
-            votedUserIds={current.votedUserIds}
-            votes={votes}
-            revealed={env.revealed}
-            consensus={results?.consensus ?? false}
-            facilitatorId={env.facilitatorId}
-            meId={me.id}
-            cueState={cueState}
-            status={status}
-            kicked={kicked}
-            onRemove={isFacilitator && !ended ? setConfirmRemove : undefined}
-            antics={st.antics ?? false}
-            roundVersion={st.roundVersion ?? 0}
-            deck={st.deck.values}
-          />
+          roomTable(true)
         ) : isEmptyTableShown ? (
-          <EmptyTable
-            heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
-            body={
-              !isFacilitator
-                ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
-                : st.stories.length === 0
-                ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
-                : "Pick a story from the queue and the table opens for votes."
-            }
-            footnote={
-              isFacilitator && st.stories.length === 0
-                ? "No ticket number needed — name it in a word and read the result off the table."
-                : undefined
-            }
-            actions={
-              isFacilitator && !ended && st.stories.length === 0 ? (
-                <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
-                  Add a story
-                </button>
-              ) : undefined
-            }
-          />
+          <>
+            {(seated.length > 0 || spectators.length > 0) && roomTable(false)}
+            <EmptyTable
+              heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
+              body={
+                !isFacilitator
+                  ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
+                  : st.stories.length === 0
+                  ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
+                  : "Pick a story from the queue and the table opens for votes."
+              }
+              footnote={
+                isFacilitator && st.stories.length === 0
+                  ? "No ticket number needed — name it in a word and read the result off the table."
+                  : undefined
+              }
+              actions={
+                isFacilitator && !ended && st.stories.length === 0 ? (
+                  <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
+                    Add a story
+                  </button>
+                ) : undefined
+              }
+            />
+          </>
         ) : null}
 
         {isFacilitator && current && !ended && !env.revealed && waitingOn.length > 0 && (

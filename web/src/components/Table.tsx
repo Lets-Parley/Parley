@@ -282,9 +282,16 @@ export function Table({
   antics = false,
   roundVersion = 0,
   deck = [],
+  hasRound = true,
 }: {
   /** The deck's values, in order. Gravity cards rank revealed votes by it. */
   deck?: readonly string[];
+  /**
+   * False before a story is dealt. The seats stay. The cards, the vote
+   * count, and the round effects do not, so the room is not a round that
+   * is waiting on votes.
+   */
+  hasRound?: boolean;
   /** Decorative table effects, a facilitator switch. */
   antics?: boolean;
   /** Seeds the effects so every client sees the same one. */
@@ -591,7 +598,7 @@ export function Table({
           transition: "background-color var(--dur-flip) var(--ease-settle)",
         }}
       >
-        {!revealed && (
+        {hasRound && !revealed && (
           // The projected-screen question is "are we waiting on anyone?", and
           // it used to be answered in 11px under the field. The numerals are
           // tabular so the row does not shimmer as votes land. aria-hidden:
@@ -630,7 +637,10 @@ export function Table({
         <div
           ref={ranksRef}
           data-testid="seat-ranks"
-          className="mx-auto flex flex-wrap items-start justify-center gap-x-3 gap-y-9"
+          className={
+            "mx-auto flex flex-wrap items-start justify-center gap-x-3 " +
+            (hasRound ? "gap-y-9" : "gap-y-4")
+          }
         >
           {onTable.map((p, i) => {
             // Seats are the people who have been in this room, so a seat is
@@ -728,7 +738,9 @@ export function Table({
                   </div>
                 </div>
                 {/* Sinks by `top`, never a transform: this is the flip's
-                    perspective container. */}
+                    perspective container. Absent before a story is dealt:
+                    an empty card would say a round is open. */}
+                {hasRound && (
                 <div
                   ref={(el) => {
                     if (el) slotRefs.current.set(p.userId, el);
@@ -764,6 +776,7 @@ export function Table({
                     still={revealedOnLoad.current}
                   />
                 </div>
+                )}
               </div>
             );
           })}
@@ -800,7 +813,7 @@ export function Table({
           </div>
         )}
 
-        {antics && !reduced && (
+        {hasRound && antics && !reduced && (
           <Tumbleweed key={roundVersion} calm={votedUserIds.length === 0} seed={roundVersion} revealed={revealed} />
         )}
 
@@ -831,11 +844,13 @@ export function Table({
           is a wash of color over the field, and its steps are internal
           codenames that meant nothing to anyone reading them. The count is the
           plain-language form of the same fact, so it is the only voice here. */}
+      {hasRound && (
       <p role="status" className="sr-only">
         {/* Pre-reveal the count is already on the field at 1.5rem, so it is
             spoken here and drawn there — never printed twice. */}
         <span className="sr-only">{count}</span>
       </p>
+      )}
     </div>
   );
 }

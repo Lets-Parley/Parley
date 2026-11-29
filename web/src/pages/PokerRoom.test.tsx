@@ -3671,6 +3671,36 @@ describe("PokerRoom empty table", () => {
     renderApp(<PokerRoom env={env} me={me} />);
     expect(screen.getByText("Deal the first story")).toBeTruthy();
   });
+
+  // The room's roster is already on the envelope when no story is dealt.
+  // The empty state used to replace the table, so those names never reached
+  // the screen. A space member who has not been in the room is not in
+  // `participants` and must not appear here.
+  it("draws the room roster when a story is queued but not dealt", () => {
+    const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+    env.state.currentStoryId = null;
+    renderApp(<PokerRoom env={env} me={me} />);
+    const seats = screen.getByTestId("table-field");
+    expect(within(seats).getByText("Dana")).toBeTruthy();
+    expect(within(seats).getByText("Marcus")).toBeTruthy();
+    expect(within(seats).queryByText("Priya")).toBeNull();
+    expect(screen.getByText("Nothing on the table")).toBeTruthy();
+    expect(screen.getByText("Pick a story from the queue and the table opens for votes.")).toBeTruthy();
+    expect(screen.queryByTestId("waiting-count")).toBeNull();
+  });
+
+  it("draws the room roster before the first story exists", () => {
+    const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+    env.state.currentStoryId = null;
+    env.state.stories = [];
+    renderApp(<PokerRoom env={env} me={me} />);
+    const seats = screen.getByTestId("table-field");
+    expect(within(seats).getByText("Dana")).toBeTruthy();
+    expect(within(seats).getByText("Marcus")).toBeTruthy();
+    expect(screen.getByText("Deal the first story")).toBeTruthy();
+    expect(screen.getByText("Add a story to the queue and start pointing. Keep the numbers wherever you already track them.")).toBeTruthy();
+    expect(screen.queryByTestId("waiting-count")).toBeNull();
+  });
 });
 
 describe("PokerRoom own vote after a reload", () => {
