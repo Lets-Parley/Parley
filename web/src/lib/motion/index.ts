@@ -20,6 +20,7 @@ export {
   CARD_DEAL_MS,
   CARD_FLIP_MS,
   CARD_HOP_MS,
+  CARD_WOBBLE_MS,
   DEAL_STAGGER_MS,
   RESULT_BEAT_MS,
   DROP_DISTANCE_PX,
@@ -52,3 +53,15 @@ export type {
 } from "./plan";
 export { measureKick, measurePileOn, measureSeats } from "./measure";
 export { BOOT_PX, EMOJI_PX, EMOJI_RADIUS, playKick, playPileOn } from "./play";
+export {
+  TUMBLEWEED_IDLE_MS,
+  WEED_DT,
+  WEED_CEILING_RADII,
+  bumpyGround,
+  gusts,
+  makeWeed,
+  stepWeed,
+  weedAtRest,
+  weedRadius,
+} from "./tumbleweed";
+export { SINK_DT, makeSink, maxSink, sinkAtRest, sinkDepth, sinkOffsets, sinkRest, stepSink } from "./gravity";

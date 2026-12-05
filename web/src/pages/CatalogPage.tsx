@@ -1,12 +1,14 @@
+import { useDocumentTitle } from "../lib/ui";
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
 import { Link } from "react-router-dom";
-import type { Catalog, CatalogVersion, DescribedGrant } from "../lib/plugins";
+import type { Catalog, CatalogVersion, DescribedGrant, InstalledPlugin } from "../lib/plugins";
 import { direction } from "../lib/plugins";
-import { catalogApi, pluginsPath } from "../lib/paths";
+import { catalogApi, pluginsApi, pluginsPath } from "../lib/paths";
+import { buttonPrimary, buttonQuiet, inputClass, labelClass } from "../components/Modal";
 import { Logo } from "../components/Brand";
-import { GrantList } from "./PluginsPage";
+import { GrantList } from "../components/GrantList";
 
 /**
  * Uploads a bundle as the raw body; its type is not JSON on purpose (see
@@ -106,6 +108,7 @@ function CopyDigest({ digest }: { digest: string }) {
  * anyone else regardless. Capability copy is the server's, never written here.
  */
 export function CatalogPage() {
+  useDocumentTitle("Plugin catalog - Parley");
   const qc = useQueryClient();
   const fileId = useId();
   const hintId = useId();
@@ -176,6 +179,23 @@ export function CatalogPage() {
     retry: false,
   });
   const adminOrgs = Array.isArray(myOrgs.data) ? myOrgs.data.filter((o) => o.role === "admin") : [];
+  // What each of those orgs already runs, so a row can say Install, Upgrade or
+  // Installed instead of leaving that to a click-through. A refused or failed
+  // read just leaves the plain Install link.
+  const installed = useQueries({
+    queries: adminOrgs.map((o) => ({
+      queryKey: ["catalog-installs", o.slug],
+      queryFn: () => api<{ installs?: InstalledPlugin[] }>("GET", pluginsApi(o.slug)),
+      retry: false,
+    })),
+  });
+  const runningIn = (name: string): Record<string, InstalledPlugin | undefined> =>
+    Object.fromEntries(
+      adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs?.find((p) => p.name === name)]),
+    );
+  const orgs = Array.isArray(myOrgs.data) ? myOrgs.data : [];
+  const settled = installed.every((q) => !q.isPending);
+  const noAdmin = myOrgs.isSuccess && adminOrgs.length === 0;
 
   return (
     <main className="mx-auto max-w-[860px] px-6 py-9">
@@ -187,7 +207,7 @@ export function CatalogPage() {
       </header>
       <Link
         to={"/"}
-        className="mt-6 inline-block text-[13px] font-bold text-accent hover:underline"
+        className="mt-6 inline-flex min-h-6 items-center text-[13px] font-bold text-accent hover:underline"
       >
         ← Back to your spaces
       </Link>
@@ -308,9 +328,12 @@ export function CatalogPage() {
 
       {catalog.isPending && <p className="mt-10 text-ink-soft">Loading the catalog…</p>}
       {catalog.isError && (
-        <p role="alert" className="mt-10 font-bold text-stop">
-          {errorText(catalog.error)}
-        </p>
+        <div role="alert" className="mt-10 flex flex-wrap items-center gap-3 font-bold text-stop">
+          <p>{errorText(catalog.error)}</p>
+          <button type="button" className={buttonQuiet} onClick={() => void catalog.refetch()}>
+            Try again
+          </button>
+        </div>
       )}
       {catalog.data && plugins.length === 0 && (
         <div className="mt-10 rounded-panel border border-line bg-surface px-6 py-8">
@@ -323,13 +346,20 @@ export function CatalogPage() {
         </div>
       )}
 
+      {plugins.length > 0 && noAdmin && (
+        <p role="note" className="mt-10 max-w-prose text-sm text-ink-soft text-pretty">
+          Installing needs org admin rights. Ask an admin of{" "}
+          {orgs.length === 0 ? "an org" : orgs.length === 1 ? orgs[0].name : "your org"} to install from here.
+        </p>
+      )}
+
       {plugins.length > 0 && (
-        <div className="mt-10 flex flex-col gap-6">
+        <div className={(noAdmin ? "mt-6" : "mt-10") + " flex flex-col gap-6"}>
           <h2 className="font-display text-xl">
             Available plugins <span className="text-ink-faint tabular-nums">({plugins.length})</span>
           </h2>
           {plugins.map((p) => (
-            <PluginCard key={p.name} name={p.name} versions={p.versions} adminOrgs={adminOrgs} />
+            <PluginCard key={p.name} name={p.name} versions={p.versions} adminOrgs={adminOrgs} running={runningIn(p.name)} settled={settled} />
           ))}
         </div>
       )}
@@ -367,14 +397,27 @@ function PluginCard({
   name,
   versions,
   adminOrgs,
+  running,
+  settled,
 }: {
   name: string;
   versions: CatalogVersion[];
   adminOrgs: OrgMembership[];
+  running: Record<string, InstalledPlugin | undefined>;
+  settled: boolean;
 }) {
   const headId = useId();
+  const [chosenOrg, setChosenOrg] = useState("");
+  const [chosenVersion, setChosenVersion] = useState("");
   const sorted = [...versions].sort(byVersionDesc);
   const latest = sorted[0];
+  const selectedOrg = adminOrgs.find((o) => o.slug === chosenOrg) ?? adminOrgs[0];
+  const selectedVersion = sorted.find((v) => `${v.digest}/${v.key_id}` === chosenVersion) ?? latest;
+  const current = selectedOrg ? running[selectedOrg.slug] : undefined;
+  const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
+  const move = current ? direction(selectedVersion.version, current.version) : "install";
+  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
+  const action = selectedOrg ? current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}` : "";
   const provides = latest.provides ?? [];
   return (
     <section aria-labelledby={headId} className="rounded-panel border border-line bg-surface shadow-rest">
@@ -398,14 +441,40 @@ function PluginCard({
         )}
       </header>
       <div className="px-4 py-4 sm:px-5">
-        <p className="text-[13px] font-bold text-ink-soft">What {latest.version} may do</p>
-        {latest.grants.length > 0 ? (
-          <GrantList grants={latest.grants} />
+        {selectedOrg && (
+          <div className="mb-5 flex flex-wrap items-end gap-3">
+            <label className="min-w-0 flex-1">
+              <span className={labelClass + " mt-0"}>Organization</span>
+              <select className={inputClass} aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
+                {adminOrgs.map((o) => <option key={o.slug} value={o.slug}>{o.name}</option>)}
+              </select>
+            </label>
+            <label className="min-w-0 flex-1">
+              <span className={labelClass + " mt-0"}>Version</span>
+              <select className={inputClass} aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
+                {sorted.map((v) => <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>{v.version}{v === latest ? " (latest)" : ""} · {signer(v.key_id)}</option>)}
+              </select>
+            </label>
+            {!settled ? <span className="text-sm text-ink-faint">Checking…</span> : installed ? (
+              <span className="text-sm font-bold text-ink-soft">Selected version installed</span>
+            ) : (
+              <Link to={`${pluginsPath(selectedOrg.slug)}?install=${selectedVersion.digest}/${selectedVersion.key_id}`} aria-label={`${action} (${name} ${selectedVersion.version})`} className={buttonPrimary + " inline-flex items-center"}>
+                {action}
+              </Link>
+            )}
+            {settled && current && <p className="w-full text-sm text-ink-soft"><span>Installed in {selectedOrg.name}</span> · {current.version}</p>}
+          </div>
+        )}
+        <p className="text-[13px] font-bold text-ink-soft">What {selectedVersion.version} may do</p>
+        {selectedVersion.grants.length > 0 ? (
+          <GrantList grants={selectedVersion.grants} />
         ) : (
           <p className="mt-2 text-sm text-ink-soft">Asks for no capabilities.</p>
         )}
       </div>
-      <div className="overflow-x-auto border-t border-line">
+      <details className="border-t border-line">
+        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-bold text-ink-soft sm:px-5">Version history and verification ({sorted.length})</summary>
+      <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Versions of {name}</caption>
           <thead className="text-[11px] uppercase tracking-wide text-ink-faint">
@@ -414,9 +483,6 @@ function PluginCard({
               <th scope="col" className="px-2 py-2 font-bold">Signer</th>
               <th scope="col" className="px-2 py-2 font-bold">Digest</th>
               <th scope="col" className="hidden px-2 py-2 font-bold sm:table-cell">Published</th>
-              <th scope="col" className="px-4 py-2 font-bold sm:pr-5">
-                <span className="sr-only">Actions</span>
-              </th>
             </tr>
           </thead>
           <tbody>
@@ -434,25 +500,16 @@ function PluginCard({
                     </span>
                   </td>
                   <td className="px-2 py-3">
-                    <span className="font-mono text-xs text-ink-faint" title={v.digest}>
-                      {shortDigest(v.digest)}
-                    </span>
-                    <CopyDigest digest={v.digest} />
+                    <details>
+                      <summary className="cursor-pointer text-xs font-bold text-ink-soft">Verify</summary>
+                      <span className="block font-mono text-xs text-ink-faint" title={v.digest}>
+                        {shortDigest(v.digest)}
+                      </span>
+                      <CopyDigest digest={v.digest} />
+                    </details>
                   </td>
                   <td className="hidden px-2 py-3 text-xs text-ink-soft tabular-nums sm:table-cell">
                     {v.published_at ? new Date(v.published_at).toLocaleDateString() : ""}
-                  </td>
-                  <td className="px-4 py-3 text-right sm:pr-5">
-                    {adminOrgs.map((o) => (
-                      <Link
-                        key={o.slug}
-                        to={`${pluginsPath(o.slug)}?install=${v.digest}/${v.key_id}`}
-                        aria-label={`Install ${name} ${v.version} in ${o.name}`}
-                        className="block whitespace-nowrap text-sm font-bold text-accent underline underline-offset-2"
-                      >
-                        Install in {o.name}
-                      </Link>
-                    ))}
                   </td>
                 </tr>
               );
@@ -460,6 +517,7 @@ function PluginCard({
           </tbody>
         </table>
       </div>
+      </details>
     </section>
   );
 }

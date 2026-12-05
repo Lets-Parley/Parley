@@ -23,7 +23,14 @@ import {
   flipStartsAt,
   hopStartsAt,
   CARD_HOP_MS,
+  CARD_WOBBLE_MS,
   staggerFor,
+  SINK_DT,
+  makeSink,
+  maxSink,
+  sinkAtRest,
+  sinkOffsets,
+  stepSink,
   type Box,
 } from "../lib/motion";
 import { useRosterDelta } from "../lib/rosterDelta";
@@ -31,6 +38,7 @@ import type { ConnectionStatus } from "../lib/socket";
 import { Avatar } from "./Avatar";
 import { avatarSizes } from "../lib/avatar";
 import { notificationAudio } from "../lib/notificationAudio";
+import { Tumbleweed } from "./Tumbleweed";
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
@@ -44,11 +52,16 @@ function SeatCard({
   value,
   index,
   consensus,
+  still = false,
+  reduced = false,
 }: {
   state: "back" | "face" | "empty";
   value?: string;
   index: number;
   consensus: boolean;
+  /** Already face up when this table mounted: nothing was turned over here. */
+  still?: boolean;
+  reduced?: boolean;
 }) {
   const rot = ROTATIONS[index % ROTATIONS.length];
   // The card's own text equivalent. The seat's name lives on the Avatar, so
@@ -62,12 +75,34 @@ function SeatCard({
           : "no card"
         : "no card yet";
 
+  if (reduced) {
+    return (
+      <span role="img" aria-label={label} className="relative block h-[70px] w-[50px] lg:h-[88px] lg:w-[63px]">
+        <span
+          aria-hidden
+          data-reduced-card-back
+          className={`absolute inset-0 flex items-center justify-center rounded-chip bg-card-back shadow-rest ${state === "back" ? "opacity-100" : "opacity-0"}`}
+        >
+          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+        </span>
+        <span
+          aria-hidden
+          data-reduced-card-face
+          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" ? "opacity-100" : "opacity-0"}`}
+        >
+          {state === "face" && (value ? faceOf(value) : "—")}
+        </span>
+        {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
+      </span>
+    );
+  }
+
   if (state === "back") {
     return (
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] items-center justify-center rounded-chip bg-card-back shadow-rest"
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest"
         /* deal-in composes the resting angle into every stop. modal-drop used
            to run here, and because it animates `transform` it overrode the
            inline rotate() for its whole 250ms and then released — so every
@@ -90,12 +125,23 @@ function SeatCard({
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
+    // The two personality cards get one damped wobble as they land: a shrug for
+    // "?", a lazy settle for the coffee. Not under a consensus, where the whole
+    // table is already hopping on the same transform.
+    const wobble = !consensus && (value === "?" || value === "coffee");
+    const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
     return (
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest"
-        style={{ "--rot": `${rot}deg`, animation: flip + hop } as CSSProperties}
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl"
+        style={
+          {
+            "--rot": `${rot}deg`,
+            "--wobble": value === "?" ? "7deg" : "3.5deg",
+            animation: still ? undefined : flip + hop + wobbleAnim,
+          } as CSSProperties
+        }
       >
         {value ? faceOf(value) : "—"}
       </span>
@@ -105,7 +151,7 @@ function SeatCard({
     <span
       role="img"
       aria-label={label}
-      className="h-[70px] w-[50px] rounded-chip border-2 border-dashed border-line"
+      className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
     />
   );
 }
@@ -257,7 +303,23 @@ export function Table({
   status = "live",
   onRemove,
   kicked = null,
+  antics = false,
+  roundVersion = 0,
+  deck = [],
+  hasRound = true,
 }: {
+  /** The deck's values, in order. Gravity cards rank revealed votes by it. */
+  deck?: readonly string[];
+  /**
+   * False before a story is dealt. The seats stay. The cards, the vote
+   * count, and the round effects do not, so the room is not a round that
+   * is waiting on votes.
+   */
+  hasRound?: boolean;
+  /** Decorative table effects, a facilitator switch. */
+  antics?: boolean;
+  /** Seeds the effects so every client sees the same one. */
+  roundVersion?: number;
   seated: Person[];
   spectators: Person[];
   online: Set<string>;
@@ -316,21 +378,108 @@ export function Table({
   // The seat being launched: still in the row, holding its gap open, but not
   // drawn — its clone is the thing in flight.
   const [flying, setFlying] = useState<string | null>(null);
+  // The server drops a kicked person from the roster, and that envelope can
+  // land before the boot connects. Until the kick closes, their seat is held at
+  // its last position so the boot has something to hit and the gap stays open.
+  const [closedSeq, setClosedSeq] = useState(0);
+  const holding = kicked && kicked.seq !== closedSeq ? kicked.userId : null;
+  const lastRow = useRef<Person[]>([]);
+  let row = seated;
+  if (holding && !seated.some((p) => p.userId === holding)) {
+    const at = lastRow.current.findIndex((p) => p.userId === holding);
+    if (at >= 0) row = [...seated.slice(0, at), lastRow.current[at], ...seated.slice(at)];
+  }
+  lastRow.current = row;
   const onTable =
-    kept.length > 0 ? seated.filter((p) => !kept.some((d) => d.id === p.userId)) : seated;
+    kept.length > 0 ? row.filter((p) => !kept.some((d) => d.id === p.userId)) : row;
 
-  const { votedCount, canVote, voted } = voteTally(onTable, online, votedUserIds, votes);
+  const { votedCount, canVote, voted, away } = voteTally(onTable, online, votedUserIds, votes);
 
   // Which rendered rank each seat landed in. Measured rather than derived:
   // how many seats fit a rank depends on the viewport and on whether the
   // StoryQueue aside is sharing the row, which no arithmetic here can know.
   // Reduced motion cancels every animation globally in tokens.css, so the
   // whole celebration — the particle nodes included — is skipped outright.
+  // A reload of a revealed room is not a reveal: gate the turn-over on the
+  // reveal having happened during this mount. Cleared when the round resets.
+  const revealedOnLoad = useRef(revealed);
+  if (!revealed) revealedOnLoad.current = false;
   const ranksRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number[]>([]);
   const reduced =
     typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const celebrate = consensus && revealed && rows.length === onTable.length && !reduced;
+  const [revealRing, setRevealRing] = useState(false);
+  const wasRevealed = useRef(revealed);
+  useEffect(() => {
+    const justRevealed = revealed && !wasRevealed.current;
+    wasRevealed.current = revealed;
+    if (!reduced || !justRevealed) {
+      setRevealRing(false);
+      return;
+    }
+    setRevealRing(true);
+    const timer = window.setTimeout(() => setRevealRing(false), 600);
+    return () => window.clearTimeout(timer);
+  }, [reduced, revealed]);
+  // Gravity cards. Waits out the reveal's own motion, then each numeric card
+  // drops into the felt by its rank: "fall" runs the spring sim imperatively,
+  // "rest" renders the final offset. Reduced motion and a reload go straight
+  // to rest. Depths come only from revealed votes.
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const slotRefs = useRef(new Map<string, HTMLDivElement>());
+  const [sink, setSink] = useState<"off" | "fall" | "rest">("off");
+  const [felt, setFelt] = useState(860);
+  const sinking = antics && revealed;
+  if (!sinking && sink !== "off") setSink("off");
+  const depths = sinkOffsets(sinking, votes, deck, felt);
+  const depthsRef = useRef(depths);
+  useLayoutEffect(() => {
+    depthsRef.current = depths;
+  });
+  useEffect(() => {
+    if (!sinking || sink !== "off") return;
+    setFelt(fieldRef.current?.clientWidth || 860);
+    if (reduced || revealedOnLoad.current) return setSink("rest");
+    const id = setTimeout(() => setSink("fall"), revealSettledAt(onTable.length));
+    return () => clearTimeout(id);
+  }, [sinking, sink, reduced, onTable.length]);
+  useEffect(() => {
+    if (sink !== "fall") return;
+    const top = maxSink(felt);
+    const bodies = [...depthsRef.current].flatMap(([id, d]) => {
+      const el = slotRefs.current.get(id);
+      return el && d > 0 ? [{ el, s: makeSink(d, d / top), top }] : [];
+    });
+    const clock = { acc: 0, last: null as number | null, raf: 0, done: false };
+    const frame = (now: number) => {
+      clock.acc += clock.last === null ? 0 : Math.min(0.1, (now - clock.last) / 1000);
+      clock.last = now;
+      for (; clock.acc >= SINK_DT; clock.acc -= SINK_DT) for (const b of bodies) stepSink(b.s, SINK_DT);
+      for (const b of bodies) {
+        // Half pixels: the friction snap already ends the motion, and this
+        // keeps any sub-pixel residue off the screen.
+        b.el.style.top = `${Math.round(b.s.y * 2) / 2}px`;
+        b.el.style.setProperty("--dent", String(b.s.y / b.top));
+      }
+      if (bodies.every((b) => sinkAtRest(b.s))) {
+        clock.done = true;
+        return setSink("rest");
+      }
+      clock.raf = requestAnimationFrame(frame);
+    };
+    clock.raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(clock.raf);
+      // At rest React has already committed the final `top`; only an
+      // interrupted fall is wiped.
+      if (!clock.done)
+        for (const b of bodies) {
+          b.el.style.top = "";
+          b.el.style.removeProperty("--dent");
+        }
+    };
+  }, [sink, felt]);
+  const celebrate = consensus && revealed && rows.length === onTable.length && !reduced && !revealedOnLoad.current;
 
   // Near-unanimity is the moment a room most wants a reaction and the one the
   // table used to answer with silence. Consensus and near-consensus are
@@ -347,7 +496,7 @@ export function Table({
 
   useEffect(() => {
     const layer = pileOnRef.current;
-    if (!layer || !outlier || reduced) return;
+    if (!layer || !outlier || reduced || revealedOnLoad.current) return;
     const target = layer.parentElement?.querySelector(
       `[data-seat-user="${CSS.escape(outlier)}"] [data-avatar]`,
     );
@@ -385,8 +534,10 @@ export function Table({
     const layer = kickRef.current;
     if (!layer || !victim) return;
     // A removal nobody can animate is still a removal.
-    const close = () =>
+    const close = () => {
       setDeparted((d) => (d.some((x) => x.id === victim) ? d : [...d, { id: victim, absent: false }]));
+      setClosedSeq(kickSeq);
+    };
     const seat = layer.parentElement?.querySelector<HTMLElement>(
       `[data-seat-user="${CSS.escape(victim)}"]`,
     );
@@ -472,17 +623,20 @@ export function Table({
   return (
     <div className="pt-3.5">
       <div
+        ref={fieldRef}
         data-testid="table-field"
         data-cue={cueState ?? "off"}
-        className="relative rounded-panel px-2 py-4"
+        data-reveal-ring={revealRing || undefined}
+        // Antics: room under the cards for the deepest sink plus its overshoot.
+        className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-go" : ""}`}
         style={{
           background: field,
-          // Killed outright by tokens.css's prefers-reduced-motion rule. There
-          // is no JS interpolation to stop, which is the point.
+          // Under reduced motion tokens.css leaves only a short color
+          // transition here. There is no JS interpolation to stop.
           transition: "background-color var(--dur-flip) var(--ease-settle)",
         }}
       >
-        {!revealed && (
+        {hasRound && (!revealed || reduced) && (
           // The projected-screen question is "are we waiting on anyone?", and
           // it used to be answered in 11px under the field. The numerals are
           // tabular so the row does not shimmer as votes land. aria-hidden:
@@ -493,14 +647,21 @@ export function Table({
             className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
           >
             {votedCount}
-            <span className="text-ink-faint"> / {canVote}</span>
+            {!revealed && <span className="text-ink-faint"> / {canVote}</span>}
             <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-              voted
+              {revealed ? `${votedCount === 1 ? "vote" : "votes"} on the table` : "voted"}
             </span>
+            {!revealed && away > 0 && (
+              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+                · {away} away
+              </span>
+            )}
           </p>
         )}
 
-        {/* Ranks, not a scroller. A seat is 74px plus a 12px gap — 86px —
+        {/* Ranks, not a scroller. From lg up a seat is 92px so a screenshared
+            table reads at distance; the counts below predate that.
+            A seat is 74px plus a 12px gap — 86px —
             measured in Chrome at 876a033, not calculated. 15 seats never fit
             one rank: 1280 wraps 10/5 into a 869px row, the widest measured
             anywhere. 1024 is the odd one and takes THREE ranks (7/7/1),
@@ -514,18 +675,26 @@ export function Table({
         <div
           ref={ranksRef}
           data-testid="seat-ranks"
-          className="mx-auto flex flex-wrap items-start justify-center gap-x-3 gap-y-9"
+          className={
+            "mx-auto flex flex-wrap items-start justify-center gap-x-3 " +
+            (hasRound ? "gap-y-9" : "gap-y-4")
+          }
         >
           {onTable.map((p, i) => {
             // Seats are the people who have been in this room, so a seat is
             // never drawn as absent: it turns its card over like any other.
             const state = revealed ? "face" : voted.has(p.userId) ? "back" : "empty";
+            // Gone from the room. Dimmed only when they have nothing on the
+            // table: an away voter's card is still part of the count. The name
+            // is never dimmed, so it keeps its contrast.
+            const isAway = !online.has(p.userId);
+            const dim = isAway && !voted.has(p.userId) ? "opacity-45" : "";
             const five = plan[i] ?? { burst: false, beat: 0, pair: 0 };
             return (
               <div
                 key={p.userId}
                 data-seat-user={p.userId}
-                className="group/seat relative flex w-[74px] shrink-0 flex-col items-center gap-2.5"
+                className="group/seat relative flex w-[74px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
                 style={
                   p.userId === flying
                     ? { ...dropsRef.current.get(p.userId), visibility: "hidden" }
@@ -555,7 +724,8 @@ export function Table({
                     here where an initials seat reserved 46px and every seat
                     below the portrait sat 7px lower. See `avatarSizes`. */}
                 <span
-                  className="flex items-center justify-center"
+                  className={"flex items-center justify-center " + dim}
+                  data-testid={dim ? "seat-away-dim" : undefined}
                   data-avatar
                   style={{ height: avatarSizes.lg, animation: five.animation }}
                 >
@@ -572,7 +742,7 @@ export function Table({
                     around the pair rather than between the two lines. */}
                 <div className="flex w-full flex-col items-center">
                   {/* The name gets a line to itself and truncates inside it. */}
-                  <div className="flex max-w-full text-xs font-bold text-ink-soft">
+                  <div className="flex max-w-full text-xs font-bold text-ink-soft lg:text-sm">
                     <span className="min-w-0 truncate">
                       {safeDisplayName(p.name).split(/\s+/)[0]}
                     </span>
@@ -600,19 +770,52 @@ export function Table({
                     data-testid="seat-tells"
                     className="h-4 whitespace-nowrap text-xs font-normal leading-4 text-ink-faint"
                   >
-                    {p.userId === meId && "you"}
-                    {p.userId === meId && p.guest && " · "}
-                    {p.guest && "guest"}
+                    {[p.userId === meId && "you", p.guest && "guest", isAway && "away"]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
                 </div>
-                <div className="flex h-[74px] items-start" style={{ perspective: "600px" }}>
+                {/* Sinks by `top`, never a transform: this is the flip's
+                    perspective container. Absent before a story is dealt:
+                    an empty card would say a round is open. */}
+                {hasRound && (
+                <div
+                  ref={(el) => {
+                    if (el) slotRefs.current.set(p.userId, el);
+                    else slotRefs.current.delete(p.userId);
+                  }}
+                  className={"relative flex h-[74px] items-start lg:h-[92px] " + dim}
+                  style={
+                    {
+                      perspective: "600px",
+                      top: sink === "rest" ? depths.get(p.userId) || undefined : undefined,
+                      "--dent": sink === "rest" ? (depths.get(p.userId) ?? 0) / maxSink(felt) : undefined,
+                    } as CSSProperties
+                  }
+                >
+                  {sinking && (
+                    // The felt pressed in under the card, deeper as it sinks.
+                    <span
+                      aria-hidden
+                      data-testid="felt-dent"
+                      className="pointer-events-none absolute left-1/2 top-[64px] h-2.5 w-[58px] lg:top-[82px] lg:w-[72px]"
+                      style={{
+                        background: "radial-gradient(ellipse at center, rgb(0 0 0 / 0.45), transparent 70%)",
+                        opacity: "calc(var(--dent, 0) * 0.8)",
+                        transform: "translateX(-50%) scaleX(calc(0.6 + 0.4 * var(--dent, 0)))",
+                      }}
+                    />
+                  )}
                   <SeatCard
                     state={state}
                     value={votes.get(p.userId)}
                     index={i}
                     consensus={consensus}
+                    still={revealedOnLoad.current}
+                    reduced={reduced}
                   />
                 </div>
+                )}
               </div>
             );
           })}
@@ -627,7 +830,7 @@ export function Table({
             data-testid="spectator-rail"
             className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-3"
           >
-            <div className="font-mono text-[9px] uppercase tracking-[0.08em] text-ink-faint">
+            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
               spectators
             </div>
             {spectators.map((p) => (
@@ -649,10 +852,15 @@ export function Table({
           </div>
         )}
 
+        {hasRound && antics && !reduced && (
+          <Tumbleweed key={roundVersion} calm={votedUserIds.length === 0} seed={roundVersion} revealed={revealed} />
+        )}
+
         {/* The thrown emoji live here rather than inside a seat: a seat is
             `overflow: visible` but it also wraps, and an arc anchored in one
             would be re-laid-out mid-flight. aria-hidden — the reveal and its
             statistics already say everything this decorates. */}
+
         <div
           ref={pileOnRef}
           aria-hidden
@@ -675,11 +883,13 @@ export function Table({
           is a wash of color over the field, and its steps are internal
           codenames that meant nothing to anyone reading them. The count is the
           plain-language form of the same fact, so it is the only voice here. */}
-      <p role="status" className="mt-1.5 text-center font-mono text-[11px] text-ink-faint">
+      {hasRound && (
+      <p role="status" className="sr-only">
         {/* Pre-reveal the count is already on the field at 1.5rem, so it is
             spoken here and drawn there — never printed twice. */}
-        <span className={revealed ? undefined : "sr-only"}>{count}</span>
+        <span className="sr-only">{count}</span>
       </p>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   type Redemption,
 } from "../lib/links";
 import { Modal, buttonPrimary, inputClass, labelClass } from "../components/Modal";
+import { DeadEnd } from "../components/DeadEnd";
 
 /**
  * Expired, revoked, exhausted and simply wrong are one 404 on the wire, and
@@ -56,12 +57,7 @@ export function LinkPage() {
 
   if (!token) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="font-display text-2xl">No seat at this table</p>
-        <p role="alert" className="max-w-sm text-sm text-ink-soft text-pretty">
-          {DEAD_LINK}
-        </p>
-      </div>
+      <DeadEnd title="No seat at this table" why={`${DEAD_LINK} Check that you copied the whole link.`} />
     );
   }
 
@@ -70,8 +66,9 @@ export function LinkPage() {
       <form onSubmit={submit} className="flex flex-col gap-3">
         <p className="text-sm text-ink-soft text-pretty">
           You've been invited to one room by a guest link. It is the name your
-          team sees at the table — no account, no email, and your seat ends when
-          you close this tab.
+          team sees at the table — no account or email. Your access lasts until
+          the link expires or you choose Leave room. Closing this tab does not
+          end your guest access.
         </p>
         <div>
           <label htmlFor={fieldId} className={labelClass + " mt-0"}>
@@ -86,6 +83,7 @@ export function LinkPage() {
             maxLength={64}
             aria-describedby={error ? errorId : undefined}
             autoFocus
+            data-autofocus
           />
         </div>
         {error && (
@@ -94,7 +92,7 @@ export function LinkPage() {
           </p>
         )}
         <button type="submit" className={buttonPrimary} disabled={busy || !name.trim()}>
-          Take a seat
+          {busy ? "Joining…" : "Take a seat"}
         </button>
       </form>
     </Modal>

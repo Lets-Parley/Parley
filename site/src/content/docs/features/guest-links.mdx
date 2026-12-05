@@ -1,6 +1,6 @@
 ---
 title: Guest links
-description: A link into one room, good for a day and 25 redemptions, and nothing else.
+description: A guest link admits whoever opens it to one room, up to 25 redemptions, for 24 hours, never as facilitator.
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -13,18 +13,18 @@ import linksDark from "../../../assets/guest-links-dark.png";
 
 A contractor needs to size two stories. Somebody from another team wants to vote
 on the one story that touches their service. Neither of them should have to be
-added to your space, hold your passcode, or become a user the instance
+added to your space, hold your room code, or become a user the instance
 remembers afterwards.
 
-A guest link is the answer: one URL, bound to **one room**, that expires by
-itself. Whoever opens it types a name and sits down at that table. They are not
-a member of the space, and when the link runs out they are not anything at all.
+A guest link is the answer: one URL that admits whoever opens it to **one
+room**, up to 25 redemptions, for 24 hours, never as facilitator. They type a
+name and sit down at that table. They are not a member of the space, and when
+the link runs out they are not anything at all.
 
 ## Minting one
 
-The facilitator of a room gets a **Guest links** button in its header. Nobody
-else does — the panel is not offered to a member, and the server refuses the
-request even if it is asked directly.
+In the room header, open **Invite** and choose **Guest links for outsiders…**.
+On a phone, find it under **More**. Only the facilitator can open the panel.
 
 <Screenshot
   light={linksLight}
@@ -33,10 +33,12 @@ request even if it is asked directly.
   caption="Mint, watch how much of its cap each link has spent, revoke. There is no expiry picker and no label — one lifetime and one cap, both server constants."
 />
 
-**Create a guest link** returns the URL once, in a field you copy. Nothing
-stores the token: Parley keeps only a hash of it, so if you lose that field
-before copying it, the link is unrecoverable and the only thing to do is revoke
-it and mint another.
+Before you create a link, the panel explains its 24-hour lifetime, 25-use limit,
+and revocation. **Create a guest link** returns the URL once, in a field you copy. **Copy link**
+then becomes the primary action. Creating another link keeps earlier URLs
+available until you close the panel. These URLs stay only in memory; they are
+not saved to browser storage. The server keeps only a hash, so after closing
+the panel an uncopied link is unrecoverable: revoke it and mint another.
 
 Rooms that have ended cannot mint new links. Existing links to an ended room
 still open it, read-only — the same view a member gets, minus the CSV export,
@@ -131,7 +133,8 @@ Leaving keeps the same promise revocation does, below: votes, standup entries
 and CSV attribution all survive it.
 
 Closing the tab is not the same thing, and it is worth being precise about
-what it does. A guest's cookie is a **session cookie** — no `Max-Age`, no
+what it does. The name-entry screen explicitly warns that closing the tab does
+not end guest access and points guests to **Leave room**. A guest's cookie is a **session cookie** — no `Max-Age`, no
 `Expires` — so the browser drops it when the **browsing session** ends. A
 browsing session is the browser, not the tab. Close the room tab while any
 other tab or window of that browser is still open and the cookie is untouched,
@@ -174,7 +177,7 @@ keeps a leaked link from minting accounts without bound.
 
 <Capability rows={[
   { name: "Choosing an expiry or labeling a link", status: "out-of-scope", detail: "One lifetime and one cap are server constants. A facilitator handing out a link has no better idea of the right number than the server does, and a chooser in the UI would be a second, softer copy of a rule the server already owns." },
-  { name: "A link to a whole space", status: "out-of-scope", detail: "A link names one room and grants nothing beyond it. To let somebody into everything a space holds, add them to the space with its <a href='/features/spaces-and-room-codes/'>passcode</a>." },
+  { name: "A link to a whole space", status: "out-of-scope", detail: "A link names one room and grants nothing beyond it. To let somebody into everything a space holds, add them to the space with its <a href='/features/spaces-and-passcodes/'>passcode</a>." },
   { name: "Spectating as a guest", status: "not-built", detail: "Spectator mode is a flag on a space membership, which a guest has none of, so the toggle is refused rather than silently accepted." },
   { name: "Turning a guest into an account", status: "not-built", detail: "A guest cannot rename itself or sign in. When the link expires the identity stops working; what they contributed stays." },
   { name: "Seeing who redeemed a link", status: "not-built", detail: "The panel reports a count, not a list. Who is in the room is on the roster; which link seated them is not recorded anywhere you can read." },

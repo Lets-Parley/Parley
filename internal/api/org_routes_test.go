@@ -373,6 +373,9 @@ var routeScoping = map[string]string{
 	"POST /api/orgs/{org}/admin/members/{userId}/role":    "org-scoped",
 	"DELETE /api/orgs/{org}/admin/members/{userId}":       "org-scoped",
 	"POST /api/orgs/{org}/admin/members/{userId}/restore": "org-scoped",
+	"GET /api/orgs/{org}/admin/audit":                     "org-scoped",
+	"GET /api/orgs/{org}/admin/audit/settings":            "org-scoped",
+	"PATCH /api/orgs/{org}/admin/audit/settings":          "org-scoped",
 
 	// The legacy space link. It carries a slug and no org — that is the whole
 	// point of it — so it is neither org-scoped nor a route with nothing to
@@ -403,6 +406,7 @@ var routeScoping = map[string]string{
 	"DELETE /api/sessions/{id}/":                           "anonymous-exempt",
 	"GET /api/sessions/{id}/export.csv":                    "anonymous-exempt",
 	"GET /api/sessions/{id}/mentions":                      "anonymous-exempt",
+	"GET /api/sessions/{id}/standup-suggestion":            "anonymous-exempt",
 	"POST /api/sessions/{id}/reopen":                       "anonymous-exempt",
 	"POST /api/sessions/{id}/spectator":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/facilitator":                  "anonymous-exempt",

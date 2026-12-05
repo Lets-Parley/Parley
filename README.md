@@ -97,7 +97,7 @@ sit at.
 - **One memorable link per team.** `/o/acme/s/platform-team`, and that's the URL
   you paste in chat. A space lives inside an organization, so its address always
   names both.
-- **Protected by default.** New spaces get a six-character passcode. People
+- **Protected by default.** New spaces get a six-character room code. People
   enter the code, pick a name, and they're in. The space page shows the code
   and a one-click invite; an owner can mint a new code from
   `/o/<org>/s/<slug>/settings`, or open the space so the link alone is the invite.
@@ -105,8 +105,7 @@ sit at.
   straight to the table they're sitting at.
 - **Customizable avatars.** Pick one of thirty voxel-art portraits, and it
   follows you through the roster, the table, and every standup.
-- **Session history**, searchable by title and filterable by kind, with a
-  most-recent / active-first / A–Z sort.
+- **Session history**, searchable by title and filterable by kind.
 
 ### Guest links
 
@@ -149,7 +148,7 @@ sit at.
 | | |
 |---|---|
 | ![Standup in progress](docs/screenshot-standup.png) | ![The space page](docs/screenshot-space.png) |
-| A standup mid-rotation, timer running | Sessions, roster, and the passcode |
+| A standup mid-rotation, timer running | Sessions, roster, and the room code |
 
 ![The same round in dark mode](docs/screenshot-poker-dark.png)
 
@@ -190,7 +189,7 @@ flag; if it doesn't match how people actually reach the server, boards will
 sit at "reconnecting" or logins won't stick (see Troubleshooting).
 
 `AUTH_MODE=open` is for a trusted network. A public deployment needs a space
-passcode or an external SSO/authentication proxy plus request and connection
+room code or an external SSO/authentication proxy plus request and connection
 abuse controls at the ingress.
 
 ### Against a Postgres you already run
@@ -201,10 +200,10 @@ Skip compose entirely and point the image at your own database:
 docker run -d --name parley -p 8080:8080 \
   -e DATABASE_URL='postgres://parley:secret@db:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.pem' \
   -e BASE_URL='https://parley.example.com' \
-  ghcr.io/lets-parley/parley:0.18.0
+  ghcr.io/lets-parley/parley:0.22.0
 ```
 
-Pin a version rather than `latest` — 0.18.0 is the current release. 0.2.2 is the
+Pin a version rather than `latest` — 0.22.0 is the current release. 0.2.2 is the
 security floor: every earlier release can be crashed remotely by a disconnecting
 client.
 
@@ -311,7 +310,7 @@ Then:
 kubectl create secret generic parley \
   --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=require'
 
-helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.18.0 \
+helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.22.0 \
   --set database.existingSecret=parley \
   --set baseURL=https://parley.example.com
 ```
@@ -349,7 +348,7 @@ pods that boot together serialize their migrations behind an advisory lock. The
 chart defaults to one replica, so an upgrade never doubles a running install's
 pods behind your back; `--set replicaCount=2` opts in. This needs **chart 0.4.1 or
 newer** — every published chart before it refuses `replicaCount > 1` at render
-time, so pass `--version 0.18.0` when you scale up. Above one replica the
+time, so pass `--version 0.22.0` when you scale up. Above one replica the
 chart also renders a PodDisruptionBudget and a topology spread constraint — a
 budget in front of a single pod would deadlock the drain it was meant to
 survive. Each replica opens up to 10 pooled Postgres connections plus one for
@@ -369,7 +368,7 @@ Parley runs in one of two modes, set by `AUTH_MODE` and fixed at boot.
 
 **`open`** is the default and the original: no accounts at all. People type a
 name and take a seat. Nothing to administer, nothing to
-provision, and a stranger with the link and the passcode is a participant.
+provision, and a stranger with the link and the room code is a participant.
 
 **`oidc`** hands sign-in to your identity provider. There is no vendor-specific
 code in Parley — it is a plain OpenID Connect relying party that reads the
@@ -409,7 +408,7 @@ Two things worth knowing before you switch a running instance:
   accounts and rooms stay in the database, untouched and unmigrated, but the
   people behind them come back as new federated accounts. There is no account
   linking yet, so old votes and entries remain attributed to the old display
-  records. Federated users can rejoin an existing space with its passcode.
+  records. Federated users can rejoin an existing space with its room code.
 
 Names come from the provider's claims — `name`, then `preferred_username`, then
 the local part of `email` — and refresh on every sign-in, so a rename upstream
@@ -419,19 +418,19 @@ does not sign anyone out of the identity provider.
 ## Security model
 
 In `open` mode Parley has **no user accounts**. A space is guarded by a shared
-passcode, not by identity: anyone holding the code can join, see the roster,
+room code, not by identity: anyone holding the code can join, see the roster,
 vote, and write their own standup entry. Joins are broadcast to the room, so
 lurking is visible. Open mode is trusted-network-only. A public deployment
-needs a passcode or an external SSO/authentication proxy in front of the whole
+needs a room code or an external SSO/authentication proxy in front of the whole
 instance, plus ingress abuse controls.
 
-Passcodes work the same either way. Identity says who you are; the code says
+Room codes work the same either way. Identity says who you are; the code says
 which room you may enter. Signing in does not by itself get anyone into a
 space — per-user and per-team access to a space is still on the roadmap.
 
-Passcodes are six characters from a 25-character alphabet, and wrong guesses
+Room codes are six characters from a 25-character alphabet, and wrong guesses
 are throttled per client address. They are stored **readable** in the database
-on purpose: a passcode is meant to be read off the space page by any member
+on purpose: a room code is meant to be read off the space page by any member
 and passed on, the way a Meet or Zoom code is, so hashing it would only mean
 nobody could ever see it again. Treat a database dump as disclosing the room
 codes of every space — but not any member's identity. Session cookies remain
@@ -483,7 +482,7 @@ version and keeping the values you set the first time, then confirm the pods
 actually rolled rather than assuming they did:
 
 ```sh
-helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.18.0 \
+helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.22.0 \
   --reuse-values
 kubectl rollout status deploy/parley
 helm test parley
@@ -517,7 +516,7 @@ an existing volume.
   the other cause is that this instance lost its listener for cross-instance
   session changes; it reconnects on its own, and the log line naming the
   reconnect says so.
-- **"That passcode doesn't match this space".** Codes are six characters and
+- **"that room code doesn't match this space".** Codes are six characters and
   case-insensitive; spaces and hyphens are ignored. After eight wrong tries
   from one address, wait a minute before trying again.
 - **Nobody can start the standup.** The rotation is built from whoever has the
@@ -525,22 +524,34 @@ an existing volume.
 
 ## Development
 
+You need Go (the version in `go.mod`) and Node 26, the major CI installs;
+`npm test` fails on Node 24.
+
 ```sh
-cd web && npm install && npm run build && cd ..   # embedded assets
-go test -p 1 ./...                                # unit tests
-TEST_DATABASE_URL=postgres://... go test -p 1 ./...  # + integration tests
-cd web && npm run dev                             # Vite dev server, proxies /api and /ws to :8080
+# a throwaway Postgres for the test suite
+docker run -d --rm --name parley-test -p 5432:5432 \
+  -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:16-alpine
+
+(cd web && npm ci && npm run build)          # embedded assets; required before go build/test
+export TEST_DATABASE_URL=postgres://test:test@localhost:5432/test
+go vet ./...
+go test -p 1 -race ./...
+(cd web && npm run lint && npm test)         # oxlint, then the Vitest suite
+cd web && npm run dev                        # Vite dev server, proxies /api and /ws to :8080
 ```
 
-`-p 1` matters: the integration tests share one database and migrate it, so
-running packages in parallel makes them fight over the schema.
+Database tests fail, rather than skip, when `TEST_DATABASE_URL` is unset;
+`PARLEY_SKIP_DB_TESTS=1` is the only opt-out, and CI rejects it. `-p 1`
+matters: the tests share one database and migrate it, so running packages in
+parallel makes them fight over the schema. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the full test policy.
 
 ### Layout
 
 | Path | What lives there |
 |---|---|
 | `cmd/parley` | main — config, boot, graceful shutdown |
-| `internal/api` | HTTP router, identity, spaces, sessions, passcodes |
+| `internal/api` | HTTP router, identity, spaces, sessions, room codes |
 | `internal/poker`, `internal/standup` | the session kinds |
 | `internal/session` | the registry the kinds plug into, plus CSV |
 | `internal/hub` | WebSocket fan-out and presence |

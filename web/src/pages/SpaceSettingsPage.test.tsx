@@ -89,10 +89,23 @@ afterEach(() => {
 });
 
 describe("SpaceSettingsPage", () => {
+  it("confirms member removal in that member's management disclosure", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Manage Bob" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove: Bob" }));
+    expect(calls.some(([method, path]) => method === "DELETE" && path.endsWith("/members/bob"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Bob from space" }));
+    await waitFor(() => expect(calls).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/members/bob", undefined]));
+  });
   // Visibility and the passcode are two different questions, and the panel has
   // to keep saying so: a space listed in the org directory is findable, not
   // open. A control that read as "make this space public" would be a lie about
   // what the server does.
+  it("explains the last-owner restriction without a hover tooltip", async () => {
+    renderApp(<SpaceSettingsPage />, { route: "/o/acme/s/platform-team/settings", path: "/o/:org/s/:slug/settings" });
+    expect(await screen.findByText("Promote another member before removing or demoting the last owner.")).toBeTruthy();
+  });
+
   it("lists and unlists the space without touching the passcode", async () => {
     view = { ...base, visibility: "private" } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
@@ -100,7 +113,7 @@ describe("SpaceSettingsPage", () => {
     const panel = (await screen.findByRole("heading", { name: /who can find it/i }))
       .closest("section") as HTMLElement;
     expect(panel.textContent).toMatch(/only a link or an invite/i);
-    expect(panel.textContent).toMatch(/a space with a passcode\s+still asks for it/i);
+    expect(panel.textContent).toMatch(/a space with a room code\s+still asks for it/i);
 
     await userEvent.click(within(panel).getByRole("button", { name: /list in the org/i }));
     // The build stamp asks for /version on mount, which is not what this is
@@ -126,8 +139,9 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
-    const back = screen.getByRole("link", { name: /Back to Platform Team/ });
+    const back = within(screen.getByRole("banner")).getByRole("link", { name: "Platform Team" });
     expect(back.getAttribute("href")).toBe("/o/acme/s/platform-team");
+    expect(within(screen.getByRole("main")).queryByRole("link", { name: /Back to Platform Team/ })).toBeNull();
   });
 
   // An owner must never see the lockout note just because /api/me is still
@@ -162,6 +176,7 @@ describe("SpaceSettingsPage", () => {
 
     const main = within(await screen.findByRole("main"));
     expect(main.getByRole("heading", { name: "Members" })).toBeTruthy();
+    await userEvent.click(main.getByRole("button", { name: "Manage Bob" }));
     await userEvent.click(main.getByRole("button", { name: "Make owner: Bob" }));
     expect(calls).toContainEqual([
       "POST",
@@ -173,11 +188,30 @@ describe("SpaceSettingsPage", () => {
   it("holds the mutating passcode controls", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "New passcode" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room code" }));
     expect(calls).toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/passcode", { open: false }]);
 
     await userEvent.click(screen.getByRole("button", { name: "Make open" }));
+    expect(calls).not.toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/passcode", { open: true }]);
+    const confirm = screen.getByRole("group", { name: "Confirm opening the space" });
+    expect(confirm.textContent).toMatch(/anyone with the link can join without a room code/i);
+    expect(screen.queryByText(/a new room code retires the old one/i)).toBe(null);
+    // The safe action takes focus, so a stray Enter backs out.
+    expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(confirm).getByRole("button", { name: "Open the space" }));
     expect(calls).toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/passcode", { open: true }]);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Confirm opening the space" })).toBe(null));
+    expect((document.activeElement as HTMLElement | null)?.tagName).toBe("BUTTON");
+    expect(document.activeElement?.textContent).toMatch(/room code|protect space/i);
+  });
+
+  it("backs out of opening the space without a write", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Make open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(calls).not.toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/passcode", { open: true }]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Make open" }));
   });
 
   it("copies just the passcode from the secondary action", async () => {
@@ -188,10 +222,41 @@ describe("SpaceSettingsPage", () => {
     });
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Copy passcode" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy room code" }));
 
     expect(writeText).toHaveBeenCalledWith("TEAM49");
-    expect(screen.getByText("Passcode copied")).toBeTruthy();
+    expect(screen.getByText("Room code copied")).toBeTruthy();
+  });
+
+  it("gives each settings panel a heading with a description", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    await screen.findByRole("heading", { name: "Settings", level: 1 });
+    const main = within(screen.getByRole("main"));
+    const headings = main.getAllByRole("heading", { level: 2 });
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      "Access", "Members", "Who can find it", "Space", "Decks", "Standup schedule", "Danger zone",
+    ]);
+    expect(new Set(headings.slice(0, 6).map((heading) => heading.className)).size).toBe(1);
+    expect(headings.every((heading) => heading.nextElementSibling?.matches("p"))).toBe(true);
+  });
+
+  it("explains the unavailable Rename action on its button and field", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    const field = await screen.findByRole("textbox", { name: "Space name" });
+    const button = screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const reason = () => document.getElementById(button.getAttribute("aria-describedby") ?? "");
+    expect(reason()?.textContent).toBe("Enter a different name to rename this space.");
+    expect(field.getAttribute("aria-describedby")).toBe(reason()?.id);
+    await userEvent.clear(field);
+    expect(reason()?.textContent).toBe("Enter a space name.");
+    expect(button.disabled).toBe(true);
+    await userEvent.type(field, "A different name");
+    expect(button.disabled).toBe(false);
+    expect(field.getAttribute("aria-describedby")).toBeNull();
+    expect(screen.queryByText("Enter a space name.")).toBeNull();
   });
 
   it("renames the space and keeps the slug", async () => {
@@ -231,19 +296,19 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     const danger = (await screen.findByRole("heading", { name: "Danger zone" })).closest("section")!;
-    await userEvent.click(within(danger).getByRole("button", { name: "Delete this space" }));
+    await userEvent.click(within(danger).getByRole("button", { name: "Delete Platform Team" }));
 
-    const go = within(danger).getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
+    const go = within(danger).getByRole("button", { name: "Delete Platform Team" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
 
     const confirm = within(danger).getByRole("textbox", { name: "Type Platform Team to confirm" });
     await userEvent.type(confirm, "Platform Tea");
     expect(
-      (within(danger).getByRole("button", { name: "Delete this space" }) as HTMLButtonElement).disabled,
+      (within(danger).getByRole("button", { name: "Delete Platform Team" }) as HTMLButtonElement).disabled,
     ).toBe(true);
 
     await userEvent.type(confirm, "m");
-    await userEvent.click(within(danger).getByRole("button", { name: "Delete this space" }));
+    await userEvent.click(within(danger).getByRole("button", { name: "Delete Platform Team" }));
     expect(calls).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team", undefined]);
   });
 
@@ -260,14 +325,14 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete this space" })).toBe(null);
-    expect(screen.queryByRole("button", { name: "New passcode" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "Delete Platform Team" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "New room code" })).toBe(null);
     expect(screen.queryByRole("button", { name: "Make open" })).toBe(null);
     expect(screen.queryByRole("button", { name: /Make owner/ })).toBe(null);
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBe(null);
     expect(screen.queryByRole("textbox", { name: "Space name" })).toBe(null);
     // The way back is still there — a dead end would be worse than the gate.
-    expect(screen.getByRole("link", { name: /Back to Platform Team/ })).toBeTruthy();
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "Platform Team" })).toBeTruthy();
     // The decks are reference, not control: a member picks one when they start
     // a session, so they get to see what is on offer without being able to
     // change it.
@@ -289,7 +354,7 @@ describe("SpaceSettingsPage", () => {
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    expect(await screen.findByLabelText("Space passcode")).toBeTruthy();
+    expect(await screen.findByLabelText("Room code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBe(null);
   });
 
@@ -331,15 +396,15 @@ describe("SpacePage after the split", () => {
     const main = within(await screen.findByRole("main"));
     // The passcode is still readable, and the invite still copyable.
     expect(main.getByText("TEAM49")).toBeTruthy();
-    expect(main.getByRole("button", { name: "Copy invite" })).toBeTruthy();
+    expect(within(main.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     // Nothing here may rotate the code out from under the people holding it.
-    expect(main.queryByRole("button", { name: "New passcode" })).toBe(null);
+    expect(main.queryByRole("button", { name: "New room code" })).toBe(null);
     expect(main.queryByRole("button", { name: "Make open" })).toBe(null);
     expect(main.queryByRole("button", { name: "Protect space" })).toBe(null);
     // The page-section roster is gone; the sidebar already lists everyone.
     expect(main.queryByRole("heading", { name: "Members" })).toBe(null);
     expect(main.queryByRole("textbox", { name: "Space name" })).toBe(null);
-    expect(main.queryByRole("button", { name: "Delete this space" })).toBe(null);
+    expect(main.queryByRole("button", { name: "Delete Platform Team" })).toBe(null);
   });
 
   it("collapses the strip to one line for an open space, never an empty panel", async () => {
@@ -348,7 +413,7 @@ describe("SpacePage after the split", () => {
 
     const main = within(await screen.findByRole("main"));
     expect(main.getByText(/Open — anyone with the link/)).toBeTruthy();
-    expect(main.getByRole("button", { name: "Copy invite" })).toBeTruthy();
+    expect(within(main.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     expect(container.querySelector('[data-testid="invite-strip"]')).toBeTruthy();
   });
 
@@ -389,6 +454,29 @@ describe("SpacePage after the split", () => {
 });
 
 describe("SpaceSettingsPage standup schedule", () => {
+  it("freezes the submitted schedule until the save has completed", async () => {
+    const original = vi.mocked(api).getMockImplementation()!;
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (method === "PUT" && path === scheduleUrl) await pending;
+      return original(method, path, body);
+    }) as typeof api);
+    try {
+      renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+      await userEvent.click(await screen.findByRole("checkbox", { name: "Open standups on this schedule" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+      const monday = screen.getByRole("checkbox", { name: "Mon" }) as HTMLInputElement;
+      await userEvent.click(monday);
+      expect(monday.checked).toBe(true);
+      expect(screen.getByRole("button", { name: "Saving schedule…" })).toBeTruthy();
+      release();
+      await screen.findByRole("button", { name: "Save schedule" });
+    } finally {
+      release();
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
   const saved = {
     weekdays: [1, 3, 5],
     openTime: "09:30",
@@ -411,6 +499,41 @@ describe("SpaceSettingsPage standup schedule", () => {
   const puts = () => calls.filter(([m, p]) => m === "PUT" && p === scheduleUrl);
   const checkbox = (p: Awaited<ReturnType<typeof panel>>, name: string) =>
     p.getByRole("checkbox", { name }) as HTMLInputElement;
+
+  it("shows an unsaved schedule as inactive and saves only when edited", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const p = await panel();
+    const save = await p.findByRole("button", { name: "Save schedule" }) as HTMLButtonElement;
+    const enabled = checkbox(p, "Open standups on this schedule");
+    expect(p.getByText("Not saved")).toBeTruthy();
+    expect(enabled.checked).toBe(false);
+    expect(save.disabled).toBe(true);
+    await userEvent.click(enabled);
+    expect(save.disabled).toBe(false);
+    await userEvent.click(save);
+    expect(await p.findByText("Active")).toBeTruthy();
+    expect(save.disabled).toBe(true);
+    expect(puts()).toHaveLength(1);
+  });
+
+  it("updates saved fields after refresh while preserving only local edits", async () => {
+    schedule = saved;
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const p = await panel();
+    const save = await p.findByRole("button", { name: "Save schedule" }) as HTMLButtonElement;
+    const key = ["standup-schedule", "acme", "platform-team"];
+    queryClient.setQueryData(key, { schedule: { ...saved, enabled: false } });
+    await p.findByText("Paused");
+    expect(checkbox(p, "Open standups on this schedule").checked).toBe(false);
+    expect(save.disabled).toBe(true);
+
+    await userEvent.click(checkbox(p, "Tue"));
+    queryClient.setQueryData(key, { schedule: { ...saved, enabled: false, windowMinutes: 180 } });
+    await waitFor(() => expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("180"));
+    expect(checkbox(p, "Tue").checked).toBe(true);
+    await userEvent.click(save);
+    expect(puts()[0][2]).toMatchObject({ weekdays: [1, 2, 3, 5], windowMinutes: 180, enabled: false });
+  });
 
   it("round-trips every field for an owner", async () => {
     schedule = saved;
@@ -461,7 +584,7 @@ describe("SpaceSettingsPage standup schedule", () => {
 
     await waitFor(() => expect((p.getByLabelText("Opens at") as HTMLInputElement).value).toBe("09:30"));
     const time = p.getByLabelText("Opens at");
-    fireEvent.change(time, { target: { value: "09:30:00" } });
+    fireEvent.change(time, { target: { value: "09:45:00" } });
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
     await waitFor(() =>
@@ -469,7 +592,7 @@ describe("SpaceSettingsPage standup schedule", () => {
         [
           "PUT",
           scheduleUrl,
-          { weekdays: [1, 3, 5], openTime: "09:30", timezone: "Europe/Berlin", windowMinutes: 120, enabled: true },
+          { weekdays: [1, 3, 5], openTime: "09:45", timezone: "Europe/Berlin", windowMinutes: 120, enabled: true },
         ],
       ]),
     );
@@ -486,6 +609,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     const p = await panel();
 
     await waitFor(() => expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Asia/Kolkata"));
+    await userEvent.click(checkbox(p, "Open standups on this schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
     await waitFor(() =>
       expect(puts()).toEqual([
@@ -506,6 +630,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
     await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
+    await userEvent.click(checkbox(p, "Open standups on this schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
     const alert = await p.findByRole("alert");
@@ -611,7 +736,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     vi.mocked(api).mockClear();
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-    expect(await screen.findByLabelText("Space passcode")).toBeTruthy();
+    expect(await screen.findByLabelText("Room code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Standup schedule" })).toBe(null);
     expect(vi.mocked(api).mock.calls.some(([, path]) => path === scheduleUrl)).toBe(false);
   });
@@ -643,4 +768,29 @@ describe("SpaceSettingsPage standup schedule", () => {
     await userEvent.type(zone, "America/Chicago");
     expect(zone.value).toBe("America/Chicago");
   });
+
+describe("SpaceSettingsPage polish", () => {
+  it("flips Copy invite link to Copied for a moment", async () => {
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText: vi.fn(async () => {}) },
+      configurable: true,
+    });
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("keeps the admin note behind a disclosure", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const note = await screen.findByText(/an org admin can see that this space exists/i);
+    expect(note.closest("details")).not.toBeNull();
+    expect(note.className).not.toContain("ink-faint");
+  });
+
+  it("reads out when the standup window closes", async () => {
+    schedule = { weekdays: [1], openTime: "09:30", timezone: "Europe/Berlin", windowMinutes: 120, enabled: true };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByText("Closes at 11:30 AM Europe/Berlin")).toBeTruthy();
+  });
+});
 });

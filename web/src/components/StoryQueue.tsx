@@ -5,6 +5,7 @@ import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, 
 import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
+import { ActionMenu, menuItem } from "./ActionMenu";
 
 // A story may carry only a ref or only a title, so name it by whichever it has.
 function nameOf(s: Story) {
@@ -25,6 +26,8 @@ export function StoryQueue({
   fail,
   onFail,
   onDismiss,
+  composing: composingProp,
+  onComposingChange,
 }: {
   sessionId: string;
   stories: Story[];
@@ -40,8 +43,13 @@ export function StoryQueue({
   fail: Fail | null;
   onFail: (msg: string, retry?: () => Promise<unknown>) => void;
   onDismiss: () => void;
+  /** Lets the empty table open the same dialog; the queue keeps its own state when absent. */
+  composing?: boolean;
+  onComposingChange?: (composing: boolean) => void;
 }) {
-  const [composing, setComposing] = useState(false);
+  const [ownComposing, setOwnComposing] = useState(false);
+  const composing = composingProp ?? ownComposing;
+  const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
   const groups = allStories.filter(s =>
     !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
@@ -58,6 +66,15 @@ export function StoryQueue({
     (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
   );
 
+  // "1 of 4 estimated · 8 pts". Points only when every estimate is a number:
+  // a sum over T-shirt sizes would be a lie, and a partial one worse.
+  const estimatedStories = stories.filter((s) => s.estimate && !s.estimateNeedsReview);
+  const points = estimatedStories.map((s) => (s.estimate === "½" ? 0.5 : Number(s.estimate)));
+  const showPoints = estimatedStories.length > 0 && points.every(Number.isFinite);
+  const progress = `${estimatedStories.length} of ${stories.length} estimated${
+    showPoints ? ` · ${Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10} pts` : ""
+  }`;
+
   async function run(fn: () => Promise<unknown>, retryable = true) {
     try {
       await fn();
@@ -68,38 +85,35 @@ export function StoryQueue({
 
   function move(story: Story, dir: -1 | 1) {
     const idx = stories.findIndex((s) => s.id === story.id);
-    const swap = stories[idx + dir];
-    if (!swap) return;
-    const neighbor = stories[idx + dir * 2];
-    // Insert between the swap target and its neighbor — positions never renumber.
-    const pos = neighbor ? (swap.position + neighbor.position) / 2 : swap.position + dir;
+    if (idx + dir < 0 || idx + dir >= stories.length) return;
+    moveTo(story, idx + dir);
+  }
+
+  function moveTo(story: Story, index: number) {
+    if (stories.findIndex((s) => s.id === story.id) === index) return;
+    const remaining = stories.filter((s) => s.id !== story.id);
+    const before = remaining[index - 1];
+    const after = remaining[index];
+    const pos = before && after ? (before.position + after.position) / 2 : before ? before.position + 1 : after.position - 1;
     run(() => action(sessionId, "story", { storyId: story.id, position: pos, expectedRevision: story.contentRevision }), false);
   }
 
   return (
-    <aside aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] lg:shrink-0">
+    <aside aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 pb-1">
-        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-faint">
+        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
           Story queue · {stories.length}
         </h2>
         {isFacilitator && (
-          <span className="flex gap-2.5">
-            <button
-              onClick={onQuickRound}
-              title="Ad-hoc round, no ticket needed"
-              className={`${TOUCH_HIT} inline-flex items-center px-2 text-xs font-bold text-accent hover:underline`}
-            >
-              + Ad hoc
-            </button>
-            <button
-              onClick={() => setComposing(true)}
-              className={`${TOUCH_HIT} inline-flex items-center px-2 text-xs font-bold text-accent hover:underline`}
-            >
-              + Ticket
-            </button>
-          </span>
+          <button
+            onClick={() => setComposing(true)}
+            className={`${TOUCH_HIT} inline-flex items-center px-2 text-xs font-bold text-accent hover:underline`}
+          >
+            + Add story
+          </button>
         )}
       </div>
+      {stories.length > 0 && <p className="px-1.5 text-xs font-semibold text-ink-soft">{progress}</p>}
 
       {fail && (
         <ErrorRow
@@ -114,7 +128,7 @@ export function StoryQueue({
         // for them — name who fills it instead.
         <p className="px-2 py-3.5 text-center text-[13px] text-ink-faint text-pretty">
           {isFacilitator
-            ? "Nothing queued. Add a ticket, or deal an ad-hoc round."
+            ? "Nothing queued. Add a story to get started."
             : "Nothing queued yet — the facilitator deals the next story."}
         </p>
       )}
@@ -138,10 +152,10 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block font-mono text-[10px] text-ink-faint">
+              <span className="block font-mono text-[11px] text-ink-faint">
                 {parent.ref || "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
-              <span className="block truncate font-semibold" title={nameOf(parent)}>{nameOf(parent)}</span>
+              <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
             </button>
             <p className="break-words text-xs text-ink-soft">
               {isAdopted
@@ -167,38 +181,21 @@ export function StoryQueue({
               (s.id === currentStoryId ? "bg-felt-deep" : "")
             }
           >
-            {isFacilitator && (
-              <span className="flex shrink-0 flex-row">
-                <button
-                  aria-label={`Move ${nameOf(s)} up`}
-                  disabled={i === 0}
-                  className={`${TOUCH_HIT} flex items-center justify-center text-[9px] leading-none text-ink-faint hover:text-ink disabled:opacity-30`}
-                  onClick={() => move(s, -1)}
-                >
-                  ▲
-                </button>
-                <button
-                  aria-label={`Move ${nameOf(s)} down`}
-                  disabled={i === stories.length - 1}
-                  className={`${TOUCH_HIT} flex items-center justify-center text-[9px] leading-none text-ink-faint hover:text-ink disabled:opacity-30`}
-                  onClick={() => move(s, 1)}
-                >
-                  ▼
-                </button>
-              </span>
-            )}
-
             <span className="min-w-0 flex-1">
               <span
-                className={"block font-mono text-[10px] text-ink-faint" + (s.ref ? "" : " italic")}
+                className={"block font-mono text-[11px] text-ink-faint" + (s.ref ? "" : " italic")}
               >
                 {s.ref || "ad hoc"}
                 {s.id === currentStoryId && <span className="text-accent"> · current</span>}
               </span>
               {s.title && (
-                <span className="block truncate text-[13px] font-semibold" title={s.title}>
+                <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
                   {s.title}
                 </span>
+              )}
+              {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
+                // Dealt and then left: it has had a round, so it must not read as never-dealt.
+                <span className="block text-xs font-semibold text-ink-soft">skipped</span>
               )}
               {s.estimateNeedsReview && (<span className="block text-xs text-ink-soft">Needs review · previous {s.estimate}</span>
               )}
@@ -248,6 +245,20 @@ export function StoryQueue({
                   Deal
                 </button>
               )}
+            {isFacilitator && (
+              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} shrink-0 rounded-chip px-2 text-xs font-semibold text-ink-soft hover:bg-felt-deep`}>
+                {(close) => <>
+                  <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
+                  <button aria-label={`Move ${nameOf(s)} down`} disabled={i === stories.length - 1} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, 1); close(); }}>Move down</button>
+                  <label className="flex flex-col gap-1 px-3 py-2 text-xs font-semibold text-ink-soft">
+                    Move to position
+                    <select aria-label={`Move ${nameOf(s)} to position`} className={inputClass} defaultValue={String(i)} onChange={(event) => { moveTo(s, Number(event.target.value)); close(); }}>
+                      {stories.map((target, index) => <option key={target.id} value={index}>{index + 1} · {nameOf(target)}</option>)}
+                    </select>
+                  </label>
+                </>}
+              </ActionMenu>
+            )}
           </li>
           );
         })}
@@ -255,13 +266,19 @@ export function StoryQueue({
 
       {composing && (
         <StoryComposer
+          onQuickRound={() => {
+            setComposing(false);
+            onQuickRound();
+          }}
           onClose={() => setComposing(false)}
           onSubmit={async (title, notes, ref) => {
-            // Story creation is not idempotent: retrying after a lost response
-            // can create a duplicate ticket in the queue. Deal/move stay
-            // retryable; this call must not offer Try again.
-            await run(() => action(sessionId, "stories", { title, notes, ref }), false);
-            setComposing(false);
+            try {
+              await action(sessionId, "stories", { title, notes, ref });
+              setComposing(false);
+              return null;
+            } catch (e) {
+              return errorText(e);
+            }
           }}
         />
       )}
@@ -272,50 +289,74 @@ export function StoryQueue({
 function StoryComposer({
   onClose,
   onSubmit,
+  onQuickRound,
 }: {
   onClose: () => void;
-  onSubmit: (title: string, notes: string, ref: string) => void;
+  onQuickRound: () => void;
+  onSubmit: (title: string, notes: string, ref: string) => Promise<string | null>;
 }) {
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (title.trim() || ref.trim()) onSubmit(title.trim(), notes.trim(), ref.trim());
+    if (busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
+    const form = e.currentTarget;
+    form.dataset.submitting = "true";
+    setBusy(true);
+    setError(await onSubmit(title.trim(), notes.trim(), ref.trim()));
+    delete form.dataset.submitting;
+    setBusy(false);
   }
 
   return (
-    <Modal title="Add a ticket" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-3 pt-3">
-        <input
-          className={inputClass}
-          value={ref}
-          onChange={(e) => setRef(e.target.value)}
-          placeholder="Ticket, e.g. PAR-142 — leave blank for an ad-hoc round"
-          maxLength={40}
-        />
-        <input
-          className={inputClass}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Rate limiting for the invite endpoint"
-          maxLength={200}
-          autoFocus
-        />
-        <input
-          className={inputClass}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Notes or a link — Parley keeps it attached"
-          maxLength={500}
-        />
-        <div className="mt-2 flex justify-end gap-2.5">
+    <Modal title="Add a story" onClose={onClose}>
+      <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-3 pt-3">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+          Ticket ID (optional)
+          <input
+            className={inputClass}
+            value={ref}
+            onChange={(e) => setRef(e.target.value)}
+            placeholder="PAR-142"
+            maxLength={40}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+          Story title
+          <input
+            className={inputClass}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Rate limiting for invites"
+            maxLength={200}
+            autoFocus
+            data-autofocus
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+          Notes or link
+          <input
+            className={inputClass}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Parley keeps it attached"
+            maxLength={500}
+          />
+        </label>
+        {error && <p role="alert" className="text-sm font-semibold text-stop">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2.5">
+          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy} onClick={onQuickRound}>
+            Point something now
+          </button>
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={!title.trim() && !ref.trim()}>
-            Add to queue
+          <button type="submit" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
+            {busy ? "Adding…" : "Add to queue"}
           </button>
         </div>
       </form>

@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { action, api, type Me, type SpaceView } from "../lib/api";
 import { forgetLinkGuest, linkGuestFor } from "../lib/links";
@@ -10,20 +10,30 @@ import { LinkPanel } from "../components/LinkPanel";
 import { Modal, buttonQuiet } from "../components/Modal";
 import { getKind } from "../lib/kinds";
 import { spaceApi } from "../lib/paths";
+import { scrubSpaceAfterRemint } from "../lib/spaceCache";
+import { inviteLink } from "../lib/invite";
+import { ActionMenu, menuItem } from "../components/ActionMenu";
+import { useCopy, useMediaQuery } from "../lib/ui";
+import { SIDEBAR_RAIL_QUERY } from "../lib/breakpoints";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
 import { NotificationSoundButton } from "../components/NotificationSoundButton";
+import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
 import { notificationAudio } from "../lib/notificationAudio";
 import { useImpactSounds } from "../lib/useImpactSounds";
 import { notificationCue } from "../lib/notifications";
-
-/** Drop member-only fields after an identity remint — see SpacePage. */
-function strangerSpace(prev: SpaceView): SpaceView {
-  return { slug: prev.slug, name: prev.name, protected: prev.protected };
-}
+import { DeadEnd } from "../components/DeadEnd";
+import { Pending } from "../components/Pending";
+import { StandupSummaryPage } from "./StandupSummaryPage";
 
 export function SessionPage() {
   const { id = "" } = useParams();
+  const [searchParams] = useSearchParams();
+  if (searchParams.get("view") === "summary") return <StandupSummaryPage id={id} />;
+  return <SessionRoom id={id} />;
+}
+
+function SessionRoom({ id }: { id: string }) {
   const qc = useQueryClient();
   // A link guest's name and hue come from the redemption it already did, kept
   // in session storage. Read once: the room must not change identity under a
@@ -40,6 +50,9 @@ export function SessionPage() {
     (me.data?.linkSessionId === id
       ? { sessionId: id, me: me.data, expiresAt: me.data.linkExpiresAt ?? "" }
       : null);
+  // A link principal is a guest of one room, whichever room this URL names;
+  // `guest` above is only the match for this room.
+  const isLinkPrincipal = !!guest || !!me.data?.linkSessionId;
   // Closing the tab drops the cached identity — session storage is per tab —
   // but not the seat: the cookie is scoped to the browsing session, so it
   // outlives the tab for as long as any window of this browser stays open, and
@@ -50,6 +63,7 @@ export function SessionPage() {
   const [left, setLeft] = useState(false);
   const liveIdentity = guest?.me ?? me.data ?? null;
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const wide = useMediaQuery(SIDEBAR_RAIL_QUERY);
   const onTransition = useCallback(
     (previous: import("../lib/api").Envelope, next: import("../lib/api").Envelope) => {
       if (!liveIdentity?.notificationSounds) return;
@@ -69,18 +83,18 @@ export function SessionPage() {
   const slug = session.data?.spaceSlug;
   const org = session.data?.orgSlug;
   const [linksOpen, setLinksOpen] = useState(false);
+  const inviteActions = useRef<HTMLSpanElement>(null);
+  const copyInvite = useCopy();
   async function leave() {
     // Best effort on the wire, unconditional locally: whatever the server
     // says, this browser must stop presenting itself as the guest. Leave is
     // link-guest only; rememberOpenSession already skips link principals, so
     // clearing open-mode last-name here would wipe an unrelated prior seat.
-    try {
-      await api("DELETE", "/api/me");
-    } finally {
-      forgetLinkGuest();
-      qc.clear();
-      setLeft(true);
-    }
+    window.dispatchEvent(new Event("parley:session-cleared"));
+    await api("DELETE", "/api/me").catch(() => {});
+    forgetLinkGuest();
+    qc.clear();
+    setLeft(true);
   }
 
   // The sidebar's roster and session list come from the space, not the session
@@ -106,34 +120,27 @@ export function SessionPage() {
   }
   const needsName = !guest && !me.isLoading && me.data === null;
   const identity = liveIdentity ?? (needsName ? keptIdentity : null);
+  const sounds = useNotificationSoundControls(identity, setAudioBlocked);
+
+  async function prepareRemint() {
+    if (org && slug) await scrubSpaceAfterRemint(qc, org, slug);
+  }
 
   if (left) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="font-display text-2xl">No seat at this table</p>
-        <p role="status" className="max-w-sm text-sm text-ink-soft text-pretty">
-          You've left this room. The guest link is spent on this browser — ask
-          whoever shared it for a new one if you need to come back.
-        </p>
-      </div>
+      <DeadEnd
+        title="No seat at this table"
+        home={false}
+        why="You've left this room. The guest link is spent on this browser — ask whoever shared it for a new one if you need to come back."
+      />
     );
   }
   if ((!stored && me.isLoading) || session.isLoading) {
-    return <p className="p-8 text-center text-ink-faint">Pulling up a chair…</p>;
+    return <Pending>Pulling up a chair…</Pending>;
   }
   if (needsName && !identity) {
     return (
-      <NameGate
-        onDone={() => {
-          if (org && slug) {
-            qc.setQueryData<SpaceView>(["space", org, slug], (prev) =>
-              prev ? strangerSpace(prev) : prev,
-            );
-            void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-          }
-          void session.refetch();
-        }}
-      />
+      <NameGate beforePublish={prepareRemint} onDone={() => void session.refetch()} />
     );
   }
   // An envelope with no org is broken for a member — a slug alone addresses no
@@ -149,13 +156,15 @@ export function SessionPage() {
   // draft that lives in useState inside the room. Gate on data presence only.
   if (!session.data || (!guest && !session.data.orgSlug) || !identity) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="font-display text-2xl">No seat at this table</p>
-        <p className="max-w-sm text-sm text-ink-soft text-pretty">
-          This session doesn't exist, or you're not a member of its space. Ask a
-          teammate for the space link — it seats you with just a display name.
-        </p>
-      </div>
+      <DeadEnd
+        title="No seat at this table"
+        home={!isLinkPrincipal}
+        why={
+          isLinkPrincipal
+            ? "This link no longer works. Ask whoever shared it for a new one."
+            : "This session doesn't exist, or you're not a member of its space. Ask a teammate for the space link — it seats you with just a display name."
+        }
+      />
     );
   }
 
@@ -165,6 +174,30 @@ export function SessionPage() {
   // A guest is never the facilitator, so the panel is never offered to one —
   // and the server refuses it either way.
   const isFacilitator = !guest && env.facilitatorId === identity.id;
+
+  const isLive = env.endedAt === null;
+  // An embedded principal is never handed the room code, so on a protected
+  // space its copied link would dead-end at the code gate: offer none.
+  const canInviteTeam = !guest && !!space.data && !!env.orgSlug && isLive && !(space.data.protected && !space.data.passcode);
+  const canLink = isFacilitator && isLive;
+  const canSetSounds = !guest && (env.kind === "poker" || env.kind === "standup");
+  const copyTeamLink = () =>
+    void copyInvite(
+      inviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? ""),
+      "Invite link copied — it seats them in one click",
+    );
+  const inviteClass = buttonQuiet + " shrink-0 whitespace-nowrap";
+  const showActionsMenu = wide ? canInviteTeam && canLink : canSetSounds || canInviteTeam || canLink;
+  const actionsMenuLabel = wide ? "Invite" : "More room actions";
+  const closeLinks = () => {
+    setLinksOpen(false);
+    // Modal restores the original opener. A viewport change can replace it.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        inviteActions.current?.querySelector("button")?.focus();
+      }
+    });
+  };
 
   return (
     <>
@@ -176,6 +209,7 @@ export function SessionPage() {
         me={identity}
         guest={!!guest}
         status={session.status}
+        ended={env.endedAt !== null}
         onRetry={() => qc.invalidateQueries({ queryKey: ["session", id] })}
         // In a room the roster is the room's, not the space's. Handing the
         // shell every space member put people in the header who had never
@@ -211,19 +245,46 @@ export function SessionPage() {
         navExtra={!guest && env.orgSlug ? <PluginChrome slot="nav" orgSlug={env.orgSlug} /> : null}
         actions={
           <>
-            {(env.kind === "poker" || env.kind === "standup") && !guest && (
-              <NotificationSoundButton
-                me={identity}
-                blocked={audioBlocked}
-                onBlockedChange={setAudioBlocked}
-              />
-            )}
+            {wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} />}
             <PluginChrome slot="toolbar" env={env} selfId={identity.id} />
             {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
-            {isFacilitator && (
-              <button className={buttonQuiet + " shrink-0 whitespace-nowrap"} onClick={() => setLinksOpen(true)}>
-                Guest links
-              </button>
+            {/* The session URL only seats people already in the space, so the
+                room hands out the space's invite link — the same one the space
+                page copies, passcode inside for members who can see it. */}
+            {(showActionsMenu || canInviteTeam || canLink) && (
+              <span ref={inviteActions} className="contents">
+                {showActionsMenu ? (
+                  <ActionMenu
+                    label={actionsMenuLabel}
+                    triggerClassName={inviteClass}
+                    trigger={wide ? "Invite" : "More"}
+                  >
+                    {(close) => (
+                      <>
+                        {!wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} inMenu />}
+                        {canInviteTeam && (
+                          <button type="button" className={menuItem} onClick={() => { close(); copyTeamLink(); }}>
+                            Copy invite link for teammates
+                          </button>
+                        )}
+                        {canLink && (
+                          <button type="button" className={menuItem} onClick={() => { close(); setLinksOpen(true); }}>
+                            Guest links for outsiders…
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </ActionMenu>
+                ) : canInviteTeam ? (
+                  <button className={inviteClass} onClick={copyTeamLink}>
+                    Copy invite link
+                  </button>
+                ) : (
+                  <button className={inviteClass} onClick={() => setLinksOpen(true)}>
+                    Guest links
+                  </button>
+                )}
+              </span>
             )}
           </>
         }
@@ -265,8 +326,9 @@ export function SessionPage() {
             are still here, and come back when an admin switches it on again.
           </p>
         ) : Room ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Pending>Opening the room…</Pending>}>
             <Room
+              key={`${env.id}:${identity.id}`}
               env={env}
               me={identity}
               status={session.status}
@@ -296,7 +358,7 @@ export function SessionPage() {
           </p>
         )}
         {linksOpen && (
-          <Modal title="Guest links" onClose={() => setLinksOpen(false)} width="34rem">
+          <Modal title="Guest links" onClose={closeLinks} width="34rem">
             <div className="mt-4">
               <LinkPanel sessionId={env.id} ended={env.endedAt !== null} />
             </div>
@@ -304,17 +366,7 @@ export function SessionPage() {
         )}
       </AppShell>
       {needsName && (
-        <NameGate
-          onDone={() => {
-            if (org && slug) {
-              qc.setQueryData<SpaceView>(["space", org, slug], (prev) =>
-                prev ? strangerSpace(prev) : prev,
-              );
-              void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-            }
-            void session.refetch();
-          }}
-        />
+        <NameGate beforePublish={prepareRemint} onDone={() => void session.refetch()} />
       )}
     </>
   );

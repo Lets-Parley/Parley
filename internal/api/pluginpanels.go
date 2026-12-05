@@ -6,9 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/lets-parley/parley/internal/plugin"
 )
@@ -138,7 +135,7 @@ func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
 			p.Slots = declaredSlots(stored.Slots, stored.Slots != nil)
 		} else {
 			// A pinned install never takes UI from a loose file.
-			if p.pinned || a.bundles.Dir == "" || !hasPluginUI(a.bundles.Dir, p.Name, p.Version) {
+			if p.pinned || a.bundles.Dir == "" || !plugin.DirBundles(a.bundles.Dir).HasUI(p.Name, p.Version) {
 				continue
 			}
 			a.bundles.WarnLoose(p.Name, p.Version, "ui.js")
@@ -152,16 +149,6 @@ func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
 	return panels, nil
 }
 
-func hasPluginUI(dir, name, version string) bool {
-	for _, field := range []string{name, version} {
-		if field == "" || strings.ContainsAny(field, `/\`) || strings.Contains(field, "..") {
-			return false
-		}
-	}
-	info, err := os.Stat(filepath.Join(dir, name+"-"+version+".ui.js"))
-	return err == nil && !info.IsDir()
-}
-
 var allowedUISlots = map[string]bool{
 	"panel": true, "room": true, "toolbar": true, "nav": true, "export-menu": true,
 }
@@ -169,12 +156,7 @@ var allowedUISlots = map[string]bool{
 // readDeclaredSlots is which chrome a deployed UI bundle asked for. A missing
 // sidecar is the historical nested panel; an empty list is an explicit nowhere.
 func readDeclaredSlots(dir, name, version string) []string {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return []string{"panel"}
-	}
-	defer root.Close()
-	body, err := root.ReadFile(name + "-" + version + ".slots.json")
+	body, err := plugin.DirBundles(dir).ReadSlots(name, version)
 	return declaredSlots(body, err == nil)
 }
 

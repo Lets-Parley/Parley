@@ -9,6 +9,7 @@
 #
 # It runs as its own CI leg rather than as a thing somebody remembers to do,
 # because a one-time manual check is a check that happened once.
+# shellcheck disable=SC2016 # needles are literal source snippets; $ is data, not expansion
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -16,7 +17,7 @@ cd "$(dirname "$0")/.."
 # The guards no longer all live in one package: the plugin sandbox has a
 # frontend half now, so a tree here is either a Go package or the web app, and
 # `target` switches which one the mutations below are aimed at.
-TREES=(internal/plugin internal/plugin/bundle internal/api internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
+TREES=(internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
 BACKUP=$(mktemp -d)
 LOG=$(mktemp)
 
@@ -230,6 +231,14 @@ mutate() {
         echo "caught:   $name — '$tests' went red with the guard broken."
     fi
 }
+
+mutate "the loose plugin bundle path screen" \
+    'TestDirBundlesRefusesANameThatClimbsOutOfTheDirectory' \
+    host.go 'if field == "" || strings.ContainsAny(field, `/\`) || strings.Contains(field, "..") {' 'if false {'
+
+mutate "the directory boundary on loose panel discovery" \
+    'TestDirBundlesHasUIConfinesSymlinkTargets' \
+    host.go 'info, err := root.Stat(stem + looseUISuffix)' 'info, err := os.Stat(string(d) + string(os.PathSeparator) + stem + looseUISuffix)'
 
 mutate "the private-address screen" \
     'TestFetchRefusesPrivateLoopbackLinkLocalAndMetadataAddresses|TestFetchScreensEveryResolvedRecordNotOnlyTheFirst|TestAFetchToALinkLocalAddressIsBlockedInsideTheHostFunction' \
@@ -659,7 +668,7 @@ mutate "the script-close-tag escape in the frame document" \
 
 mutate "the comment-open escape in the frame document" \
     'TestEscapingAUIBundleLeavesARegexThatEndsInALessThanAlone' \
-    pluginframe.go 'return strings.ReplaceAll(js, "<!--", `<\!--`)' 'return js'
+    pluginframe.go 'return strings.ReplaceAll(js, "<!--", `<\!--`)' 'return strings.ReplaceAll(js, "<!--", "<!--")'
 
 # A sibling plugin's frame can postMessage to this one. Whoever answers the
 # handshake first supplies the port, so without a sender screen plugin A hands
@@ -696,16 +705,9 @@ mutate "the screen on a design token's value" \
     'TestTheFrameBootstrapScreensATokenValueAndNotOnlyItsName' \
     pluginframe_bootstrap.js 'if (COLOR.test(value)) { root.style.setProperty("--color-" + key, value); }' 'root.style.setProperty("--color-" + key, value);'
 
-# Two sites on purpose: pluginUI screens before the store, readPluginUI
-# before the disk. Both are broken at once.
-mutate "the plugin UI bundle path screen" \
-    'TestThePluginFrameRefusesANameThatClimbsOutOfThePluginDirectory' \
-    pluginframe.go 'if field == "" || strings.ContainsAny(field, `/\`) || strings.Contains(field, "..") {
-			return nil, fmt.Errorf("%q is not a usable plugin name or version", field)' 'if false {
-			return nil, fmt.Errorf("%q is not a usable plugin name or version", field)' \
-    pluginframe.go 'if field == "" || strings.ContainsAny(field, `/\`) || strings.Contains(field, "..") {
-			return nil, fmt.Errorf("%q is not a usable plugin name or version", field)' 'if false {
-			return nil, fmt.Errorf("%q is not a usable plugin name or version", field)'
+mutate "the public frame bundle path screen before store lookup" \
+    'TestThePluginFrameRejectsInvalidBundleNamesBeforeTheStore' \
+    pluginframe.go 'if _, err := plugin.LooseBundleStem(name, version); err != nil {' 'if _, err := plugin.LooseBundleStem(name, version); err != nil && false {'
 
 # The panel list is the one plugin surface a link guest can reach. The grants
 # in it are safe to disclose — the host re-checks each at the effect — but the
@@ -1396,7 +1398,7 @@ mutate "estimate override ending and discarding the hidden round" \
 restore_all
 mutate "undo split refusing stale children" \
     'TestPokerUndoSplitRefusesStaleChildren' \
-    ../poker/splits.go 'if staleChildren != 0 || activeChildren != len(body.Children) {' 'if false && (staleChildren != 0 || activeChildren != len(body.Children)) {'
+    ../poker/splits.go 'if err := checkSplitChildRevisions(r.Context(), tx, sess.ID, body.ParentID, body.Children); err != nil {' 'if err := checkSplitChildRevisions(r.Context(), tx, sess.ID, body.ParentID, body.Children); err != nil && false {'
 
 restore_all
 mutate "undo split keeping the votes behind an accepted estimate" \
@@ -1421,7 +1423,7 @@ mutate "parent total needing every story estimated and current" \
 restore_all
 mutate "parent total fenced on the stories it summed" \
     'TestParentEstimateTotalIsComputedOnTheServer' \
-    ../poker/parent_estimate.go 'if staleChildren != 0 || activeChildren != len(body.Children) {' 'if false && (staleChildren != 0 || activeChildren != len(body.Children)) {'
+    ../poker/parent_estimate.go 'if err := checkSplitChildRevisions(r.Context(), tx, sess.ID, body.ParentID, body.Children); err != nil {' 'if err := checkSplitChildRevisions(r.Context(), tx, sess.ID, body.ParentID, body.Children); err != nil && false {'
 
 restore_all
 mutate "parent estimate only for a committed split" \
@@ -1984,6 +1986,23 @@ restore_all
 mutate 'publication content invalidates consent' \
  'src/components/SplitPublication.test.tsx::invalidates payload consent' \
  components/SplitPublication.tsx 'if(previousSnapshot.current!==snapshot)' 'if(false && previousSnapshot.current!==snapshot)'
+
+
+# The audit prune deletes history for good. The join on orgs is its org
+# filter: widen it and a purged org's orphaned records, and every other org's,
+# are pruned on the shortest window any org chose. Drop the age test and a
+# shortened window takes the record of its own shortening with it.
+target internal/api/custody
+mutate "the org filter on the audit prune" \
+    'TestThePruneDeletesOnlyOldRowsOfOrgsWithAWindow' \
+    store.go 'join orgs o on o.id = a.org_id' 'join orgs o on true'
+mutate "the age test on the audit prune" \
+    'TestThePruneDeletesOnlyOldRowsOfOrgsWithAWindow' \
+    store.go 'and a.created_at < now() - make_interval(days => o.audit_retention_days)' 'or true'
+target cmd/parley
+mutate "main starting the audit prune" \
+    'TestMainStartsTheAuditPrune' \
+    main.go 'go auditPruner(pool).RunAuditPrune(ctx, time.Hour, log)' '_ = auditPruner(pool)'
 
 restore_all
 

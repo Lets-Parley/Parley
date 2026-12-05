@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { api, ApiError, action } from "../lib/api";
 import { createPluginBridge } from "../lib/pluginBridge";
-import type { Envelope, Me } from "../lib/api";
+import type { Envelope, Me, SpaceView } from "../lib/api";
 import { SessionPage } from "./SessionPage";
 import { rememberOpenSession } from "../lib/sessionMemory";
 import { useSession } from "../lib/useSession";
+import * as kinds from "../lib/kinds";
 import { notificationAudio } from "../lib/notificationAudio";
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
@@ -64,7 +65,7 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/me") return apiMeResponse;
       if (path === "/api/auth") return { mode: "open" };
       if (path.startsWith("/api/orgs/acme/spaces/"))
-        return { name: "Platform Team", members: mockSpaceMembers, sessions: [] };
+        return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
       if (path.endsWith("/links")) return { links: [] };
       if (path.includes("/plugins/panels")) return [];
       throw new Error(`unexpected api call: ${path}`);
@@ -90,6 +91,9 @@ let mockSpaceMembers: {
   spectator: boolean;
   at?: { sessionId: string; title: string };
 }[] = [];
+
+// Extra SpaceView fields per case: protected/passcode decide the invite link.
+let mockSpaceExtra: Record<string, unknown> = {};
 
 vi.mock("../lib/notificationAudio", () => ({
   notificationAudio: {
@@ -124,6 +128,7 @@ let mockData: Envelope | null = null;
 // genuine miss, which leaves data undefined.
 let mockSessionError = false;
 let mockSessionHasData = true;
+let mockStatus = "stale";
 
 vi.mock("../lib/useSession", () => ({
   useSession: vi.fn(() => ({
@@ -139,13 +144,14 @@ vi.mock("../lib/useSession", () => ({
         } as Envelope)),
     isLoading: false,
     isError: mockSessionError,
-    status: "stale",
+    status: mockStatus,
     refetch: () => {},
   })),
 }));
 
 beforeEach(() => {
   mockSpaceMembers = [];
+  mockSpaceExtra = {};
   mockKind = "standup";
   mockFacilitatorId = "dana";
   mockState = envelope.state;
@@ -153,6 +159,7 @@ beforeEach(() => {
   mockData = null;
   mockSessionError = false;
   mockSessionHasData = true;
+  mockStatus = "stale";
   apiMeResponse = me;
   localStorage.clear();
   sessionStorage.clear();
@@ -165,14 +172,109 @@ beforeEach(() => {
     if (path === "/api/me") return apiMeResponse;
     if (path === "/api/auth") return { mode: "open" };
     if (path.startsWith("/api/orgs/acme/spaces/"))
-      return { name: "Platform Team", members: mockSpaceMembers, sessions: [] };
+      return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
     if (path.endsWith("/links")) return { links: [] };
     if (path.includes("/plugins/panels")) return [];
     throw new Error(`unexpected api call: ${path}`);
   });
 });
 
+describe("Standup summary link", () => {
+  const url = "/session/sess-1?view=summary";
+  const route = { route: url, path: "/session/:id" };
+  function summaryRead(read: () => Promise<Envelope>) {
+    const ordinary = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((method, path) =>
+      path === "/api/sessions/sess-1" ? read() : ordinary(method, path),
+    );
+  }
+  const closed = {
+    ...envelope,
+    endedAt: "2026-08-18T10:30:00.000Z",
+    state: {
+      entries: [
+        { userId: "dana", today: "Finish the rollout", yesterday: "", blockers: "Waiting for sign-off", postedAt: envelope.serverTime },
+        { userId: "skipped", name: "Priya Shah", today: "Skipped draft", yesterday: "", blockers: "", skipped: true },
+      ],
+    },
+  } as unknown as Envelope;
+
+  it("offers a direct summary URL in an ended standup", async () => {
+    mockData = { ...envelope, endedAt: closed.endedAt };
+    renderApp(<SessionPage />, { ...route, route: "/session/sess-1" });
+    const link = await screen.findByRole("link", { name: "Open read-only summary" });
+    expect(link.getAttribute("href")).toBe(url);
+  });
+
+  it.each(["member", "bound guest"])("renders only the ended digest for a %s via the existing GET", async (viewer) => {
+    const admitted = viewer === "bound guest" ? redactForGuest(closed, me.id) : closed;
+    vi.mocked(api).mockClear();
+    vi.mocked(useSession).mockClear();
+    summaryRead(async () => admitted);
+
+    renderApp(<SessionPage />, route);
+
+    expect(await screen.findByRole("heading", { name: "Daily" })).toBeTruthy();
+    expect(screen.getByText("Finish the rollout", { selector: "summary span" })).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Blockers" })).getByText(/Waiting for sign-off/)).toBeTruthy();
+    expect(screen.getByText("Priya Shah")).toBeTruthy();
+    expect(screen.queryByText("Skipped draft")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(vi.mocked(api).mock.calls).toEqual([["GET", "/api/sessions/sess-1"]]);
+    expect(vi.mocked(useSession)).not.toHaveBeenCalled();
+  });
+
+  it("withholds the cached recap and controls when the room reopens", async () => {
+    summaryRead(vi.fn().mockResolvedValueOnce(closed).mockResolvedValueOnce({ ...closed, endedAt: null }));
+    const { queryClient } = renderApp(<SessionPage />, route);
+    await screen.findByRole("heading", { name: "Daily" });
+
+    await act(async () => { await queryClient.refetchQueries(); });
+
+    expect(await screen.findByText("The summary is available after the standup ends.")).toBeTruthy();
+    expect(screen.queryByText("Finish the rollout")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("discards a recap when the room read is denied on revalidation", async () => {
+    summaryRead(vi.fn().mockResolvedValueOnce(closed).mockRejectedValueOnce(new ApiError(404, "session not found")));
+    const { queryClient } = renderApp(<SessionPage />, route);
+    await screen.findByText("Finish the rollout", { selector: "summary span" });
+
+    await act(async () => { await queryClient.refetchQueries(); });
+
+    expect(await screen.findByRole("heading", { name: "Summary unavailable" })).toBeTruthy();
+    expect(screen.queryByText("Finish the rollout")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
 describe("SessionPage wiring", () => {
+  it("hands a member the space invite link from inside the room", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
+  });
+
+  it("announces a room that is still loading its component", async () => {
+    const kind = kinds.getKind("standup")!;
+    const pending = new Promise<never>(() => {});
+    const lookup = vi.spyOn(kinds, "getKind").mockReturnValue({
+      ...kind,
+      Room: () => { throw pending; },
+    });
+    try {
+      renderApp(<SessionPage />);
+      expect(await screen.findByText("Opening the room…")).toBeTruthy();
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
   it("plays classified transitions while the tab is hidden", async () => {
     apiMeResponse = { ...me, notificationSounds: true };
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
@@ -262,6 +364,9 @@ describe("SessionPage wiring", () => {
     mockOrgSlug = "";
     renderApp(<SessionPage />);
     expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    // A dead end is a page, with a way out for someone who has an account.
+    expect(screen.getByRole("main")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
   });
 
   // The header used to be handed every member of the space, so somebody who
@@ -341,7 +446,7 @@ describe("SessionPage wiring", () => {
     // The connection banner also carries role="status", so pick out the
     // turn announcer specifically — the sr-only <p>.
     const announcer = () =>
-      screen.getAllByRole("status").find((el) => el.tagName === "P")!;
+      screen.queryAllByRole("status").find((el) => el.tagName === "P" && !/…$/.test(el.textContent ?? ""))!;
     await waitFor(() => expect(announcer()).toBeTruthy());
     expect(announcer().textContent).toBe("");
   });
@@ -349,6 +454,14 @@ describe("SessionPage wiring", () => {
   // The kind fan-out used to be a ternary whose else-branch was standup, so a
   // session of any unrecognized kind silently rendered the standup room —
   // wrong controls, wrong actions, against real session state.
+  it("tells the header the room has ended, so it says ended and not live", async () => {
+    mockStatus = "live";
+    mockData = { ...envelope, phase: "done", endedAt: "2026-08-18T10:30:00.000Z" } as Envelope;
+    renderApp(<SessionPage />);
+    await waitFor(() => expect(screen.getAllByText("ended").length).toBeGreaterThan(0));
+    expect(screen.queryByText("live")).toBeNull();
+  });
+
   it("renders no room at all for a kind it does not know", async () => {
     mockKind = "acme.retro";
     renderApp(<SessionPage />);
@@ -498,6 +611,12 @@ describe.each([
     expect(screen.queryByText(/no seat at this table/i)).toBe(null);
   });
 
+  it("offers a guest no invite of any kind", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByTestId("link-guest-banner");
+    expect(screen.queryByRole("button", { name: /invite|guest links/i })).toBeNull();
+  });
+
   // Split into one assertion per control (rather than one packed it()) so a
   // regression report names which control broke instead of just the first.
   it("has no space breadcrumb, or other way out into the space", async () => {
@@ -527,13 +646,13 @@ describe.each([
   it("offers no profile dialog — renaming itself is refused, so it is not offered", async () => {
     renderApp(routed, { route: "/session/sess-1" });
     await screen.findByTestId("link-guest-banner");
-    expect(screen.queryByRole("button", { name: /your profile/i })).toBe(null);
+    expect(screen.queryByRole("button", { name: /account menu/i })).toBe(null);
   });
 
   it("offers no sidebar toggle either", async () => {
     renderApp(routed, { route: "/session/sess-1" });
     await screen.findByTestId("link-guest-banner");
-    expect(screen.queryByRole("button", { name: "Toggle sidebar" })).toBe(null);
+    expect(screen.queryByRole("button", { name: /^(hide|show) sidebar$/i })).toBe(null);
   });
 
   // A guest link is aimed at someone on a borrowed or shared machine, so the
@@ -552,6 +671,9 @@ describe.each([
     // A dead link, not a seat — and the cached identity goes with it, so a
     // reload cannot paint the room back from session storage.
     expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(screen.getByRole("main")).toBeTruthy();
+    // A guest has no spaces to go back to; the way onward is the sentence.
+    expect(screen.queryByRole("link")).toBe(null);
     expect(screen.queryByTestId("link-guest-banner")).toBe(null);
     expect(sessionStorage.getItem("parley.link-guest")).toBe(null);
   });
@@ -585,6 +707,75 @@ describe.each([
     // No org on a redacted envelope — any space lookup would be wrong.
     expect(paths.filter((p) => String(p).includes("/spaces/"))).toEqual([]);
     expect(paths).not.toContain("/api/me");
+  });
+});
+
+describe("SessionPage guest departure with queued standup edits", () => {
+  it.each([false, true])("cancels queued edits on Leave intent even when credential deletion fails: %s", async (deleteFails) => {
+    window.dispatchEvent(new Event("parley:session-cleared"));
+    const guest = { id: "guest-1", name: "Priya Raman", avatarHue: 200 };
+    mockStatus = "live";
+    mockData = redactForGuest({
+      ...envelope,
+      phase: "gathering",
+      presence: [guest.id, "dana"],
+      participants: [
+        { userId: "dana", name: "Dana Whitfield", avatarHue: 120, spectator: false },
+        { userId: guest.id, name: guest.name, avatarHue: guest.avatarHue, spectator: false },
+      ],
+      state: {
+        ...envelope.state,
+        mode: "async",
+        commitments: [],
+        kudos: [],
+        entries: [{ userId: guest.id, yesterday: "", today: "", blockers: "", position: 1, skipped: false, ready: false }],
+      },
+    } as unknown as Envelope, guest.id);
+    sessionStorage.setItem("parley.link-guest", JSON.stringify({ sessionId: "sess-1", me: guest, expiresAt: "2099-01-01T10:00:00.000Z" }));
+    rememberOpenSession("Earlier open-mode seat");
+    const writes: string[] = [];
+    let releaseSave: () => void;
+    let finishDelete: () => void;
+    const defaultApi = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(action).mockImplementation(async (_id, name, payload) => {
+      if (name !== "standup") return undefined;
+      writes.push((payload as { today: string }).today);
+      if (writes.length === 1) await new Promise<void>((resolve) => { releaseSave = resolve; });
+      return undefined;
+    });
+    vi.mocked(api).mockImplementation((method, path) => {
+      if (method === "DELETE" && path === "/api/me") {
+        return new Promise((resolve, reject) => {
+          finishDelete = () => deleteFails ? reject(new Error("could not delete token")) : resolve(undefined);
+        });
+      }
+      return defaultApi(method, path);
+    });
+    try {
+      renderApp(routed, { route: "/session/sess-1" });
+      const today = await screen.findByLabelText("today");
+      vi.useFakeTimers();
+      fireEvent.change(today, { target: { value: "Already in flight" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+      fireEvent.change(today, { target: { value: "Do not publish after leaving" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+      expect(writes).toEqual(["Already in flight"]);
+      fireEvent.click(screen.getByRole("button", { name: "Leave room" }));
+      await act(async () => releaseSave!());
+      const writesWhileDeleting = [...writes];
+      await act(async () => finishDelete!());
+      expect(writesWhileDeleting).toEqual(["Already in flight"]);
+      expect(writes).toEqual(["Already in flight"]);
+      expect(screen.getByText(/you've left this room/i)).toBeTruthy();
+      expect(screen.queryByTestId("link-guest-banner")).toBeNull();
+      expect(sessionStorage.getItem("parley.link-guest")).toBeNull();
+      expect(localStorage.getItem("parley:last-name")).toBe("Earlier open-mode seat");
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(api).mockImplementation(defaultApi);
+      vi.mocked(action).mockImplementation(async () => undefined);
+      window.dispatchEvent(new Event("parley:session-cleared"));
+    }
   });
 });
 
@@ -668,6 +859,13 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
     renderApp(routed, { route: "/session/sess-1" });
     await waitFor(() => expect(screen.queryByText(/Pulling up a chair/i)).toBe(null));
     expect(screen.queryByTestId("link-guest-banner")).toBe(null);
+    // Still a link principal, just for another room: the dead end must not
+    // send them to a landing page that is for accounts, nor tell them to ask
+    // for a space link.
+    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(screen.queryByRole("link")).toBe(null);
+    expect(screen.queryByText(/ask a teammate/i)).toBe(null);
+    expect(screen.getByText(/ask whoever shared it/i)).toBeTruthy();
   });
 
   // A plain re-render (a poll landing, an unrelated state update elsewhere in
@@ -682,7 +880,7 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
   it("still shows no facilitator or space controls", async () => {
     renderApp(routed, { route: "/session/sess-1" });
     await screen.findByTestId("link-guest-banner");
-    expect(screen.queryByRole("button", { name: /your profile/i })).toBe(null);
+    expect(screen.queryByRole("button", { name: /account menu/i })).toBe(null);
     expect(screen.queryByRole("button", { name: /guest links/i })).toBe(null);
     expect(document.querySelector('a[href="/o/acme/s/platform-team"]')).toBe(null);
   });
@@ -727,32 +925,184 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
 });
 
 describe("SessionPage guest-link panel", () => {
-  it("is offered to the facilitator", async () => {
+  it("is offered to the facilitator inside one Invite menu, beside the teammate link", async () => {
+    mockFacilitatorId = "marcus";
+    mockSpaceExtra = { protected: true, passcode: "TEAM49" };
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderApp(routed, { route: "/session/sess-1" });
+    // The space has to load before the menu replaces the lone Guest links button.
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+    expect(screen.getByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Guest links for outsiders/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Copy invite link for teammates" }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
+
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.click(screen.getByRole("button", { name: /Guest links for outsiders/ }));
+    expect(await screen.findByRole("dialog", { name: "Guest links" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Guest links" })).toBeNull();
+  });
+
+  it("gives the facilitator no bare Guest links button once the space has loaded", async () => {
     mockFacilitatorId = "marcus";
     renderApp(routed, { route: "/session/sess-1" });
-    expect(await screen.findByRole("button", { name: /guest links/i })).toBeTruthy();
+    await screen.findByRole("button", { name: "Invite" });
+    expect(screen.queryByRole("button", { name: "Guest links" })).toBeNull();
   });
 
   it("is absent for anyone who is not the facilitator", async () => {
     renderApp(routed, { route: "/session/sess-1" });
-    await screen.findByRole("button", { name: /your profile/i });
+    await screen.findByRole("button", { name: /account menu/i });
     expect(screen.queryByRole("button", { name: /guest links/i })).toBe(null);
+    expect(screen.queryByRole("button", { name: "Invite" })).toBe(null);
+  });
+
+  it("offers a member no invite on a protected space that withheld its room code", async () => {
+    // An embedded principal is never sent the code, so a copied link would
+    // dead-end at the code gate.
+    mockSpaceExtra = { protected: true };
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByRole("button", { name: /account menu/i });
+    await waitFor(() => expect(vi.mocked(api).mock.calls.some(([, path]) => String(path).startsWith("/api/orgs/acme/spaces/"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("button", { name: "Copy invite link" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+  });
+
+  it("offers no invite in an ended room", async () => {
+    mockFacilitatorId = "marcus";
+    mockData = { ...envelope, facilitatorId: "marcus", endedAt: "2026-08-18T11:00:00.000Z" } as Envelope;
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByRole("button", { name: /account menu/i });
+    expect(screen.queryByRole("button", { name: /invite|guest links/i })).toBeNull();
   });
 });
 
+describe("SessionPage phone actions", () => {
+  let viewport: EventTarget & { matches: boolean };
+
+  beforeEach(() => {
+    viewport = Object.assign(new EventTarget(), { matches: false });
+    const desktop = window.matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query.includes("min-width") ? viewport : desktop(query),
+    );
+  });
+
+  it("puts sounds and the facilitator's guest links behind More", async () => {
+    mockFacilitatorId = "marcus";
+    mockSpaceExtra = { protected: true, passcode: "TEAM49" };
+    renderApp(routed, { route: "/session/sess-1" });
+    const more = await screen.findByRole("button", { name: "More room actions" });
+    await screen.findByText("Platform Team");
+    expect(screen.queryByRole("button", { name: /copy invite link/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unmute notification sounds" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
+    await userEvent.click(more);
+    const actions = screen.getByRole("group", { name: "More room actions" });
+    await within(actions).findByRole("button", { name: "Copy invite link for teammates" });
+    expect(within(actions).getByRole("button", { name: "Unmute notification sounds" })).toBeTruthy();
+    await userEvent.click(within(actions).getByRole("button", { name: /guest links/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Guest links" });
+    expect(screen.queryByRole("group", { name: "More room actions" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("restores focus to Guest links if the phone trigger disappears while its dialog is open", async () => {
+    mockFacilitatorId = "marcus";
+    mockSpaceExtra = { protected: true };
+    renderApp(routed, { route: "/session/sess-1" });
+    await userEvent.click(await screen.findByRole("button", { name: "More room actions" }));
+    await userEvent.click(screen.getByRole("button", { name: /guest links/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Guest links" });
+
+    act(() => {
+      viewport.matches = true;
+      viewport.dispatchEvent(new Event("change"));
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    const desktopTrigger = screen.getByRole("button", { name: "Guest links" });
+    await waitFor(() => expect(document.activeElement).toBe(desktopTrigger));
+  });
+
+  it("keeps an in-flight sound preference change disabled when More is reopened", async () => {
+    const callsBefore = vi.mocked(api).mock.calls.length;
+    let save!: (value: Me) => void;
+    const pending = new Promise<Me>((resolve) => { save = resolve; });
+    const usual = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((method, path, body) =>
+      method === "PATCH" && path === "/api/me/settings" ? pending : usual(method, path, body),
+    );
+    renderApp(<SessionPage />);
+    const more = await screen.findByRole("button", { name: "More room actions" });
+    await userEvent.click(more);
+    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Unmute notification sounds" }));
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(more);
+    await userEvent.click(more);
+    const sounds = screen.getByRole("button", { name: "Mute notification sounds" });
+    expect(sounds.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(sounds);
+    expect(vi.mocked(api).mock.calls.slice(callsBefore).filter(([method, path]) =>
+      method === "PATCH" && path === "/api/me/settings",
+    )).toHaveLength(1);
+    apiMeResponse = { ...me, notificationSounds: true };
+    await act(async () => save(apiMeResponse));
+    await waitFor(() => {
+      const savedSound = screen.getByRole("button", { name: "Mute notification sounds" });
+      expect(savedSound.getAttribute("aria-pressed")).toBe("true");
+      expect(savedSound.getAttribute("aria-disabled")).toBeNull();
+    });
+  });
+});
 
 describe("SessionPage expired-session overlay", () => {
-  it("keeps the room mounted under NameGate when the seat drops mid-session", async () => {
+  it.each(["cached", "pending"])("keeps the room mounted and clears member fields with a %s space lookup", async (initialLookup) => {
     rememberOpenSession("Marcus Okonjo");
+    const spaceKey = ["space", "acme", "platform-team"];
+    const otherSpaceKey = ["space", "other-org", "platform-team"];
+    const publicSpace: SpaceView = { slug: "platform-team", name: "Platform Team", protected: true };
+    const memberSpace: SpaceView = {
+      ...publicSpace,
+      passcode: "TEAM49",
+      members: envelope.participants,
+      sessions: [],
+      visibility: "private",
+      kinds: ["standup"],
+    };
+    const otherSpace: SpaceView = { ...memberSpace, name: "Other Platform Team", passcode: "TEAM50" };
+    const remintedMe: Me = { ...me, id: "marcus-new" };
     let signedIn = true;
-    vi.mocked(api).mockImplementation(async (_method: string, path: string) => {
+    let reminted = false;
+    let resolveFirst!: (view: SpaceView) => void;
+    const firstSpace = new Promise<SpaceView>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let remintedRequests = 0;
+    let resolveReplacement!: (view: SpaceView) => void;
+    const replacementSpace = new Promise<SpaceView>((resolve) => {
+      resolveReplacement = resolve;
+    });
+    vi.mocked(api).mockImplementation(async (method: string, path: string) => {
       if (path === "/api/me") {
+        if (method === "POST") {
+          signedIn = true;
+          reminted = true;
+          return remintedMe;
+        }
         if (!signedIn) throw new ApiError(401, "session ended");
-        return apiMeResponse;
+        return reminted ? remintedMe : me;
       }
       if (path === "/api/auth") return { mode: "open" };
-      if (path.startsWith("/api/orgs/acme/spaces/")) {
-        return { slug: "platform-team", name: "Platform Team", protected: false, members: [], sessions: [] };
+      if (method === "GET" && path === "/api/orgs/acme/spaces/platform-team") {
+        if (reminted) {
+          remintedRequests++;
+          return replacementSpace;
+        }
+        return initialLookup === "cached" ? memberSpace : firstSpace;
       }
       if (path.endsWith("/links")) return { links: [] };
       if (path.includes("/plugins/panels")) return [];
@@ -760,14 +1110,41 @@ describe("SessionPage expired-session overlay", () => {
     });
 
     const { queryClient } = renderApp(routed, { route: "/session/sess-1" });
+    queryClient.setQueryData(otherSpaceKey, otherSpace);
+    const otherSpaceState = queryClient.getQueryState(otherSpaceKey);
     // Room title from the envelope — must survive the overlay.
     expect(await screen.findByText("Daily")).toBeTruthy();
+    await waitFor(() => {
+      if (initialLookup === "cached") {
+        expect(queryClient.getQueryData(spaceKey)).toEqual(memberSpace);
+      } else {
+        expect(queryClient.getQueryState(spaceKey)?.fetchStatus).toBe("fetching");
+        expect(queryClient.getQueryData(spaceKey)).toBeUndefined();
+      }
+    });
 
     signedIn = false;
-    await queryClient.resetQueries({ queryKey: ["me"] });
+    await act(() => queryClient.resetQueries({ queryKey: ["me"] }));
 
-    expect(await screen.findByRole("heading", { name: /your session ended/i })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /your seat expired/i })).toBeTruthy();
     expect(screen.getByText("Daily")).toBeTruthy();
+
+    try {
+      await userEvent.click(screen.getByRole("button", { name: /take a seat as a new guest/i }));
+
+      await waitFor(() => expect(remintedRequests).toBe(1));
+      expect(queryClient.getQueryState(spaceKey)?.fetchStatus).toBe("fetching");
+      await act(async () => {
+        resolveFirst(memberSpace);
+        await firstSpace;
+      });
+      expect(queryClient.getQueryData(spaceKey)).toEqual(initialLookup === "cached" ? publicSpace : undefined);
+      expect(queryClient.getQueryState(otherSpaceKey)).toBe(otherSpaceState);
+    } finally {
+      resolveFirst(memberSpace);
+      resolveReplacement(publicSpace);
+    }
+    await waitFor(() => expect(queryClient.getQueryState(spaceKey)?.fetchStatus).toBe("idle"));
   });
 });
 
@@ -816,6 +1193,9 @@ describe("SessionPage transient session refetch failure", () => {
     expect(await screen.findByText("Daily")).toBeTruthy();
     expect(screen.queryByText(/no seat at this table/i)).toBe(null);
 
+    // Your own turn reads as prose until you choose to edit it.
+    const editButton = screen.queryByRole("button", { name: "Edit my update" });
+    if (editButton) fireEvent.click(editButton);
     const yesterday = screen.getAllByRole("textbox")[0] as HTMLTextAreaElement;
     fireEvent.change(yesterday, { target: { value: "half-typed blocker notes" } });
     expect(yesterday.value).toBe("half-typed blocker notes");
@@ -827,6 +1207,19 @@ describe("SessionPage transient session refetch failure", () => {
     expect(screen.queryByText(/no seat at this table/i)).toBe(null);
     const yesterdayAfter = screen.getAllByRole("textbox")[0] as HTMLTextAreaElement;
     expect(yesterdayAfter.value).toBe("half-typed blocker notes");
+  });
+
+  it("starts a different session with its own update instead of the previous room's draft", async () => {
+    const { rerender } = renderApp(routed, { route: "/session/sess-1" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit my update" }));
+    fireEvent.change(screen.getByLabelText("today"), { target: { value: "Only in the first room" } });
+    mockData = {
+      ...mockData!, id: "sess-2", title: "Another daily",
+      state: { ...mockData!.state, entries: [{ userId: "marcus", yesterday: "", today: "Second room's update", blockers: "", position: 1, skipped: false }] },
+    } as unknown as Envelope;
+    rerender(routed);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit my update" }));
+    expect((screen.getByLabelText("today") as HTMLTextAreaElement).value).toBe("Second room's update");
   });
 
   it("still shows no seat when the session query has no data", async () => {

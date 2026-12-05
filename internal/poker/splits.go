@@ -4,15 +4,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Debug("could not write json response", "error", err)
+	}
+}
 
 const maxRetainedChildren = 10
 const minAdoptedChildren = 2
@@ -202,13 +212,11 @@ func addChild(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	if !replayed {
 		ac.Broadcast(r.Context(), ac.Session.ID)
 	}
-	w.Header().Set("Content-Type", "application/json")
 	status := http.StatusCreated
 	if replayed {
 		status = http.StatusOK
 	}
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"storyId": id, "contentRevision": revision, "splitRevision": splitRevision})
+	writeJSON(w, status, map[string]any{"storyId": id, "contentRevision": revision, "splitRevision": splitRevision})
 }
 
 type adoptionBody struct {
@@ -355,13 +363,8 @@ func undoSplit(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 		if role != "context" {
 			return errNotAdopted
 		}
-		var staleChildren, activeChildren int
-		if err := tx.QueryRow(r.Context(), `select count(*) filter (where ($3::jsonb->>(id::text))::bigint is distinct from content_revision),count(*)
-			from stories where parent_id=$1 and session_id=$2 and removed_at is null`, body.ParentID, sess.ID, childRevisionsJSON(body.Children)).Scan(&staleChildren, &activeChildren); err != nil {
+		if err := checkSplitChildRevisions(r.Context(), tx, sess.ID, body.ParentID, body.Children); err != nil {
 			return err
-		}
-		if staleChildren != 0 || activeChildren != len(body.Children) {
-			return errSplitConflict
 		}
 		var isCreated, hasUnknownCreation bool
 		if err := tx.QueryRow(r.Context(), `select coalesce(bool_or(state='confirmed'),false),coalesce(bool_or(state='unknown'),false)
@@ -514,6 +517,20 @@ func nameLeftover(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) 
 		return
 	}
 	committed(w, r, ac)
+}
+
+// checkSplitChildRevisions requires a snapshot of every nonremoved child,
+// including drafts.
+func checkSplitChildRevisions(ctx context.Context, tx pgx.Tx, sessionID, parentID string, children map[string]int64) error {
+	var staleChildren, childCount int
+	if err := tx.QueryRow(ctx, `select count(*) filter (where ($3::jsonb->>(id::text))::bigint is distinct from content_revision),count(*)
+		from stories where parent_id=$1 and session_id=$2 and removed_at is null`, parentID, sessionID, childRevisionsJSON(children)).Scan(&staleChildren, &childCount); err != nil {
+		return err
+	}
+	if staleChildren != 0 || childCount != len(children) {
+		return errSplitConflict
+	}
+	return nil
 }
 
 func childRevisionsJSON(children map[string]int64) string {

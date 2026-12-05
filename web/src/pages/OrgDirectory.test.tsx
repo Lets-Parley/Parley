@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
-import { api, ApiError, type OrgSpace, type OrgSpacePage } from "../lib/api";
+import { api, ApiError, type Me, type OrgSpace, type OrgSpacePage } from "../lib/api";
 import { OrgDirectory } from "./OrgDirectory";
 
 let directory: OrgSpace[] = [];
@@ -11,6 +11,8 @@ let directory: OrgSpace[] = [];
 let pageSize = 0;
 let fails: unknown = null;
 let authMode: "open" | "oidc" = "oidc";
+let me: Me | null = null;
+let myOrgs: { slug: string; role: string }[] = [];
 
 /** The paging the server actually does: a cursor naming the last row sent. */
 function serve(after: string): OrgSpacePage {
@@ -31,7 +33,8 @@ vi.mock("../lib/api", async () => {
         return serve(new URL(path, "http://x").searchParams.get("after") ?? "");
       }
       if (path === "/api/auth") return { mode: authMode };
-      if (path === "/api/me") return null;
+      if (path === "/api/me") return me;
+      if (path === "/api/orgs") return myOrgs;
       throw new Error(`unexpected api call: ${path}`);
     }),
   };
@@ -57,11 +60,40 @@ beforeEach(() => {
   pageSize = 0;
   fails = null;
   authMode = "oidc";
+  me = null;
+  myOrgs = [];
   vi.mocked(api).mockClear();
   document.documentElement.removeAttribute("data-theme");
 });
 
 describe("OrgDirectory", () => {
+  it("lets a known member open their profile from the directory", async () => {
+    me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /Dana Whitfield.*account menu/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
+    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
+  });
+
+  it("keeps a cached account out of the sign-in gate", async () => {
+    fails = new ApiError(401, "unauthorized");
+    const { queryClient } = show();
+    queryClient.setQueryData(["me"], { id: "dana", name: "Dana Whitfield", avatarHue: 12 });
+    await screen.findByText("Sign in to see what acme keeps here.");
+    expect(screen.queryByRole("button", { name: /Dana Whitfield.*account menu/ })).toBeNull();
+  });
+
+  it("makes the loaded-page search scope visible when the room may be on a later page", async () => {
+    directory = Array.from({ length: 12 }, (_, i) => space({ slug: `room-${i}`, name: `Room ${i}` }));
+    pageSize = 9;
+    show();
+    await userEvent.type(await screen.findByRole("searchbox"), "Room 11");
+    expect(screen.getByPlaceholderText("Filter loaded spaces")).toBeTruthy();
+    expect(screen.getByText(/No matches in the spaces loaded so far/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /show more spaces/i }));
+    expect(await screen.findByRole("link", { name: "Room 11" })).toBeTruthy();
+  });
+
   it("lists what the server sent, and links each space at its org-scoped URL", async () => {
     directory = [
       space(),
@@ -87,21 +119,32 @@ describe("OrgDirectory", () => {
     show();
 
     const row = await screen.findByRole("link", { name: /design/i });
-    expect(within(row).getByText(/passcode/i)).toBeTruthy();
+    expect(within(row).getByText(/room code/i)).toBeTruthy();
   });
 
   it("says so when the org has nothing to show, rather than looking broken", async () => {
     show();
     expect(await screen.findByText(/nothing here yet/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
     expect(screen.queryByRole("list", { name: /spaces in acme/i })).toBeNull();
   });
 
-  it("surfaces a refusal and offers a retry", async () => {
+  it("names an org that does not exist and offers no futile retry", async () => {
     fails = new ApiError(404, "no such org");
     show();
 
+    expect(await screen.findByText("No org called acme.")).toBeTruthy();
+    expect(screen.queryByText(/no such org/)).toBe(null);
+    expect(screen.queryByRole("button", { name: /try again/i })).toBe(null);
+    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+  });
+
+  it("surfaces a server failure and offers a retry", async () => {
+    fails = new ApiError(500, "database is down");
+    show();
+
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("no such org");
+    expect(alert.textContent).toContain("database is down");
 
     fails = null;
     directory = [space()];
@@ -221,5 +264,107 @@ describe("OrgDirectory", () => {
       await expectNoViolations(container);
       unmount();
     }
+  });
+
+  it("leads with the caveat under the heading and offers a way to start a space", async () => {
+    directory = [space()];
+    show();
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    expect(h1.nextElementSibling?.textContent).toMatch(/finding it is not the same as getting in/i);
+    expect((await screen.findByRole("link", { name: "Start a new space" })).getAttribute("href")).toBe("/");
+  });
+
+  it("separates the Joined and Needs passcode chips", async () => {
+    directory = [space({ protected: true, member: true })];
+    show();
+    const row = await screen.findByRole("link", { name: /platform team/i });
+    expect(within(row).getByText("Joined")).toBeTruthy();
+    expect(within(row).getByText("Needs room code")).toBeTruthy();
+  });
+
+  it("filters only once the list is long", async () => {
+    directory = Array.from({ length: 8 }, (_, i) => space({ slug: `s${i}`, name: `Space ${i}` }));
+    show();
+    await screen.findByRole("list", { name: /spaces in acme/i });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("narrows a long list by name", async () => {
+    directory = Array.from({ length: 9 }, (_, i) => space({ slug: `s${i}`, name: `Space ${i}` }));
+    show();
+    await userEvent.type(await screen.findByRole("searchbox", { name: /filter spaces/i }), "Space 3");
+    const list = screen.getByRole("list", { name: /spaces in acme/i });
+    expect(within(list).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("says so, with a Clear button, when the filter matches nothing", async () => {
+    directory = Array.from({ length: 9 }, (_, i) => space({ slug: `s${i}`, name: `Space ${i}` }));
+    show();
+    await userEvent.type(await screen.findByRole("searchbox", { name: /filter/i }), "zzz");
+    expect(screen.getByText('No space named "zzz"')).toBeTruthy();
+    expect(screen.queryByText(/nothing here yet/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(within(screen.getByRole("list", { name: /spaces in acme/i })).getAllByRole("link")).toHaveLength(9);
+  });
+
+  it("shows the filter at 9 rows and not at 8", async () => {
+    directory = Array.from({ length: 9 }, (_, i) => space({ slug: `s${i}`, name: `Space ${i}` }));
+    show();
+    expect(await screen.findByRole("searchbox")).toBeTruthy();
+  });
+
+  it("labels the filter as covering only loaded spaces while more remain", async () => {
+    directory = Array.from({ length: 12 }, (_, i) => space({ slug: `s${i}`, name: `Space ${i}` }));
+    pageSize = 10;
+    show();
+    expect(await screen.findByRole("searchbox", { name: "Filter loaded spaces" })).toBeTruthy();
+    expect(screen.getByText("Showing 10 so far")).toBeTruthy();
+    await userEvent.type(screen.getByRole("searchbox"), "Space 1");
+    expect(screen.getByText("Showing 10 so far")).toBeTruthy();
+  });
+
+  it("hides the top Start a new space link when the empty state offers a way back", async () => {
+    show();
+    await screen.findByText(/nothing here yet/i);
+    expect(screen.queryByRole("link", { name: "Start a new space" })).toBeNull();
+  });
+});
+
+describe("OrgDirectory tab title", () => {
+  it("shows the current organization’s display name and keeps its slug in links", async () => {
+    const namedOrg = { slug: "acme", name: "Acme Studio", role: "member" };
+    myOrgs = [namedOrg];
+    directory = [space()];
+    show();
+    await screen.findByRole("heading", { name: "Spaces in Acme Studio" });
+    expect(document.title).toBe("Spaces in Acme Studio - Parley");
+    expect(screen.getByRole("link", { name: /Platform Team/ }).getAttribute("href")).toBe("/o/acme/s/platform-team");
+  });
+
+  it("names the org in the tab", async () => {
+    directory = [space()];
+    show();
+    await screen.findByRole("heading", { name: "Spaces in acme" });
+    expect(document.title).toBe("Spaces in acme - Parley");
+  });
+});
+
+describe("the org admin link", () => {
+  it("is offered to an admin of this org only", async () => {
+    directory = [space()];
+    myOrgs = [{ slug: "acme", role: "admin" }];
+    const { container } = show();
+    const link = await screen.findByRole("link", { name: "Org admin" });
+    expect(link.getAttribute("href")).toBe("/o/acme/admin");
+    await expectNoViolations(container);
+  });
+
+  it("is absent for a member", async () => {
+    directory = [space()];
+    myOrgs = [{ slug: "acme", role: "member" }, { slug: "other", role: "admin" }];
+    show();
+    await screen.findByText("Platform Team");
+    await waitFor(() => expect(vi.mocked(api).mock.calls.map(([, p]) => p)).toContain("/api/orgs"));
+    expect(screen.queryByRole("link", { name: "Org admin" })).toBeNull();
   });
 });

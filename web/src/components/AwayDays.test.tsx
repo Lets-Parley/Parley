@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { AwayDays } from "./AwayDays";
+import { api } from "../lib/api";
 
 let ranges: { id: string; startsOn: string; endsOn: string }[] = [];
 let failWrites = false;
@@ -31,6 +32,14 @@ vi.mock("../lib/api", async () => {
 });
 
 describe("AwayDays keyboard path", () => {
+  it("shows an away-day read failure with a working retry", async () => {
+    vi.mocked(api).mockRejectedValueOnce(new Error("Away days unavailable"));
+    renderApp(<AwayDays />);
+    await userEvent.click(screen.getByText("Away days", { selector: "summary" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Away days unavailable");
+    await userEvent.click(screen.getByRole("button", { name: "Retry away days" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
   afterEach(() => {
     ranges = [];
     failWrites = false;
@@ -83,5 +92,21 @@ describe("AwayDays keyboard path", () => {
     await userEvent.click(remove);
     await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/the last day is before the first/));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("First day away")));
+  });
+});
+
+describe("AwayDays layout", () => {
+  it("folds behind one sentence-case disclosure, so it does not push an entry form down", () => {
+    renderApp(<AwayDays />);
+    const summary = screen.getByText("Away days", { selector: "summary" });
+    expect(summary.closest("details")!.hasAttribute("open")).toBe(false);
+  });
+
+  it("says why Add away days is disabled", () => {
+    renderApp(<AwayDays />);
+    const add = screen.getByRole("button", { name: "Add away days" });
+    expect(add.hasAttribute("disabled")).toBe(true);
+    const hint = document.getElementById(add.getAttribute("aria-describedby")!)!;
+    expect(hint.textContent).toMatch(/both/i);
   });
 });

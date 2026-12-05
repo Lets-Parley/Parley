@@ -1,6 +1,6 @@
 ---
 title: Spaces and passcodes
-description: A memorable link, a six-character code, and a roster that shows who is where.
+description: A memorable link, a six-character passcode, and a roster that shows who is where.
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -11,7 +11,7 @@ import spaceDark from "../../../assets/space-room-code-dark.png";
 import settingsLight from "../../../assets/space-settings-light.png";
 import settingsDark from "../../../assets/space-settings-dark.png";
 
-<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "internal/store/sessions.go"]} />
+<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go"]} />
 
 A space is a team's room. It has a memorable URL — `/o/acme/s/platform-team` — a roster,
 and a history of every session run in it.
@@ -32,9 +32,8 @@ top.
 
 Below it, your spaces are grouped by org, most recently active first. Each org's
 panel carries its own **Browse** link to the directory and, for an org
-administrator, **Plugins**. A row for a protected space shows a padlock and the
-word **passcode**, so you know before you open it whether you will need six
-characters to hand anyone you invite. A row with a round open in it right now
+administrator, **Plugins**. A padlock beside a space indicates that it requires
+a passcode. A row with a round open in it right now
 shows a small face-down card when somebody is at the table, or a dashed empty
 seat when nobody is. In more than one org, a row of buttons narrows the page to
 one of them; past six spaces a **Find a space** box filters by name, and Enter
@@ -43,6 +42,13 @@ opens the first match.
 **Create a space** stays on the same page. In more than one org it always shows
 an **Org** picker for where the space goes; it follows the org the page is
 narrowed to until you pick one yourself.
+
+When joining another space, the entry screen distinguishes a display name in
+open mode from the team account required by an OIDC instance. Until authentication
+mode is known, the entry screen makes no account-free promise. Passcode errors
+appear beside the field and are announced to assistive technology. In space
+settings, the last owner's disabled removal and demotion controls are explained
+with visible guidance to promote another member first.
 
 Signed out, or in no spaces yet, the page introduces the product instead: what a
 space is, that the link is the invite, and a box to name your first one. Once you
@@ -69,7 +75,7 @@ wants sent at once, and this is the first page a new member opens.
 
 Being listed is **discovery, not entry**. Org visibility decides who can *find*
 a space; the passcode still decides who gets *in*. A space that is both listed
-and protected shows a **Passcode** badge in the directory, and opening it puts
+and protected shows a badge indicating it needs a passcode. Opening it puts
 you in front of the same gate anyone with the link would meet. Only a space
 with no passcode is open-on-click, and then only to members of its org.
 
@@ -81,24 +87,24 @@ Turn on [OIDC](/security/authentication/) if you want a directory.
 
 ## Passcodes
 
-New spaces are **protected by default**. Joining one needs a six-character code,
+New spaces are **protected by default**. Joining one needs a six-character passcode,
 drawn from a 25-character alphabet with the confusable letters removed — no `O`
-against `0`, no `I` against `1` — because this code gets read aloud in a meeting.
+against `0`, no `I` against `1` — because the passcode gets read aloud in a meeting.
 
-Codes are matched case-insensitively and compared in constant time. Wrong guesses
+Passcodes are matched case-insensitively and compared in constant time. Wrong guesses
 are throttled per client address: eight attempts per minute, per space.
 
-`/o/<org>/s/<slug>` carries a one-line invite strip above the session list: the
-passcode, and **Copy invite**. Nothing on it changes the door. Minting a new
-code — which immediately retires the old one and drops everyone still holding
-it back to the gate — and opening the space entirely both live under
-**Access** on [the settings page](#space-settings), which is owner-only. The
-server itself still accepts either request from any member.
+`/o/<org>/s/<slug>` shows the passcode and invite controls above the session list.
+Send the link or share the passcode with someone who already has the address.
+Minting a new passcode immediately retires the old one and drops everyone still holding
+it back to the gate. To mint a new passcode or open the space, use **Access**
+on [the settings page](#space-settings), which is owner-only. The server itself
+still accepts either request from any member.
 
-**Copy invite** puts one link on the clipboard, built from the address you are
+**Copy invite link** puts one link on the clipboard, built from the address you are
 already on, with the passcode carried in the URL fragment:
 `https://parley.example/o/acme/s/platform-team#c=V4KW7J`. Opening it is the whole
-join — there is no code to read off a second line and retype.
+join, with no passcode to retype.
 
 The passcode goes in the **fragment** rather than a query string on purpose. A
 fragment is never sent to the server and never appears in a `Referer` header,
@@ -108,7 +114,7 @@ next. Parley reads it once on arrival and wipes it from the address bar, so it
 does not survive into a bookmark, the back button, or a screenshot. The link is
 still a secret in transit — treat it exactly as you would the passcode itself.
 
-**Copy passcode**, beside the Access controls in settings, takes just the six
+**Copy room code**, on the strip and beside the Access controls in settings, takes just the six
 characters, for when you are reading it out or the link is already pinned
 somewhere. An open space has no passcode, so the invite is only the link, and
 the strip says so in the same one line rather than showing an empty panel.
@@ -118,11 +124,11 @@ keep the passcode or put an external SSO/authentication proxy in front and add
 ingress abuse controls.
 
 :::note[Passcodes are stored readable, on purpose]
-A code is meant to be read off the space page and passed to somebody, the way a
+A passcode is meant to be read off the space page and passed to somebody, the way a
 Meet or Zoom code is. Hashing it would mean no member could ever look it up
-again. The consequence — a database dump discloses every space's code — is
+again. The consequence — a database dump discloses every space's passcode — is
 stated plainly in the [security model](/security/overview/), and it is the reason
-a code is a door, not an identity.
+a passcode is a door, not an identity.
 :::
 
 ## The session list
@@ -137,13 +143,15 @@ room through a signed link are counted but never named, so they show up as "and
 when it was last active: a story added, a standup entry written, the turn
 moving on, or somebody being in the room. A vote on its own does not count,
 because votes carry no time — the voter being present does. Ended sessions
-fold into a **Logbook** below, closed by default, where a poker session shows
-how many stories it settled and a standup how many people answered; whether
-you left the Logbook open is remembered in your own browser, for each space
-separately.
+show their results below: the latest ended standup is visible directly in
+**Sessions**, and the rest fold into the **Logbook**, closed by default. Each
+ended room that supports exports offers **Export CSV**. Poker shows how many
+stories it settled, and standup shows how many people answered. Your browser
+remembers whether you left the Logbook open for each space.
 
-Search, the kind filter and the sort apply to all three groups at once, and the
-number of matches is announced to screen readers as you type. Press <kbd>/</kbd>
+At five sessions or when any session has ended, the list shows a search box and
+a filter for the kinds present. Both apply to all the sessions and announce the
+number of matches to screen readers as you type. Press <kbd>/</kbd>
 anywhere on the page to jump to the search box. The server sends a space's 50
 newest sessions and no more, so when the list is full it says **Showing the
 latest 50 sessions** — a search that finds nothing there has not proven an
@@ -157,11 +165,11 @@ screen, the same sheet on a phone. The link, and everything that changes the
 space, are owner-only: a member who types the URL is told to ask an owner, and
 the server refuses the requests behind it in any case.
 
-The page holds five things, in order: **Members** with their role controls,
-**Access** (above), **Space** for the name, [**Decks**](/features/planning-poker/#decks-of-your-own)
-— the card sets this space has saved — and a fenced **Danger zone**. Decks are
-the one panel a member sees too, read-only: they pick a deck when they start a
-session, so which ones exist is reference rather than administration.
+The settings page shows **Access**, **Members**, **Who can find it**, and
+**Space** for the name. It also has [**Decks**](/features/planning-poker/#decks-of-your-own),
+**Standup schedule**, and a fenced **Danger zone**. Members can view the deck
+list and schedule. Select the space name under **Settings** in the header to
+return to the space.
 
 Splitting it out keeps the page a team opens daily to what it came for. The
 session list and the invite are one audience and one lifetime; renaming,
@@ -185,7 +193,7 @@ keeps the record, and can be reopened.
 <Screenshot
   light={settingsLight}
   dark={settingsDark}
-  alt="The space settings page for Platform Team: a Back to Platform Team link, a Members panel listing all six with Make owner and Remove beside each and an Owner chip on Dana Whitfield, an Access panel showing RIVER-8412 with Copy invite, Copy passcode, New passcode and Make open, a Who can find it panel reading Unlisted, a Space panel for renaming, a Decks panel holding Platform sizing and an ordinal Bug triage with Edit and Delete beside each and a New deck button, and a red-bordered Danger Zone holding Delete this space."
+  alt="The space settings page for Platform Team: a Back to Platform Team link, a Members panel listing all six with Make owner and Remove beside each and an Owner chip on Dana Whitfield, an Access panel showing K7QM4P with Copy invite link, Copy room code, New room code and Make open, a Who can find it panel reading Unlisted, a Space panel for renaming, a Decks panel holding Platform sizing and an ordinal Bug triage with Edit and Delete beside each and a New deck button, a Standup schedule panel with weekday checkboxes, an opening time, a time zone and a window, and a red-bordered Danger Zone holding a Delete Platform Team button."
   caption="Everything that changes the space, on one owner-only route — the space's own decks included, and the irreversible thing fenced off at the bottom."
 />
 
@@ -200,7 +208,7 @@ so it reflects an actual open connection.
 <Screenshot
   light={spaceLight}
   dark={spaceDark}
-  alt="A space page for Platform Team: a sidebar listing its sessions and its six members with presence dots and an Owner chip beside Dana Whitfield, and in the middle a one-line invite strip reading PASSCODE RIVER-8412 with a Copy invite button, above the list of recent sessions."
+  alt="A space page for Platform Team: a sidebar listing its sessions and its six members with presence dots and an Owner chip beside Dana Whitfield, and in the middle a one-line invite strip reading ROOM CODE K7QM4P with a Copy invite link button, above the list of recent sessions. No search box or filters are shown, because the space has six sessions."
   caption="The table first: the passcode to read out, then what has been run. Nothing on this page changes the door."
 />
 
@@ -225,8 +233,8 @@ promoted somebody else first.
 ## Session history
 
 Every session ever run in the space is listed with a badge and a relative date.
-You can search the titles, filter by kind — poker or standup — and cycle the
-sort between most recent, active first, and A–Z.
+Once there are more than six, you can search the titles and filter by kind —
+poker or standup. The list is newest first.
 
 The badge says one of three things, and it counts people rather than reporting
 whether anyone remembered to close the session:
@@ -270,7 +278,7 @@ has the whole of that argument, and what guests can and cannot do with one.
 
 <Capability rows={[
   { name: "Per-user or per-team access", status: "not-built", detail: "Put an SSO proxy in front, or turn on <a href='/security/authentication/'>OIDC</a> and keep spaces open only on a trusted network. Owners manage membership, but a passcode is still the only door." },
-  { name: "Filtering history by date", status: "not-built", detail: "Sort by most recent and scroll; search matches titles." },
+  { name: "Filtering history by date", status: "not-built", detail: "The list is newest first; scroll, and search matches titles." },
   { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself — renaming and deleting the space and its sessions, and the settings page that holds those controls. It does not govern the door at the server: any member, owner or not, can still rotate the passcode or open the space through the API. Treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
-  { name: "Knock-to-join", status: "not-built", detail: "Share the code. Requesting entry from the door is on the roadmap." },
+  { name: "Knock-to-join", status: "not-built", detail: "Share the passcode. Requesting entry from the door is on the roadmap." },
 ]} />

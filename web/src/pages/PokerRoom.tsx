@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
 import type { RoomProps } from "../lib/kinds";
-import { voteTally, isPlanningStory } from "../lib/derive";
+import { voteTally, isPlanningStory, sessionTally } from "../lib/derive";
 import { useToast } from "../lib/ui";
 import { focusNeutral, swallowHeldActivation } from "../lib/neutralFocus";
 import {
@@ -11,7 +11,7 @@ import {
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { Hand } from "../components/Hand";
+import { Hand, HandStrip } from "../components/Hand";
 import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, type Fail } from "../components/Modal";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
@@ -19,10 +19,13 @@ import { PluginChrome } from "../components/PluginChrome";
 import { getBearer } from "../lib/api";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { DependencyChips } from "../components/StoryDependencies";
+import { EmptyTable } from "../components/EmptyTable";
 import { StoryQueue } from "../components/StoryQueue";
 import { Table, faceOf } from "../components/Table";
+import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
+import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import {
   TRAY_CLEARANCE_PX,
   TRAY_SETTLE_MS,
@@ -41,6 +44,7 @@ import {
   canRefreshTotal,
   hasCurrentEstimate,
   isParentEstimateDue,
+  isParentEstimateEligible,
   nextStoryToEstimate,
   parentDeclineRequest,
   parentTotalRequest,
@@ -61,6 +65,7 @@ import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
+const RESULTS_HEAD_PX = 160;
 const FINISH_TYPING = "Add or clear what you typed first";
 const FINISH_RENAMING = "Save or cancel the rename first";
 
@@ -77,6 +82,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const lastSaid = useRef("");
   const isQuestionOpen = useRef(false);
   const [questionAnnouncement, setQuestionAnnouncement] = useState("");
+  // Bumped per save so an identical message is announced again.
+  const [announceKey, setAnnounceKey] = useState(0);
   const say = useCallback(
     (message: string) => {
       lastSaid.current = message;
@@ -87,6 +94,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
   const [isTreeAccessRevoked, setTreeAccessRevoked] = useState(false);
   const revokeReading = useCallback(() => setTreeAccessRevoked(true), []);
+  const [isComposingStory, setComposingStory] = useState(false);
   const [draftingParentId, setDraftingParentId] = useState<string | null>(null);
   const [peekedParentId, setPeekedParentId] = useState<string | null>(null);
   const [hasRetainedDraft, setRetainedDraft] = useState(false);
@@ -97,7 +105,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const leaveChoice = useRef<HTMLButtonElement>(null);
   const questionSection = useRef<HTMLElement>(null);
   const tableHeading = useRef<HTMLHeadingElement>(null);
-  const safeDealChoice = useRef<HTMLButtonElement>(null);
   const wasLive = useRef(status === "live");
   const [undoneParentId, setUndoneParentId] = useState<string | null>(null);
   const [continuingParentId, setContinuingParentId] = useState<string | null>(null);
@@ -117,7 +124,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const current: Story | undefined = st.stories.find((s) => s.id === st.currentStoryId);
   const currentParent = st.stories.find(s => s.id === current?.parentId);
   const self = env.participants.find((p) => p.userId === me.id);
+  const facilitatorParticipant = env.participants.find((p) => p.userId === env.facilitatorId);
+  const facilitatorName = facilitatorParticipant ? safeDisplayName(facilitatorParticipant.name) : "the facilitator";
   const ended = env.endedAt !== null;
+  const justEnded = useJustEnded(env.endedAt);
 
   const [selected, setSelected] = useState<string | null>(null);
   // Tagged with where it happened: an error belongs beside the control that
@@ -135,16 +145,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
   const [confirmRemove, setConfirmRemove] = useState<Person | null>(null);
   const [removeMessage, setRemoveMessage] = useState("");
   const reviewParent = st.stories.find(s => s.id === dealReview?.story.parentId);
-  const isDealReviewOpen = dealReview !== null;
-  useEffect(() => {
-    if (!isDealReviewOpen) return;
-    const timer = window.setTimeout(() => safeDealChoice.current?.focus(), 0);
-    return () => window.clearTimeout(timer);
-  }, [isDealReviewOpen]);
 
   const online = new Set(env.presence);
   const seated: Person[] = env.participants.filter((p) => !p.spectator);
@@ -153,11 +158,24 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const spectators: Person[] = env.participants.filter((p) => p.spectator);
   const votes = new Map((current?.votes ?? []).map((v) => [v.userId, v.value]));
   const results = env.revealed ? current?.results : undefined;
+  // Revealed before this mount: a reload, so the hero number does not stamp in again.
+  const revealedOnLoad = useRef(env.revealed);
+  if (!env.revealed) revealedOnLoad.current = false;
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
   // The envelope's votes survive both, and a reset empties them.
   const myVote = votes.get(me.id) ?? null;
+  // Before reveal the envelope is broadcast, so it says *that* you voted, never
+  // what. The pick is kept in this tab so a reload still shows your card, and
+  // is trusted only while the room still counts your vote.
+  const pickKey = `parley:pick:${me.id}:${env.id}:${current?.id}:${st.roundVersion}`;
+  let storedPick: string | null = null;
+  if (!selected && current?.votedUserIds.includes(me.id)) {
+    try { storedPick = sessionStorage.getItem(pickKey); } catch { /* storage off */ }
+  }
+  const pick = selected ?? storedPick;
+  const handHadFocus = useRef(false);
   // Computed once so the render guard, the click handler and the label can
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
@@ -168,6 +186,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // who has already left for the day. Taken straight from the tally so this
   // line and the count above it cannot disagree about who is in the round.
   const waitingOn = tally.waiting.map((p) => safeDisplayName(p.name));
+  const awayNames = seated.filter((p) => !online.has(p.userId) && !tally.voted.has(p.userId)).map((p) => safeDisplayName(p.name));
 
   // The round boundary, found client-side. NOT env.version — the server bumps
   // that on every vote too. See useRoundEpoch.
@@ -319,8 +338,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     const timer = window.setTimeout(() => {
       const shown = resultsArea.current;
       if (!shown) return;
-      const hidden = Math.max(0, shown.getBoundingClientRect().bottom - trayFreeArea().bottom);
-      if (hidden <= 0) return;
+      const box = shown.getBoundingClientRect();
+      const free = trayFreeArea();
+      const hidden = Math.max(0, box.bottom - free.bottom);
+      // The hand collapses to a strip on reveal, so nothing covers the result;
+      // once its headline (label, numeral, spread) is on screen, leave the page be.
+      if (hidden <= 0 || box.top + RESULTS_HEAD_PX <= free.bottom) return;
       scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)]);
     }, TRAY_SETTLE_MS);
     return () => window.clearTimeout(timer);
@@ -357,13 +380,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (!current || env.revealed || ended) return;
     const prev = selected;
     setSelected(value); // Optimistic: the card lifts before the round-trip.
-    if (!(await run(() => action(env.id, "vote", { storyId: current.id, value, expectedRoundVersion: st.roundVersion })))) {
+    if (await run(() => action(env.id, "vote", { storyId: current.id, value, expectedRoundVersion: st.roundVersion }))) {
+      try { sessionStorage.setItem(pickKey, value); } catch { /* storage off: the pick just won't survive a reload */ }
+    } else {
       setSelected(prev);
     }
   }
 
   // Next skips the current story without inferring completion.
   const unfinished = planningStories.filter((s) => !s.estimate || s.estimateNeedsReview);
+  const endTally = sessionTally(st.stories);
+  const estimated = endTally.estimated;
   if (st.currentStoryId && st.currentStoryId !== lastTableStoryId) setLastTableStoryId(st.currentStoryId);
   const lastTableStory = st.stories.find((s) => s.id === lastTableStoryId);
   const lastTableFan = lastTableStory ? splitFanOf(st, lastTableStory.parentId ?? lastTableStory.id) : null;
@@ -384,11 +411,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canAnswerForParent = isFacilitator && !ended;
   const reopenedFan = reopenedQuestionParentId ? splitFanOf(st, reopenedQuestionParentId) : null;
   const isReopenedQuestionCurrent = Boolean(
-    reopenedFan?.isAdopted &&
-      current?.id !== reopenedFan.parent.id &&
-      !hasCurrentEstimate(reopenedFan.parent) &&
-      reopenedFan.planning.length > 0 &&
-      reopenedFan.planning.every(hasCurrentEstimate),
+    reopenedFan && current?.id !== reopenedFan.parent.id && isParentEstimateEligible(reopenedFan),
   );
   useEffect(() => {
     if (reopenedQuestionParentId && !isReopenedQuestionCurrent) queueMicrotask(() => setReopenedQuestionParentId(null));
@@ -502,27 +525,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   if (status === "kicked") return <ShownTheDoor message={kickReason} env={env} guest={guest} />;
 
   const storyOnTable = current ? (
-    <div className="min-w-0 flex-1 basis-[240px]">
+    <div className="min-w-0 flex-1 basis-[280px]">
       <div className="flex items-center gap-2">
         <span
-          className={"font-mono text-[11px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
+          className={"font-mono text-[13px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
         >
           {currentOrdinal >= 0 && currentFamily
             ? `${currentOrdinal + 1} of ${currentFamily.planning.length}${current.ref ? ` · ${current.ref}` : ""}`
             : current.ref || "ad hoc · no ticket"}
         </span>
-        {!ended && (
-          <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[10px] text-accent">
-            current
-          </span>
-        )}
       </div>
-      <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-lg font-bold tracking-tight wrap-anywhere">
+      <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
       {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-ink-soft">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
       {current.estimateNeedsReview ? <p className="mt-1 text-sm text-ink-soft">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-ink-soft">Accepted {faceOf(current.estimate)} · {provenanceText(current.estimateProvenance)}</p>}
-      {env.revealed && !acceptedThisRound && <p className="mt-1 text-sm text-ink-soft">Revealed · unsaved</p>}
       {current.notes && (
         <p className="mt-0.5 text-xs text-ink-faint">{current.notes}</p>
       )}
@@ -557,28 +574,28 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           className="mt-1 inline-flex min-h-[44px] items-center gap-2 rounded-chip text-[13px] font-semibold text-accent hover:underline"
           onClick={() => setDraftingParentId(current.id)}
         >
-          Too big? Split it
+          Split this story
         </button>
       )}
     </div>
-  ) : (
+  ) : ended ? null : (
     <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
   );
 
-  const lesserControl = fan
-    ? "inline-flex min-h-[44px] items-center rounded-chip px-2 text-[13px] font-semibold text-ink-soft hover:text-accent disabled:opacity-50"
-    : buttonQuiet;
+  // One line, the ticket first: a long title in the loudest element wrapped to two.
+  const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
     <button
       key="next-story"
-      className={buttonPrimary + " max-w-full text-left wrap-anywhere"}
+      className={buttonPrimary + " block max-w-full truncate text-left"}
+      title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
     >
-      Next story: {storyName(nextStory)}
+      Next story: {nextStoryLabel}
     </button>
   );
-  const roundVerdict = isFacilitator && !ended && (
+  const roundVerdict = isFacilitator && !ended && current && (
     <>
       {!env.revealed ? (
         <button
@@ -597,7 +614,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="max-w-full rounded-full border border-settled px-4 py-2 font-mono text-sm font-bold text-settled wrap-anywhere">
+            <span className="max-w-full rounded-full border border-go px-4 py-2 font-mono text-sm font-bold text-go wrap-anywhere">
               Saved {faceOf(current.estimate)} to {current.ref || (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
             {nextStoryButton}
@@ -616,7 +633,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 const value = hero.save!;
                 void answerOnce(async () => {
                   if (await run(() => action(env.id, "story", { storyId: current!.id, estimate: value, expectedRevision: current!.contentRevision, acceptanceMode: "poker", expectedScopeRevision: current!.scopeRevision ?? 0, expectedRoundVersion: st.roundVersion }))) {
-                    say(`Estimate ${value} saved to ${current!.ref || (current!.parentId ? current!.title : "") || "the ad-hoc round"}`);
+                    // The "Saved" chip is the visible confirmation, so this one is
+                    // spoken only: a toast on top of it made two.
+                    setAnnounceKey((k) => k + 1);
+                    setQuestionAnnouncement(`Estimate ${value} saved to ${current!.ref || (current!.parentId ? current!.title : "") || "the ad-hoc round"}`);
                   }
                 });
               }}
@@ -644,55 +664,117 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </>
   );
 
-  const roundAdjustments = isFacilitator && !ended && (
-    <>
-      {current?.parentId && <>
-        <button className={lesserControl + " min-h-[44px]"} onClick={() => {setEstimateCard(""); setEstimateEditor(current);}}>Set estimate</button>
-        <button className={lesserControl + " min-h-[44px]"} onClick={() => {setScopeTitle(current.title);setScopeNotes(current.notes);setScopeEditor({story:current,round:st.roundVersion});}}>Change scope</button>
-      </>}
-      <button className={lesserControl} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
-        Reset
-      </button>
-    </>
-  );
-
-  const roundSettings = isFacilitator && !ended && (
-    <>
-      <button
-        className={lesserControl}
-        aria-pressed={st.autoReveal}
-        onClick={() =>
-          run(() => action(env.id, "config", { autoReveal: !st.autoReveal }), { retry: true })
-        }
-      >
-        {st.autoReveal ? "Auto-reveal on" : "Auto-reveal off"}
-      </button>
-      <button
-        className={lesserControl}
-        aria-pressed={st.openVoting}
-        aria-describedby="open-voting-hint"
-        onClick={() =>
-          run(() => action(env.id, "config", { openVoting: !st.openVoting }), { retry: true })
-        }
-      >
-        {st.openVoting ? "Open voting on" : "Open voting off"}
-      </button>
-      {/* The one thing people get wrong about this switch: it is not a
-          second Reveal. Say so where a screen reader will read it with
-          the button. */}
-      <span id="open-voting-hint" className="sr-only">
-        Changes who the round waits for, not whether it reveals: with open voting on the round
-        waits for everyone who has been in this room, connected or not.
-      </span>
-    </>
-  );
-
   const leaveUnestimated = isFacilitator && !ended && current && current.estimate == null && (
     <button
-      className={lesserControl + " min-h-[44px] min-w-0 max-w-full break-words"}
+      className={menuItem + " min-h-[44px] min-w-0 max-w-full break-words"}
       disabled={status !== "live"}
       onClick={async () => { if (status !== "live") return; if (await run(() => action(env.id, "select", {storyId:current.id,leaveUnestimated:true,expectedCurrentStoryId:current.id,expectedRoundVersion:st.roundVersion}))) say("Left unestimated — still in the queue"); }}
     >Leave unestimated</button>
+  );
+
+  // The revealed round that settled on no card already offers Vote again as
+  // its primary; a Reset beside it was the same action under a second name.
+  const isVoteAgainShown = Boolean(env.revealed && current && !(acceptedThisRound && current.estimate) && !hero?.save && !nextStoryButton);
+  // The drafting table is tucked and inert, so its round controls stay out of
+  // the menu until the drafts are parked or adopted.
+  const isRoundMenuOpen = isFacilitator && !ended && !isDraftingOnTable;
+  const roundItems: ReactNode[] = [];
+  if (isRoundMenuOpen && current) {
+    if (current.parentId) {
+      roundItems.push(
+        <button key="set-estimate" className={menuItem + " min-h-[44px]"} onClick={() => {setEstimateCard(""); setEstimateEditor(current);}}>Set estimate</button>,
+        <button key="change-scope" className={menuItem + " min-h-[44px]"} onClick={() => {setScopeTitle(current.title);setScopeNotes(current.notes);setScopeEditor({story:current,round:st.roundVersion});}}>Change scope</button>,
+      );
+    }
+    if (leaveUnestimated) roundItems.push(<Fragment key="leave">{leaveUnestimated}</Fragment>);
+    if (!isVoteAgainShown) {
+      roundItems.push(
+        <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
+          Reset
+        </button>,
+      );
+    }
+  }
+
+  const roundSettings = isRoundMenuOpen && (
+    <span role="group" aria-label="Round settings" className="flex flex-col">
+      <RoundSwitch
+        label="Auto-reveal"
+        isOn={st.autoReveal}
+        onToggle={() => run(() => action(env.id, "config", { autoReveal: !st.autoReveal }), { retry: true })}
+      />
+      <RoundSwitch
+        label="Wait for absent voters"
+        isOn={st.openVoting}
+        describedBy="open-voting-hint"
+        onToggle={() => run(() => action(env.id, "config", { openVoting: !st.openVoting }), { retry: true })}
+      />
+      <RoundSwitch
+        label="Table antics"
+        isOn={st.antics ?? false}
+        onToggle={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
+      />
+      {/* The one thing people get wrong about this switch: it is not a
+          second Reveal. Say so where a screen reader will read it with
+          the switch, and in sight while it is on. */}
+      <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-ink-faint">
+        Doesn't reveal anything — the round waits for everyone who has joined, even if they've stepped away.
+      </span>
+    </span>
+  );
+
+  // Everything that is not the round's next move lives behind one button:
+  // the strip used to spend two rows on controls a facilitator touches a
+  // few times a session.
+  const roomMenu = (
+    <>
+      <PluginChrome slot="export-menu" env={env} />
+      {!ended && (
+        <ActionMenu
+          label={isFacilitator ? "Round and session actions" : "Session actions"}
+          triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
+          trigger={<><span>Session actions</span><MoreGlyph /></>}
+        >
+          {(close) => (
+            <>
+              {roundItems.length > 0 && (
+                <div role="group" aria-label="This round" className="flex flex-col" onClick={close}>
+                  {roundItems}
+                </div>
+              )}
+              {roundSettings && (
+                <>
+                  {roundItems.length > 0 && <MenuDivider />}
+                  {roundSettings}
+                </>
+              )}
+              {(roundItems.length > 0 || roundSettings) && <MenuDivider />}
+              <a href={`/session/${env.id}/present`} target="_blank" rel="noopener" className={menuItem} onClick={close}>
+                Present on a big screen
+              </a>
+              {/* A link guest is refused the export, and the whole room's
+                  votes are more than its capability anyway. */}
+              {!guest && (
+                <a href={`/api/sessions/${env.id}/export.csv`} download className={menuItem} onClick={close}>
+                  Export CSV
+                </a>
+              )}
+              {isFacilitator && (
+                <>
+                  <button type="button" className={menuItem} onClick={() => { close(); setHandoffOpen(true); }}>
+                    Hand the room to someone…
+                  </button>
+                  <MenuDivider />
+                  <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={() => { close(); setConfirmEnd(true); }}>
+                    End session
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </ActionMenu>
+      )}
+    </>
   );
 
   const isPeeking = Boolean(fan && current && !isCurrentInFan);
@@ -735,12 +817,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         </button>
       )}
       {canWriteSplit &&
-        fan.isAdopted &&
         questionFan?.parent.id !== fan.parent.id &&
         current?.id !== fan.parent.id &&
-        fan.planning.length > 0 &&
-        fan.planning.every(hasCurrentEstimate) &&
-        !hasCurrentEstimate(fan.parent) && (
+        isParentEstimateEligible(fan) && (
           <button
             type="button"
             data-parent-estimate-control
@@ -811,15 +890,38 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   const isTableTucked = isDraftingOnTable;
   const isEmptyTableShown = !current && !ended && !fan;
-  const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || results);
+  const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
+  // One table. Before a story is dealt it keeps the seats and drops the
+  // cards, so the room shows who is here without looking like a round.
+  const roomTable = (hasRound: boolean) => (
+    <Table
+      seated={seated}
+      spectators={spectators}
+      online={online}
+      votedUserIds={hasRound ? (current?.votedUserIds ?? []) : []}
+      votes={hasRound ? votes : new Map()}
+      revealed={hasRound && env.revealed}
+      consensus={hasRound && (results?.consensus ?? false)}
+      facilitatorId={env.facilitatorId}
+      meId={me.id}
+      cueState={hasRound ? cueState : null}
+      status={status}
+      kicked={hasRound ? kicked : null}
+      onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
+      antics={hasRound && (st.antics ?? false)}
+      roundVersion={st.roundVersion ?? 0}
+      deck={st.deck.values}
+      hasRound={hasRound}
+    />
+  );
 
   return (
-    // pb-44 is on the page, not the left column: the story queue is a sibling
+    // pb-36 (pb-24 once the hand is a strip) is on the page, not the left column: the story queue is a sibling
     // of that column and stacks below it on a phone, so with the reserve on
     // the column alone, tabbing into the queue put focus under the fixed hand
     // tray (WCAG 2.2 AA 2.4.11).
     <div
-      className="flex flex-col gap-6 pb-44 lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]"
+      className={`flex flex-col gap-6 ${env.revealed ? "pb-24" : "pb-36"} lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
@@ -841,53 +943,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 {roundVerdict}
               </span>
             )}
-            {!fan && roundAdjustments}
-            {!fan && roundSettings}
-
-            {/* Session-level actions, held off the round-action cluster by a
-                hairline: End session used to sit a cursor-width from Export CSV
-                at the same size and weight. */}
-            <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-l border-line pl-3">
-              <a
-                href={`/session/${env.id}/present`}
-                target="_blank"
-                rel="noopener"
-                className="inline-flex items-center px-2 py-2 text-[13px] font-semibold text-ink-faint hover:text-accent"
-              >
-                Present
-              </a>
-              {/* A link guest is refused the export, and the whole room's
-                  votes are more than its capability anyway. */}
-              {!guest && (
-              <a
-                href={`/api/sessions/${env.id}/export.csv`}
-                download
-                className="inline-flex items-center px-2 py-2 text-[13px] font-semibold text-ink-faint hover:text-accent"
-              >
-                Export CSV
-              </a>
-              )}
-              <PluginChrome slot="export-menu" env={env} />
-              {isFacilitator && !ended && (
-                <>
-                <FacilitatorHandoff
-                  env={env}
-                  onTransfer={(p) =>
-                    run(() =>
-                      api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }),
-                    )
-                  }
-                />
-                {!fan && leaveUnestimated}
-                <button
-                  className="px-2 py-2 text-[13px] font-semibold text-ink-faint transition hover:text-stop"
-                  onClick={() => setConfirmEnd(true)}
-                >
-                  End session
-                </button>
-                </>
-              )}
-            </span>
+            {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
           </div>
         </header>
 
@@ -965,34 +1021,41 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {ended && (
-          <div className="rounded-panel border border-line bg-surface px-8 py-6 text-center shadow-rest">
-            <p className="font-display text-2xl">This session has ended</p>
-            <p className="mt-1.5 text-[13px] text-ink-soft">
-              {env.title} wrapped up. Its results are saved in the space.
+          <EndedBanner
+            env={env}
+            guest={guest}
+            isFacilitator={isFacilitator}
+            announce={justEnded}
+            onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
+          >
+            <p className="mt-3 text-[15px] font-semibold">
+              {endTally.line}
             </p>
-            {/* A link guest's capability is this room alone; the space behind
-                it refuses them, so the way out is not offered — and a guest is
-                never the facilitator, so the whole row goes with it. */}
             {!guest && (
-            <div className="mt-3.5 flex justify-center gap-2.5">
-              <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonPrimary}>
-                Back to the space
-              </Link>
-              {isFacilitator && (
-                <button
-                  className={buttonQuiet}
-                  onClick={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
-                >
-                  Reopen it
-                </button>
-              )}
-            </div>
+              <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonQuiet + " mt-3 inline-flex min-h-[44px] items-center"}>
+                Export CSV
+              </a>
+            )}
+            {estimated.length > 0 && (
+              <div className="mt-5 text-left">
+                <h2 id="poker-estimated" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+                  Estimated
+                </h2>
+                <ul aria-labelledby="poker-estimated" className="mt-2 flex flex-col gap-1">
+                  {estimated.map((s) => (
+                    <li key={s.id} className="flex justify-between gap-3 text-[13px] font-semibold">
+                      <span className="min-w-0 wrap-anywhere">{s.title || s.ref || "ad hoc round"}</span>
+                      <span className="font-mono">{faceOf(s.estimate!)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {unfinished.length > 0 ? (
               <div className="mt-5 text-left">
                 <h2
                   id="poker-unfinished"
-                  className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-faint"
+                  className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint"
                 >
                   Not estimated
                 </h2>
@@ -1017,7 +1080,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ) : (
               <p className="mt-5 text-[13px] text-ink-soft">Every story was estimated.</p>
             )}
-          </div>
+          </EndedBanner>
         )}
 
         <FacilitatorClaim
@@ -1032,19 +1095,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <span className="fan-plate" data-fan-plate aria-hidden="true" />
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
-              {roundVerdict && (
-                <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict>
-                  {roundVerdict}
-                </div>
-              )}
-            </div>
-            {roundAdjustments && (
-              <div className="flex flex-wrap items-center gap-x-1 border-t border-line px-3 py-0.5">
-                {roundAdjustments}
-                {leaveUnestimated}
-                <span className="ml-auto flex flex-wrap items-center gap-x-1">{roundSettings}</span>
+              <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
+                {roundVerdict}
+                {roomMenu}
               </div>
-            )}
+            </div>
           </section>
         )}
 
@@ -1065,50 +1120,36 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {isTableAreaShown && (
         <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
-          <Table
-            seated={seated}
-            spectators={spectators}
-            online={online}
-            votedUserIds={current.votedUserIds}
-            votes={votes}
-            revealed={env.revealed}
-            consensus={results?.consensus ?? false}
-            facilitatorId={env.facilitatorId}
-            meId={me.id}
-            cueState={cueState}
-            status={status}
-            kicked={kicked}
-            onRemove={isFacilitator && !ended ? setConfirmRemove : undefined}
-          />
+          roomTable(true)
         ) : isEmptyTableShown ? (
-          <EmptyTable
-            heading={st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
-            body={
-              st.stories.length === 0
-                ? "Two ways in: queue up tickets, or just start pointing and keep the numbers wherever you already track them."
-                : "Pick a story from the queue and the table opens for votes."
-            }
-            footnote={
-              st.stories.length === 0
-                ? "Ad-hoc rounds need no ticket number — name it in a word, or leave it blank and read the result off the table."
-                : undefined
-            }
-            actions={
-              isFacilitator && !ended && st.stories.length === 0 ? (
-                <>
-                  <button className={buttonPrimary} onClick={quickRound}>
-                    Point something now
+          <>
+            {(seated.length > 0 || spectators.length > 0) && roomTable(false)}
+            <EmptyTable
+              heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
+              body={
+                !isFacilitator
+                  ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
+                  : st.stories.length === 0
+                  ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
+                  : "Pick a story from the queue and the table opens for votes."
+              }
+              footnote={
+                isFacilitator && st.stories.length === 0
+                  ? "No ticket number needed — name it in a word and read the result off the table."
+                  : undefined
+              }
+              actions={
+                isFacilitator && !ended && st.stories.length === 0 ? (
+                  <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
+                    Add a story
                   </button>
-                  <span className="font-mono text-[11px] text-ink-faint">
-                    or use “+ Ticket” in the story queue
-                  </span>
-                </>
-              ) : undefined
-            }
-          />
+                ) : undefined
+              }
+            />
+          </>
         ) : null}
 
-        {current && !ended && !env.revealed && waitingOn.length > 0 && (
+        {isFacilitator && current && !ended && !env.revealed && waitingOn.length > 0 && (
           // Deliberately not a live region: the cue line above already
           // announces "n of m voted" on every change, and a second live
           // region reciting the same round twice is noise, not detail.
@@ -1117,12 +1158,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {waitingOn.length > 5
               ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more`
               : waitingOn.join(", ")}
+            {tally.away > 0 &&
+              ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}`}
           </p>
         )}
 
-        {results && (
+        {results && !ended && (
           <div ref={resultsArea} data-poker-results>
-            <ResultsPanel results={results} deck={st.deck.values} />
+            <ResultsPanel results={results} deck={st.deck.values} still={revealedOnLoad.current} />
           </div>
         )}
         </div>
@@ -1132,23 +1175,28 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Fixed on a phone so the hand stays thumb-reachable while the
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
-          <div data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className="fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0 lg:sticky lg:bottom-0">
+          <div onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0 lg:sticky lg:bottom-0" + (env.revealed ? " [@media(max-height:820px)]:lg:static" : "")}>
+            {env.revealed ? (
+              <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={handHadFocus.current} />
+            ) : (
             <Hand
               values={st.deck.values}
               deckName={st.deck.name}
-              selected={selected}
+              openVoting={st.openVoting}
+              selected={pick}
               played={myVote}
               disabled={env.revealed}
               spectating={self?.spectator ?? false}
               canSpectate={!env.revealed && !guest}
               status={status}
-              onPick={(v) => (selected === v ? undefined : castVote(v))}
+              onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>
                   api("POST", `/api/sessions/${env.id}/spectator`, { on: !(self?.spectator ?? false) }),
                 )
               }
             />
+            )}
           </div>
         )}
       </div>
@@ -1166,6 +1214,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         onContinueSplit={(parent) => void setDraftsParked(parent.id, false)}
         isFacilitator={isFacilitator && !ended && status === "live"}
         onQuickRound={quickRound}
+        composing={isComposingStory}
+        onComposingChange={setComposingStory}
         onDeal={requestDeal}
         fail={fail?.where === "queue" ? fail : null}
         onFail={(msg, retry) => setFail({ where: "queue", msg, retry })}
@@ -1174,7 +1224,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
       {/* Plugin UI, each in its own sandboxed frame. Frames are marked inert
           while a modal is open so focus cannot tab underneath the overlay. */}
-      <p aria-live="polite" className="sr-only" data-question-announcement="">
+      <p key={announceKey} aria-live="polite" className="sr-only" data-question-announcement="">
         {questionAnnouncement}
       </p>
       <PluginPanels env={env} selfId={me.id} modalOpen={Boolean(confirmEnd || confirmReset || confirmRemove || dealReview || estimateEditor || scopeEditor)} />
@@ -1195,7 +1245,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
           {fail?.where === "queue" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
           <div className="mt-5 flex flex-wrap gap-2">
-            <button ref={safeDealChoice} className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
+            <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
             </button>
             <button className={buttonPrimary + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
@@ -1265,6 +1315,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </div>
         </Modal>
       )}
+      {isFacilitator && !ended && (
+        <FacilitatorHandoff
+          env={env}
+          open={handoffOpen}
+          onOpenChange={setHandoffOpen}
+          onTransfer={(p) => run(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }))}
+        />
+      )}
       {confirmEnd && (
         <Modal title="End this session?" onClose={() => setConfirmEnd(false)}>
           <p className="mt-2 text-sm leading-relaxed text-ink-soft">
@@ -1272,7 +1330,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             the space and you can reopen the session afterwards.
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} onClick={() => setConfirmEnd(false)}>
+            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmEnd(false)}>
               Keep playing
             </button>
             <button
@@ -1318,7 +1376,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {removeMessage.length}/80
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} onClick={() => setConfirmRemove(null)}>
+            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmRemove(null)}>
               Keep them
             </button>
             <button
@@ -1350,12 +1408,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {confirmReset && (
         <Modal title="Reset this round?" onClose={() => setConfirmReset(false)}>
           <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            Votes are already on the table. Resetting clears all{" "}
-            {current?.votes?.length ?? 0} revealed votes for this story and deals a fresh
+            Votes are already on the table. Resetting clears{" "}
+            {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
             round — it can't be undone.
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} onClick={() => setConfirmReset(false)}>
+            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmReset(false)}>
               Keep votes
             </button>
             <button
@@ -1524,40 +1582,41 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }
 }
 
-/** Felt, a couple of cards, and one thing to do. */
-export function EmptyTable({
-  heading,
-  body,
-  actions,
-  footnote,
-  art,
+/**
+ * A room setting, drawn as a switch so it cannot be mistaken for a verb.
+ * Reveal and Reset are pills because they do something now; these keep a
+ * state, and the state is in the glyph as well as in the name.
+ */
+function RoundSwitch({
+  label,
+  isOn,
+  onToggle,
+  describedBy,
 }: {
-  heading: string;
-  body: string;
-  actions?: ReactNode;
-  footnote?: string;
-  /** Defaults to the card stack. A session without a deck brings its own. */
-  art?: ReactNode;
+  label: string;
+  isOn: boolean;
+  onToggle: () => void;
+  describedBy?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-5 px-8 py-16">
-      {art ?? (
-      <div className="relative h-24 w-[120px]">
-        <span className="absolute inset-x-2.5 bottom-0 top-6 rounded-[10px] border border-line bg-felt-deep shadow-well" />
-        <span className="absolute left-8 top-0.5 h-[54px] w-[38px] -rotate-[7deg] rounded-chip border border-line bg-surface shadow-rest" />
-        <span className="absolute left-[52px] top-1.5 flex h-[54px] w-[38px] rotate-[6deg] items-center justify-center rounded-chip bg-card-back shadow-rest">
-          <span className="h-2.5 w-2.5 rotate-45 border-2 border-pip opacity-50" />
-        </span>
-        <span className="absolute inset-x-1 bottom-0 top-11 rounded-[10px] border border-line bg-felt-deep" />
-      </div>
-      )}
-      <p className="font-display text-[1.75rem]">{heading}</p>
-      <p className="max-w-[420px] text-center text-sm text-ink-soft text-pretty">{body}</p>
-      {actions && <div className="flex flex-wrap items-center justify-center gap-2.5">{actions}</div>}
-      {footnote && (
-        <p className="max-w-[400px] text-center text-xs text-ink-faint text-pretty">{footnote}</p>
-      )}
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isOn}
+      aria-describedby={describedBy}
+      onClick={onToggle}
+      className="flex min-h-10 w-full items-center gap-2 rounded-chip px-3 text-left text-sm font-semibold text-ink-soft hover:bg-felt-deep hover:text-ink"
+    >
+      <span
+        aria-hidden="true"
+        className={"relative inline-block h-4 w-7 shrink-0 rounded-full border transition-colors " + (isOn ? "border-go bg-go" : "border-line-strong")}
+      >
+        <span
+          className={"absolute left-px top-px h-3 w-3 rounded-full transition-transform motion-reduce:transition-none " + (isOn ? "translate-x-3 bg-accent-ink" : "translate-x-0 bg-line-strong")}
+        />
+      </span>
+      {label}
+    </button>
   );
 }
 
@@ -1594,10 +1653,21 @@ function ShownTheDoor({
         </blockquote>
       )}
       {!guest && (
-        <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonPrimary}>
+        <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonPrimary + " inline-flex items-center justify-center"}>
           Back to the space
         </Link>
       )}
     </div>
+  );
+}
+
+/** Three dots: the room's overflow. Drawn, not a glyph from the font. */
+function MoreGlyph() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+      <circle cx="3.5" cy="9" r="1.6" />
+      <circle cx="9" cy="9" r="1.6" />
+      <circle cx="14.5" cy="9" r="1.6" />
+    </svg>
   );
 }

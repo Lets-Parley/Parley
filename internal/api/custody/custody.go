@@ -22,6 +22,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,6 +99,9 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/members/{userId}/role", h.setMemberRole)
 	r.Delete("/members/{userId}", h.revokeMember)
 	r.Post("/members/{userId}/restore", h.restoreMember)
+	r.Get("/audit", h.listAudit)
+	r.Get("/audit/settings", h.getAuditSettings)
+	r.Patch("/audit/settings", h.setAuditSettings)
 }
 
 // CustodySpace is everything custody may say about a space, and the allow-list
@@ -125,10 +130,44 @@ type OrgMember struct {
 	RevokedAt *time.Time `json:"revokedAt"`
 }
 
+// AuditEntry is one org_audit_log row as an admin reads it, and like
+// CustodySpace the type is the allow-list. ActorName is null when the actor's
+// account is gone (the column is `on delete set null`) or was never a member
+// of this org; SpaceSlug is the stored text, so it outlives the space.
+type AuditEntry struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"createdAt"`
+	ActorName *string   `json:"actorName"`
+	Action    string    `json:"action"`
+	SpaceSlug string    `json:"spaceSlug"`
+	Detail    string    `json:"detail"`
+}
+
+// AuditSettings is the org's audit retention as an admin reads and writes it.
+// RetentionDays is null for forever.
+type AuditSettings struct {
+	RetentionDays *int `json:"retentionDays"`
+}
+
+// AuditCursor pages the audit log: entries strictly older than this one.
+type AuditCursor struct {
+	At time.Time
+	ID string
+}
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+const (
+	defaultAuditLimit = 50
+	maxAuditLimit     = 100
+)
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Debug("could not write json response", "error", err)
+	}
 }
 
 // decode reads an optional JSON body. An empty body is not an error: several
@@ -212,7 +251,12 @@ func (h *Handlers) updateSpace(w http.ResponseWriter, r *http.Request) {
 		change.Archived = body.Archived
 	}
 
-	if err := h.Store.UpdateSpace(r.Context(), s.OrgID, sp.ID, change); err != nil {
+	err = h.Store.UpdateSpace(r.Context(), s, sp, change)
+	if errors.Is(err, ErrNoSpace) {
+		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
+		return
+	}
+	if err != nil {
 		slog.Error("could not update a space under custody", "org", s.OrgSlug, "space", sp.Slug, "error", err)
 		http.Error(w, `{"error":"could not update that space"}`, http.StatusInternalServerError)
 		return
@@ -321,6 +365,76 @@ func (h *Handlers) listMembers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, members)
 }
 
+// listAudit reads the org's audit log, newest first. Paging is by `before`, the
+// createdAt of the last entry already shown.
+func (h *Handlers) listAudit(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	q := r.URL.Query()
+	limit := defaultAuditLimit
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxAuditLimit {
+			http.Error(w, `{"error":"limit must be a whole number between 1 and 100"}`, http.StatusBadRequest)
+			return
+		}
+		limit = n
+	}
+	// The cursor is the last entry shown: its createdAt and its id, both or
+	// neither. Records written in one transaction share a timestamp.
+	var cursor *AuditCursor
+	if v, id := q.Get("before"), q.Get("beforeId"); v != "" || id != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil || !uuidPattern.MatchString(id) {
+			http.Error(w, `{"error":"before must be an RFC 3339 timestamp and beforeId the id of the same entry"}`, http.StatusBadRequest)
+			return
+		}
+		cursor = &AuditCursor{At: t, ID: id}
+	}
+	entries, err := h.Store.AuditLog(r.Context(), s.OrgID, cursor, limit)
+	if err != nil {
+		slog.Error("could not read the org's audit log", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not read this org's audit log"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+func (h *Handlers) getAuditSettings(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	days, err := h.Store.AuditRetention(r.Context(), s.OrgID)
+	if err != nil {
+		slog.Error("could not read the org's audit retention", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not read this org's audit settings"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuditSettings{RetentionDays: days})
+}
+
+// setAuditSettings takes exactly {"retentionDays": null|30|90|365}. The key
+// is required: an empty body silently meaning "forever" would be a widening
+// nobody asked for.
+func (h *Handlers) setAuditSettings(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	var body struct {
+		RetentionDays json.RawMessage `json:"retentionDays"`
+	}
+	var days *int
+	err := decode(r, &body)
+	if err == nil && body.RetentionDays != nil && string(body.RetentionDays) != "null" {
+		err = json.Unmarshal(body.RetentionDays, &days)
+	}
+	if err != nil || body.RetentionDays == nil || (days != nil && *days != 30 && *days != 90 && *days != 365) {
+		http.Error(w, `{"error":"retentionDays must be null (forever), 30, 90 or 365"}`, http.StatusBadRequest)
+		return
+	}
+	if err := h.Store.SetAuditRetention(r.Context(), s, days); err != nil {
+		slog.Error("could not change the org's audit retention", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not change this org's audit settings"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuditSettings{RetentionDays: days})
+}
+
 func (h *Handlers) setMemberRole(w http.ResponseWriter, r *http.Request) {
 	s := scopeFrom(r.Context())
 	var body struct {
@@ -334,7 +448,7 @@ func (h *Handlers) setMemberRole(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"role must be admin or member"}`, http.StatusBadRequest)
 		return
 	}
-	err := h.Store.SetOrgRole(r.Context(), s.OrgID, chi.URLParam(r, "userId"), body.Role)
+	err := h.Store.SetOrgRole(r.Context(), s, chi.URLParam(r, "userId"), body.Role)
 	switch {
 	case errors.Is(err, ErrNotAMember):
 		http.Error(w, `{"error":"that person is not a member of this org"}`, http.StatusNotFound)
@@ -383,7 +497,7 @@ func (h *Handlers) revokeMember(w http.ResponseWriter, r *http.Request) {
 // sign-in, so nothing else would ever remove it.
 func (h *Handlers) restoreMember(w http.ResponseWriter, r *http.Request) {
 	s := scopeFrom(r.Context())
-	err := h.Store.RestoreOrgMember(r.Context(), s.OrgID, chi.URLParam(r, "userId"))
+	err := h.Store.RestoreOrgMember(r.Context(), s, chi.URLParam(r, "userId"))
 	switch {
 	case errors.Is(err, ErrNotAMember):
 		http.Error(w, `{"error":"there is no revoked membership to restore"}`, http.StatusNotFound)

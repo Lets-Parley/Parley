@@ -53,7 +53,21 @@ func toMeResponse(u store.User) meResponse {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Debug("could not write json response", "error", err)
+	}
+}
+
+// writeErrorJSON writes a lowercase person-facing error through http.Error.
+// Use it when the message is not a fixed literal (validation that embeds a
+// name or count). Success bodies still go through writeJSON.
+func writeErrorJSON(w http.ResponseWriter, status int, msg string) {
+	b, err := json.Marshal(map[string]string{"error": msg})
+	if err != nil {
+		http.Error(w, `{"error":"could not encode error"}`, http.StatusInternalServerError)
+		return
+	}
+	http.Error(w, string(b), status)
 }
 
 // handleGetMe answers "who does this cookie say I am". It is the one identity

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,7 +20,7 @@ import { Avatar } from "../components/Avatar";
 import { safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
 import { StandupTrend } from "../components/StandupTrend";
-import { EmptyTable } from "./PokerRoom";
+import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
   buttonDanger,
@@ -29,26 +29,26 @@ import {
   buttonQuiet,
   inputClass,
   labelClass,
+  labelText,
 } from "../components/Modal";
 import { useCopy, useToast } from "../lib/ui";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
+import { scrubSpaceAfterRemint } from "../lib/spaceCache";
 import { inviteLink } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
   fieldOptions,
   instantShown,
+  stepperShown,
   isChosen,
   kindLabel,
   getKind,
   type KindChoice,
 } from "../lib/kinds";
-
-// "" is the All tab; every other value is a kind's wire id.
-const CORE_TABS = [{ id: "", label: "All" }, ...KINDS];
-const SORTS = ["Recent", "Active first", "A\u2013Z"] as const;
-type Sort = (typeof SORTS)[number];
+import { DeadEnd } from "../components/DeadEnd";
+import { Pending } from "../components/Pending";
 
 /**
  * The credential an invite arrived with: a passcode read out of the URL
@@ -232,15 +232,6 @@ function logbookRemembered(key: string): boolean {
   }
 }
 
-/** Member-only fields must not survive an identity remint. A new open-mode
- *  seat is a stranger until the server says otherwise — leaving passcode or
- *  roster in the react-query cache would show them to a principal who is no
- *  longer a member. */
-function strangerSpace(prev: SpaceView): SpaceView {
-  return { slug: prev.slug, name: prev.name, protected: prev.protected };
-}
-
-
 export function SpacePage() {
   const { org = "", slug = "" } = useParams();
   const qc = useQueryClient();
@@ -249,10 +240,11 @@ export function SpacePage() {
   const say = useToast();
   const [needName, setNeedName] = useState(false);
   const [creating, setCreating] = useState(false);
+  // The kind a first-run button asked for; the header button leaves it unset.
+  const [startKind, setStartKind] = useState<string>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [picked, setKind] = useState("");
-  const [sort, setSort] = useState<Sort>("Recent");
   // Per space: a logbook opened in one space says nothing about another's.
   // Held by key, not as one flag, because moving between spaces keeps this
   // component mounted.
@@ -260,6 +252,8 @@ export function SpacePage() {
   const [logbookToggled, setLogbookToggled] = useState<Record<string, boolean>>({});
   const logbookOpen = logbookToggled[logbookKey] ?? logbookRemembered(logbookKey);
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchHintId = useId();
+  const searchHint = "Press / to focus search";
   const sessionsHeading = useRef<HTMLHeadingElement>(null);
   const logbookSummary = useRef<HTMLElement>(null);
   // Counts requests from the sidebar to show every session. Focus moves in an
@@ -299,9 +293,45 @@ export function SpacePage() {
   // its own POST. A failed stamp is a slightly stale sort order, nothing to
   // interrupt anyone about.
   const isMember = space.data?.members !== undefined;
+  const inviteURL = isMember && space.data
+    ? inviteLink(org, space.data.slug, space.data.passcode ?? "")
+    : null;
+  const [copied, setCopied] = useState<{ url: string; lifetime: AbortSignal } | null>(null);
+  const copiedInvite = copied !== null && copied.url === inviteURL && !copied.lifetime.aborted;
+  // A completion from before passcode rotation cannot confirm the new invite.
+  const inviteLifetime = useRef<AbortSignal | null>(null);
+  const inviteTimer = useRef<number | undefined>(undefined);
+  const copyingInvite = useRef(false);
+  useLayoutEffect(() => {
+    const lifetime = new AbortController();
+    inviteLifetime.current = lifetime.signal;
+    return () => {
+      lifetime.abort();
+      window.clearTimeout(inviteTimer.current);
+    };
+  }, [inviteURL]);
+
+  async function copyInvite() {
+    const lifetime = inviteLifetime.current;
+    if (!inviteURL || !lifetime || copyingInvite.current) return;
+    copyingInvite.current = true;
+    try {
+      await navigator.clipboard.writeText(inviteURL);
+      if (!lifetime.aborted) {
+        say("Invite link copied — it seats them in one click");
+        setCopied({ url: inviteURL, lifetime });
+        window.clearTimeout(inviteTimer.current);
+        inviteTimer.current = window.setTimeout(() => setCopied(null), 1500);
+      }
+    } catch {
+      if (!lifetime.aborted) say("Could not copy — copy it by hand.");
+    } finally {
+      copyingInvite.current = false;
+    }
+  }
   // Cookie Max-Age (and mid-view 401) look like a first visit on the wire —
   // stranger space JSON, no members. Key on remembered open-mode seat, not on
-  // a cached roster, so cold reload still gets "Your session ended". When
+  // a cached roster, so cold reload still gets "Your seat expired". When
   // members *were* cached, the same flag overlays so half-typed fields stay.
   const sessionLapsed =
     !me.isLoading && me.data === null && openSessionLapsed().lapsed;
@@ -380,7 +410,7 @@ export function SpacePage() {
   }
 
   if (space.isLoading) {
-    return <p className="p-8 text-center text-ink-faint">Finding the table…</p>;
+    return <Pending>Finding the table…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
   // running, a background refetch failure sets isError while the cached space
@@ -388,10 +418,7 @@ export function SpacePage() {
   // working page with an error on one flaky response.
   if (!space.data) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="font-display text-2xl">No table under that name</p>
-        <p className="text-sm text-ink-soft">Check the link with your team.</p>
-      </div>
+      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
     );
   }
 
@@ -407,20 +434,12 @@ export function SpacePage() {
           org={org}
           slug={sp.slug}
           locked={sp.protected}
+          authMode={authMode.data?.mode}
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
         />
         {sessionLapsed ? (
-          <NameGate
-            onDone={() => {
-              // Same remint hygiene as the member overlay: drop any leftover
-              // member-shaped fields before the new seat is accepted.
-              qc.setQueryData<SpaceView>(["space", org, slug], (prev) =>
-                prev ? strangerSpace(prev) : prev,
-              );
-              void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-            }}
-          />
+          <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
         ) : (
           needName && (
             <NameGate
@@ -436,38 +455,31 @@ export function SpacePage() {
   }
 
   const all = sp.sessions ?? [];
-  // Plugin kinds follow the built-ins: the ones the space offers, then any a
-  // listed session still carries (an install since disabled). Each is named
-  // by the data it came with.
-  const kindTabs = [...CORE_TABS];
-  for (const [id, display] of [
-    ...(sp.kindOptions ?? []).filter((o) => o.plugin).map((o) => [o.kind, o.display] as const),
-    ...all.map((o) => [o.kind, o.kindDisplay] as const),
-  ])
-    if (!kindTabs.some((t) => t.id === id)) kindTabs.push({ id, label: kindLabel(id, display) });
-  // A picked kind that has left the list (its last session was deleted) is
-  // All again, rather than an empty list with nothing pressed.
-  const kind = kindTabs.some((t) => t.id === picked) ? picked : "";
+  const kindTabs = [{ id: "", label: "All" }];
+  for (const { kind: id, kindDisplay } of all)
+    if (!kindTabs.some((t) => t.id === id)) kindTabs.push({ id, label: kindLabel(id, kindDisplay) });
+  const hasFilters = all.length >= 5 || all.some((s) => s.endedAt !== null);
+  const kind = hasFilters && kindTabs.some((t) => t.id === picked) ? picked : "";
   // A kind's name only tells rows apart when the list mixes kinds.
   const mixedKinds = !kind && all.some((o) => o.kind !== all[0].kind);
-  const q = query.trim().toLowerCase();
+  const q = hasFilters ? query.trim().toLowerCase() : "";
   const filtered = all
     // Kinds compare by exact wire id — a namespaced id like "acme.retro" has
     // no label to lowercase, and "pokerful" is not "poker".
-    .filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)))
-    .sort((a, b) => {
-      if (sort === "A–Z") return a.title.localeCompare(b.title);
-      // The groups below already put live rooms first and ended ones last;
-      // inside a group, the fuller room comes first.
-      if (sort === "Active first") return b.here - a.here;
-      return 0; // "Recent" — the server already returns newest first.
-    });
+    // Newest first, as the server returns it; the groups below already put
+    // live rooms first and ended ones last.
+    .filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
   // Ended beats any count: a room that has ended is never "on the table".
   const live = filtered.filter((s) => !s.endedAt && s.here > 0);
   const open = filtered.filter((s) => !s.endedAt && s.here === 0);
-  const ended = filtered.filter((s) => !!s.endedAt);
+  const latestStandup = all.reduce<SessionSummary | undefined>((latest, session) => (
+    session.kind === "standup" && session.endedAt &&
+      (!latest || Date.parse(session.endedAt) > Date.parse(latest.endedAt!))
+      ? session : latest
+  ), undefined);
+  const inlineStandup = latestStandup && filtered.includes(latestStandup) ? latestStandup : undefined;
+  const ended = filtered.filter((s) => s.endedAt && s !== inlineStandup);
   const narrowed = !!q || !!kind;
-  const filtersOn = narrowed || sort !== "Recent";
   const matchCount =
     filtered.length === 0
       ? "No sessions match"
@@ -499,6 +511,7 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
+      hideSessionList={all.length === 1}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
@@ -517,22 +530,28 @@ export function SpacePage() {
           width. */}
       <div className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
         <div className="min-w-0">
-        <InviteStrip org={org} slug={sp.slug} passcode={sp.passcode ?? ""} />
+        <InviteStrip passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />
 
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 ref={sessionsHeading} tabIndex={-1} className="text-[22px] font-bold tracking-tight">
             Sessions
           </h2>
           {offered.length > 0 && (
-            <button className={buttonPrimary} onClick={() => setCreating(true)}>
+            <button
+              className={buttonPrimary}
+              onClick={() => {
+                setStartKind(undefined);
+                setCreating(true);
+              }}
+            >
               New session
             </button>
           )}
         </div>
 
-        {all.length > 0 && (
+        {hasFilters && (
           <div className="mb-5 flex flex-wrap items-center gap-2.5">
-            <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-ink-faint focus-within:border-accent">
+            <label className="flex min-h-[50px] min-w-[180px] flex-1 items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-ink-faint focus-within:border-accent">
               <svg
                 aria-hidden="true"
                 width="16"
@@ -554,14 +573,17 @@ export function SpacePage() {
                 placeholder="Search sessions"
                 aria-label="Search sessions"
                 aria-keyshortcuts="/"
-                className="w-full bg-transparent text-[13px] text-ink"
+                aria-describedby={searchHintId}
+                className="-my-2 w-full bg-transparent py-2 text-[13px] text-ink"
               />
               <kbd
                 aria-hidden="true"
-                className="hidden shrink-0 rounded-[6px] border border-line-strong px-1.5 font-mono text-[11px] leading-[18px] text-ink-faint sm:inline-block"
+                title={searchHint}
+                className="hidden shrink-0 cursor-help rounded-[6px] border border-line-strong px-1.5 font-mono text-[11px] leading-[18px] text-ink-faint sm:inline-block"
               >
                 /
               </kbd>
+              <span id={searchHintId} className="sr-only">{searchHint}</span>
             </label>
             <div role="group" aria-label="Filter by kind" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-felt-deep p-[3px]">
               {kindTabs.map((k) => (
@@ -580,32 +602,11 @@ export function SpacePage() {
                 </button>
               ))}
             </div>
-            {/* A native select: it holds its width whichever order is chosen,
-                where a button that cycled its own label jumped under the
-                pointer on every press. */}
-            <label
-              className={`${TOUCH_HIT} inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface pl-4 pr-2 text-xs font-bold text-ink-soft focus-within:border-accent hover:bg-surface-hi`}
-            >
-              <span className="text-[11px] font-semibold text-ink-faint">Sort</span>
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as Sort)}
-                aria-label="Sort sessions"
-                className="cursor-pointer bg-transparent py-2 text-xs font-bold text-ink-soft"
-              >
-                {SORTS.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {filtersOn && (
+            {narrowed && (
               <button
                 onClick={() => {
                   setQuery("");
                   setKind("");
-                  setSort("Recent");
                 }}
                 className={`${TOUCH_HIT} inline-flex items-center px-3 text-xs font-bold text-accent`}
               >
@@ -623,7 +624,39 @@ export function SpacePage() {
         {all.length === 0 ? (
           <EmptyTable
             heading="Nothing on the table yet"
-            body={`Start a session and everyone in ${sp.name} can pull up a chair.`}
+            body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+            actions={
+              <>
+                <button
+                  className={buttonQuiet}
+                  onClick={() => void copyInvite()}
+                >
+                  {copiedInvite ? "Copied" : "Copy invite link"}
+                </button>
+                {offered.some((k) => k.id === "poker") && (
+                  <button
+                    className={buttonPrimary}
+                    onClick={() => {
+                      setStartKind("poker");
+                      setCreating(true);
+                    }}
+                  >
+                    Start a poker round
+                  </button>
+                )}
+                {offered.some((k) => k.id === "standup") && (
+                  <button
+                    className={buttonQuiet}
+                    onClick={() => {
+                      setStartKind("standup");
+                      setCreating(true);
+                    }}
+                  >
+                    Start a standup
+                  </button>
+                )}
+              </>
+            }
           />
         ) : filtered.length === 0 ? (
           <p className="px-2 py-9 text-center text-sm text-ink-soft">
@@ -654,6 +687,12 @@ export function SpacePage() {
                 {open.map((s) => (
                   <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
                 ))}
+              </ul>
+            )}
+
+            {inlineStandup && (
+              <ul aria-label="Latest ended standup" className="overflow-hidden rounded-card border border-line bg-surface">
+                <SessionRow s={inlineStandup} showKind={mixedKinds} onManage={canManage ? () => setManaging(inlineStandup) : undefined} />
               </ul>
             )}
 
@@ -739,22 +778,13 @@ export function SpacePage() {
           org={org}
           slug={sp.slug}
           kinds={offered}
+          initialKind={startKind}
           onClose={() => setCreating(false)}
         />
       )}
     </AppShell>
     {sessionLapsed && (
-      <NameGate
-        onDone={() => {
-          // Drop member-shaped cache before the reminted seat is accepted so
-          // passcode/roster cannot linger for a principal who is no longer a
-          // member. Refetch then fills in whatever the new identity is allowed.
-          qc.setQueryData<SpaceView>(["space", org, slug], (prev) =>
-            prev ? strangerSpace(prev) : prev,
-          );
-          void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-        }}
-      />
+      <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
     )}
     </>
   );
@@ -784,19 +814,13 @@ function LiveCard({
       {/* A 14rem basis, so on a phone the buttons wrap under the title
           rather than squeezing it down to an ellipsis. */}
       <div className="min-w-0 flex-[1_1_14rem]">
-        <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-go">
-          {/* The ping is decoration over a dot that already says "live";
-              reduced motion leaves the dot standing still. */}
-          <span aria-hidden="true" className="relative flex h-2 w-2 shrink-0">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-go opacity-60 motion-reduce:animate-none" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-go" />
-          </span>
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-soft">
           On the table now
         </p>
         <p className="mt-1 truncate text-[19px] font-bold tracking-tight">{s.title}</p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
           <KindChip kind={s.kind} display={s.kindDisplay} label={showKind} />
-          <span className="font-mono text-[12px] font-semibold text-go">{`${s.here} here`}</span>
+          <span className="font-mono text-[12px] font-semibold">{`${s.here} here`}</span>
           {progress && <span className="tabular-nums">{progress}</span>}
           <span>{sessionDate(s.createdAt)}</span>
         </p>
@@ -855,10 +879,11 @@ function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: bo
   const ended = !!s.endedAt;
   const age = `active ${ago(s.lastActivityAt)}`;
   const outcome = ended ? progressText(s.progress, true) : "";
+  const exportable = ended && s.canExport === true;
   return (
     // With Manage beside it the row must be taller than the 44px button, or
     // neighboring buttons meet across the divider.
-    <li className={"flex items-center gap-2 " + (onManage ? "py-1.5 pr-3" : "")}>
+    <li className={"flex items-center gap-2 " + (onManage || exportable ? "py-1.5 pr-3" : "")}>
       <Link
         to={`/session/${s.id}`}
         aria-label={[kindLabel(s.kind, s.kindDisplay), s.title, ended ? "ended" : age, outcome].filter(Boolean).join(" · ")}
@@ -914,6 +939,15 @@ function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: bo
           </>
         )}
       </Link>
+      {exportable && (
+        <a
+          href={`/api/sessions/${s.id}/export.csv`}
+          aria-label={`Export CSV for ${s.title}`}
+          className={`${TOUCH_HIT} flex shrink-0 items-center px-2 text-xs font-bold text-accent hover:underline`}
+        >
+          Export CSV
+        </a>
+      )}
       {onManage && (
         <button onClick={onManage} aria-label={`Manage ${s.title}`} className={`${buttonQuiet} ${TOUCH_HIT} shrink-0`}>
           Manage
@@ -928,6 +962,7 @@ function Gate({
   org,
   slug,
   locked,
+  authMode,
   error,
   onJoin,
 }: {
@@ -935,10 +970,13 @@ function Gate({
   org: string;
   slug: string;
   locked: boolean;
+  authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
 }) {
   const [code, setCode] = useState("");
+  const joinErrorId = useId();
+  const codeFieldId = useId();
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
@@ -956,26 +994,32 @@ function Gate({
         {locked ? (
           <>
             <p className="text-sm text-ink-soft text-pretty">
-              This table is members-only. Enter the space passcode — whoever
-              invited you has it — and pick a display name. No account, no
-              password to remember.
+              Enter the room code from your teammate.
+              {authMode === "oidc"
+                ? " Your team account is required to join."
+                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
+            <label htmlFor={codeFieldId} className={labelText + " mb-1.5 mt-4 block text-left"}>
+              Room code
+            </label>
             <form
-              className="mt-5 flex gap-2"
+              className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (code.trim()) onJoin(code.trim());
               }}
             >
               <input
+                id={codeFieldId}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="Passcode"
-                aria-label="Space passcode"
+                placeholder="Room code"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? joinErrorId : undefined}
                 maxLength={12}
                 autoFocus
                 className="min-w-0 flex-1 rounded-chip border bg-surface-hi px-3.5 py-2.5 text-center font-mono text-sm tracking-[0.16em] uppercase"
-                style={{ borderColor: error ? "var(--color-stop)" : "var(--color-line)" }}
+                style={{ borderColor: error ? "var(--color-stop)" : "var(--color-line-strong)" }}
               />
               <button
                 type="submit"
@@ -985,18 +1029,20 @@ function Gate({
                 Join
               </button>
             </form>
-            {error && <p className="mt-2 text-left text-xs font-semibold text-stop text-pretty">{error}</p>}
+            {error && <p id={joinErrorId} role="alert" className="mt-2 text-left text-xs font-semibold text-stop text-pretty">{error}</p>}
           </>
         ) : (
           <>
             <p className="text-sm text-ink-soft text-pretty">
-              This space is open — the link is the invite. Pick a display name
-              and take a seat. No account, no password.
+              This space is open — the link is the invite.
+              {authMode === "oidc"
+                ? " Your team account is required to join."
+                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
             <button className={buttonPrimary + " mt-5"} onClick={() => onJoin()}>
               Take a seat
             </button>
-            {error && <p className="mt-3 text-sm font-bold text-stop">{error}</p>}
+            {error && <p id={joinErrorId} role="alert" className="mt-3 text-sm font-bold text-stop">{error}</p>}
           </>
         )}
       </div>
@@ -1012,7 +1058,7 @@ function Gate({
  * instead. An open space has no code to show, so the strip says so in the same
  * one line rather than rendering a bordered panel around the word "Open".
  */
-function InviteStrip({ org, slug, passcode }: { org: string; slug: string; passcode: string }) {
+function InviteStrip({ passcode, onCopyInvite, copied }: { passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
 
   return (
@@ -1020,8 +1066,8 @@ function InviteStrip({ org, slug, passcode }: { org: string; slug: string; passc
       data-testid="invite-strip"
       className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3"
     >
-      <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-faint">
-        {passcode ? "Passcode" : "Access"}
+      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+        {passcode ? "Room code" : "Access"}
       </span>
       {passcode ? (
         /* Never break the code itself — it is the one string here that gets
@@ -1037,15 +1083,20 @@ function InviteStrip({ org, slug, passcode }: { org: string; slug: string; passc
       <span className="flex-1" />
       <button
         className={buttonQuiet}
-        onClick={() =>
-          void copyText(
-            inviteLink(org, slug, passcode),
-            "Invite link copied — it seats them in one click",
-          )
+        title={
+          passcode
+            ? "Copies the link with the room code inside, so one click seats them"
+            : "Copies the link to this space"
         }
+        onClick={onCopyInvite}
       >
-        Copy invite
+        {copied ? "Copied" : "Copy invite link"}
       </button>
+      {passcode && (
+        <button className={buttonQuiet} onClick={() => void copyText(passcode, "Room code copied")}>
+          Copy room code
+        </button>
+      )}
     </div>
   );
 }
@@ -1108,7 +1159,7 @@ function RoomManageModal({
   return (
     <Modal title={`Manage ${room.title}`} onClose={onClose} width="26rem">
       <form onSubmit={rename} className="mt-2">
-        <label htmlFor={titleFieldId} className={labelClass + " mt-0"}>
+        <label htmlFor={titleFieldId} className={labelText + " mb-2 block"}>
           Session title
         </label>
         <input
@@ -1118,6 +1169,7 @@ function RoomManageModal({
           onChange={(e) => setTitle(e.target.value)}
           maxLength={200}
           autoFocus
+          data-autofocus
         />
         <div className="mt-3 flex justify-end">
           <button
@@ -1176,21 +1228,30 @@ function NewSessionModal({
   org,
   slug,
   kinds,
+  initialKind,
   onClose,
 }: {
   org: string;
   slug: string;
   /** The kinds this space may start, built-ins first. Never empty. */
   kinds: KindChoice[];
+  /** Preselects a kind; absent or not offered, the first one is chosen. */
+  initialKind?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const [kind, setKind] = useState(kinds[0]);
+  const first = kinds.find((k) => k.id === initialKind) ?? kinds[0];
+  const isKindChosen = Boolean(initialKind && kinds.some((k) => k.id === initialKind));
+  const [kind, setKind] = useState(first);
   const [title, setTitle] = useState("");
-  const [config, setConfig] = useState(() => defaultConfig(kinds[0]));
+  const [config, setConfig] = useState(() => defaultConfig(first));
   // Instants as typed, "YYYY-MM-DDTHH:MM" in the viewer's own zone. Converted
   // only on submit, so switching a mode away and back keeps what was typed.
   const [instants, setInstants] = useState<Record<string, string>>({});
+  // Steppers as typed, in their own unit; converted and range-checked on submit.
+  const [steppers, setSteppers] = useState<Record<string, string>>({});
+  const [badStepper, setBadStepper] = useState<string | null>(null);
+  const stepperRefs = useRef<Record<string, HTMLInputElement | null>>({});
   // A refusal is shown here, beside what was typed, and the dialog stays open
   // so it can be corrected rather than retyped from nothing.
   const [error, setError] = useState("");
@@ -1198,6 +1259,7 @@ function NewSessionModal({
   // off the element — React state never sees a half-typed value, since the
   // browser reports its text back as "".
   const instantRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [busy, setBusy] = useState(false);
   const groupName = useId();
   // Its own id, so no kind field key can ever share the radio group name.
   const kindGroup = useId();
@@ -1212,10 +1274,28 @@ function NewSessionModal({
     retry: false,
   });
 
-  async function submit(e: FormEvent) {
+  // What a session is called when nobody typed anything: the kind and the day.
+  const defaultTitle = `${kind.label} ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || e.currentTarget.dataset.submitting) return;
     setError("");
+    setBadStepper(null);
     const body = { ...config };
+    for (const spec of kind.steppers ?? []) {
+      if (!stepperShown(spec, config)) continue;
+      const typed = steppers[spec.key] ?? String(spec.default);
+      const n = typed.trim() === "" ? NaN : Number(typed);
+      const onStep = Math.abs(n / spec.step - Math.round(n / spec.step)) < 1e-9;
+      if (!Number.isFinite(n) || n < spec.min || n > spec.max || !onStep) {
+        setError(`${spec.label} has to be between ${spec.min} and ${spec.max}, in steps of ${spec.step}.`);
+        setBadStepper(spec.key);
+        stepperRefs.current[spec.key]?.focus();
+        return;
+      }
+      body[spec.key] = Math.round(n * spec.perUnit);
+    }
     for (const spec of kind.instants ?? []) {
       if (!instantShown(spec, config)) continue;
       const typed = instants[spec.key] ?? "";
@@ -1249,25 +1329,30 @@ function NewSessionModal({
       }
       body[spec.key] = at.toISOString();
     }
+    const form = e.currentTarget;
+    form.dataset.submitting = "true";
+    setBusy(true);
     try {
       // The create answers the bare session, not a summary: only the id is read.
       const sess = await api<{ id: string }>("POST", `${spaceApi(org, slug)}/sessions`, {
         kind: kind.id,
-        title: title.trim(),
+        title: title.trim() || defaultTitle,
         config: body,
       });
       navigate(`/session/${sess.id}`);
     } catch (err) {
       setError(errorText(err));
+      setBusy(false);
+      delete form.dataset.submitting;
     }
   }
 
   return (
-    <Modal title="New session" onClose={onClose} width="480px">
+    <Modal title={isKindChosen ? `New ${first.label.toLowerCase()} session` : "New session"} onClose={onClose} width="480px" anchor="top">
       {/* noValidate: the cutoff's min is a hint for the picker, not a native
           gate — the past check runs in submit() so its message lands in the
           dialog's own alert line instead of a browser validation bubble. */}
-      <form onSubmit={submit} noValidate>
+      <form onSubmit={submit} aria-busy={busy} noValidate>
         {/* A native radio group in a fieldset, the same pattern as Mode below
             and the avatar picker in ProfileDialog: one tab stop, arrow keys,
             the group's name and the selected state all come from the
@@ -1275,17 +1360,20 @@ function NewSessionModal({
             in the tab order and its focus ring lands on the chip. */}
         {/* A legend's own top margin is not laid out inside its fieldset, so
             the fieldset carries the mt-4 the old "Kind" span had. */}
-        <fieldset className="mt-4 border-0 p-0">
+        {/* Arriving from "Start a poker round", the kind is already the
+            answer; asking again is a click spent confirming it. */}
+        {!isKindChosen && (
+        <fieldset className="mt-4 min-w-0 border-0 p-0">
           <legend className={labelClass}>Kind</legend>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {kinds.map((k) => (
               <label
                 key={k.id}
                 className={
-                  "group flex flex-1 cursor-pointer items-center justify-center rounded-chip px-3.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                  "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-chip px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
                   (kind.id === k.id
                     ? "border-2 border-accent bg-accent-soft font-bold"
-                    : "border border-line font-semibold text-ink-soft hover:bg-felt-deep")
+                    : "border border-line-strong font-semibold text-ink-soft hover:bg-felt-deep")
                 }
               >
                 <input
@@ -1305,6 +1393,7 @@ function NewSessionModal({
             ))}
           </div>
         </fieldset>
+        )}
 
         <label className={labelClass} htmlFor="session-title">
           Title
@@ -1314,17 +1403,22 @@ function NewSessionModal({
           className={inputClass}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Sprint 43 planning"
+          placeholder={kind.titlePlaceholder ?? defaultTitle}
           maxLength={200}
+          aria-describedby="session-title-hint"
           autoFocus
+          data-autofocus
         />
+        <p id="session-title-hint" className="mb-4 mt-1 text-[13px] text-ink-faint">
+          Optional. Left blank, it's called “{defaultTitle}”.
+        </p>
 
         {/* Real radios in a real fieldset: the grouping, the keyboard path and
             the "Deck, House deck, selected" announcement all come from the
             platform. The input is only visually hidden, never display:none,
             so it keeps its place in the tab order. */}
         {(kind.fields ?? []).map((f) => (
-          <fieldset key={f.key} className="border-0 p-0">
+          <fieldset key={f.key} className="mt-4 border-0 p-0">
             <legend className={labelClass}>{f.label}</legend>
             <div className="grid grid-cols-2 gap-2">
               {fieldOptions(f, decks.data ?? []).map((d) => (
@@ -1334,7 +1428,7 @@ function NewSessionModal({
                     "cursor-pointer rounded-chip px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
                     (isChosen(config[f.key], d)
                       ? "border-2 border-accent bg-accent-soft"
-                      : "border border-line hover:bg-felt-deep")
+                      : "border border-line-strong hover:bg-felt-deep")
                   }
                 >
                   <input
@@ -1345,10 +1439,13 @@ function NewSessionModal({
                     onChange={() => setConfig({ ...config, [f.key]: d.value })}
                   />
                   <span className="block text-[13px] font-bold">{d.name}</span>
-                  {/* The chips size to their words and wrap: a custom deck may
+                  {d.caption ? (
+                    <span className="mt-1 block text-[13px] text-ink-soft">{d.caption}</span>
+                  ) : (
+                  /* The chips size to their words and wrap: a custom deck may
                       hold 8-character ordinals ("smallest", "largerly"), which
                       a fixed-width chip on a nowrap row ran together into an
-                      unreadable smear at 375px. */}
+                      unreadable smear at 375px. */
                   <span className="mt-2 flex flex-wrap gap-1">
                     {d.sample.map((v) => (
                       <span
@@ -1359,11 +1456,50 @@ function NewSessionModal({
                       </span>
                     ))}
                   </span>
+                  )}
                 </label>
               ))}
             </div>
           </fieldset>
         ))}
+
+        {(kind.steppers ?? [])
+          .filter((spec) => stepperShown(spec, config))
+          .map((spec) => (
+            <div key={spec.key}>
+              <label className={labelClass} htmlFor={`${groupName}-${spec.key}`}>
+                {spec.label}
+              </label>
+              <input
+                id={`${groupName}-${spec.key}`}
+                ref={(el) => {
+                  stepperRefs.current[spec.key] = el;
+                }}
+                aria-invalid={badStepper === spec.key || undefined}
+                type="number"
+                inputMode="decimal"
+                className={inputClass}
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                value={steppers[spec.key] ?? String(spec.default)}
+                onChange={(e) => {
+                  setSteppers({ ...steppers, [spec.key]: e.target.value });
+                  if (badStepper === spec.key) setBadStepper(null);
+                }}
+                aria-describedby={
+                  [spec.hint ? `${groupName}-${spec.key}-hint` : "", badStepper === spec.key ? `${groupName}-error` : ""]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+              />
+              {spec.hint && (
+                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-ink-faint text-pretty">
+                  {spec.hint}
+                </p>
+              )}
+            </div>
+          ))}
 
         {(kind.instants ?? [])
           .filter((spec) => instantShown(spec, config))
@@ -1408,7 +1544,7 @@ function NewSessionModal({
         ))}
 
         {error && (
-          <p role="alert" className="mt-4 text-sm font-bold text-stop text-pretty">
+          <p id={`${groupName}-error`} role="alert" className="mt-4 text-sm font-bold text-stop text-pretty">
             {error}
           </p>
         )}
@@ -1417,8 +1553,8 @@ function NewSessionModal({
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={!title.trim()}>
-            Start session
+          <button type="submit" className={buttonPrimary} disabled={busy}>
+            {busy ? "Starting…" : "Start session"}
           </button>
         </div>
       </form>

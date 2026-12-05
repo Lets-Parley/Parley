@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lets-parley/parley/internal/principal"
+	"github.com/lets-parley/parley/internal/recovery"
 )
 
 var (
@@ -118,25 +119,68 @@ type SpaceChange struct {
 	Archived   *bool
 }
 
-// UpdateSpace applies a partial change. The org id rides along in the WHERE so
-// a stale space id from another org cannot be written through this path.
-func (s *Store) UpdateSpace(ctx context.Context, orgID, spaceID string, c SpaceChange) error {
-	var archivedAt *time.Time
-	if c.Archived != nil && *c.Archived {
-		now := time.Now().UTC()
-		archivedAt = &now
-	}
-	_, err := s.Pool.Exec(ctx, `
-		update spaces set
-			name = coalesce($3, name),
-			visibility = coalesce($4, visibility),
-			archived_at = case when $5::bool then $6 else archived_at end
-		where id = $1 and org_id = $2`,
-		spaceID, orgID, c.Name, c.Visibility, c.Archived != nil, archivedAt)
-	if err != nil {
-		return fmt.Errorf("updating a space: %w", err)
-	}
-	return nil
+// UpdateSpace applies a partial change and records each part of it in the
+// same transaction. The org id rides along in the WHERE so a stale space id
+// from another org cannot be written through this path.
+func (s *Store) UpdateSpace(ctx context.Context, scope Scope, sp SpaceRef, c SpaceChange) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var oldName, oldVisibility string
+		var oldArchivedAt *time.Time
+		if err := tx.QueryRow(ctx,
+			"select name, visibility, archived_at from spaces where id = $1 and org_id = $2 for update",
+			sp.ID, scope.OrgID).Scan(&oldName, &oldVisibility, &oldArchivedAt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNoSpace
+			}
+			return fmt.Errorf("locking a space: %w", err)
+		}
+		// Only a value that actually changes is written or recorded: a no-op
+		// would otherwise fill the log, and re-archiving would move archived_at.
+		if c.Name != nil && *c.Name == oldName {
+			c.Name = nil
+		}
+		if c.Visibility != nil && *c.Visibility == oldVisibility {
+			c.Visibility = nil
+		}
+		if c.Archived != nil && *c.Archived == (oldArchivedAt != nil) {
+			c.Archived = nil
+		}
+		if c.Name == nil && c.Visibility == nil && c.Archived == nil {
+			return nil
+		}
+		var archivedAt *time.Time
+		if c.Archived != nil && *c.Archived {
+			now := time.Now().UTC()
+			archivedAt = &now
+		}
+		if _, err := tx.Exec(ctx, `
+			update spaces set
+				name = coalesce($3, name),
+				visibility = coalesce($4, visibility),
+				archived_at = case when $5::bool then $6 else archived_at end
+			where id = $1 and org_id = $2`,
+			sp.ID, scope.OrgID, c.Name, c.Visibility, c.Archived != nil, archivedAt); err != nil {
+			return fmt.Errorf("updating a space: %w", err)
+		}
+		if c.Name != nil {
+			if err := audit(ctx, tx, scope, sp, "space.rename", oldName+" to "+*c.Name); err != nil {
+				return err
+			}
+		}
+		if c.Visibility != nil {
+			if err := audit(ctx, tx, scope, sp, "space.visibility", *c.Visibility); err != nil {
+				return err
+			}
+		}
+		if c.Archived != nil {
+			action := "space.unarchive"
+			if *c.Archived {
+				action = "space.archive"
+			}
+			return audit(ctx, tx, scope, sp, action, "")
+		}
+		return nil
+	})
 }
 
 // DeleteSpace removes a space and everything under it — sessions, stories,
@@ -237,11 +281,55 @@ func (s *Store) OrgMembers(ctx context.Context, orgID string) ([]OrgMember, erro
 	return members, nil
 }
 
+// AuditLog reads one page of the org's audit log, newest first. It filters by
+// org_id, so records orphaned by a purge (org_id nulled) belong to nobody's
+// log. The actor's name comes through org_members, the same lookup OrgMembers
+// uses, so a name is only ever shown for somebody who was in this org.
+//
+// plugin.action rows written before the writer dropped the session id carry
+// "/api/sessions/<id>" in their detail; it is cut out here, so an admin never
+// reads a session id (gotcha 26).
+func (s *Store) AuditLog(ctx context.Context, orgID string, cursor *AuditCursor, limit int) ([]AuditEntry, error) {
+	var at *time.Time
+	var id *string
+	if cursor != nil {
+		at, id = &cursor.At, &cursor.ID
+	}
+	rows, err := s.Pool.Query(ctx, `
+		select a.id, a.created_at, u.name, a.action, a.space_slug,
+			case when a.action = 'plugin.action'
+				then regexp_replace(a.detail, '/api/sessions/[^/ ]*', '', 'g')
+				else a.detail end
+		from org_audit_log a
+		left join org_members m on m.org_id = a.org_id and m.user_id = a.actor_id
+		left join users u on u.id = m.user_id
+		where a.org_id = $1 and ($2::timestamptz is null or (a.created_at, a.id) < ($2, $3::uuid))
+		order by a.created_at desc, a.id desc
+		limit $4`, orgID, at, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("reading the audit log: %w", err)
+	}
+	defer rows.Close()
+	entries := []AuditEntry{}
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.CreatedAt, &e.ActorName, &e.Action, &e.SpaceSlug, &e.Detail); err != nil {
+			return nil, fmt.Errorf("reading the audit log: %w", err)
+		}
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading the audit log: %w", err)
+	}
+	return entries, nil
+}
+
 // SetOrgRole promotes or demotes an org member, refusing to demote the last
 // admin. The precedent is store.ErrLastOwner: an org nobody can administer can
 // never be recovered, and that is true whether the demotion is aimed at
 // somebody else or at oneself.
-func (s *Store) SetOrgRole(ctx context.Context, orgID, userID, role string) error {
+func (s *Store) SetOrgRole(ctx context.Context, scope Scope, userID, role string) error {
+	orgID := scope.OrgID
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		current, admins, err := lockOrgMembership(ctx, tx, orgID, userID)
 		if err != nil {
@@ -250,11 +338,14 @@ func (s *Store) SetOrgRole(ctx context.Context, orgID, userID, role string) erro
 		if current == orgRoleAdmin && role != orgRoleAdmin && admins < 2 {
 			return ErrLastAdmin
 		}
+		if current == role {
+			return nil
+		}
 		if _, err := tx.Exec(ctx,
 			"update org_members set role = $3 where org_id = $1 and user_id = $2", orgID, userID, role); err != nil {
 			return fmt.Errorf("setting an org role: %w", err)
 		}
-		return nil
+		return audit(ctx, tx, scope, SpaceRef{}, "member.role", userID+" to "+role)
 	})
 }
 
@@ -311,6 +402,15 @@ func lockOrgMembership(ctx context.Context, tx pgx.Tx, orgID, userID string) (st
 func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string) (removed, blocked []string, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		removed, blocked = nil, nil
+		var alreadyRevoked bool
+		if err := tx.QueryRow(ctx,
+			"select exists (select 1 from org_members where org_id = $1 and user_id = $2 and revoked_at is not null)",
+			scope.OrgID, userID).Scan(&alreadyRevoked); err != nil {
+			return fmt.Errorf("reading a revocation: %w", err)
+		}
+		if alreadyRevoked {
+			return nil
+		}
 		current, admins, err := lockOrgMembership(ctx, tx, scope.OrgID, userID)
 		// Somebody with no membership row is still revocable: the tombstone is
 		// an upsert precisely so an admin can shut the door before the person
@@ -428,7 +528,7 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			userID); err != nil {
 			return fmt.Errorf("revoking the calendar feed: %w", err)
 		}
-		return nil
+		return audit(ctx, tx, scope, SpaceRef{}, "member.revoke", userID)
 	})
 	if err != nil {
 		return nil, blocked, err
@@ -483,17 +583,19 @@ func promoteSuccessors(ctx context.Context, tx pgx.Tx, spaceIDs []string, userID
 // RestoreOrgMember lifts a revocation. Only a revoked row is restorable: an
 // active membership is not something to "restore", and reporting it as missing
 // keeps the two states honestly apart.
-func (s *Store) RestoreOrgMember(ctx context.Context, orgID, userID string) error {
-	tag, err := s.Pool.Exec(ctx,
-		"update org_members set revoked_at = null where org_id = $1 and user_id = $2 and revoked_at is not null",
-		orgID, userID)
-	if err != nil {
-		return fmt.Errorf("restoring an org member: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotAMember
-	}
-	return nil
+func (s *Store) RestoreOrgMember(ctx context.Context, scope Scope, userID string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			"update org_members set revoked_at = null where org_id = $1 and user_id = $2 and revoked_at is not null",
+			scope.OrgID, userID)
+		if err != nil {
+			return fmt.Errorf("restoring an org member: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotAMember
+		}
+		return audit(ctx, tx, scope, SpaceRef{}, "member.restore", userID)
+	})
 }
 
 // Counts is what a purge destroys.
@@ -646,6 +748,132 @@ func audit(ctx context.Context, tx pgx.Tx, scope Scope, sp SpaceRef, action, det
 		"request_id", middleware.GetReqID(ctx),
 	)
 	return nil
+}
+
+// AuditRetention reads the org's window in days; nil is forever.
+func (s *Store) AuditRetention(ctx context.Context, orgID string) (*int, error) {
+	var days *int
+	if err := s.Pool.QueryRow(ctx, "select audit_retention_days from orgs where id = $1", orgID).Scan(&days); err != nil {
+		return nil, fmt.Errorf("reading audit retention: %w", err)
+	}
+	return days, nil
+}
+
+// SetAuditRetention changes the window and records old and new in the same
+// transaction. The record is written now and every accepted window is at
+// least thirty days, so the prune that follows a shortening can never take
+// the record of that shortening.
+func (s *Store) SetAuditRetention(ctx context.Context, scope Scope, days *int) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var old *int
+		if err := tx.QueryRow(ctx, "select audit_retention_days from orgs where id = $1 for update", scope.OrgID).Scan(&old); err != nil {
+			return fmt.Errorf("reading audit retention: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "update orgs set audit_retention_days = $2 where id = $1", scope.OrgID, days); err != nil {
+			return fmt.Errorf("setting audit retention: %w", err)
+		}
+		return audit(ctx, tx, scope, SpaceRef{}, "audit.retention_changed", retentionLabel(old)+" to "+retentionLabel(days))
+	})
+}
+
+func retentionLabel(days *int) string {
+	if days == nil {
+		return "forever"
+	}
+	return fmt.Sprintf("%d days", *days)
+}
+
+// auditPruneLockID is the prune's own advisory lock (AGENTS.md gotcha 3):
+// never migrationLockID or the plugin pin's. It is a try-lock per batch, so a
+// replica that finds another pruning skips the tick rather than waiting.
+const auditPruneLockID int64 = 0x7061726c657961
+
+const auditPruneBatch = 1000
+
+// PrunedOrg is how many records one pass deleted for one org.
+type PrunedOrg struct {
+	OrgID, OrgSlug string
+	Deleted        int64
+}
+
+// PruneAudit deletes, in batches, the records of orgs with a window that are
+// older than it. The join on orgs is the org filter: a record whose org_id is
+// null (its org was purged, gotcha 28) matches no org and is never pruned.
+func (s *Store) PruneAudit(ctx context.Context) ([]PrunedOrg, error) {
+	byOrg := map[string]*PrunedOrg{}
+	var order []string
+	for {
+		var n int64
+		err := s.inTx(ctx, func(tx pgx.Tx) error {
+			var got bool
+			if err := tx.QueryRow(ctx, "select pg_try_advisory_xact_lock($1)", auditPruneLockID).Scan(&got); err != nil {
+				return fmt.Errorf("taking the audit prune lock: %w", err)
+			}
+			if !got {
+				return nil
+			}
+			rows, err := tx.Query(ctx, `
+				delete from org_audit_log
+				where id = any (array(
+					select a.id from org_audit_log a
+					join orgs o on o.id = a.org_id
+					where o.audit_retention_days is not null
+					  and a.created_at < now() - make_interval(days => o.audit_retention_days)
+					limit $1))
+				returning org_id::text, org_slug`, auditPruneBatch)
+			if err != nil {
+				return fmt.Errorf("pruning audit records: %w", err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id, slug string
+				if err := rows.Scan(&id, &slug); err != nil {
+					return fmt.Errorf("pruning audit records: %w", err)
+				}
+				if byOrg[id] == nil {
+					byOrg[id] = &PrunedOrg{OrgID: id, OrgSlug: slug}
+					order = append(order, id)
+				}
+				byOrg[id].Deleted++
+				n++
+			}
+			if err := rows.Err(); err != nil {
+				return fmt.Errorf("pruning audit records: %w", err)
+			}
+			return nil
+		})
+		if err != nil || n < auditPruneBatch {
+			out := make([]PrunedOrg, 0, len(order))
+			for _, id := range order {
+				out = append(out, *byOrg[id])
+			}
+			return out, err
+		}
+	}
+}
+
+// RunAuditPrune prunes on a ticker until ctx is done, like the session sweep.
+func (s *Store) RunAuditPrune(ctx context.Context, every time.Duration, log *slog.Logger) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		func() {
+			defer recovery.Handle("audit prune")
+			pruned, err := s.PruneAudit(ctx)
+			// Per org, so an operator can see which org lost how many records.
+			for _, p := range pruned {
+				log.Info("audit prune", "org_id", p.OrgID, "org", p.OrgSlug, "records_deleted", p.Deleted)
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Error("audit prune failed; will retry on the next tick", "error", err)
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {

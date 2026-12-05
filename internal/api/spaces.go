@@ -37,11 +37,10 @@ type seatRef struct {
 	Title     string `json:"title"`
 }
 
-// sessionView is store.Session plus the presence the space page needs.
-// Presence is not a column, so it cannot live on the store struct; embedding
-// keeps the wire shape identical and adds one field.
+// sessionView is store.Session plus the fields the space page derives.
 type sessionView struct {
 	store.Session
+	CanExport bool `json:"canExport"`
 	// Here is how many people have a socket open on this session right now.
 	// It is deliberately not filtered through the roster: InSessions matches
 	// on session_id and seen_at only and never joins members, whereas the
@@ -358,6 +357,7 @@ func (a *app) handleGetSpace(w http.ResponseWriter, r *http.Request) {
 					Present:        presentIn(sess.Session, here[sess.ID], names),
 					Progress:       progressOf(sess),
 					KindDisplay:    display,
+					CanExport:      sess.EndedAt != nil && !p.Embedded && !p.IsLinkGuest() && a.kindHasExport(sess.Kind),
 				}
 			}
 			views := make([]memberView, len(roster))
@@ -475,17 +475,8 @@ func (a *app) handleJoinSpace(w http.ResponseWriter, r *http.Request) {
 				admitted = ok
 			}
 		}
-		if !admitted {
-			key := clientKey(r) + "|" + sp.ID
-			if !a.passcodeAttempts.take(r.Context(), key) {
-				http.Error(w, passcodeThrottled, http.StatusTooManyRequests)
-				return
-			}
-			if !passcodeMatches(sp.Passcode, body.Passcode) {
-				http.Error(w, passcodeRefused, http.StatusForbidden)
-				return
-			}
-			a.passcodeAttempts.refund(r.Context(), key)
+		if !admitted && !a.checkSpacePasscode(w, r, sp, body.Passcode) {
+			return
 		}
 	}
 
@@ -534,7 +525,7 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		next = newPasscode()
 	}
 	if err := a.spaces.SetPasscode(r.Context(), sp.ID, next); err != nil {
-		http.Error(w, `{"error":"could not update the passcode"}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
 		return
 	}
 	event, target := "space.passcode.rotate", "rotate"
@@ -723,14 +714,6 @@ func (a *app) handleDeleteRoom(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// The two answers the passcode door gives, shared so the mint door gives the
-// byte-identical one. A mint that refused differently — its own wording, its
-// own status — would be a cheaper oracle than the join it stands in for.
-const (
-	passcodeRefused   = `{"error":"That passcode doesn't match this space. Passcodes are 6 characters — check for a typo, or ask whoever invited you."}`
-	passcodeThrottled = `{"error":"too many tries — wait a minute, then enter the passcode again"}`
-)
-
 // handleMintInviteHandle trades a space passcode for an opaque, single-use
 // handle on that one space.
 //
@@ -770,19 +753,8 @@ func (a *app) handleMintInviteHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Exactly the join door's check, in the same order and under the same
-	// throttle key, so the two share one budget rather than two.
-	if sp.Passcode != "" {
-		key := clientKey(r) + "|" + sp.ID
-		if !a.passcodeAttempts.take(r.Context(), key) {
-			http.Error(w, passcodeThrottled, http.StatusTooManyRequests)
-			return
-		}
-		if !passcodeMatches(sp.Passcode, body.Passcode) {
-			http.Error(w, passcodeRefused, http.StatusForbidden)
-			return
-		}
-		a.passcodeAttempts.refund(r.Context(), key)
+	if sp.Passcode != "" && !a.checkSpacePasscode(w, r, sp, body.Passcode) {
+		return
 	}
 
 	plain, hash := store.NewToken()
@@ -836,12 +808,38 @@ func (a *app) legacySpaceRedirect(spa http.HandlerFunc) http.HandlerFunc {
 		// another tenant's room. Neither discloses anything: only the
 		// caller's own orgs were searched, so a slug held elsewhere is
 		// indistinguishable from one that exists nowhere.
+		// The miss is the app shell, whose not-found page has a title and a
+		// way back, with the 404 kept. It depends only on the request, so it
+		// is the same for every slug the caller's orgs do not hold.
 		if len(orgs) != 1 {
-			http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
+			spa(&statusWriter{ResponseWriter: w, code: http.StatusNotFound}, r)
 			return
 		}
 		http.Redirect(w, r, "/o/"+url.PathEscape(orgs[0])+"/s/"+url.PathEscape(slug), http.StatusFound)
 	}
+}
+
+// statusWriter sends code in place of whatever status the wrapped handler
+// writes, so the SPA shell can answer a miss as a 404.
+type statusWriter struct {
+	http.ResponseWriter
+	code    int
+	written bool
+}
+
+func (s *statusWriter) WriteHeader(int) {
+	if !s.written {
+		s.written = true
+		s.ResponseWriter.WriteHeader(s.code)
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s *statusWriter) Write(b []byte) (int, error) {
+	s.WriteHeader(0)
+	return s.ResponseWriter.Write(b)
 }
 
 // handleListOrgSpaces is the org directory: the spaces in this org the caller

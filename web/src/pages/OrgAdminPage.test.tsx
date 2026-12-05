@@ -1,0 +1,764 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderApp } from "../test/render";
+import { expectNoViolations } from "../test/axe";
+import { api } from "../lib/api";
+import { OrgAdminPage } from "./OrgAdminPage";
+import { actionText, familyOf } from "../lib/auditActions";
+
+/**
+ * Page-level: both tables arrive from the custody API the way they really do,
+ * and every request the page makes is recorded, so a screen that reached for
+ * anything space-scoped fails here.
+ */
+
+let refuse: number | null;
+const calls: string[] = [];
+const bodies: unknown[] = [];
+// A mutation answer to throw, keyed "METHOD path".
+let fail: Record<string, [number, string, unknown?]> = {};
+// Extra member rows, and a gate holding /api/me unresolved, for one case at a time.
+let extra: unknown[] = [];
+let meGate: Promise<void> | null = null;
+// Replaces the audit log's first page for one case.
+let auditRows: unknown[] | null = null;
+// The org's saved audit retention, in days; null is forever.
+let retention: number | null = null;
+// A GET status to throw, keyed by path.
+let failGet: Record<string, number> = {};
+let spacesGate: Promise<void> | null = null;
+const said = (dialog: HTMLElement) => within(dialog).getByRole("status").textContent;
+const toast = () => document.querySelector("[data-toast]")!.textContent;
+
+vi.mock("../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: vi.fn(async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") await meGate;
+      if (path === "/api/orgs/acme/admin/spaces") await spacesGate;
+      if (path === "/api/me") return { id: "u1", name: "Dana Whitfield", avatarHue: 1 };
+      calls.push(`${method} ${path}`);
+      if (method !== "GET") bodies.push(body);
+      const f = fail[`${method} ${path}`];
+      if (f) throw new actual.ApiError(f[0], f[1], undefined, undefined, f[2]);
+      if (refuse) throw new actual.ApiError(refuse, "forbidden");
+      if (failGet[path]) throw new actual.ApiError(failGet[path], "broken");
+      if (path === "/api/orgs/acme/admin/spaces")
+        return [
+          { id: "s1", slug: "design", name: "Design crit", ownerIds: ["u1", "u2"], visibility: "org", memberCount: 4, archivedAt: null },
+          { id: "s3", slug: "gone", name: "Orphaned", ownerIds: ["u9"], visibility: "private", memberCount: 2, archivedAt: null },
+          { id: "s5", slug: "retro", name: "Retro", ownerIds: ["u4"], visibility: "private", memberCount: 3, archivedAt: null },
+          { id: "s6", slug: "standup", name: "Standup", ownerIds: ["u3", "u4"], visibility: "private", memberCount: 3, archivedAt: null },
+          { id: "s4", slug: "empty", name: "Empty room", ownerIds: [], visibility: "private", memberCount: 0, archivedAt: null },
+          { id: "s2", slug: "old", name: "Old planning", ownerIds: ["u2"], visibility: "private", memberCount: 1, archivedAt: "2026-01-02T00:00:00Z" },
+        ];
+      if (path === "/api/orgs/acme/admin/members")
+        return [
+          { userId: "u1", name: "Dana Whitfield", role: "admin", revokedAt: null },
+          { userId: "u2", name: "Marcus Okonjo", role: "member", revokedAt: "2026-03-04T00:00:00Z" },
+          { userId: "u3", name: "Priya Raman", role: "member", revokedAt: null },
+          { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null },
+          ...extra,
+        ];
+      if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
+      if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
+      if (path === "/api/orgs/acme/admin/audit")
+        return [
+          { id: "a1", createdAt: "2026-05-02T10:00:00Z", actorName: "Dana Whitfield", action: "space.delete", spaceSlug: "old", detail: "" },
+          { id: "a2", createdAt: "2026-05-01T10:00:00Z", actorName: null, action: "plugin.install", spaceSlug: "", detail: "retro 1.0.0" },
+          { id: "a3", createdAt: "2026-04-30T10:00:00Z", actorName: "Leo Fischer", action: "theme.reset", spaceSlug: "", detail: "" },
+          ...Array.from({ length: 47 }, (_, i) => ({
+            id: `f${i}`, createdAt: "2026-04-01T10:00:00Z", actorName: "Leo Fischer", action: "space.mystery", spaceSlug: "", detail: "",
+          })),
+        ];
+      if (path.startsWith("/api/orgs/acme/admin/audit?before="))
+        return [{ id: "z1", createdAt: "2026-03-01T10:00:00Z", actorName: "Priya Raman", action: "space.claim", spaceSlug: "empty", detail: "" }];
+      return undefined;
+    }),
+  };
+});
+
+const render = (route: string) => renderApp(<OrgAdminPage />, { route, path: "/o/:org/admin/:tab?" });
+
+beforeEach(() => {
+  refuse = null;
+  calls.length = 0;
+  bodies.length = 0;
+  fail = {};
+  extra = [];
+  meGate = null;
+  auditRows = null;
+  retention = null;
+  failGet = {};
+  spacesGate = null;
+  vi.mocked(api).mockClear();
+});
+
+describe("org admin hub", () => {
+  it("retains loaded audit rows when loading older records fails", async () => {
+    failGet["/api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46"] = 400;
+    render("/o/acme/admin/audit");
+    await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("Deleted a space")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry older records" })).toBeTruthy();
+  });
+  it("lists the org's spaces, with owners named and no way into a space", async () => {
+    const { container } = render("/o/acme/admin");
+    const row = (await screen.findByText("Design crit")).closest("tr")!;
+    expect(within(row).getByText("design")).toBeTruthy();
+    expect(within(row).getByText("Org")).toBeTruthy();
+    expect(within(row).getByText("4")).toBeTruthy();
+    expect(within(row).getByText("Dana Whitfield, Marcus Okonjo")).toBeTruthy();
+    expect(within(container.querySelector("table")!).queryAllByRole("link")).toHaveLength(0);
+    // Archived spaces are hidden until asked for.
+    expect(screen.queryByText("Old planning")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Show"), "archived");
+    expect(screen.getByText("Old planning")).toBeTruthy();
+    expect(screen.queryByText("Design crit")).toBeNull();
+    for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(spaces|members)$/);
+    await expectNoViolations(container);
+  });
+
+  it("lays each table out for a phone: table roles, labeled cells, 44px targets", async () => {
+    // jsdom has no layout, so this pins the markup and classes the phone layout hangs on.
+    for (const [route, text] of [
+      ["/o/acme/admin", "Design crit"],
+      ["/o/acme/admin/members", "Priya Raman"],
+      ["/o/acme/admin/audit", "retro 1.0.0"],
+    ] as const) {
+      const { unmount } = render(route);
+      const cell = (await screen.findAllByText(text))[0].closest("td")!;
+      const table = cell.closest("table")!;
+      // Explicit roles: display:block on the phone drops native table semantics in WebKit.
+      expect(table.getAttribute("role")).toBe("table");
+      expect(table.className).toContain("max-sm:block");
+      const thead = table.querySelector("thead")!;
+      expect(thead.getAttribute("role")).toBe("rowgroup");
+      expect(thead.className).toContain("max-sm:sr-only");
+      expect(table.querySelector("tbody")!.getAttribute("role")).toBe("rowgroup");
+      const tr = cell.closest("tr")!;
+      expect(tr.getAttribute("role")).toBe("row");
+      expect(tr.className).toContain("max-sm:block");
+      for (const th of table.querySelectorAll("th")) expect(th.getAttribute("role")).toBe("columnheader");
+      const tds = [...tr.querySelectorAll("td")];
+      for (const td of tds) expect(td.getAttribute("role")).toBe("cell");
+      // Every cell after the first carries its header for the card, and hides when empty.
+      expect(tds.slice(1).map((td) => td.dataset.label)).toEqual(
+        [...table.querySelectorAll("th")].slice(1).map((th) => th.textContent),
+      );
+      for (const td of tds.slice(1)) {
+        expect(td.className).toContain("max-sm:before:content-[attr(data-label)]");
+        expect(td.className).toContain("max-sm:empty:hidden");
+      }
+      for (const el of document.querySelectorAll("main input, main select")) expect(el.className).toContain("touch-hit");
+      unmount();
+    }
+    render("/o/acme/admin");
+    const manage = await screen.findByRole("button", { name: /Design crit/ });
+    expect(manage.className).toContain("touch-hit");
+    for (const name of ["Spaces", "Members", "Plugins", "Audit log"])
+      expect(screen.getByRole("link", { name }).className).toContain("touch-hit");
+    expect(screen.getByRole("navigation", { name: "Org admin" }).className).toContain("flex-wrap");
+    expect(screen.getByRole("link", { name: /Back to/ }).className).toContain("touch-hit");
+  });
+
+  it("makes a table's box a named tab stop only while it overflows", async () => {
+    let wide = false;
+    const sw = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => (wide ? 900 : 300));
+    const cw = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 300);
+    const fire: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { fire.push(cb); } observe() { fire.at(-1)!(); } disconnect() {} });
+    try {
+      const { unmount } = render("/o/acme/admin/audit");
+      await screen.findByText("retro 1.0.0");
+      expect(screen.queryByRole("region", { name: "Audit log for this org, newest first" })).toBeNull();
+      unmount();
+      wide = true;
+      render("/o/acme/admin/audit");
+      await screen.findByText("retro 1.0.0");
+      const region = await screen.findByRole("region", { name: "Audit log for this org, newest first" });
+      expect(region.tabIndex).toBe(0);
+    } finally {
+      sw.mockRestore();
+      cw.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("marks Spaces current on the bare hub route", async () => {
+    render("/o/acme/admin");
+    await screen.findByText("Design crit");
+    expect(screen.getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("names an owner missing from the member list as Unknown", async () => {
+    render("/o/acme/admin");
+    const row = (await screen.findByText("Orphaned")).closest("tr")!;
+    expect(within(row).getByText("Unknown")).toBeTruthy();
+  });
+
+  it("fetches nothing for an unknown tab", async () => {
+    render("/o/acme/admin/bogus");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toEqual([]);
+  });
+
+  it("filters spaces by name", async () => {
+    render("/o/acme/admin/spaces");
+    await screen.findByText("Design crit");
+    await userEvent.type(screen.getByLabelText("Filter by name"), "nothing");
+    expect(screen.queryByText("Design crit")).toBeNull();
+  });
+
+  it("lists members with role and status", async () => {
+    const { container } = render("/o/acme/admin/members");
+    const row = (await screen.findByText("Marcus Okonjo")).closest("tr")!;
+    expect(within(row).getByText("Member")).toBeTruthy();
+    expect(within(row).getByText(/^Revoked/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Plugins" }).getAttribute("href")).toBe("/o/acme/admin/plugins");
+    expect(screen.getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("page");
+    await expectNoViolations(container);
+  });
+
+  it.each([403, 404])("shows a non-admin the neutral notice on %i", async (status) => {
+    refuse = status;
+    render("/o/acme/admin");
+    expect(await screen.findByText(/You are not an administrator of acme/)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("never retries a 4xx, and offers Try again on the alert", async () => {
+    failGet = { "/api/orgs/acme/admin/spaces": 500 };
+    render("/o/acme/admin/spaces");
+    expect((await screen.findByText("Loading…")).getAttribute("role")).toBe("status");
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    // One retry on a 5xx, no more.
+    expect(calls.filter((c) => c === "GET /api/orgs/acme/admin/spaces")).toHaveLength(2);
+    failGet = {};
+    let release!: () => void;
+    spacesGate = new Promise((r) => (release = r));
+    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    // Refetching reads as loading, not as the stale error with a live button.
+    expect((await screen.findByText("Loading…")).getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    release();
+    expect(await screen.findByText("Design crit")).toBeTruthy();
+  });
+
+  it("does not retry a 400", async () => {
+    failGet = { "/api/orgs/acme/admin/spaces": 400 };
+    render("/o/acme/admin/spaces");
+    await screen.findByRole("alert");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.filter((c) => c === "GET /api/orgs/acme/admin/spaces")).toHaveLength(1);
+  });
+
+  describe("audit log", () => {
+    it("reads each record as a sentence, keeps the raw code, and names a departed actor plainly", async () => {
+      const { container } = render("/o/acme/admin/audit");
+      const row = (await screen.findByText("Deleted a space")).closest("tr")!;
+      // The raw code stays on hand as a tooltip, not a column.
+      expect(within(row).getByText("(code: space.delete)", { exact: false }).className).toContain("sr-only");
+      expect(screen.queryByRole("columnheader", { name: "Code" })).toBeNull();
+      expect(within(row).getByText("Dana Whitfield")).toBeTruthy();
+      expect(within(row).getByText("old")).toBeTruthy();
+      const plugin = screen.getByText("Installed a plugin").closest("tr")!;
+      expect(within(plugin).getByText("Unknown or removed account")).toBeTruthy();
+      expect(within(plugin).getByText("retro 1.0.0")).toBeTruthy();
+      // An unknown code falls back to itself.
+      expect(screen.getAllByText("space.mystery").length).toBeGreaterThan(0);
+      expect(screen.getByRole("link", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
+      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(members|audit|audit\/settings)$/);
+      await expectNoViolations(container);
+    });
+
+    it("filters by family", async () => {
+      render("/o/acme/admin/audit");
+      await screen.findByText("Deleted a space");
+      await userEvent.selectOptions(screen.getByLabelText("Show"), "plugins");
+      expect(screen.getByText("Installed a plugin")).toBeTruthy();
+      expect(screen.queryByText("Deleted a space")).toBeNull();
+      expect(screen.getByText("Reset the theme")).toBeTruthy();
+      await userEvent.selectOptions(screen.getByLabelText("Show"), "spaces");
+      expect(screen.queryByText("Installed a plugin")).toBeNull();
+      expect(screen.getByText("Deleted a space")).toBeTruthy();
+    });
+
+    it("says an empty filter covers only the records loaded so far", async () => {
+      auditRows = Array.from({ length: 50 }, (_, i) => ({
+        id: `p${i}`, createdAt: "2026-04-01T10:00:00Z", actorName: "Leo Fischer", action: "plugin.install", spaceSlug: "", detail: "",
+      }));
+      render("/o/acme/admin/audit");
+      await screen.findAllByText("Installed a plugin");
+      await userEvent.selectOptions(screen.getByLabelText("Show"), "spaces");
+      expect(screen.getByText("No matches in the records loaded so far")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Load older" })).toBeTruthy();
+    });
+
+    it("pins the codes the server writes and their families", () => {
+      // Hand-written: every code a server path writes to org_audit_log.
+      expect(Object.keys(actionText).sort()).toEqual([
+        "org.purge", "plugin.action", "plugin.catalog.refused", "plugin.catalog.upload", "plugin.dev_register",
+        "plugin.disable", "plugin.enable", "plugin.install", "plugin.rollback", "plugin.rollback_requested",
+        "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
+        "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
+        "space.rename", "space.visibility", "space.archive", "space.unarchive",
+        "member.role", "member.revoke", "member.restore",
+      ].concat("audit.retention_changed").sort());
+      expect(familyOf("member.revoke")).toBe("members");
+      expect(familyOf("space.archive")).toBe("spaces");
+      expect(familyOf("theme.reset")).toBe("plugins");
+      expect(familyOf("plugin.install")).toBe("plugins");
+      expect(familyOf("space.claim")).toBe("spaces");
+      expect(familyOf("org.purge")).toBe("all");
+    });
+
+    it("loads older records from the last one shown", async () => {
+      render("/o/acme/admin/audit");
+      await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+      expect(await screen.findByText("Claimed an abandoned space")).toBeTruthy();
+      expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46");
+      // A short page is the end of the log.
+      expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+    });
+
+    it("shortens retention only after a confirm that is not focused", async () => {
+      render("/o/acme/admin/audit");
+      const select = (await screen.findByLabelText("Keep records for")) as HTMLSelectElement;
+      await vi.waitFor(() => expect(select.disabled).toBe(false));
+      expect(select.value).toBe("forever");
+      await userEvent.selectOptions(select, "90");
+      expect(calls.filter((c) => c.startsWith("PATCH"))).toEqual([]);
+      expect(screen.getByText(/older than 90 days will be deleted and cannot be recovered/)).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete older records" }));
+      await vi.waitFor(() => expect(calls).toContain("PATCH /api/orgs/acme/admin/audit/settings"));
+      expect(bodies).toEqual([{ retentionDays: 90 }]);
+      await vi.waitFor(() => expect(toast()).toBe("Keeping records for 90 days"));
+    });
+
+    it("lengthens retention without a confirm", async () => {
+      retention = 30;
+      render("/o/acme/admin/audit");
+      const select = (await screen.findByLabelText("Keep records for")) as HTMLSelectElement;
+      await vi.waitFor(() => expect(select.value).toBe("30"));
+      await userEvent.selectOptions(select, "forever");
+      await vi.waitFor(() => expect(bodies).toEqual([{ retentionDays: null }]));
+      expect(screen.queryByText(/cannot be recovered/)).toBeNull();
+    });
+
+    it("shows a non-admin the neutral notice", async () => {
+      refuse = 403;
+      render("/o/acme/admin/audit");
+      expect(await screen.findByText(/You are not an administrator of acme/)).toBeTruthy();
+      expect(screen.queryByRole("table")).toBeNull();
+    });
+  });
+
+  describe("space panel", () => {
+    const open = async (name = "Design crit") => {
+      const r = render("/o/acme/admin/spaces");
+      await userEvent.click(await screen.findByRole("button", { name: `Manage ${name}` }));
+      return { ...r, dialog: await screen.findByRole("dialog") };
+    };
+    const mutations = () => calls.filter((c) => !c.startsWith("GET"));
+    const spaceGets = () => calls.filter((c) => c === "GET /api/orgs/acme/admin/spaces").length;
+
+    it("opens with only the custody actions, starting on Close rather than the name field, and passes axe", async () => {
+      const { container, dialog } = await open();
+      const d = within(dialog);
+      expect(document.activeElement).toBe(d.getByRole("button", { name: "Close" }));
+      // A password manager must not take the space name for a login.
+      const name = d.getByLabelText("Name");
+      expect(name.getAttribute("autocomplete")).toBe("off");
+      expect(name.hasAttribute("data-1p-ignore")).toBe(true);
+      expect(name.hasAttribute("data-lpignore")).toBe(true);
+      expect(d.getByRole("button", { name: "Make private…" })).toBeTruthy();
+      expect(d.queryByRole("button", { name: /claim/i })).toBeNull();
+      expect(d.queryAllByRole("link")).toHaveLength(0);
+      expect(d.getByRole("heading", { name: "Danger zone" })).toBeTruthy();
+      await expectNoViolations(container);
+      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(spaces|members)$/);
+    });
+
+    it("renames and refetches the spaces", async () => {
+      const { dialog } = await open();
+      const before = spaceGets();
+      const name = within(dialog).getByLabelText("Name");
+      await userEvent.clear(name);
+      await userEvent.type(name, "Design review");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+      await vi.waitFor(() => expect(spaceGets()).toBeGreaterThan(before));
+      expect(mutations()).toEqual(["PATCH /api/orgs/acme/admin/spaces/design"]);
+      expect(bodies).toEqual([{ name: "Design review" }]);
+    });
+
+    it("makes an org-visible space private only after a confirm", async () => {
+      const { dialog } = await open();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      expect(mutations()).toEqual([]);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make private" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["PATCH /api/orgs/acme/admin/spaces/design"]));
+      expect(bodies).toEqual([{ visibility: "private" }]);
+    });
+
+    it("never offers a visibility change on a private space", async () => {
+      const { dialog } = await open("Orphaned");
+      expect(within(dialog).queryByRole("button", { name: /private|visible|org/i })).toBeNull();
+    });
+
+    it("offers as owners only active members who are not the admin or an owner already", async () => {
+      // Dana is the admin, Marcus is revoked, Leo already owns Retro.
+      const { dialog } = await open("Retro");
+      const pick = within(dialog).getByLabelText("Add owner");
+      const names = within(pick).getAllByRole("option").map((o) => o.textContent);
+      expect(names).toEqual(["Choose a member", "Priya Raman"]);
+      await userEvent.selectOptions(pick, "u3");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add owner" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/spaces/retro/owners"]));
+      expect(bodies).toEqual([{ userId: "u3" }]);
+    });
+
+    it("claims an empty space and shows the server's refusal in its words", async () => {
+      fail = { "POST /api/orgs/acme/admin/spaces/empty/claim": [409, "this space still has members — claiming is only for a space nobody is left in"] };
+      const { dialog } = await open("Empty room");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space" }));
+      expect(await within(dialog).findByText(/this space still has members/)).toBeTruthy();
+    });
+
+    it("says a vanished space is not in this org", async () => {
+      fail = { "PATCH /api/orgs/acme/admin/spaces/design": [404, "no such space"] };
+      const { dialog } = await open();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+      expect(await within(dialog).findByText(/not in this org/)).toBeTruthy();
+    });
+
+    it("archives after a one-step confirm", async () => {
+      const { dialog } = await open();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Archive…" }));
+      expect(mutations()).toEqual([]);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+      await vi.waitFor(() => expect(bodies).toEqual([{ archived: true }]));
+    });
+
+    it("unarchives an archived space", async () => {
+      render("/o/acme/admin/spaces");
+      await userEvent.selectOptions(await screen.findByLabelText("Show"), "archived");
+      await userEvent.click(await screen.findByRole("button", { name: "Manage Old planning" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Unarchive…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Unarchive" }));
+      await vi.waitFor(() => expect(bodies).toEqual([{ archived: false }]));
+    });
+
+    it("deletes only once the exact space name is typed", async () => {
+      const { dialog } = await open();
+      const d = within(dialog);
+      expect(d.getByText(/every session in this space and its history/i)).toBeTruthy();
+      const go = d.getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
+      const typed = d.getByLabelText(/Type Design crit to confirm/);
+      // Shown in its real case, never uppercased by the label style.
+      const shown = d.getByText("Design crit", { selector: "label span" });
+      expect(shown.className).toMatch(/normal-case/);
+      expect(shown.className).toMatch(/select-all/);
+      expect(document.activeElement).not.toBe(typed);
+      expect(go.disabled).toBe(true);
+      expect(d.queryByText("Doesn't match yet")).toBeNull();
+      expect(typed.getAttribute("aria-describedby")).toBe("space-delete-hint");
+      expect(document.getElementById("space-delete-hint")!.getAttribute("aria-live")).toBe("polite");
+      expect(shown.className).toMatch(/whitespace-pre-wrap/);
+      await userEvent.type(typed, "design crit");
+      expect(go.disabled).toBe(true);
+      expect(d.getByText("Doesn't match yet")).toBeTruthy();
+      await userEvent.click(go);
+      expect(mutations()).toEqual([]);
+      await userEvent.clear(typed);
+      await userEvent.type(typed, "Design crit");
+      expect(go.disabled).toBe(false);
+      expect(d.queryByText("Doesn't match yet")).toBeNull();
+      await userEvent.click(go);
+      await vi.waitFor(() => expect(mutations()).toEqual(["DELETE /api/orgs/acme/admin/spaces/design"]));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await vi.waitFor(() => expect(toast()).toBe("Design crit deleted"));
+    });
+
+    it("says the rename happened", async () => {
+      const { dialog } = await open();
+      const name = within(dialog).getByLabelText("Name");
+      await userEvent.clear(name);
+      await userEvent.type(name, "Design review");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+      await vi.waitFor(() => expect(said(dialog)).toBe("Renamed to Design review"));
+    });
+
+    it("shows the current visibility and says making private is one-way for custody", async () => {
+      const { dialog } = await open();
+      expect(within(dialog).getByText("Listed to the org")).toBeTruthy();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      expect(within(dialog).getByText(/Only a space owner can list it again/)).toBeTruthy();
+    });
+
+    it("labels a private space as private", async () => {
+      const { dialog } = await open("Retro");
+      expect(within(dialog).getByText("Private")).toBeTruthy();
+    });
+
+    it("warns that claiming gives full access to sessions and history before claiming", async () => {
+      const { dialog } = await open("Empty room");
+      expect(within(dialog).getByText(/full access to its sessions/)).toBeTruthy();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space…" }));
+      expect(mutations()).toEqual([]);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/spaces/empty/claim"]));
+    });
+
+    it("hides the owner picker when every eligible person is the admin", async () => {
+      // Standup: 3 members, Priya and Leo own it, the third is Dana herself.
+      const { dialog } = await open("Standup");
+      expect(within(dialog).queryByRole("combobox", { name: "Add owner" })).toBeNull();
+      expect(within(dialog).getByText(/Owners are chosen from a space's existing members/)).toBeTruthy();
+    });
+
+    it("hides the owner picker when nobody in the space can be promoted", async () => {
+      // Design crit: 4 members, 2 owners - pickable. Empty room: 0 members.
+      const { dialog } = await open("Empty room");
+      expect(within(dialog).queryByRole("combobox", { name: "Add owner" })).toBeNull();
+      expect(within(dialog).getByText(/Owners are chosen from a space's existing members/)).toBeTruthy();
+    });
+
+    it("puts an add-owner refusal under the field in plain words, and clears it on change", async () => {
+      fail = { "POST /api/orgs/acme/admin/spaces/retro/owners": [403, "some other wording"] };
+      extra = [{ userId: "u6", name: "Eli Moreno", role: "member", revokedAt: null }];
+      const { dialog } = await open("Retro");
+      const pick = within(dialog).getByLabelText("Add owner");
+      await userEvent.selectOptions(pick, "u3");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add owner" }));
+      const err = await within(dialog).findByText("They need to be a member of this space first.");
+      expect(pick.getAttribute("aria-describedby")).toBe(err.id);
+      expect(within(dialog).queryByText(/some other wording/)).toBeNull();
+      await userEvent.selectOptions(pick, "u6");
+      expect(within(dialog).queryByText("They need to be a member of this space first.")).toBeNull();
+    });
+  });
+  describe("member panel", () => {
+    const open = async (name: string) => {
+      const r = render("/o/acme/admin/members");
+      await userEvent.click(await screen.findByRole("button", { name: `Manage ${name}` }));
+      return { ...r, dialog: await screen.findByRole("dialog") };
+    };
+    const mutations = () => calls.filter((c) => !c.startsWith("GET"));
+    const gets = (what: string) => calls.filter((c) => c === `GET /api/orgs/acme/admin/${what}`).length;
+
+    it("never lets the admin demote or revoke themself, and says why", async () => {
+      const { container, dialog } = await open("Dana Whitfield");
+      const d = within(dialog);
+      expect(d.queryByRole("button", { name: /make|revoke|restore/i })).toBeNull();
+      expect(d.getByText(/cannot change your own role or revoke yourself/)).toBeTruthy();
+      await expectNoViolations(container);
+    });
+
+    it("promotes a member and refetches the members", async () => {
+      const { container, dialog } = await open("Priya Raman");
+      await expectNoViolations(container);
+      expect(within(dialog).queryByRole("button", { name: "Restore" })).toBeNull();
+      const before = gets("members");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/members/u3/role"]));
+      expect(bodies).toEqual([{ role: "admin" }]);
+      await vi.waitFor(() => expect(gets("members")).toBeGreaterThan(before));
+    });
+
+    it("revokes only after a confirm that is not focused, then refetches spaces too", async () => {
+      const { dialog, queryClient } = await open("Priya Raman");
+      const d = within(dialog);
+      await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
+      expect(mutations()).toEqual([]);
+      expect(d.getByText(/every space in this org/)).toBeTruthy();
+      expect(d.getByText(/live sessions/)).toBeTruthy();
+      const go = d.getByRole("button", { name: "Revoke" });
+      expect(document.activeElement).toBe(d.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(go);
+      await vi.waitFor(() => expect(mutations()).toEqual(["DELETE /api/orgs/acme/admin/members/u3"]));
+      // A revoke can promote owners, so the (inactive) spaces table must refetch when next shown.
+      await vi.waitFor(() =>
+        expect(queryClient.getQueryState(["admin", "acme", "spaces"])?.isInvalidated).toBe(true),
+      );
+    });
+
+    it("offers only Restore on a revoked member", async () => {
+      const { dialog } = await open("Marcus Okonjo");
+      const d = within(dialog);
+      expect(d.queryByRole("button", { name: /make|revoke/i })).toBeNull();
+      expect(d.getByText(/Restoring returns them as a member/)).toBeTruthy();
+      await userEvent.click(d.getByRole("button", { name: "Restore" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/members/u2/restore"]));
+    });
+
+    it("shows the last-admin refusal in the server's words and explains a stranded revoke", async () => {
+      fail = {
+        "POST /api/orgs/acme/admin/members/u3/role": [409, "this org would be left with no admin — promote somebody else first"],
+        "DELETE /api/orgs/acme/admin/members/u3": [
+          409,
+          "these spaces would be left with no owner — promote somebody else in them first",
+          { spaces: ["design", "retro"] },
+        ],
+      };
+      const { dialog } = await open("Priya Raman");
+      const d = within(dialog);
+      await userEvent.click(d.getByRole("button", { name: "Make admin" }));
+      expect((await d.findByRole("alert")).textContent).toMatch(/left with no admin/);
+      await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
+      await userEvent.click(d.getByRole("button", { name: "Revoke" }));
+      await vi.waitFor(() => expect(d.getByRole("alert").textContent).toMatch(/only owner of these spaces/));
+      const alert = d.getByRole("alert");
+      expect(await within(alert).findByText("Design crit")).toBeTruthy();
+      expect(within(alert).getByText("Retro")).toBeTruthy();
+      expect(alert.textContent).toMatch(/Admins cannot add people to a space/);
+      expect(alert.textContent).toMatch(/promoted from its existing members/);
+      // Archiving never unblocks a revoke; only a delete or a newcomer does.
+      expect(alert.textContent).toMatch(/Archiving does not help/);
+      expect(alert.textContent).toMatch(/destroys its sessions and history/);
+      expect(alert.textContent).toMatch(/somebody joins/);
+      expect(alert.textContent).not.toMatch(/Archive or/);
+      expect(within(dialog).queryAllByRole("link")).toHaveLength(0);
+      // Retrying the same revoke cannot help until something changes.
+      expect((d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
+      // The fix is one click away: the Spaces tab with that space's panel open.
+      await userEvent.click(within(alert).getByRole("button", { name: "Open Retro on the Spaces tab" }));
+      const panel = await screen.findByRole("dialog");
+      expect(within(panel).getByRole("heading", { name: "Retro" })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: "Archive…" })).toBeTruthy();
+    });
+
+    it("clears the stranded refusal when the revoke is canceled", async () => {
+      fail = { "DELETE /api/orgs/acme/admin/members/u3": [409, "no owner", { spaces: ["retro"] }] };
+      const { dialog } = await open("Priya Raman");
+      const d = within(dialog);
+      await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
+      await userEvent.click(d.getByRole("button", { name: "Revoke" }));
+      await d.findByRole("alert");
+      await userEvent.click(d.getByRole("button", { name: "Cancel" }));
+      expect(d.queryByRole("alert")).toBeNull();
+      await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
+      expect((d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it("says a restore happened", async () => {
+      extra = [{ userId: "u6", name: "Eli Moreno", role: "member", revokedAt: "2026-03-04T00:00:00Z" }];
+      const { dialog } = await open("Eli Moreno");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+      await vi.waitFor(() => expect(said(dialog)).toBe("Eli Moreno restored"));
+      expect(toast()).toBe("");
+    });
+
+    it("demotes another admin", async () => {
+      extra = [{ userId: "u5", name: "Ada Kim", role: "admin", revokedAt: null }];
+      const { dialog } = await open("Ada Kim");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make member" }));
+      await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/members/u5/role"]));
+      expect(bodies).toEqual([{ role: "member" }]);
+    });
+
+    it("offers nothing until it knows who the admin is", async () => {
+      let release!: () => void;
+      meGate = new Promise((r) => (release = r));
+      const { dialog } = await open("Priya Raman");
+      expect(within(dialog).queryByRole("button", { name: /make|revoke|restore/i })).toBeNull();
+      release();
+      expect(await within(dialog).findByRole("button", { name: "Make admin" })).toBeTruthy();
+    });
+
+    it("says a vanished member is not in this org", async () => {
+      fail = { "POST /api/orgs/acme/admin/members/u3/role": [404, "that person is not a member of this org"] };
+      const { dialog } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      expect(await within(dialog).findByText(/not in this org any more/)).toBeTruthy();
+    });
+  });
+
+  describe("polish", () => {
+    const uuid = "7d3c9a10-5b2e-4f61-9a7b-0c1d2e3f4a5b";
+    it("names the person in a member record and never shows a raw id", async () => {
+      auditRows = [
+        { id: "m1", createdAt: "2026-05-02T10:00:00Z", actorName: "Dana Whitfield", action: "member.role", spaceSlug: "", detail: "u3 to admin" },
+        { id: "m2", createdAt: "2026-05-02T09:00:00Z", actorName: "Dana Whitfield", action: "member.revoke", spaceSlug: "", detail: uuid },
+        { id: "m3", createdAt: "2026-05-02T08:00:00Z", actorName: "Dana Whitfield", action: "member.restore", spaceSlug: "", detail: "u2" },
+        { id: "m4", createdAt: "2026-05-02T07:00:00Z", actorName: "Dana Whitfield", action: "space.rename", spaceSlug: "design", detail: "" },
+      ];
+      const { container } = render("/o/acme/admin/audit");
+      const role = (await screen.findByText("Changed a member's role")).closest("tr")!;
+      expect(within(role).getByText("Priya Raman to admin")).toBeTruthy();
+      const revoke = screen.getByText("Revoked a member").closest("tr")!;
+      expect(within(revoke).getByText("Unknown or removed account")).toBeTruthy();
+      expect(within(screen.getByText("Restored a member").closest("tr")!).getByText("Marcus Okonjo")).toBeTruthy();
+      expect(screen.getByText("Renamed a space")).toBeTruthy();
+      expect(container.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+      await userEvent.selectOptions(screen.getByLabelText("Show"), "members");
+      expect(screen.queryByText("Renamed a space")).toBeNull();
+      expect(screen.getByText("Revoked a member")).toBeTruthy();
+      await expectNoViolations(container);
+    });
+
+    it("refreshes the audit log after a custody action", async () => {
+      const { queryClient } = render("/o/acme/admin/spaces");
+      const spy = vi.spyOn(queryClient, "invalidateQueries");
+      await userEvent.click(await screen.findByRole("button", { name: "Manage Design crit" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+      await vi.waitFor(() =>
+        expect(spy.mock.calls.map(([f]) => JSON.stringify(f?.queryKey))).toContain(JSON.stringify(["admin", "acme", "audit"])),
+      );
+    });
+
+    it("switches panels with one click on another row, and marks the open row", async () => {
+      render("/o/acme/admin/spaces");
+      const design = await screen.findByRole("button", { name: "Manage Design crit" });
+      await userEvent.click(design);
+      const dialog = await screen.findByRole("dialog");
+      expect(design.getAttribute("aria-current")).toBe("true");
+      expect(design.closest("tr")!.className).toContain("bg-felt-deep");
+      const retro = screen.getByRole("button", { name: "Manage Retro" });
+      // jsdom has no layout: the row under the pointer is stubbed.
+      const was = document.elementFromPoint;
+      document.elementFromPoint = () => retro.querySelector("span:last-child");
+      try {
+        fireEvent.mouseDown(dialog, { clientX: 20, clientY: 20 });
+        fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+        expect(await screen.findByRole("heading", { name: "Retro" })).toBeTruthy();
+      } finally {
+        document.elementFromPoint = was;
+      }
+      expect(retro.getAttribute("aria-current")).toBe("true");
+      // The switched-to row was focused before its panel opened, so closing returns there.
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(document.activeElement).toBe(retro);
+      expect(design.hasAttribute("aria-current")).toBe(false);
+    });
+
+    it("tags your own row, dims revoked rows and writes dates unambiguously", async () => {
+      const { container } = render("/o/acme/admin/members");
+      const mine = (await screen.findByRole("button", { name: /Manage Dana Whitfield/ })).closest("tr")!;
+      expect(await within(mine).findByText("(you)")).toBeTruthy();
+      expect(screen.getAllByText("(you)")).toHaveLength(1);
+      const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
+      expect(revoked.className).toContain("text-ink-faint");
+      expect(within(revoked).getByText(/^Revoked [A-Z][a-z]{2} \d{1,2}, 2026$/)).toBeTruthy();
+      await expectNoViolations(container);
+    });
+
+    it("counts each spaces filter and explains archiving apart from deleting", async () => {
+      render("/o/acme/admin/spaces");
+      await screen.findByText("Design crit");
+      const opts = within(screen.getByLabelText("Show")).getAllByRole("option").map((o) => o.textContent);
+      expect(opts).toEqual(["Active (5)", "Archived (1)"]);
+      await userEvent.click(screen.getByRole("button", { name: "Manage Design crit" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Hides it from the org's list; you can unarchive it here.")).toBeTruthy();
+    });
+  });
+});

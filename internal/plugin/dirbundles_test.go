@@ -18,6 +18,16 @@ func TestDirBundlesRefusesANameThatClimbsOutOfTheDirectory(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Remove(outside) })
 
+	for _, path := range []string{"sub/escape-1.0.0.wasm", "demo-sub/escape.wasm"} {
+		file := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("in the bundle directory"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	d := DirBundles(dir)
 	for _, field := range []string{"../escape", "..", `..\escape`, "sub/escape", ""} {
 		if _, _, err := d.Load(context.Background(), field, "1.0.0"); err == nil {
@@ -68,5 +78,29 @@ func TestDirBundlesRefusesASymlinkThatEscapesTheDirectory(t *testing.T) {
 
 	if body, err := os.ReadFile(link); err != nil || string(body) != "escaped" {
 		t.Fatalf("test setup is broken: a bare os.ReadFile did not follow the symlink (body=%q err=%v)", body, err)
+	}
+}
+
+func TestDirBundlesHasUIConfinesSymlinkTargets(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "panel.js")
+	for _, target := range []string{filepath.Join(dir, "panel.js"), outside} {
+		if err := os.WriteFile(target, []byte("// fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("panel.js", filepath.Join(dir, "inside-1.0.0.ui.js")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "outside-1.0.0.ui.js")); err != nil {
+		t.Fatal(err)
+	}
+
+	bundles := DirBundles(dir)
+	if !bundles.HasUI("inside", "1.0.0") {
+		t.Error("an in-directory UI symlink was refused")
+	}
+	if bundles.HasUI("outside", "1.0.0") {
+		t.Error("an out-of-directory UI symlink was reported as available")
 	}
 }

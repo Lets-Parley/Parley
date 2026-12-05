@@ -152,6 +152,9 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"POST /api/orgs/{org}/admin/members/{userId}/role":    embedRefused,
 	"DELETE /api/orgs/{org}/admin/members/{userId}":       embedRefused,
 	"POST /api/orgs/{org}/admin/members/{userId}/restore": embedRefused,
+	"GET /api/orgs/{org}/admin/audit":                     embedRefused,
+	"GET /api/orgs/{org}/admin/audit/settings":            embedRefused,
+	"PATCH /api/orgs/{org}/admin/audit/settings":          embedRefused,
 
 	// The room: reading it and taking part in it, the same participate set a
 	// link guest is given. The dispatcher is allowed on every method, because
@@ -171,7 +174,8 @@ var embeddedRouteTable = map[string]embedRouteClass{
 
 	// The caller's own standup mentions, which the room reads per caller
 	// because the broadcast is everyone's; asking is a dispatcher action.
-	"GET /api/sessions/{id}/mentions": embedAllowed,
+	"GET /api/sessions/{id}/mentions":           embedAllowed,
+	"GET /api/sessions/{id}/standup-suggestion": embedRefused,
 
 	"POST /api/sessions/{id}/spectator":                    embedRefused,
 	"GET /api/sessions/{id}/export.csv":                    embedRefused,

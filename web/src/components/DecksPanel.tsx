@@ -4,6 +4,7 @@ import { api, errorText, type Deck } from "../lib/api";
 import { buttonDanger, buttonQuiet, inputClass, labelClass } from "./Modal";
 import { decksApi } from "../lib/paths";
 import { useToast } from "../lib/ui";
+import { SettingsPanelHeading } from "./SettingsPanelHeading";
 
 /**
  * A space's saved decks: the card sets its facilitators can start a session
@@ -61,15 +62,11 @@ export function DecksPanel({
 
   return (
     <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <h2 className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-faint">Decks</h2>
-      <p className="mt-1 text-[13px] text-ink-soft text-pretty">
-        Card sets this space can start a session with, alongside the four
-        built-in decks.
-      </p>
+      <SettingsPanelHeading title="Decks" description="Card sets this space can start a session with, alongside the four built-in decks." />
 
       {decks.isLoading ? (
-        <p className="mt-3 text-[13px] text-ink-faint">Counting the cards…</p>
-      ) : rows.length === 0 ? (
+        <p role="status" className="mt-3 text-[13px] text-ink-faint">Counting the cards…</p>
+      ) : decks.isSuccess && rows.length === 0 ? (
         <p className="mt-3 text-[13px] text-ink-faint">
           No decks of your own yet — the built-in four are always on offer.
         </p>
@@ -91,7 +88,7 @@ export function DecksPanel({
                 </span>
               </span>
               {d.ordinal && (
-                <span className="shrink-0 rounded-chip bg-felt-deep px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-ink-faint">
+                <span className="shrink-0 rounded-chip bg-felt-deep px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-faint">
                   Ordinal
                 </span>
               )}
@@ -149,6 +146,12 @@ export function DecksPanel({
             </li>
           ))}
         </ul>
+      )}
+      {decks.error && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-stop">
+          <span>{errorText(decks.error)}</span>
+          <button type="button" className={buttonQuiet} disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
+        </div>
       )}
 
       {canManage &&

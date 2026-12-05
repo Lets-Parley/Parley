@@ -83,6 +83,25 @@ func TestEveryCapabilityIsDescribedByConsequence(t *testing.T) {
 	}
 }
 
+func TestSessionActionConsentNamesTheViewerAuthority(t *testing.T) {
+	wire, err := json.Marshal(Describe(Grant{Capability: CapabilitySessionAct}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consent map[string]string
+	if err := json.Unmarshal(wire, &consent); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(consent["permits"], "without a click") ||
+		!strings.Contains(consent["permits"], "facilitator") ||
+		strings.Contains(consent["permits"], "advance a story") {
+		t.Errorf("session action consequence = %q", consent["permits"])
+	}
+	if !strings.Contains(consent["limits"], "checks each action as that viewer") {
+		t.Errorf("session action limits = %q", consent["limits"])
+	}
+}
+
 func TestAnUnknownCapabilityIsRefusedInWords(t *testing.T) {
 	d := Describe(Grant{Capability: "filesystem"})
 	if !strings.Contains(d.Permits, "Do not grant it") {
@@ -135,7 +154,7 @@ func TestAnUnscopedGrantSaysSoAndAScopedOneNamesIt(t *testing.T) {
 // A shipped plugin whose manifest asks for something the consent screen cannot
 // explain would tell every operator installing it "Do not grant it".
 func TestShippedPluginCapabilitiesAreAllRecognized(t *testing.T) {
-	raw, err := os.ReadFile("../../plugins/retrospective/package.json")
+	raw, err := os.ReadFile("../../plugins/retrospective/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}

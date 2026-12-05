@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToastProvider } from "./lib/ui";
 import { useThemePack } from "./lib/theme";
 import { Landing } from "./pages/Landing";
+import { Pending } from "./components/Pending";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 // Every route but the front door is its own chunk. They were one 497 KB bundle,
 // so the page a returning account opens every morning paid for the poker
@@ -19,6 +21,7 @@ const PresentPage = lazy(() => import("./pages/PresentPage").then((m) => ({ defa
 const LinkPage = lazy(() => import("./pages/LinkPage").then((m) => ({ default: m.LinkPage })));
 const CatalogPage = lazy(() => import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage })));
 const PluginsPage = lazy(() => import("./pages/PluginsPage").then((m) => ({ default: m.PluginsPage })));
+const OrgAdminPage = lazy(() => import("./pages/OrgAdminPage").then((m) => ({ default: m.OrgAdminPage })));
 const MeetSidePanel = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetSidePanel })));
 const MeetMainStage = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetMainStage })));
 
@@ -32,9 +35,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
-          {/* No fallback art: a chunk on the same origin lands in a frame or
-              two, and a spinner flashed for that long reads as a stutter. */}
-          <Suspense fallback={null}>
+          <Suspense fallback={<Pending>Loading page…</Pending>}>
             <Routes>
               <Route path="/" element={<Landing />} />
               {/* The org directory: how somebody finds their team's room
@@ -49,6 +50,9 @@ export default function App() {
                   that is where the operator role lives; the server 403s an
                   ordinary member reaching the API behind it. */}
               <Route path="/o/:org/admin/plugins" element={<PluginsPage />} />
+              {/* The org admin hub: read-only custody tables. Plugins above is
+                  its third tab and keeps its own URL. */}
+              <Route path="/o/:org/admin/:tab?" element={<OrgAdminPage />} />
               {/* Instance-wide, so under no org: the server decides who may
                   browse it and who may upload. */}
               <Route path="/catalog" element={<CatalogPage />} />
@@ -69,6 +73,7 @@ export default function App() {
                   bearer token, never the cookie. */}
               <Route path="/embed/meet/sidepanel" element={<MeetSidePanel />} />
               <Route path="/embed/meet/mainstage" element={<MeetMainStage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

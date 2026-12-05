@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StoryQueue } from "./StoryQueue";
 import { renderApp } from "../test/render";
@@ -26,6 +26,92 @@ function renderQueue() {
   );
 }
 
+describe("StoryQueue add flow", () => {
+  it("retains the story draft and explains a failed submission inside the composer", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "network unavailable" }), { status: 500 }));
+    renderQueue();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.type(screen.getByLabelText("Story title"), "Keep this story");
+    await userEvent.type(screen.getByLabelText("Notes or link"), "Keep these notes");
+    await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("network unavailable"));
+    expect((screen.getByLabelText("Story title") as HTMLInputElement).value).toBe("Keep this story");
+    expect((screen.getByLabelText("Notes or link") as HTMLInputElement).value).toBe("Keep these notes");
+    fetchSpy.mockRestore();
+  });
+  it("offers one way in, not an ad-hoc button and a ticket button", () => {
+    renderQueue();
+    expect(screen.getByRole("button", { name: "+ Add story" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "+ Ad hoc" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ Ticket" })).toBeNull();
+  });
+
+  it("labels every field in the dialog, not only by placeholder", async () => {
+    renderQueue();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    const ticket = screen.getByLabelText("Ticket ID (optional)") as HTMLInputElement;
+    expect(ticket.placeholder.length).toBeLessThanOrEqual(12);
+    expect(screen.getByLabelText("Story title")).toBeTruthy();
+    expect(screen.getByLabelText("Notes or link")).toBeTruthy();
+  });
+
+  it("keeps the ad-hoc round one click inside the dialog", async () => {
+    const onQuickRound = vi.fn();
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator
+        onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Point something now" }));
+    expect(onQuickRound).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("StoryQueue progress", () => {
+  it("says how far the queue has come and what it is worth", () => {
+    renderQueue();
+    expect(screen.getByText("1 of 3 estimated · 5 pts")).toBeTruthy();
+  });
+
+  it("leaves points out when an estimate is not a number", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={[{ ...stories[0], estimate: "M" }, stories[1]] as Story[]}
+        currentStoryId={null} isFacilitator onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(screen.getByText("1 of 2 estimated")).toBeTruthy();
+  });
+
+  it("marks a story that was dealt and left, but not one never dealt or the current one", () => {
+    const list = [
+      { ...stories[0], status: "voting" },
+      { ...stories[1], status: "pending" },
+      { ...stories[2], id: "s4", ref: "P-4", title: "On the table", estimate: null, status: "voting" },
+    ] as unknown as Story[];
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={list} currentStoryId="s4" isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(screen.getAllByText("skipped")).toHaveLength(1);
+    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("skipped")).toBeTruthy();
+  });
+});
+
+describe("StoryQueue titles", () => {
+  it("wraps a long title over two lines and keeps the whole of it as the tooltip", () => {
+    renderQueue();
+    const title = screen.getByText("Set up CI");
+    expect(title.className).toContain("line-clamp-2");
+    expect(title.className).not.toContain("truncate");
+    expect(title.getAttribute("title")).toBe("Set up CI");
+  });
+
+  it("widens the rail on a wide screen", () => {
+    renderQueue();
+    expect(screen.getByRole("complementary", { name: /Story queue/ }).className).toContain("min-[1100px]:w-[340px]");
+  });
+});
+
 describe("StoryQueue", () => {
   it("labels the queue landmark with its own heading", () => {
     renderQueue();
@@ -39,10 +125,24 @@ describe("StoryQueue", () => {
     expect(screen.queryByRole("button", { name: "Deal" })).toBeNull();
   });
 
-  it("sizes reorder controls for touch", () => {
+  it("reveals reorder controls only for the chosen story", async () => {
     renderQueue();
+    expect(screen.queryByRole("button", { name: "Move Set up CI up" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reorder Set up CI" }));
     const up = screen.getByRole("button", { name: "Move Set up CI up" });
     expect(up.className).toContain("touch-hit");
+    expect(screen.queryByRole("button", { name: "Move Ship the deck up" })).toBeNull();
+  });
+
+  it("moves a story directly to a selected queue position", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    renderQueue();
+    await userEvent.click(screen.getByRole("button", { name: "Reorder Set up CI" }));
+    await userEvent.selectOptions(screen.getByLabelText("Move Set up CI to position"), "2");
+    const [path, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(path).toBe("/api/sessions/sess-1/actions/story");
+    expect(JSON.parse(init.body as string)).toMatchObject({ storyId: "s1", position: 4 });
+    fetchSpy.mockRestore();
   });
 
   it("gives the agreed-estimate chip a real accessible name", () => {
@@ -68,10 +168,10 @@ describe("StoryQueue", () => {
 
   it("enables the composer submit when only the ticket ref is filled in", async () => {
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Ticket" }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
     const submit = screen.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    await userEvent.type(screen.getByPlaceholderText(/Ticket, e.g./), "PAR-142");
+    await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     expect(submit.disabled).toBe(false);
   });
 
@@ -83,8 +183,8 @@ describe("StoryQueue", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 204 }));
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Ticket" }));
-    await userEvent.type(screen.getByPlaceholderText(/Ticket, e.g./), "PAR-142");
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -167,14 +267,14 @@ describe("StoryQueue", () => {
         onDismiss={vi.fn()}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "+ Ticket" }));
-    await userEvent.type(screen.getByPlaceholderText(/Ticket, e.g./), "PAR-142");
+    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
-    expect(failArgs).not.toBeNull();
-    const [msg, retry] = failArgs!;
-    expect(msg).toBe("Could not add the ticket.");
-    expect(retry).toBeUndefined();
+    expect(failArgs).toBeNull();
+    expect(screen.getByRole("dialog").textContent).toContain("Could not add the ticket.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     fetchSpy.mockRestore();
   });
 

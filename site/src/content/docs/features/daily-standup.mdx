@@ -11,7 +11,7 @@ import roundDark from "../../../assets/standup-round-dark.png";
 import blockersLight from "../../../assets/blockers-roundup-light.png";
 import blockersDark from "../../../assets/blockers-roundup-dark.png";
 
-<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx"]} />
+<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
 
 A standup session is three text fields per person — yesterday, today, blockers —
 and an order to speak in.
@@ -19,8 +19,8 @@ and an order to speak in.
 ## Notification sounds
 
 Notification sounds are off by default. Turn them on from **Your profile** or
-the **Sounds off** button in a standup room; both controls save the same account
-preference. Distinct cues mark the start of the round, the start of your own
+the **Sounds off** button in a standup room. On a phone, find it under **More**.
+Both controls save the same account preference. Distinct cues mark the start of the round, the start of your own
 turn, and the finish. Ending a standup early also plays the finish cue. The cue
 still plays while the tab is in the background.
 
@@ -33,7 +33,12 @@ is enabled again. Signed-link guests do not have this account setting.
 
 Everyone can fill their entry in before the standup starts, and most people
 should. Entries autosave as you type, roughly every 800ms, with a visible
-saving/saved indicator.
+saving/saved indicator announced as a polite status to assistive technology.
+
+Unsaved drafts stay in memory when you navigate within Parley. If a save fails,
+use **Retry save**; reconnecting also retries unsaved changes. Leaving or
+reloading the browser warns while changes remain unsaved. Drafts are cleared
+on sign-out and are not stored in browser storage.
 
 The draft is deliberately **never rehydrated from an incoming broadcast**. Parley
 replaces the whole session state on every update, and an earlier version of this
@@ -53,7 +58,7 @@ the CSV export.
 It opens with one question: **did that land?** It is answered with one of three
 follow-through chips, grouped as *How did it go?*:
 
-- **Done** closes it as landed. It leaves the list and does not come back.
+- **Done** closes it as landed. It leaves the list unless you undo the answer.
 - **Still on it** carries it into the next standup, and the count of how many
   times it has carried goes up by one — once per standup, however many times
   you answer. Still on it, a **Change** and Still on it again in the same
@@ -65,21 +70,19 @@ follow-through chips, grouped as *How did it go?*:
 Every answer resolves the row in place rather than leaving the buttons looking
 dead. **Still on it** leaves the commitment open, so it keeps a **Change** next
 to it and a mis-click can be corrected without reloading the page. **Done** and
-**Dropped** have already closed the commitment for good, so the row says
-**Landed.** or **Dropped.**, holds still long enough to read, and then leaves
-the list.
+**Dropped** show **Landed.** or **Dropped.** in the row with **Undo** for up to
+five seconds. Undo restores the open commitment without changing its carry
+count.
 
 A commitment you add during *this* standup is listed separately, under **Taking
 on now**. It has carried over from nowhere, so it is not asked "did that land?"
 — there is nothing yet to answer. It joins **Carrying over** at the next
 standup, if it is still open.
 
-You can withdraw a commitment you no longer intend to do; that removes it rather
-than answering it, so **Remove** sits apart from the follow-through chips
-instead of reading as a fourth answer — and, unlike **Dropped**, leaves no
-record that the commitment existed. Removal cannot be undone, so it asks first — with the harmless **Keep it**
-leading and holding focus, so the second step is a real step for a keyboard as
-well as a mouse. Everything here is scoped to you — the answer, the removal and
+To withdraw a commitment, open **Commitment actions** (···) and choose **Remove**.
+Unlike **Dropped**, removal leaves no record that the commitment existed.
+Removal cannot be undone. The confirmation puts keyboard focus on **Keep it**.
+Everything here is scoped to you — the answer, the removal and
 the add all act on your own commitments only, whoever is facilitating.
 
 A commitment still open after **two** standups' worth of Still on it answers is marked
@@ -101,9 +104,11 @@ A commitment is at most 500 characters.
 
 Anyone in the round can flip an **I'm ready** toggle while everyone gathers, and
 the room lists who has signaled and who is still writing — in words, not only in
-color. You can stand back down again; the toggle sends the state you want rather
+color. Once you are ready the button becomes a **Ready** state with a quiet
+**Undo**, and focus moves to it. Undo sends the state you want (not ready) rather
 than flipping whatever the server last saw, so a retry cannot land you on the
-wrong answer.
+wrong answer. Your own **I'm ready** is the filled button until you have
+signaled; **Start the round** fills in once anybody is ready.
 
 The facilitator's button counts it: **Start the round · 2 of 3 ready**.
 
@@ -132,7 +137,13 @@ snapshot like anybody else: they hold no space membership, but they take a place
 in the order and get the turn when it comes round to them. Running the round
 stays the facilitator's.
 
-At the same moment, **yesterday writes itself**: each person's "today" from the
+Before you write your first update in a round-robin or async standup, you may
+see **Last time you planned** below **Yesterday**. It comes from your own
+earlier update in this space. Choose **Use as yesterday** to put the text into
+your editable update. The suggestion is saved only when you use it, and appears
+only in the full app for signed-in space members.
+
+When the round starts, **yesterday writes itself** for anyone who has no update yet: each person's "today" from the
 most recent earlier standup in that space is copied into their "yesterday". A
 room opened later the same morning is not "previous". It is a draft, not a
 commitment — edit it or delete it.
@@ -140,11 +151,19 @@ commitment — edit it or delete it.
 ## Running the round
 
 The speaker rail shows who is up, who has been, and who was skipped. The
-facilitator advances with **Next**, or marks someone **absent** with Skip, which
-strikes them through and moves on.
+facilitator advances with **Next** (it reads **Finish round** on the last turn),
+or marks someone **absent** with Skip, which labels their seat *skipped* and
+moves on. A seat that has spoken carries a tick. Next and Skip pause for a
+fraction of a second after the turn changes, so a double click cannot skip two
+people. Your own turn reads as prose like everyone else's; **Edit my update** in
+the card header opens the form. Blockers carry a red rule, and an empty blockers
+line is left out.
 
 There is a per-person countdown, driven off the server's clock rather than the
-browser's, so everyone in the room sees the same number.
+browser's, so everyone in the room sees the same number. At zero, the timer
+shows **Time** and the round bar changes color. The facilitator can choose
+**Wrap up (+30s)** once per turn after time runs out. The room and presenter
+view count down the same extra 30 seconds.
 
 Clicking anyone in the rail opens their yesterday/today/blockers, so an update
 you missed is a click away rather than gone once the turn passes. The panel
@@ -156,13 +175,15 @@ Everyone stays clickable after the round finishes, skipped people included.
 <Screenshot
   light={roundLight}
   dark={roundDark}
-  alt="A standup in progress: the countdown is running, the speaker rail lists six people with one struck through as absent and the current speaker highlighted, and that person's yesterday, today and blockers are shown below."
+  alt="A standup in progress: the countdown is running, the speaker rail lists six people with one marked skipped and the current speaker highlighted, and that person's yesterday, today and blockers are shown below."
   caption="The rail carries the whole order at once — done, skipped, and up next — while the countdown runs for whoever is speaking."
 />
 
 ## Handing the standup over
 
 The facilitator has a **Hand off** control in the header, next to End session.
+It passes the chair, which owns End session and Reopen, so an async standup
+offers it too.
 It opens the roster; picking a name moves the role there and then, with no
 waiting and nothing for the recipient to accept. Everyone in the room is told
 who is driving now.
@@ -175,7 +196,8 @@ can take the chair. Guests are offered neither control.
 
 The facilitator has an **End session** control in the header. It closes the
 session the same way poker's does: the room stops being live, and the entries
-and the blockers roundup stay readable in the space afterwards.
+and the blockers roundup stay readable in the space afterwards. If the room
+update is delayed, the page confirms the close without covering the form.
 
 ## The blockers roundup
 
@@ -192,9 +214,8 @@ a channel afterwards.
 
 ## Kudos at the end
 
-Once the round is done, the closing panel offers one line: thank somebody by
-name for something they did. It is the moment a team is most likely to want to —
-everybody has just heard what everybody else did.
+Once the round is done, use the closing panel to thank somebody by name for
+something they did. Press **Enter** to send or **Shift+Enter** for a line break.
 
 A kudo given here is a kudo on the space's kudos wall unchanged: one record, one read path, and it stays there after the room is gone.
 At most 280 characters, and nothing about it is counted or ranked.
@@ -207,7 +228,7 @@ room it was let into; the wall around it stays out of reach.
 If nobody thanked anybody, the panel simply does not appear.
 
 The list reads newest first. A kudo that arrives while you are in the room is
-set down at the top of it: one addressed to you lands as a signed note and is read
+set down at the top of it: one addressed to you lands as a note and is read
 out to you in full, and everyone else sees the row settle in and hears one line
 naming who thanked whom. Whatever was already there when you joined or
 reconnected is not replayed, and with reduced motion the note simply appears.
@@ -490,7 +511,7 @@ it lists only the spaces they still belong to.
 ## What is not here
 
 <Capability rows={[
-  { name: "Configurable timer length", status: "not-built", detail: "The server supports a <code>secondsPerPerson</code> session setting and defaults it to 90, but nothing in the UI sets it. Treat 90 seconds as fixed." },
+  { name: "Configurable timer length", status: "built", detail: "The New session dialog sets Minutes per person for a live standup, from 30 seconds to 10 minutes in half-minute steps; 90 seconds is the default." },
   { name: "Async standup", status: "built", detail: "Answer on your own time and read a blockers-first digest. See Async standups above." },
   { name: "Scheduled async standups", status: "built", detail: "Set on the space's settings page or through the API. See Scheduled async standups above." },
   { name: "A webhook editor", status: "not-built", detail: "The standup webhook is set through the API only; nothing in the UI sets it yet." },
@@ -500,3 +521,11 @@ it lists only the spaces they still belong to.
   { name: "Participation per person", status: "out-of-scope", detail: "Only the team trend exists: frozen per-day counts from scheduled standups, days under four eligible people dropped, rounded to one decimal. No endpoint, column or screen computes it for one person." },
   { name: "Chasing people who did not write anything", status: "out-of-scope", detail: "Parley does not nag. The one reminder is a calendar alarm the person set on their own feed." },
 ]} />
+
+## Share a finished standup
+
+After a live or async standup ends, choose **Open read-only summary** and copy
+its address to share the recap. The link works for people who can already open
+that room, including guests whose original room access is still valid. If the
+standup reopens, the summary is unavailable on the next load or tab focus until
+the room ends again.

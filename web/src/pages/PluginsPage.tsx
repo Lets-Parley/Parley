@@ -1,3 +1,4 @@
+import { useDocumentTitle } from "../lib/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,7 +6,6 @@ import { api, ApiError, errorText } from "../lib/api";
 import type {
   BundleRef,
   Catalog,
-  DescribedGrant,
   InstalledPlugin,
   PluginPreview,
   PluginRegistry,
@@ -14,6 +14,8 @@ import type {
 import { direction, normalizePluginPreview, normalizePluginRegistry } from "../lib/plugins";
 import { catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
 import { Logo } from "../components/Brand";
+import { AdminTabs } from "../components/AdminTabs";
+import { GrantList } from "../components/GrantList";
 import {
   buttonDanger,
   buttonPrimary,
@@ -54,6 +56,7 @@ import {
  */
 export function PluginsPage() {
   const { org = "" } = useParams();
+  useDocumentTitle(`Plugins - ${org} - Parley`);
   const qc = useQueryClient();
   const say = useToast();
   const base = pluginsApi(org);
@@ -64,6 +67,7 @@ export function PluginsPage() {
     retry: false,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["plugins", org] });
+  const refused = registry.error instanceof ApiError && registry.error.status === 403;
 
   return (
     <main className="mx-auto max-w-[860px] px-6 py-9">
@@ -75,26 +79,35 @@ export function PluginsPage() {
       </header>
       <Link
         to={orgPath(org)}
-        className="mt-6 inline-block text-[13px] font-bold text-accent hover:underline"
+        className="mt-6 inline-flex min-h-6 items-center text-[13px] font-bold text-accent hover:underline"
       >
         ← Back to {org}
       </Link>
-      <h1 className="mt-3 font-display text-3xl">Plugins</h1>
+      {refused ? (
+        <h1 className="mt-3 font-display text-3xl">Plugins</h1>
+      ) : (
+        <>
+          <h1 className="mt-3 font-display text-3xl">Org admin</h1>
+          <AdminTabs org={org} />
+          <h2 className="mt-6 font-display text-xl">Plugins and themes</h2>
+        </>
+      )}
       <p className="mt-2 max-w-prose text-sm text-ink-soft text-pretty">
-        Everything installed on this instance, and everything it is allowed to
-        do. Only an operator can reach this page; the server refuses these
-        actions to anyone else.
+        Plugins installed in {org}, and what you have allowed them to do.
+        Only an administrator of this org can manage them.
       </p>
 
-      <ThemePanel org={org} onSay={say} />
+      {!refused && <ThemePanel org={org} onSay={say} />}
 
       <section className="mt-10">
         <h2 className="font-display text-xl">Plugins that run code</h2>
-        <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
+        {!refused && (
+          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
           A plugin runs inside a sandbox with no network, no disk and no
           database of its own. Everything it can reach, it can only reach
           because you granted it — so read the list before you do.
-        </p>
+          </p>
+        )}
 
         {registry.data?.hostRunning === false && (
           <p className="mt-4 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
@@ -106,18 +119,28 @@ export function PluginsPage() {
 
         {/* The server is the enforcer, not this check — a refused GET still
             means every write below would 403 too. But showing a live file
-            input and an "install" button above a one-line refusal reads as
+            input and an "install" button above the refusal notice reads as
             actionable when it cannot do anything, so a viewer the server has
             already refused does not see controls that only exist to fail. */}
-        {!registry.isLoading && !(registry.error instanceof ApiError && registry.error.status === 403) && (
+        {!registry.isLoading && !refused && (
           <InstallPanel org={org} installs={registry.data?.installs ?? []} onDone={refresh} onSay={say} />
         )}
 
-        {registry.isLoading && <p className="mt-6 text-sm text-ink-faint">Reading the register…</p>}
-        {registry.error && (
-          <p role="alert" className="mt-6 text-sm font-bold text-stop">
-            {errorText(registry.error)}
+        {registry.isLoading && <p className="mt-6 text-sm text-ink-faint">Loading installed plugins…</p>}
+        {refused && (
+          <p role="status" className="mt-6 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
+            You are not an administrator of {org}, so plugins are not available to you here. Ask an
+            administrator of {org} to manage them, or{" "}
+            <Link to={orgPath(org)} className="font-bold text-accent hover:underline">go back to {org}</Link>.
           </p>
+        )}
+        {registry.error && !refused && (
+          <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-sm font-bold text-stop">
+            <p>{errorText(registry.error)}</p>
+            <button type="button" className={buttonQuiet} disabled={registry.isFetching} onClick={() => void registry.refetch()}>
+              {registry.isFetching ? "Trying again…" : "Try again"}
+            </button>
+          </div>
         )}
         {registry.data?.installs.length === 0 && (
           <p className="mt-6 text-sm text-ink-faint">Nothing is installed.</p>
@@ -150,7 +173,7 @@ export function PluginsPage() {
 const escapeHatch: React.CSSProperties = {
   background: "#ffffff",
   color: "#111111",
-  border: "2px solid #111111",
+  border: "1px solid #111111",
   borderRadius: "999px",
   padding: "0.5rem 1.15rem",
   fontWeight: 700,
@@ -165,6 +188,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
   const [pack, setPack] = useState<ThemePack | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [ack, setAck] = useState(false);
+  const [, redraw] = useState(0);
   const installed = installedThemePack();
   const failures = pack ? contrastFailures(pack) : [];
   const base = pluginsApi(org);
@@ -208,6 +232,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
     uninstallThemePack();
     api("DELETE", `${base}/themes`).catch(() => {});
     onSay("Back to the built-in palette.");
+    redraw((n) => n + 1);
   }
 
   return (
@@ -222,9 +247,11 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
           </p>
         </div>
         {/* Deliberately not a token in sight — see escapeHatch. */}
-        <button type="button" style={escapeHatch} onClick={reset}>
-          Reset to the built-in palette
-        </button>
+        {installed && (
+          <button type="button" style={escapeHatch} onClick={reset}>
+            Reset to the built-in palette
+          </button>
+        )}
       </div>
 
       <label htmlFor={fileId} className={"mt-5 block " + labelText}>
@@ -234,7 +261,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
         id={fileId}
         type="file"
         accept="application/json,.json"
-        className="mt-2 block text-sm text-ink-soft"
+        className="mt-2 block text-sm text-ink-soft file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-line-strong file:bg-transparent file:px-4 file:py-2 file:text-sm file:font-bold file:text-ink-soft file:transition hover:file:bg-felt-deep"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void readFile(f);
@@ -292,45 +319,6 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
         </div>
       )}
     </section>
-  );
-}
-
-/* ------------------------------------------------------------ the grants -- */
-
-/**
- * One capability, as a consequence. `permits`, `allows` and `refuses` are all
- * written by the server — this renders them and adds nothing.
- */
-export function GrantList({ grants, tone }: { grants: DescribedGrant[]; tone?: "add" | "drop" }) {
-  if (grants.length === 0) return null;
-  return (
-    <ul className="mt-2 space-y-2">
-      {grants.map((g) => (
-        <li
-          key={`${g.capability}:${g.scope}`}
-          className={
-            "rounded-chip border px-3 py-2 text-[13px] text-pretty " +
-            (tone === "add"
-              ? "border-stop"
-              : tone === "drop"
-                ? "border-line text-ink-faint"
-                : "border-line")
-          }
-        >
-          <p>{g.permits}</p>
-          {g.allows && g.allows.length > 0 && (
-            <p className="mt-1 text-ink-soft">
-              For example: {g.allows.join(", ")}
-              {g.refuses && g.refuses.length > 0 && <> — but not {g.refuses.join(", ")}.</>}
-            </p>
-          )}
-          <p className="mt-1 font-mono text-[11px] text-ink-faint">
-            {g.capability}
-            {g.scope ? `: ${g.scope}` : ""}
-          </p>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -546,11 +534,11 @@ function InstallPanel({
       )}
       {catalog.data && plugins.length === 0 && (
         <p className="px-4 py-4 text-sm text-ink-soft text-pretty">
-          The catalog is empty; a default-org admin can add bundles at{" "}
+          No plugins are available to install yet. An instance administrator adds them on the{" "}
           <Link to={catalogPath} className="font-bold text-accent underline underline-offset-2">
-            the plugin catalog
-          </Link>
-          .
+            plugin catalog
+          </Link>{" "}
+          page.
         </p>
       )}
       {plugins.length > 0 && (
@@ -628,8 +616,23 @@ function InstalledCard({
 }) {
   const [blocked, setBlocked] = useState("");
   const [confirming, setConfirming] = useState(false);
+  // The confirm lands where the arming click just was; held off briefly so a
+  // double-click cannot arm and fire in one gesture.
+  const [confirmReady, setConfirmReady] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!confirming) return;
+    // The armed button replaces the one clicked; land on the safe action.
+    cancelRef.current?.focus();
+    const t = setTimeout(() => setConfirmReady(true), 600);
+    return () => {
+      clearTimeout(t);
+      setConfirmReady(false);
+    };
+  }, [confirming]);
   const approveId = useId();
   const [approveAck, setApproveAck] = useState(false);
+  const [dismissedUpgrade, setDismissedUpgrade] = useState("");
 
   const setEnabled = useMutation({
     mutationFn: (enabled: boolean) => api("POST", `${base}/${install.id}/enabled`, { enabled }),
@@ -680,6 +683,9 @@ function InstalledCard({
         <div>
           <h3 className="font-display text-lg">
             {install.name} <span className="text-ink-faint">{install.version}</span>
+            <span className="ml-2 rounded-chip bg-felt-deep px-2 py-0.5 align-middle font-sans text-xs font-bold text-ink-soft">
+              {install.enabled ? "Enabled" : "Disabled"}
+            </span>
           </h3>
           <p className="mt-1 text-[13px] text-ink-soft">
             <HealthBadge health={health} />
@@ -758,14 +764,19 @@ function InstalledCard({
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
           {confirming ? (
-            <button
-              type="button"
-              className={buttonDanger}
-              disabled={uninstall.isPending}
-              onClick={() => uninstall.mutate()}
-            >
-              Uninstall for good
-            </button>
+            <>
+              <button
+                type="button"
+                className={buttonDanger}
+                disabled={!confirmReady || uninstall.isPending}
+                onClick={() => uninstall.mutate()}
+              >
+                Uninstall for good
+              </button>
+              <button ref={cancelRef} type="button" className={buttonQuiet} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </>
           ) : (
             <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
               Uninstall…
@@ -787,7 +798,7 @@ function InstalledCard({
         </p>
       )}
 
-      <details className="mt-4">
+      <details className="mt-4" open={install.grants.length <= 3}>
         <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">
           What it is allowed to do ({install.grants.length})
         </summary>
@@ -796,7 +807,13 @@ function InstalledCard({
 
       <SettingsPanel base={`${base}/${install.id}/settings`} onSay={onSay} />
 
-      {install.pending && (
+      {install.pending && dismissedUpgrade === install.pending.version && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-sm text-ink-soft">
+          <span>Version {install.pending.version} still awaits approval. Current capabilities remain in effect.</span>
+          <button type="button" className={buttonQuiet} onClick={() => setDismissedUpgrade("")}>Review upgrade</button>
+        </div>
+      )}
+      {install.pending && dismissedUpgrade !== install.pending.version && (
         <div className="mt-4 rounded-chip border border-line-strong p-4">
           <h4 className="font-display text-base">
             Version {install.pending.version} is waiting for you
@@ -829,27 +846,34 @@ function InstalledCard({
             <button
               type="button"
               className={buttonPrimary}
-              onClick={() => onSay(`${install.name} stays on ${install.version}.`)}
+              onClick={() => {
+                setApproveAck(false);
+                setDismissedUpgrade(install.pending!.version);
+              }}
             >
-              Keep the current capabilities
+              Dismiss for now
             </button>
-            <label htmlFor={approveId} className="flex items-start gap-2 text-[13px]">
-              <input
-                id={approveId}
-                type="checkbox"
-                checked={approveAck}
-                onChange={(e) => setApproveAck(e.target.checked)}
-              />
-              <span>I grant the additional capabilities above.</span>
-            </label>
-            <button
-              type="button"
-              className={buttonQuiet}
-              disabled={!approveAck || approve.isPending}
-              onClick={() => approve.mutate()}
-            >
-              Approve the upgrade
-            </button>
+            {/* One unit, so narrow widths stack the checkbox right above the
+                button it gates instead of wrapping them apart. */}
+            <div data-approval className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+              <label htmlFor={approveId} className="flex items-start gap-2 text-[13px]">
+                <input
+                  id={approveId}
+                  type="checkbox"
+                  checked={approveAck}
+                  onChange={(e) => setApproveAck(e.target.checked)}
+                />
+                <span>I grant the additional capabilities above.</span>
+              </label>
+              <button
+                type="button"
+                className={buttonQuiet}
+                disabled={!approveAck || approve.isPending}
+                onClick={() => approve.mutate()}
+              >
+                Approve the upgrade
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -867,11 +891,11 @@ type Draft = Record<string, string | boolean>;
  * replaces it, and clearing is its own explicit act.
  */
 function SettingsPanel({ base, onSay }: { base: string; onSay: (m: string) => void }) {
-  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   return (
-    <details className="mt-4" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="mt-4" onToggle={(e) => { if (e.currentTarget.open) setLoaded(true); }}>
       <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">Settings</summary>
-      {open && <SettingsForm base={base} onSay={onSay} />}
+      {loaded && <SettingsForm base={base} onSay={onSay} />}
     </details>
   );
 }
@@ -883,19 +907,18 @@ function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => voi
     retry: false,
   });
   if (current.isLoading) return <p className="mt-3 text-[13px] text-ink-faint">Reading the settings…</p>;
-  if (current.error || !current.data)
+  if (!current.data)
     return (
-      <p role="alert" className="mt-3 text-[13px] font-bold text-stop">
-        {errorText(current.error)}
-      </p>
+      <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-[13px] font-bold text-stop">
+        <span>{errorText(current.error)}</span>
+        <button type="button" className={buttonQuiet} disabled={current.isFetching} onClick={() => void current.refetch()}>Retry settings</button>
+      </div>
     );
-  // Keyed on the read, so a save that refetches starts the form over from
-  // what the server now holds.
   return (
     <SettingsEditor
-      key={current.dataUpdatedAt}
       data={current.data}
       base={base}
+      readError={current.error}
       onSay={onSay}
       onSaved={() => current.refetch()}
     />
@@ -919,14 +942,18 @@ function SettingsEditor({
   base,
   onSay,
   onSaved,
+  readError,
 }: {
   data: PluginSettings;
   base: string;
   onSay: (m: string) => void;
   onSaved: () => void;
+  readError: unknown;
 }) {
   const idBase = useId();
-  const [draft, setDraft] = useState<Draft>(() => initialDraft(data));
+  const qc = useQueryClient();
+  const [edits, setEdits] = useState<Draft>({});
+  const draft = { ...initialDraft(data), ...edits };
   const [clearing, setClearing] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const props = Object.entries(data.schema?.properties ?? {});
@@ -945,7 +972,11 @@ function SettingsEditor({
       }
       return api<PluginSettings>("PUT", base, body);
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      qc.setQueryData(["plugin-settings", base], updated);
+      setEdits({});
+      setClearing({});
+      setErrors({});
       onSay("Settings saved.");
       onSaved();
     },
@@ -965,6 +996,10 @@ function SettingsEditor({
         save.mutate();
       }}
     >
+      {!!readError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
+        <span>{errorText(readError)}</span>
+        <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
+      </div>}
       {props.map(([name, f]) => {
         const id = `${idBase}-${name}`;
         const errId = `${id}-error`;
@@ -973,11 +1008,17 @@ function SettingsEditor({
         const described = [f.description ? hintId : "", errors[name] ? errId : ""].filter(Boolean).join(" ") || undefined;
         const common = {
           id,
+          disabled: save.isPending,
           "aria-invalid": errors[name] ? true : undefined,
           "aria-describedby": described,
         };
         const set = (v: string | boolean) => {
-          setDraft((d) => ({ ...d, [name]: v }));
+          setEdits((current) => {
+            const next = { ...current };
+            if (v === initialDraft(data)[name]) delete next[name];
+            else next[name] = v;
+            return next;
+          });
           // Editing a refused field is the answer to its message.
           setErrors((e) => {
             const rest = { ...e };
@@ -1024,6 +1065,7 @@ function SettingsEditor({
                       <button
                         type="button"
                         className={buttonQuiet}
+                        disabled={save.isPending}
                         aria-pressed={clearing[name] === true}
                         onClick={() => {
                           set("");
@@ -1070,7 +1112,7 @@ function SettingsEditor({
         );
       })}
       <button type="submit" className={buttonPrimary} disabled={save.isPending}>
-        Save settings
+        {save.isPending ? "Saving settings…" : "Save settings"}
       </button>
     </form>
   );

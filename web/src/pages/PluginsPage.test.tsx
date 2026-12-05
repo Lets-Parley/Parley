@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import type { Catalog, DescribedGrant, PluginPreview, PluginRegistry, PluginSettings } from "../lib/plugins";
-import { ApiError } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { PluginsPage } from "./PluginsPage";
 
 /**
@@ -57,6 +57,11 @@ const routed = (
   </Routes>
 );
 
+it("titles the tab with the org", () => {
+  render();
+  expect(document.title).toBe("Plugins - acme - Parley");
+});
+
 function render() {
   return renderApp(routed, { route: "/o/acme/admin/plugins" });
 }
@@ -83,6 +88,26 @@ beforeEach(() => {
   };
 });
 
+describe("plugin registry recovery", () => {
+  it("retries a failed registry load", async () => {
+    const original = vi.mocked(api).getMockImplementation()!;
+    let failing = true;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/orgs/acme/admin/plugins" && failing) throw new ApiError(503, "temporarily unavailable");
+      return original(method, path, body);
+    }) as typeof api);
+    try {
+      render();
+      await screen.findByRole("alert");
+      failing = false;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Nothing is installed.")).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+});
+
 describe("the consent conversation", () => {
   it("names what a capability permits in consequence and expands the wildcard in full", async () => {
     render();
@@ -95,6 +120,21 @@ describe("the consent conversation", () => {
     // matching, including the near-miss it refuses.
     expect(screen.getByText(/api\.example\.com, a\.b\.example\.com/)).toBeTruthy();
     expect(screen.getAllByText(/but not example\.com/).length).toBeGreaterThan(0);
+  });
+
+  it("emphasizes the consequence and shows the separate limits returned by the server", async () => {
+    preview.grants = [{
+      capability: "session:act",
+      scope: "",
+      permits: "Room actions are performed as the person viewing the panel.",
+      limits: "Only actions that viewer may take.",
+    }];
+    render();
+    await userEvent.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+
+    const consequence = await screen.findByText("Room actions are performed as the person viewing the panel.");
+    expect(consequence.tagName).toBe("STRONG");
+    expect(screen.getByText("Limits: Only actions that viewer may take.")).toBeTruthy();
   });
 
   it("cannot install a plugin without an explicit grant decision", async () => {
@@ -173,7 +213,7 @@ describe("an upgrade asking for wider capabilities", () => {
     render();
     const user = userEvent.setup();
     const approve = await screen.findByRole("button", { name: /approve the upgrade/i });
-    const keep = screen.getByRole("button", { name: /keep the current capabilities/i });
+    const keep = screen.getByRole("button", { name: /dismiss for now/i });
 
     // Inert until the operator says so, and never the focused control.
     expect((approve as HTMLButtonElement).disabled).toBe(true);
@@ -189,6 +229,16 @@ describe("an upgrade asking for wider capabilities", () => {
     const call = calls.find(([, p]) => p === "/api/orgs/acme/admin/plugins/p1/upgrade");
     expect(call).toBeTruthy();
     expect((call![2] as { approve: boolean }).approve).toBe(true);
+  });
+
+  it("dismisses the upgrade details for this visit without claiming to reject it", async () => {
+    render();
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss for now" }));
+    expect(screen.queryByRole("button", { name: "Approve the upgrade" })).toBeNull();
+    expect(screen.getByText(/Version 2.0.0 still awaits approval/)).toBeTruthy();
+    expect(calls.some(([method]) => method !== "GET")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Review upgrade" }));
+    expect(screen.getByRole("button", { name: "Approve the upgrade" })).toBeTruthy();
   });
 });
 
@@ -275,8 +325,64 @@ describe("health", () => {
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
       );
     });
-    await user.click(screen.getByRole("button", { name: /uninstall for good/i }));
+    const confirm = screen.getByRole("button", { name: /uninstall for good/i });
+    // Armed at the spot the first click landed, so it holds off a double-click.
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    // Focus lands on the safe action, never the confirm.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    await user.click(confirm);
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
+  });
+
+  it("lets an armed uninstall be cancelled", async () => {
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [
+        { id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [], health: { state: "healthy", reason: "" } },
+      ],
+    };
+    render();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /uninstall…/i }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: /uninstall for good/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /uninstall…/i })).toBeTruthy();
+  });
+
+  it("says whether an install is enabled, and opens a short grant list", async () => {
+    const mk = (id: string, enabled: boolean, n: number) => ({
+      id, name: id, version: "1.0.0", enabled, provides: [], health: { state: "healthy" as const, reason: "" },
+      grants: Array.from({ length: n }, (_, i) => ({ capability: `cap${i}`, scope: "", permits: `permits ${id} ${i}` })),
+    });
+    registry = { hostRunning: true, secretsAvailable: true, installs: [mk("small", true, 3), mk("large", false, 4)] };
+    render();
+    const small = (await screen.findByRole("heading", { name: /small/ })).closest("article") as HTMLElement;
+    const large = screen.getByRole("heading", { name: /large/ }).closest("article") as HTMLElement;
+    expect(within(small).getByText("Enabled")).toBeTruthy();
+    expect(within(large).getByText("Disabled")).toBeTruthy();
+    expect(small.querySelector("details")?.open).toBe(true);
+    expect(large.querySelector("details")?.open).toBe(false);
+  });
+
+  it("keeps the approval checkbox in one group with the button it gates", async () => {
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [
+        {
+          id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [],
+          health: { state: "healthy", reason: "" },
+          pending: { version: "1.1.0", grants: [fetchGrant], added: [fetchGrant], removed: [] },
+        },
+      ],
+    };
+    render();
+    const approve = await screen.findByRole("button", { name: "Approve the upgrade" });
+    const box = screen.getByRole("checkbox", { name: /I grant the additional capabilities/ });
+    expect(approve.parentElement).toBe(box.closest("[data-approval]"));
+    expect(approve.parentElement?.className).toContain("flex-col");
   });
 });
 
@@ -333,6 +439,7 @@ describe("themes", () => {
   });
 
   it("offers a reset drawn in literal colors, so a hostile pack cannot hide it", async () => {
+    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
     render();
     const reset = await screen.findByRole("button", { name: /reset to the built-in palette/i });
     // Not a single themeable token: a control painted in --color-accent on
@@ -342,13 +449,14 @@ describe("themes", () => {
     // Literal values, present and opaque — jsdom serializes the hex as rgb().
     expect(style).toMatch(/background:\s*rgb\(/);
     expect(style).toMatch(/color:\s*rgb\(/);
-    expect(style).toMatch(/border:\s*2px solid rgb\(/);
+    expect(style).toMatch(/border:\s*1px solid rgb\(/);
     // And no themeable class is doing the work instead.
     expect(reset.className).toBe("");
 
-    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
     await userEvent.setup().click(reset);
     expect(localStorage.getItem("parley:theme-pack")).toBe(null);
+    // With nothing applied there is nothing to reset, so the control goes.
+    expect(screen.queryByRole("button", { name: /reset to the built-in palette/i })).toBeNull();
     expect(calls.some(([m, p]) => m === "DELETE" && p.endsWith("/themes"))).toBe(true);
   });
 });
@@ -426,8 +534,28 @@ describe("a viewer the server has refused", () => {
 
     render();
 
-    expect(await screen.findByText(/only an org admin can do that/i)).toBeTruthy();
+    expect(await screen.findByText(/you are not an administrator of acme/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plugins");
     expect(screen.queryByText("Install from the catalog")).toBeNull();
+    expect(screen.queryByText(/theme/i, { selector: "h2" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("link", { name: /go back to acme/i })).toBeTruthy();
+  });
+
+  it("still offers a retry when the register fails for any other reason", async () => {
+    const api = (await import("../lib/api")).api as unknown as {
+      mockImplementationOnce: (f: unknown) => void;
+    };
+    api.mockImplementationOnce(async () => {
+      throw new ApiError(500, "boom");
+    });
+
+    render();
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+    expect(screen.queryByText(/you are not an administrator/i)).toBeNull();
   });
 });
 
@@ -595,8 +723,9 @@ describe("installing by digest", () => {
   it("points an empty catalog at the page where bundles are added", async () => {
     catalog.plugins = [];
     render();
-    const link = await screen.findByRole("link", { name: "the plugin catalog" });
+    const link = await screen.findByRole("link", { name: "plugin catalog" });
     expect(link.getAttribute("href")).toBe("/catalog");
+    expect(document.body.textContent).not.toMatch(/default-org|bundles/);
   });
 
   it("preselects the version a catalog link names", async () => {
@@ -828,6 +957,70 @@ describe("plugin settings", () => {
     return user;
   }
 
+  it("refreshes pristine settings before saving an unrelated change", async () => {
+    let latest = settings;
+    settingsReply = () => latest;
+    const { queryClient } = render();
+    await userEvent.click(await screen.findByText("Settings"));
+    await screen.findByLabelText("Channel");
+
+    latest = { ...settings, values: { channel: "#remote", mode: "fast" } };
+    await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
+    await waitFor(() => expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#remote"));
+    expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe("fast");
+    await userEvent.click(screen.getByLabelText("Loud"));
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(calls.find(([method, path]) => method === "PUT" && path.endsWith("/p1/settings"))?.[2]).toEqual({
+      channel: "#remote", mode: "fast", loud: false,
+    });
+  });
+
+  it("refreshes clean fields and defaults while retaining dirty fields and write-only secrets", async () => {
+    let latest = settings;
+    settingsReply = (method, body) => {
+      if (method === "PUT") latest = { ...latest, values: body as PluginSettings["values"] };
+      return latest;
+    };
+    const { queryClient } = render();
+    await userEvent.click(await screen.findByText("Settings"));
+    await userEvent.clear(await screen.findByLabelText("Channel"));
+    await userEvent.type(screen.getByLabelText("Channel"), "#draft");
+    await userEvent.type(screen.getByLabelText(/API token/), "replacement");
+
+    latest = {
+      ...settings,
+      values: { channel: "#remote", mode: "fast", loud: false },
+      schema: { ...settings.schema, properties: { ...settings.schema!.properties, size: { type: "integer", title: "Size", default: 7 } } },
+    };
+    await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
+    await waitFor(() => expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe("fast"));
+    expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#draft");
+    expect((screen.getByLabelText(/API token/) as HTMLInputElement).value).toBe("replacement");
+    expect((screen.getByLabelText("Size") as HTMLInputElement).value).toBe("7");
+    expect((screen.getByLabelText("Loud") as HTMLInputElement).checked).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByText("Settings saved.");
+    expect(calls.find(([method, path]) => method === "PUT" && path.endsWith("/p1/settings"))?.[2]).toEqual({
+      channel: "#draft", mode: "fast", size: 7, loud: false, token: "replacement",
+    });
+    expect((screen.getByLabelText(/API token/) as HTMLInputElement).value).toBe("");
+
+    latest = { ...latest, values: { ...latest.values, channel: "#after-save" } };
+    await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
+    await waitFor(() => expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#after-save"));
+    expect((screen.getByLabelText(/API token/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("retains an unsaved settings draft when its disclosure closes", async () => {
+    const user = await open();
+    await user.clear(screen.getByLabelText("Channel"));
+    await user.type(screen.getByLabelText("Channel"), "#draft");
+    await user.click(screen.getByText("Settings"));
+    await user.click(screen.getByText("Settings"));
+    expect((await screen.findByLabelText("Channel") as HTMLInputElement).value).toBe("#draft");
+  });
+
   it("builds the form from the schema, and says whether a secret is set without showing it", async () => {
     await open();
     expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#dev");
@@ -903,7 +1096,11 @@ describe("plugin settings", () => {
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
-    await screen.findByRole("heading", { name: "Plugins" });
+    await screen.findByRole("heading", { name: "Plugins and themes", level: 2 });
+    // The same hub header as the other admin tabs.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Org admin");
+    // The theme file picker reads as one of the page's pill buttons.
+    expect(screen.getByLabelText(/Theme pack file/).className).toContain("file:rounded-full");
     expect(screen.getByRole("link", { name: "Parley" }).getAttribute("href")).toBe("/");
     expect(screen.getByRole("link", { name: /Back to acme/ }).getAttribute("href")).toBe("/o/acme");
   });

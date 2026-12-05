@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef } from "react";
 import { TOUCH_HIT } from "../lib/breakpoints";
 
 /**
@@ -23,6 +23,9 @@ export function Modal({
   onClose,
   width = "26rem",
   opaque = false,
+  anchor = "center",
+  passThrough = false,
+  focusClose = false,
 }: {
   title: string;
   children: ReactNode;
@@ -31,6 +34,15 @@ export function Modal({
   /** Solid cover — use when the dialog sits over secrets (passcode, roster)
    *  that a translucent scrim would leave shoulder-readable. */
   opaque?: boolean;
+  /** "top" pins the top edge so a dialog whose height changes does not
+   *  re-center under the pointer. "side" is a panel on the right edge, and a
+   *  bottom sheet on a narrow screen. */
+  anchor?: "center" | "top" | "side";
+  /** A backdrop click that lands on a [data-row-open] control behind the
+   *  dialog closes it and then activates that control: one click, not two. */
+  passThrough?: boolean;
+  /** Start on the ✕ instead of the first field. */
+  focusClose?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -49,7 +61,21 @@ export function Modal({
     }
     // Only if it is not already open: a real <dialog> throws InvalidStateError
     // on a second showModal(), and the throw would abandon the cleanup below.
-    if (ref.current && !ref.current.open) ref.current.showModal();
+    if (ref.current && !ref.current.open) {
+      ref.current.showModal();
+      // showModal() focuses the first focusable element, which is the ✕, and
+      // it runs after React's autoFocus. Start on the marked safe action or
+      // the first field instead.
+      const usable = (el: HTMLElement) =>
+        !(el as HTMLInputElement).disabled &&
+        (el as HTMLInputElement).type !== "hidden" &&
+        !el.classList.contains("sr-only") &&
+        // jsdom has no layout and no checkVisibility; treat it as visible there.
+        (el.checkVisibility?.() ?? true);
+      const d = ref.current;
+      const first = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].find(usable);
+      (first("[data-autofocus]") ?? first("input, textarea, select"))?.focus();
+    }
     // Unmounting the dialog drops focus to <body> instead of restoring it,
     // so hand it back to whatever opened the modal.
     return () => {
@@ -77,17 +103,61 @@ export function Modal({
       }}
       onClick={(e) => {
         if (!onClose || !pressedBackdrop.current) return;
-        if (e.target === e.currentTarget && onBackdrop(e.currentTarget, e)) onClose();
+        if (e.target === e.currentTarget && onBackdrop(e.currentTarget, e)) {
+          onClose();
+          if (!passThrough) return;
+          const { clientX: x, clientY: y } = e;
+          // The page behind is inert until the dialog is gone, so look once it is.
+          setTimeout(() => {
+            const hit = document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-row-open]");
+            // Focus first, so the panel it opens hands focus back to this row.
+            hit?.focus();
+            hit?.click();
+          });
+        }
       }}
       aria-labelledby={titleId}
       className={
-        "relative m-auto rounded-panel border border-line bg-surface p-6 text-ink shadow-lift " +
+        "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
+        (anchor === "side" ? "p-0 " : "p-6 ") +
+        (anchor === "top"
+          ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] "
+          : anchor === "side"
+            ? /* Below md, a bottom sheet: edge to edge, square at the bottom. */
+              "mx-0 mb-0 mt-auto max-h-[90dvh] w-full max-w-full overflow-y-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:w-full md:mr-0 md:ml-auto md:my-0 md:h-dvh md:max-h-dvh md:w-(--modal-w) "
+            : "m-auto ") +
         (opaque
           ? "backdrop:bg-surface backdrop:backdrop-blur-none"
-          : "backdrop:bg-card-back/40 backdrop:backdrop-blur-[4px]")
+          : "backdrop:bg-card-back/50")
       }
-      style={{ width: `min(92vw, ${width})`, animation: "modal-drop 280ms var(--ease-settle)" }}
+      style={{
+        ...(anchor === "side" ? { "--modal-w": `min(92vw, ${width})` } : { width: `min(92vw, ${width})` }),
+        animation: "modal-drop 280ms var(--ease-settle)",
+      } as CSSProperties}
     >
+      {anchor === "side" ? (
+        <>
+          {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
+              content passes under, rather than scrolling away. */}
+          <div className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+            <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
+              {title}
+            </h2>
+            {onClose && (
+              <button
+                onClick={onClose}
+                aria-label="Close"
+                data-autofocus={focusClose || undefined}
+                className={`${TOUCH_HIT} flex shrink-0 items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <div className="px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">{children}</div>
+        </>
+      ) : (
+        <>
       <h2 id={titleId} className="mb-1 text-[19px] font-bold tracking-tight">
         {title}
       </h2>
@@ -95,30 +165,33 @@ export function Modal({
         <button
           onClick={onClose}
           aria-label="Close"
+          data-autofocus={focusClose || undefined}
           className={`${TOUCH_HIT} absolute right-2 top-2 flex items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
         >
           ✕
         </button>
       )}
       {children}
+        </>
+      )}
     </dialog>
   );
 }
 
 /* Pills, not rectangles — every control on the table is a chip you could pick up. */
 export const buttonPrimary =
-  "rounded-full bg-accent px-5 py-2.5 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest";
+  "touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonQuiet =
-  "rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50";
+  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
 export const buttonDanger =
-  "rounded-full bg-stop px-4 py-2.5 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift";
+  "touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonGo =
-  "rounded-full bg-go px-4 py-2.5 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift";
+  "touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const inputClass =
-  "w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
+  "min-h-11 w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
    a flex column where the stack, not the margin, owns the rhythm. */
-export const labelText = "font-mono text-[10px] uppercase tracking-[0.08em] text-ink-faint";
+export const labelText = "font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint";
 export const labelClass = "mb-2 mt-4 block " + labelText;
 
 /** What failed, where it failed, and how to try it again. */
@@ -146,14 +219,14 @@ export function ErrorRow({
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (
-        <button onClick={onRetry} className="shrink-0 font-bold underline hover:no-underline">
+        <button onClick={onRetry} className="touch-hit -my-2 inline-flex shrink-0 items-center font-bold underline hover:no-underline">
           Try again
         </button>
       )}
       <button
         onClick={onDismiss}
         aria-label="Dismiss error"
-        className="shrink-0 px-1 text-ink-faint hover:text-ink"
+        className="touch-hit -my-2 -mr-2 inline-flex shrink-0 items-center justify-center text-ink-faint hover:text-ink"
       >
         ✕
       </button>

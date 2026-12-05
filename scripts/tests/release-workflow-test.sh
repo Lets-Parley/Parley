@@ -144,7 +144,7 @@ test "$sbom_upload_name" = "$sbom_download_name"
 
 # A tag cut before the pin bump (v0.13.0) must fail validate, before any job
 # that pushes an image can start.
-test "$(digest_guard 'test "$pinned" = "$version" \')" -eq 1 \
+test "$(digest_guard 'test "$pinned" = "$version" '"\\")" -eq 1 \
   || { echo "validate does not refuse a tag whose version.mjs disagrees" >&2; exit 1; }
 job_block validate | grep -Fq 'pinned=$(read_version "$VERSION_FILE")' \
   || { echo "validate does not read version.mjs at the tag" >&2; exit 1; }
@@ -184,7 +184,7 @@ grep -Fq 'helm show chart' "$workflow"
 # not earned. So require the comparison to be followed by a failing branch.
 # Trailing whitespace is trimmed first so the assertion is about tokens, not
 # formatting.
-test "$(digest_guard 'test "$resolved" = "$DIGEST" \')" -eq 1
+test "$(digest_guard 'test "$resolved" = "$DIGEST" '"\\")" -eq 1
 
 # Every gh release read/write outside a checkout needs --repo, for the same
 # reason the uploads do. `gh release edit` and `gh release view` were added
@@ -355,7 +355,7 @@ if grep -F 'oci-archive:/release/parley-image-fips.tar "docker://$IMAGE:$VERSION
   echo "FIPS OCI artifact is copied directly to the final version tag" >&2
   exit 1
 fi
-test "$(digest_guard 'test "$resolved_fips" = "$FIPS_DIGEST" \')" -eq 1 \
+test "$(digest_guard 'test "$resolved_fips" = "$FIPS_DIGEST" '"\\")" -eq 1 \
   || { echo "FIPS digest comparison is missing the failing || { ... exit 1; } continuation" >&2; exit 1; }
 
 # Run the validate step itself, not a grep of it: deleting the line that
@@ -403,5 +403,59 @@ if run_validate v1.2.4; then
 fi
 grep -Fq 'cut before the pin bump' "$vwork/validate.log" \
   || { echo "validate refused v1.2.4 without naming the cause" >&2; cat "$vwork/validate.log" >&2; exit 1; }
+
+mkdir "$vwork/bin"
+cat > "$vwork/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "${*:6:4}" = 'inspect --authfile /auth.json --raw'
+test "${@: -1}" = "docker://$IMAGE@$DIGEST"
+printf '%s\n' "$SBOM_INDEX"
+exit "$SBOM_INSPECT_STATUS"
+EOF
+chmod +x "$vwork/bin/docker"
+
+platform_digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+index_digest=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+platform_manifest='{"platform":{"os":"linux","architecture":"amd64"},"digest":"'"$platform_digest"'"}'
+other_manifest='{"platform":{"os":"linux","architecture":"arm64"},"digest":"'"$index_digest"'"}'
+attestation='{"platform":{"os":"unknown","architecture":"unknown"},"digest":"'"$index_digest"'"}'
+
+run_platform() {
+  : > "$vwork/platform-output"
+  PATH="$vwork/bin:$PATH" IMAGE=ghcr.io/example/parley DIGEST="$index_digest" \
+    SKOPEO_IMAGE=fixture GITHUB_OUTPUT="$vwork/platform-output" \
+    SBOM_INDEX="$1" SBOM_INSPECT_STATUS="$2" \
+    bash "$repo_root/scripts/resolve-sbom-platform.sh"
+}
+
+run_platform "{\"manifests\":[$other_manifest,$platform_manifest,$attestation]}" 0
+test "$(cat "$vwork/platform-output")" = "digest=$platform_digest"
+
+bad_manifest='{"platform":{"os":"linux","architecture":"amd64"},"digest":"not-a-digest"}'
+empty_digest='{"platform":{"os":"linux","architecture":"amd64"},"digest":""}'
+multiline_digest='{"platform":{"os":"linux","architecture":"amd64"},"digest":"\n'"$platform_digest"'"}'
+for manifests in "$other_manifest,$attestation" "$platform_manifest,$platform_manifest" \
+  "$platform_manifest,$empty_digest" "$bad_manifest" "$multiline_digest"; do
+  if run_platform "{\"manifests\":[$manifests]}" 0; then
+    echo "SBOM resolver accepted an invalid platform index: $manifests" >&2
+    exit 1
+  fi
+  test ! -s "$vwork/platform-output"
+done
+if run_platform "{\"manifests\":[$platform_manifest]}" 1; then
+  echo "SBOM resolver accepted a failed inspect" >&2
+  exit 1
+fi
+test ! -s "$vwork/platform-output"
+if run_platform "{\"manifests\":{\"linux-amd64\":$platform_manifest}}" 0; then
+  echo "SBOM resolver accepted an object in place of the manifest array" >&2
+  exit 1
+fi
+test ! -s "$vwork/platform-output"
+
+for job in sbom sbom-fips; do
+  job_block "$job" | grep -Fx '        run: bash scripts/resolve-sbom-platform.sh' >/dev/null
+done
 
 echo "release workflow checks passed"

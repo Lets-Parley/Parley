@@ -30,7 +30,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -46,6 +46,10 @@ jobs:
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - name: Vet
         run: go vet ./...
+      # Staticcheck SA trial. Inventory only: -fail=none prints findings and
+      # exits 0. A compile error still fails the step. Keep go vet; no S/ST/QF.
+      - name: Inventory staticcheck SA findings
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*' -fail=none ./...
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
       - name: Test with race detector
@@ -70,9 +74,20 @@ jobs:
       - name: Test plugin SDK
         run: node --test sdk/plugin-sdk/test/*.test.mjs sdk/plugin-ui/test/*.test.mjs
       - name: Test plugindev-tagged routes
-        run: go test -timeout 20m -p 1 -race -tags plugindev ./internal/api
+        run: |
+          set -o pipefail
+          go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+      - name: Reject skipped plugindev tests
+        run: |
+          skipped=$(jq -rs '
+            [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
+            | .[] | select(.Action=="skip")
+            | select(.Test != null or (.Package as $p | $empty | index($p) | not))
+            | .Package + (if .Test then "." + .Test else " (whole package)" end)
+          ' plugindev-test-output.json)
+          test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
@@ -98,7 +113,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -155,7 +170,7 @@ jobs:
       # The sandbox has a frontend half, so this leg mutates web/src too — and
       # internal/api embeds web/dist, so the app has to be built before any Go
       # package that imports it will even compile.
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -182,7 +197,7 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -190,7 +205,25 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
-      - run: npm audit --audit-level=high
+      # Same allow-list mechanism as the site job below. picomatch
+      # GHSA-fc5q-39xc-vjpf reaches web/ only through vite/vitest/tinyglobby
+      # (build and test time, never embedded) and has no patched release yet;
+      # remove the id as soon as one ships.
+      - name: npm audit (high, minus unpatched build-time advisories)
+        env:
+          WEB_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          # A report without the key would read as clean, so refuse it.
+          found=$(jq -er '[.vulnerabilities[].via[] | objects
+            | select(.severity == "high" or .severity == "critical")
+            | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json" \
+            || { [ $? -eq 4 ] || exit 1; })
+          left=$(echo "$found" | grep -vxF -f <(tr ' ' '\n' <<< "$WEB_AUDIT_ALLOW") || true)
+          if [ -n "$left" ]; then
+            echo "high or critical advisories:"; echo "$left"; npm audit --audit-level=high; exit 1
+          fi
+          echo "no high advisories outside the allow-list"
 
   site:
     name: site
@@ -200,7 +233,7 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -213,7 +246,7 @@ jobs:
       # remove each id as soon as one ships (#759).
       - name: npm audit (high, minus unpatched build-time advisories)
         env:
-          SITE_AUDIT_ALLOW: GHSA-vfj7-8cjw-p6xm GHSA-ch52-4w7c-c8xp
+          SITE_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
         run: |
           npm audit --json > "$RUNNER_TEMP/audit.json" || true
           # A report without the key would read as clean, so refuse it.
@@ -252,11 +285,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          # actionlint is outside go.sum; caching here would publish an
+          # actionlint-only module cache under the shared setup-go key.
+          cache: false
+      # Blocking actionlint. ubuntu-24.04 ships shellcheck, so an empty
+      # -shellcheck= is load-bearing: the default would lint workflow
+      # `run:` blocks. File scripts are the shellcheck step below.
+      # -pyflakes= keeps that linter out too. No config file.
+      - name: Lint GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+      # Blocking shellcheck 0.9.0, the ubuntu-24.04 package. The version
+      # assertion fails closed if the runner image moves. -x follows
+      # source= directives, which are repo-root relative, so this step
+      # stays at the default working directory. Shebangs choose sh or
+      # bash. --norc ignores a future .shellcheckrc. No -S.
+      - name: Lint shell scripts
+        run: |
+          version=$(shellcheck --version | awk '/^version:/ { print $2 }')
+          test "$version" = 0.9.0
+          git ls-files -z -- ':(glob)scripts/**/*.sh' ':(glob)site/scripts/**/*.sh' ':(glob)deploy/**/*.sh' \
+            | xargs -0 shellcheck --norc -x
       - name: Check the commits being merged
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}" "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
       - name: Test DCO checker
         run: scripts/tests/check-dco-test.sh
+      - name: Check agents instruction budget
+        run: scripts/check-agents-budget.sh
+      - name: Test agents budget checker
+        run: scripts/tests/check-agents-budget-test.sh
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
       - name: Test CI docker smoke uses hardened compose
@@ -320,7 +380,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
       - name: Test and build the retrospective plugin
@@ -376,7 +436,7 @@ jobs:
             || { echo "default image boot line is missing fips140=off"; cat /tmp/parley-ci-boot.txt >&2; exit 1; }
       - name: Export image
         run: docker save parley:ci | gzip > parley-ci.tar.gz
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parley-ci-image
           path: parley-ci.tar.gz
@@ -462,7 +522,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: parley-ci-image
       - name: Load image

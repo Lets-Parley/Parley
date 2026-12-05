@@ -54,6 +54,14 @@ afterEach(() => {
 });
 
 describe("LinkPage", () => {
+  it("shows joining feedback while redemption is pending", async () => {
+    redeem = () => new Promise(() => {});
+    renderApp(<LinkPage />, { route: "/link" });
+    await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    expect((screen.getByRole("button", { name: "Joining…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   // The fragment is the credential. It must not survive into a bookmark, the
   // back button or a screenshot, and it must never have been in the query.
   it("takes the token from the fragment and wipes it on arrival", async () => {
@@ -133,8 +141,18 @@ describe("LinkPage", () => {
     window.history.replaceState(null, "", "/link");
     renderApp(<LinkPage />, { route: "/link" });
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(/no longer works/i);
+    expect((await screen.findByText(/no longer works/i)).textContent).toMatch(/no longer works/i);
     expect(screen.queryByLabelText("Your name")).toBe(null);
     expect(calls()).toEqual([]);
+  });
+});
+
+describe("LinkPage with no token", () => {
+  it("is a page with a hint and a way home", async () => {
+    window.history.replaceState(null, "", "/link");
+    renderApp(<LinkPage />, { route: "/link" });
+    expect(screen.getByRole("main")).toBeTruthy();
+    expect(screen.getByText(/check that you copied the whole link/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
   });
 });
