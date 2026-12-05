@@ -75,9 +75,12 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		// next and skip are literally the same handler, so behavior alone
 		// cannot tell them apart. They are enumerated separately anyway: the
 		// point of the table is that a new verb forces a decision.
-		"start":   {facilitatorOnly: true, refused: true},
-		"next":    {facilitatorOnly: true, refused: true},
-		"skip":    {facilitatorOnly: true, refused: true},
+		"start": {facilitatorOnly: true, refused: true},
+		"next":  {facilitatorOnly: true, refused: true},
+		"skip":  {facilitatorOnly: true, refused: true},
+		// Extending a turn that ran out of time is the facilitator's call, by the
+		// dispatcher flag, so a link guest is refused before the body is read.
+		"wrap-up": {facilitatorOnly: true, refused: true},
 		"standup": {body: `{"yesterday":"a","today":"b","blockers":""}`},
 		"ready":   {body: `{"ready":true}`},
 		// Commitments are a participate verb for the same reason an entry is:
