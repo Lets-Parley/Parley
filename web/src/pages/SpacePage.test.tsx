@@ -726,8 +726,8 @@ describe("SpacePage live, open and logbook groups", () => {
   });
 
   it.each([null, "2026-08-17T11:00:00.000Z"])("shows only present kinds with five open rooms or one ended room (%s)", async (endedAt) => {
-    const sessions = endedAt ? [space.sessions![3]] : paddedSessions(space.sessions!.slice(0, 1), 4)!.map((s) => ({ ...s, endedAt }));
-    view = { ...space, sessions };
+    const rows = endedAt ? [space.sessions![3]] : paddedSessions(space.sessions!.slice(0, 1), 4)!.map((s) => ({ ...s, endedAt }));
+    view = { ...space, sessions: rows };
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     expect(await screen.findByLabelText("Search sessions")).toBeTruthy();
     const tabs = main().getByRole("group", { name: "Filter by kind" });
