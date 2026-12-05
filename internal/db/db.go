@@ -1,3 +1,5 @@
+// Package db owns the Postgres connection pool and the migrations applied at
+// server startup. Query logic for individual resources lives in internal/store.
 package db
 
 import (

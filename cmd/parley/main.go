@@ -1,3 +1,5 @@
+// Package main is the entry point for the Parley server: it loads configuration,
+// wires the HTTP router, and runs the process until shutdown.
 package main
 
 import (

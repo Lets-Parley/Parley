@@ -1,3 +1,5 @@
+// Package standup implements the standup session kind, including commitments,
+// async check-ins, trend reporting, and its HTTP routes and CSV exports.
 package standup
 
 import (
