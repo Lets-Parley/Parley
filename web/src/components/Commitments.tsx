@@ -155,13 +155,10 @@ export function Commitments({
   };
 
   // Once a broadcast has removed the closed row, a later broadcast can restore it.
-  useEffect(() => {
-    const open = new Set(carriedOver.map((c) => c.id));
-    setClosed((prev) => {
-      const next = new Set([...prev].filter((id) => open.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [carriedOver, closed]);
+  const openIds = new Set(carriedOver.map((c) => c.id));
+  if ([...closed].some((id) => !openIds.has(id))) {
+    setClosed(new Set([...closed].filter((id) => openIds.has(id))));
+  }
 
   // Keep the row's place across the closing broadcast and until an undo is received.
   const retainedByID = new Map(retained.map((r) => [r.c.id, r]));

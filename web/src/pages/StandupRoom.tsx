@@ -573,15 +573,15 @@ export function StandupRoom({
     }
   }
 
-  async function recordCommitment(id: string, kind: "answer" | "drop", done?: boolean) {
+  async function recordCommitment(id: string, kind: "answer" | "drop", landed?: boolean) {
     let receipt: CommitmentReceipt | undefined;
     const ok = await run(async () => {
       receipt = await action<CommitmentReceipt | undefined>(env.id, kind, {
         id,
-        ...(kind === "answer" ? { done } : {}),
-        ...(done === false ? {} : { undoReceipt: true }),
+        ...(kind === "answer" ? { done: landed } : {}),
+        ...(landed === false ? {} : { undoReceipt: true }),
       });
-    }, { where: "gathering", retry: done === false });
+    }, { where: "gathering", retry: landed === false });
     return receipt?.closedAt ? receipt : ok;
   }
 
