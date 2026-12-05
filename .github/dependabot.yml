@@ -53,3 +53,9 @@ updates:
     groups:
       compose-images:
         patterns: ["*"]
+    # Postgres is pinned to 16 on purpose (docs/agents/ship.md#image): a major
+    # upgrade breaks the data directory and needs a planned path. Minor and
+    # digest updates still flow.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
