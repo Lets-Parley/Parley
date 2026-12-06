@@ -5,8 +5,9 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 test_root=$(mktemp -d)
 trap 'rm -rf "$test_root"' EXIT
 mkdir -p "$test_root/scripts" "$test_root/bin"
-# Keep the harness implementation, replacing only its mutation catalog.
-sed '/^mutate "the private-address screen"/,$d' "$repo_root/scripts/guard-mutation.sh" >"$test_root/scripts/guard-mutation.sh"
+# Keep the harness implementation, replacing only its mutation catalog. Cut at
+# the first case, not a named one, so a case added above it never runs here.
+sed '/^mutate /,$d' "$repo_root/scripts/guard-mutation.sh" >"$test_root/scripts/guard-mutation.sh"
 for tree in internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication; do
     mkdir -p "$test_root/$tree"
 done
@@ -52,7 +53,7 @@ done
 echo 'PASS: cross-tree baselines, atomic mutants, compile gates, and cleanup'
 
 # A failed copy must prevent a baseline and reject the run, including at exit.
-sed '/^mutate "the private-address screen"/,$d' "$repo_root/scripts/guard-mutation.sh" >"$test_root/scripts/guard-mutation.sh"
+sed '/^mutate /,$d' "$repo_root/scripts/guard-mutation.sh" >"$test_root/scripts/guard-mutation.sh"
 cat >>"$test_root/scripts/guard-mutation.sh" <<'CASES'
 cp() { return 1; }
 mutate unrestorable TestGuard guard.go pristine broken
