@@ -1,3 +1,5 @@
+// Package hub manages WebSocket connections for session rooms, fanning out
+// state updates and tracking presence for the clients in each room.
 package hub
 
 import (

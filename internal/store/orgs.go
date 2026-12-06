@@ -1,3 +1,5 @@
+// Package store contains the Postgres queries for Parley's persistent records,
+// from organizations and spaces to sessions, presence, and plugin data.
 package store
 
 import (
