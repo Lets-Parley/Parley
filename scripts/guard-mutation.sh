@@ -22,11 +22,19 @@ BACKUP=$(mktemp -d)
 LOG=$(mktemp)
 
 restore_all() {
+    local failed=0
     for tree in "${TREES[@]}"; do
-        cp -a "$BACKUP/${tree//\//_}"/. "$tree"/ 2>/dev/null || true
+        cp -a "$BACKUP/${tree//\//_}"/. "$tree"/ || failed=1
     done
+    return "$failed"
 }
-trap 'restore_all; rm -rf "$BACKUP" "$LOG"' EXIT
+cleanup() {
+    local status=$?
+    restore_all || status=1
+    rm -rf "$BACKUP" "$LOG"
+    exit "$status"
+}
+trap cleanup EXIT
 for tree in "${TREES[@]}"; do
     mkdir -p "$BACKUP/${tree//\//_}"
     cp -a "$tree"/. "$BACKUP/${tree//\//_}"/
@@ -163,7 +171,11 @@ mutate() {
     local name=$1 tests=$2
     shift 2
     checked=$((checked + 1))
-    cp -a "$BACKUP/${SRC//\//_}"/. "$SRC"/
+    if ! restore_all; then
+        echo "HARNESS FAILED: $name — could not restore pristine source trees."
+        harness_failures=$((harness_failures + 1))
+        return
+    fi
 
     # Before anything is broken: the test this guard names has to exist and be
     # green. Everything below reads "went red" as "the guard is covered", and
@@ -785,6 +797,15 @@ mutate "the closed patch document" \
     'TestAPluginPatchIsBoundedAndRefusedOnAnEndedRoom' \
     pluginsessions.go 'dec.DisallowUnknownFields()' '// every field a plugin sends is accepted'
 
+# The kinds a package declares are written in the same transaction as the
+# install and the version bump. Dropping the field at either call site stores
+# a plugin that provides nothing, and the consent screen has already named
+# the ceremony the operator agreed to.
+mutate "the kinds a package declares reaching the install and the upgrade" \
+    'TestInstallPackageDeclaringAKindPersistsIt|TestUpgradePackageDeclaringKindsPersistsThem' \
+    plugins.go 'QuotaBytes: pkg.quota(), Kinds: pkg.Kinds,' 'QuotaBytes: pkg.quota(),' \
+    plugins.go 'current.Install.ID, pkg.Version, grants, pkg.Kinds' 'current.Install.ID, pkg.Version, grants, nil'
+
 target web/src web
 
 mutate "the frame sandbox attribute" \
@@ -1195,6 +1216,14 @@ mutate "the settings validator's enum check" \
 mutate "the settings validator's pattern check" \
     'TestSettingsValuesAreCheckedAgainstTheSchema' \
     settings.go 'if f.re != nil && !f.re.MatchString(x) {' 'if false && f.re != nil && !f.re.MatchString(x) {'
+
+# Install notifies the host after it commits, and that is what puts a first
+# install's ceremony on the live registry before the caller returns. Dropping
+# the notify leaves the kind in the database and off the registry until the
+# next reconcile.
+mutate "offering a plugin's kinds when it is first installed" \
+    'TestAFirstInstallOffersItsKindBeforeItReturns' \
+    plugin.go '	s.changed(ctx)' ''
 
 # cmd/parley builds against internal/plugin: put its last mutation back first.
 restore_all

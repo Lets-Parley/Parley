@@ -11,7 +11,7 @@ import roundDark from "../../../assets/standup-round-dark.png";
 import blockersLight from "../../../assets/blockers-roundup-light.png";
 import blockersDark from "../../../assets/blockers-roundup-dark.png";
 
-<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
+<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
 
 A standup session is three text fields per person — yesterday, today, blockers —
 and an order to speak in.
@@ -58,7 +58,7 @@ the CSV export.
 It opens with one question: **did that land?** It is answered with one of three
 follow-through chips, grouped as *How did it go?*:
 
-- **Done** closes it as landed. It leaves the list and does not come back.
+- **Done** closes it as landed. It leaves the list unless you undo the answer.
 - **Still on it** carries it into the next standup, and the count of how many
   times it has carried goes up by one — once per standup, however many times
   you answer. Still on it, a **Change** and Still on it again in the same
@@ -70,9 +70,9 @@ follow-through chips, grouped as *How did it go?*:
 Every answer resolves the row in place rather than leaving the buttons looking
 dead. **Still on it** leaves the commitment open, so it keeps a **Change** next
 to it and a mis-click can be corrected without reloading the page. **Done** and
-**Dropped** have already closed the commitment for good, so the row says
-**Landed.** or **Dropped.**, holds still long enough to read, and then leaves
-the list.
+**Dropped** show **Landed.** or **Dropped.** in the row with **Undo** for up to
+five seconds. Undo restores the open commitment without changing its carry
+count.
 
 A commitment you add during *this* standup is listed separately, under **Taking
 on now**. It has carried over from nowhere, so it is not asked "did that land?"
@@ -160,7 +160,10 @@ the card header opens the form. Blockers carry a red rule, and an empty blockers
 line is left out.
 
 There is a per-person countdown, driven off the server's clock rather than the
-browser's, so everyone in the room sees the same number.
+browser's, so everyone in the room sees the same number. At zero, the timer
+shows **Time** and the round bar changes color. The facilitator can choose
+**Wrap up (+30s)** once per turn after time runs out. The room and presenter
+view count down the same extra 30 seconds.
 
 Clicking anyone in the rail opens their yesterday/today/blockers, so an update
 you missed is a click away rather than gone once the turn passes. The panel
@@ -518,3 +521,11 @@ it lists only the spaces they still belong to.
   { name: "Participation per person", status: "out-of-scope", detail: "Only the team trend exists: frozen per-day counts from scheduled standups, days under four eligible people dropped, rounded to one decimal. No endpoint, column or screen computes it for one person." },
   { name: "Chasing people who did not write anything", status: "out-of-scope", detail: "Parley does not nag. The one reminder is a calendar alarm the person set on their own feed." },
 ]} />
+
+## Share a finished standup
+
+After a live or async standup ends, choose **Open read-only summary** and copy
+its address to share the recap. The link works for people who can already open
+that room, including guests whose original room access is still valid. If the
+standup reopens, the summary is unavailable on the next load or tab focus until
+the room ends again.
