@@ -1,5 +1,5 @@
 // Package poker implements the planning-poker session kind: its state, vote
-// handling, HTTP routes, and the CSV export of completed rounds.
+// handling, HTTP routes, and CSV export for planning sessions.
 package poker
 
 import (
