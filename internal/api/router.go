@@ -795,8 +795,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		r.Route("/sessions/{id}", func(r chi.Router) {
 			r.Use(a.requireSessionMember)
 			// A plugin panel proposes; this performs, as the user. The
-			// header names the plugin so the change is attributable — it
-			// authorizes nothing, and the gates above have already run.
+			// header names the plugin so the change is attributable, and it
+			// only ever narrows: a plugin's action outside its own rooms is
+			// refused. It grants nothing the gates above did not.
 			r.Use(a.pluginRouteAudit)
 			r.Get("/", a.handleGetSession)
 			r.Group(func(r chi.Router) {
