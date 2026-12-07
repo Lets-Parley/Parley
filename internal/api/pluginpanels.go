@@ -46,7 +46,7 @@ func (a *app) handlePluginPanels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
 		return
 	}
-	panels, err := a.pluginPanels(r.Context(), org.ID)
+	panels, err := a.pluginPanels(r.Context(), org.ID, sessionFrom(r.Context()).ID)
 	if err != nil {
 		slog.Error("could not list plugin panels", "error", err)
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
@@ -74,7 +74,9 @@ func (a *app) handleOrgPluginPanels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	org := orgFrom(r.Context())
-	panels, err := a.pluginPanels(r.Context(), org.ID)
+	// No room here, so only an unscoped session:read is listed: a nav frame
+	// is never handed a room to read.
+	panels, err := a.pluginPanels(r.Context(), org.ID, "")
 	if err != nil {
 		slog.Error("could not list plugin panels", "error", err)
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
@@ -91,15 +93,19 @@ func (a *app) handleOrgPluginPanels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
+// pluginPanels lists orgID's panels for one room. A session:read grant
+// scoped to another session is left off, so the bridge builds that panel no
+// view of this room; sessionID "" keeps only an unscoped grant.
+func (a *app) pluginPanels(ctx context.Context, orgID, sessionID string) ([]panel, error) {
 	rows, err := a.pool.Query(ctx, `
 		select i.name, i.version, coalesce(array_agg(g.capability) filter (where g.capability is not null), '{}'),
 			bool_or(i.bundle_digest is not null)
 		from plugin_installs i
 		left join plugin_grants g on g.install_id = i.id
+			and (g.capability <> 'session:read' or g.scope = '' or g.scope = $2)
 		where i.enabled and i.org_id = $1
 		group by i.name, i.version
-		order by i.name`, orgID)
+		order by i.name`, orgID, sessionID)
 	if err != nil {
 		return nil, err
 	}

@@ -728,6 +728,11 @@ mutate "the public frame bundle path screen before store lookup" \
     'TestThePluginFrameRejectsInvalidBundleNamesBeforeTheStore' \
     pluginframe.go 'if _, err := plugin.LooseBundleStem(name, version); err != nil {' 'if _, err := plugin.LooseBundleStem(name, version); err != nil && false {'
 
+# The panel list carries a scoped session:read only into the room it names.
+mutate "the session scope on a panel's session:read grant" \
+    'TestAScopedSessionReadGrantIsListedOnlyInItsRoom' \
+    pluginpanels.go "and (g.capability <> 'session:read' or g.scope = '' or g.scope = \$2)" 'and (true or g.scope = $2)'
+
 # The panel list is the one plugin surface a link guest can reach. The grants
 # in it are safe to disclose — the host re-checks each at the effect — but the
 # *enumeration* is tenant metadata: without the org predicate one link to one
