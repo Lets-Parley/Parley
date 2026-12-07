@@ -432,8 +432,8 @@ func TestRenamePreservesIDAndRotatesToken(t *testing.T) {
 
 // Two POSTs on one cookie both enter handlePostMe already resolved — the same
 // window two tabs hit after resolvePrincipal — then serialize on Rename. The
-// loser must not look like a server fault: 401, cookie cleared, winner intact.
-func TestConcurrentRenameLoserGets401AndClearsCookie(t *testing.T) {
+// loser must not look like a server fault: 401, cookie untouched, winner intact.
+func TestConcurrentRenameLoserGets401AndKeepsWinnerCookie(t *testing.T) {
 	pool := testPool(t)
 	users := &store.Users{Pool: pool}
 	a := &app{users: users, authMode: ModeOpen}
@@ -514,14 +514,14 @@ func TestConcurrentRenameLoserGets401AndClearsCookie(t *testing.T) {
 	if loser.body["error"] != "session ended" {
 		t.Fatalf("loser error = %v, want session ended (distinct from a store fault)", loser.body["error"])
 	}
-	cleared := false
+	// The loser must not touch the cookie at all: a browser applies both
+	// responses' Set-Cookie in arrival order, so a clear landing after the
+	// winner's rotation signs the person out and the seat gate then mints a
+	// second user.
 	for _, c := range loser.cookies {
-		if c.Name == sessionCookie && c.MaxAge < 0 {
-			cleared = true
+		if c.Name == sessionCookie {
+			t.Fatalf("loser set the session cookie (%+v); it would overwrite the winner's", c)
 		}
-	}
-	if !cleared {
-		t.Fatal("loser did not clear the session cookie")
 	}
 
 	var newCookie *http.Cookie
