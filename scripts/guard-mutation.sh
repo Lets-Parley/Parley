@@ -569,6 +569,13 @@ mutate "the retirement and enabled filters on the kind-ownership answer" \
     'TestASwitchedOffInstallAndARetiredKindProvideNothing' \
     kinds.go 'where p.id = $1 and k.kind = $2 and k.retired_at is null and p.enabled)' 'where p.id = $1 and k.kind = $2)'
 
+# A session:read grant scoped to one session reaches only that room's frame
+# ("that session only", describe.go). Without the check the scope is dropped
+# and the browser builds a view of every room of the plugin's kind.
+mutate "the session scope on the frame's session:read grant" \
+    'TestAScopedSessionReadGrantReachesOnlyItsRoom' \
+    kinds.go 'if !st.Allows(CapabilitySessionRead, sessionID) {' 'if false {'
+
 # A manifest's action verb is canonicalized and then screened against a closed
 # set. Without the screen a manifest declaring anything at all installs, and the
 # action it declares is either dead or reaches the dispatcher unscreened.

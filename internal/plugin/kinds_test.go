@@ -816,3 +816,24 @@ func TestApprovalRefusesAKindTakenWhileItWaited(t *testing.T) {
 		t.Fatalf("a refused approval bumped the version to %s", st.Install.Version)
 	}
 }
+
+// A session:read grant scoped to one session reaches the room frame only in
+// that room: describe.go promises "that session only", and the browser builds
+// a view for any room whose grant list names session:read.
+func TestAScopedSessionReadGrantReachesOnlyItsRoom(t *testing.T) {
+	scoped := State{Grants: []Grant{{Capability: CapabilitySessionRead, Scope: "room-a"}, {Capability: CapabilityLog}}}
+	if got := strings.Join(pluginUI(scoped, "room-a").Grants, ","); got != "log,session:read" {
+		t.Fatalf("in the scoped room the grants are %q, want log,session:read", got)
+	}
+	for _, room := range []string{"room-b", ""} {
+		if got := strings.Join(pluginUI(scoped, room).Grants, ","); got != "log" {
+			t.Fatalf("outside the scope (%q) the grants are %q, want log", room, got)
+		}
+	}
+	unscoped := State{Grants: []Grant{{Capability: CapabilitySessionRead}}}
+	for _, room := range []string{"room-a", "room-b"} {
+		if got := strings.Join(pluginUI(unscoped, room).Grants, ","); got != "session:read" {
+			t.Fatalf("an unscoped grant in %q is %q, want session:read", room, got)
+		}
+	}
+}

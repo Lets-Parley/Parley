@@ -63,7 +63,9 @@ type Kind struct {
 	// LivePlugin, when set, is read on every envelope so a grant change takes
 	// effect without waiting for the kind to be re-offered. ReconcileKinds still
 	// rebuilds Plugin so the registered snapshot matches what is in force.
-	LivePlugin func(ctx context.Context) (*PluginUI, error)
+	// sessionID is the room the envelope is for, so a grant scoped to one
+	// session is projected only onto that room.
+	LivePlugin func(ctx context.Context, sessionID string) (*PluginUI, error)
 }
 
 // PluginUI is the install behind a plugin-provided kind: what to frame, and
@@ -599,7 +601,7 @@ func (r *Registry) buildEnvelope(ctx context.Context, pool *pgxpool.Pool, presen
 	if known {
 		env.Plugin = k.Plugin
 		if k.LivePlugin != nil {
-			if p, err := k.LivePlugin(ctx); err == nil {
+			if p, err := k.LivePlugin(ctx, sess.ID); err == nil {
 				env.Plugin = p
 			}
 		}
