@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -345,13 +346,13 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 	k := session.Kind{
 		Name:   def.Kind,
 		OrgID:  in.OrgID,
-		Plugin: pluginUI(st),
-		LivePlugin: func(ctx context.Context) (*session.PluginUI, error) {
+		Plugin: pluginUI(st, ""),
+		LivePlugin: func(ctx context.Context, sessionID string) (*session.PluginUI, error) {
 			live, err := h.Store.State(ctx, installID)
 			if err != nil {
 				return nil, err
 			}
-			return pluginUI(live), nil
+			return pluginUI(live, sessionID), nil
 		},
 		// A plugin's config document is whatever the plugin makes of it. The
 		// core has no struct to decode it into and inventing one would only
@@ -641,12 +642,19 @@ func readActionBody(r *http.Request) (json.RawMessage, error) {
 	return json.RawMessage(raw), nil
 }
 
-// pluginUI is the install projection the room iframe redacts against.
-func pluginUI(st State) *session.PluginUI {
+// pluginUI is the install projection the room iframe redacts against, for
+// one room. A session:read grant scoped to another session is left off, so
+// the browser builds this room no view at all; "" (no room) keeps only an
+// unscoped grant.
+func pluginUI(st State, sessionID string) *session.PluginUI {
+	grants := grantCapabilities(st.Grants)
+	if !st.Allows(CapabilitySessionRead, sessionID) {
+		grants = slices.DeleteFunc(grants, func(c string) bool { return c == CapabilitySessionRead })
+	}
 	return &session.PluginUI{
 		Name:    st.Install.Name,
 		Version: st.Install.Version,
-		Grants:  grantCapabilities(st.Grants),
+		Grants:  grants,
 	}
 }
 

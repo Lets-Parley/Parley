@@ -224,7 +224,9 @@ For a room the plugin does provide, the view is built field by field rather
 than filtered: the envelope's session fields, the roster, and the document the
 kind's own `StateFunc` already built for every member. The space and org a room
 belongs to are never written into it. A plugin with no `session:read` grant is
-handed nothing at all, in any room.
+handed nothing at all, in any room. A `session:read` grant scoped to one session
+counts only in that room: the server leaves it off the grants it sends with
+every other room, so the frame is built no view of them.
 
 ### Actions are host-mediated
 
