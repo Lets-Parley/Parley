@@ -1,3 +1,5 @@
+// Package httprequest holds the shared helpers for reading bounded JSON request
+// bodies and reporting decode errors in a consistent HTTP response format.
 package httprequest
 
 import (
