@@ -749,16 +749,13 @@ mutate "link guests never receiving org nav plugin chrome" \
 			continue
 		}'
 
-mutate "the audit's check that the named plugin is installed" \
-    'TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded' \
-    pluginaudit.go '`select exists (select 1 from plugin_installs where name = $1 and org_id = $2 and enabled)`' '`select $1::text is not null and $2::text is not null`'
-
-# The org predicate is the other half of the same check: without it a plugin
-# any tenant installed vouches for an action in every other tenant's room, and
-# a foreign plugin's name lands in this org's log.
-mutate "the org predicate on the audit's install check" \
-    'TestAPluginInstalledInAnotherOrgDoesNotSatisfyTheAuditCheck' \
-    pluginaudit.go 'where name = $1 and org_id = $2 and enabled)`' 'where name = $1 and ($2 = $2) and enabled)`'
+# A plugin frame's action reaches only the plugin's own rooms: the consent
+# screen promises a plugin cannot touch a poker or standup room. The check is
+# also what vouches for the plugin name the audit writes, so the foreign-org
+# and never-installed cases ride on it.
+mutate "a plugin frame's action outside its own rooms" \
+    'TestAPluginFramesActionIsRefusedOutsideItsOwnRooms|TestAPluginInstalledInAnotherOrgDoesNotSatisfyTheAuditCheck|TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded' \
+    pluginaudit.go 'if !ownsKind(provides) {' 'if !ownsKind(provides || true) {'
 
 # A record naming the wrong person is worse than no record: it reads as
 # evidence. The actor is the caller, never the org's first member.
