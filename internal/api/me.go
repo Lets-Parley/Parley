@@ -210,7 +210,11 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 			// The token this cookie carries was rotated away — usually by a
 			// concurrent rename on another tab. Nothing is broken server-side,
 			// so 500 would page a monitor; 401 tells the client the session ended.
-			clearSessionCookie(w, a.secureCookies)
+			//
+			// The cookie is left alone. The rename that won set a fresh one on
+			// this same browser, and a clear by name cannot tell the two apart:
+			// if this response lands second it wipes the live cookie, the next
+			// request finds nobody, and the seat gate mints a new user.
 			http.Error(w, `{"error":"session ended"}`, http.StatusUnauthorized)
 			return
 		}

@@ -50,6 +50,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
     sounds: me.notificationSounds ?? false,
   });
   const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -80,6 +81,11 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
   }
 
   async function save() {
+    // A ref, not `saving`: two clicks in one tick both see the state from
+    // before setSaving re-rendered, and a second rename on the same cookie
+    // races the first's token rotation.
+    if (inFlight.current) return;
+    inFlight.current = true;
     const request = ++audioRequest.current;
     const activation =
       sounds && sounds !== stored.sounds ? notificationAudio.activate() : undefined;
@@ -127,6 +133,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
       // picked, and the strip below carries the retry.
       setFailed(errorText(e));
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }

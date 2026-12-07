@@ -478,6 +478,29 @@ describe("ProfileDialog renaming", () => {
     expect(probes(fetchMock)).toHaveLength(1);
   });
 
+  it("sends one rename for two clicks in the same tick, before Save can disable", async () => {
+    // Two renames on one cookie race: the loser's token is already rotated
+    // away, and a browser that lost its cookie meets the seat gate, which
+    // mints a second user. React only disables Save on the next render, so
+    // the guard has to hold for two clicks dispatched back to back.
+    const fetchMock = mockFetch("open");
+    renderApp(<ProfileDialog me={me} onClose={() => {}} />);
+    const field = await screen.findByRole("textbox", { name: "Display name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Dana W.");
+
+    const button = save() as HTMLButtonElement;
+    button.click();
+    button.click();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy());
+    await waitFor(() => expect(writes(fetchMock).length).toBeGreaterThan(0));
+    const renames = writes(fetchMock).filter(
+      ([path, init]) => path === "/api/me" && (init as RequestInit).method === "POST",
+    );
+    expect(renames).toHaveLength(1);
+  });
+
   it("keeps Save dimmed for a name that is only whitespace", async () => {
     mockFetch("open");
     renderApp(<ProfileDialog me={me} onClose={() => {}} />);
