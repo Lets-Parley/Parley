@@ -87,7 +87,7 @@ func Describe(g Grant) DescribedGrant {
 	case CapabilitySessionAct:
 		// Coarse on purpose: there is no per-action grant, and the scope is not
 		// consulted (the bridge checks the capability name alone).
-		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator."
+		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator, in a room running a ceremony this plugin itself provides. It cannot act in a planning poker or standup room, or any other plugin's rooms."
 		out.Limits = "Parley checks each action as that viewer and allows only actions they may take in that room."
 	case CapabilityJobs:
 		out.Permits = "Can schedule its own work to run later on this server, outside any request a person made."

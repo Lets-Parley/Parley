@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lets-parley/parley/internal/plugin"
+	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -69,24 +71,22 @@ func defaultOrgID(t *testing.T, pool *pgxpool.Pool) string {
 // cookie, is authorized as that user, and the log records which surface
 // proposed it.
 func TestAPluginMediatedActionIsRecordedWithThePluginAsTheRoute(t *testing.T) {
-	pool := testPool(t)
-	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
-	installPlugin(t, pool, "retro", true)
+	srv, pool, plugins, host := hostServer(t)
 
 	dana := signup(t, srv, "Dana")
 	createSpace(t, srv, "Alpha Squad", dana)
-	sess := newPokerSession(t, srv, dana)
+	sess, name := newPluginRoom(t, srv, plugins, host, "alpha-squad", dana)
 
 	logs := captureDefaultJSON(t)
 	// Postgres accepts a uuid in any case, so the id in the URL need not match
 	// the stored one byte for byte; neither form may reach the record.
 	for i, id := range []string{sess, strings.ToUpper(sess)} {
-		req, err := http.NewRequest("POST", srv.URL+"/api/sessions/"+id+"/actions/reveal", strings.NewReader("{}"))
+		req, err := http.NewRequest("POST", srv.URL+"/api/sessions/"+id+"/actions/poke", strings.NewReader("{}"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(pluginRouteHeader, "retro")
+		req.Header.Set(pluginRouteHeader, name)
 		req.AddCookie(dana)
 		resp, err := srv.Client().Do(req)
 		if err != nil {
@@ -94,7 +94,7 @@ func TestAPluginMediatedActionIsRecordedWithThePluginAsTheRoute(t *testing.T) {
 		}
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			t.Fatalf("reveal through a plugin panel (%s): got %d", id, resp.StatusCode)
+			t.Fatalf("poke through a plugin panel (%s): got %d", id, resp.StatusCode)
 		}
 
 		records := auditRecords(t, pool, "plugin.action")
@@ -102,10 +102,10 @@ func TestAPluginMediatedActionIsRecordedWithThePluginAsTheRoute(t *testing.T) {
 			t.Fatalf("audit records for a plugin action: got %d, want %d (%v)", len(records), i+1, records)
 		}
 		for _, rec := range records {
-			if !strings.HasPrefix(rec, "retro ") {
+			if !strings.HasPrefix(rec, name+" ") {
 				t.Fatalf("the record does not name the plugin as the route: %q", rec)
 			}
-			if !strings.Contains(rec, "/actions/reveal") {
+			if !strings.Contains(rec, "/actions/poke") {
 				t.Fatalf("the record does not say what was done: %q", rec)
 			}
 			// Org admins read this log, and custody is management without access.
@@ -138,9 +138,7 @@ func TestAPluginMediatedActionIsRecordedWithThePluginAsTheRoute(t *testing.T) {
 // have passed it — this reads actor_id back and compares it to the account
 // whose cookie made the call.
 func TestAPluginActionIsAttributedToTheActingUser(t *testing.T) {
-	pool := testPool(t)
-	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
-	installPlugin(t, pool, "retro", true)
+	srv, pool, plugins, host := hostServer(t)
 
 	// The facilitator opens the room; a plain member takes the action. An
 	// attribution bug does not invent a random id — it pins the record to some
@@ -154,18 +152,11 @@ func TestAPluginActionIsAttributedToTheActingUser(t *testing.T) {
 	if resp := joinSpace(t, srv, slug, mel, code); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("join: %d", resp.StatusCode)
 	}
-	resp, created := createSession(t, srv, slug, "poker", "Sprint 12", fay)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create session: %d %v", resp.StatusCode, created)
-	}
-	sess := created["id"].(string)
-	story := addStory(t, srv, sess, "Login page", fay)
-	selectStory(t, srv, sess, story, fay)
+	sess, name := newPluginRoom(t, srv, plugins, host, slug, fay)
 
-	req, _ := http.NewRequest("POST", srv.URL+"/api/sessions/"+sess+"/actions/vote",
-		strings.NewReader(`{"storyId":"`+story+`","value":"5"}`))
+	req, _ := http.NewRequest("POST", srv.URL+"/api/sessions/"+sess+"/actions/poke", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(pluginRouteHeader, "retro")
+	req.Header.Set(pluginRouteHeader, name)
 	req.AddCookie(mel)
 	voted, err := srv.Client().Do(req)
 	if err != nil {
@@ -173,7 +164,7 @@ func TestAPluginActionIsAttributedToTheActingUser(t *testing.T) {
 	}
 	voted.Body.Close()
 	if voted.StatusCode < 200 || voted.StatusCode >= 300 {
-		t.Fatalf("vote through a plugin panel: got %d", voted.StatusCode)
+		t.Fatalf("poke through a plugin panel: got %d", voted.StatusCode)
 	}
 
 	var actor, orgSlug string
@@ -223,10 +214,9 @@ func TestAPluginInstalledInAnotherOrgDoesNotSatisfyTheAuditCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	// The control: the action itself succeeds, so an empty log is about the
-	// plugin name being refused rather than about the action failing.
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		t.Fatalf("reveal naming another org's plugin: got %d, want the action itself to succeed", resp.StatusCode)
+	// Another org's install provides nothing in this org's rooms.
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("reveal naming another org's plugin: got %d, want 403", resp.StatusCode)
 	}
 
 	if records := auditRecords(t, pool, "plugin.action"); len(records) != 0 {
@@ -254,11 +244,9 @@ func TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded(t *testing.T) 
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		// The control: the action itself must succeed, or "nothing was
-		// recorded" would be about the action failing rather than about the
-		// plugin name being refused.
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			t.Fatalf("reveal claiming plugin %q: got %d, want the action itself to succeed", claimed, resp.StatusCode)
+		// A name no install here answers to provides no room at all.
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("reveal claiming plugin %q: got %d, want 403", claimed, resp.StatusCode)
 		}
 	}
 
@@ -269,18 +257,16 @@ func TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded(t *testing.T) 
 
 // A refused action is not an action.
 func TestARefusedPluginActionIsNotRecorded(t *testing.T) {
-	pool := testPool(t)
-	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
-	installPlugin(t, pool, "retro", true)
+	srv, pool, plugins, host := hostServer(t)
 
 	dana := signup(t, srv, "Dana")
 	createSpace(t, srv, "Alpha Squad", dana)
-	sess := newPokerSession(t, srv, dana)
+	sess, name := newPluginRoom(t, srv, plugins, host, "alpha-squad", dana)
 
 	// No such action: the dispatcher answers 404 and nothing happened.
 	req, _ := http.NewRequest("POST", srv.URL+"/api/sessions/"+sess+"/actions/no-such-action", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(pluginRouteHeader, "retro")
+	req.Header.Set(pluginRouteHeader, name)
 	req.AddCookie(dana)
 	resp, err := srv.Client().Do(req)
 	if err != nil {
@@ -331,6 +317,77 @@ func TestThePluginRouteHeaderGrantsNothing(t *testing.T) {
 	if records := auditRecords(t, pool, "plugin.action"); len(records) != 0 {
 		t.Fatalf("a refused stranger produced an audit record: %v", records)
 	}
+}
+
+// A plugin frame's action reaches only the plugin's own rooms. The consent
+// screen promises a plugin cannot touch a poker or standup room, and the
+// header is how the server knows a frame proposed the action, so a room the
+// named install does not provide refuses it before any kind action runs.
+func TestAPluginFramesActionIsRefusedOutsideItsOwnRooms(t *testing.T) {
+	srv, pool, plugins, host := hostServer(t)
+
+	dana := signup(t, srv, "Dana")
+	createSpace(t, srv, "Alpha Squad", dana)
+	// A real, enabled install in this org, providing a room of its own.
+	_, name := newPluginRoom(t, srv, plugins, host, "alpha-squad", dana)
+	poker := newPokerSession(t, srv, dana)
+	resp, body := createSession(t, srv, "alpha-squad", "standup", "Daily", dana)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create standup: got %d (%v)", resp.StatusCode, body)
+	}
+	standup := body["id"].(string)
+
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/sessions/" + poker + "/actions/reveal"},
+		{"POST", "/api/sessions/" + standup + "/actions/start"},
+	} {
+		req, _ := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(pluginRouteHeader, name)
+		req.AddCookie(dana)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("a plugin frame's %s %s: got %d, want 403", c.method, c.path, resp.StatusCode)
+		}
+	}
+	// The control: the same user's own click, without the header, is allowed.
+	if resp, body := doJSON(t, srv, "POST", "/api/sessions/"+poker+"/actions/reveal", "{}", dana); resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		t.Fatalf("the facilitator's own reveal: got %d (%v)", resp.StatusCode, body)
+	}
+	if records := auditRecords(t, pool, "plugin.action"); len(records) != 0 {
+		t.Fatalf("a refused frame action was recorded: %v", records)
+	}
+}
+
+// newPluginRoom opens a room in the space at slug running a ceremony a fresh
+// install provides, with one action, "poke", that succeeds. It hands back the
+// room's id and the install's name.
+func newPluginRoom(t *testing.T, srv *httptest.Server, plugins *plugin.Store, host *plugin.Host, slug string, cookie *http.Cookie) (string, string) {
+	t.Helper()
+	kind := "retro" + randomKindSuffix(t)
+	in := installCeremony(t, plugins, defaultOrg(t, plugins.Pool), newPluginName(t), kind)
+	st, err := plugins.State(context.Background(), in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := host.PluginKind(st, plugin.KindDef{Kind: kind, Display: "Retrospective"})
+	k.State = func(context.Context, *pgxpool.Pool, store.Session) (any, error) { return map[string]any{}, nil }
+	k.Actions = map[string]session.Action{"poke": {Verb: http.MethodPost,
+		Do: func(w http.ResponseWriter, _ *http.Request, _ session.ActionCtx) { w.WriteHeader(http.StatusNoContent) }}}
+	_ = host.Kinds.Unregister(kind)
+	if err := host.Kinds.Register(k); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Kinds.Unregister(kind) })
+	resp, body := createSession(t, srv, slug, kind, "Retro", cookie)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create plugin room: got %d (%v)", resp.StatusCode, body)
+	}
+	return body["id"].(string), in.Name
 }
 
 // newPokerSession opens a room and hands back its id.
