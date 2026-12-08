@@ -257,3 +257,20 @@ func TestPasscodeAcceptedFromChunkedBody(t *testing.T) {
 		t.Fatalf("chunked join refused: %d", resp.StatusCode)
 	}
 }
+
+// A door window aged past its minute but not past the sweep age refills
+// through the upsert's reset branch, not through the sweep.
+func TestAttemptLimiterRefillWithoutSweep(t *testing.T) {
+	ctx := context.Background()
+	l := newAttemptLimiter(testPool(t))
+	for range passcodeAttemptLimit {
+		l.take(ctx, "addr|space")
+	}
+	if l.take(ctx, "addr|space") {
+		t.Fatal("the attempt past the limit should be refused")
+	}
+	backdateAttempts(t, l, "addr|space", passcodeAttemptWindow+time.Second)
+	if !l.take(ctx, "addr|space") {
+		t.Fatal("a window past its minute should refill")
+	}
+}

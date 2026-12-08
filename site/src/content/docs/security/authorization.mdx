@@ -384,6 +384,10 @@ newer space and wrote one `space.passcode.rotate` row per reissue to
 combinations. Existing 6-character codes still open their own space's door
 until they are rotated.
 
+Migration 0062 is forward-only. An older binary refuses to start against the
+newer schema, so downgrading means restoring a pre-upgrade backup. Codes the
+migration reissued are not restored by dropping the index.
+
 `POST /api/join-codes/lookup` takes `{"code": "..."}` and returns the space's
 `org`, `space` slug and `path`, plus the same five-minute, single-use invite
 handle the invite route mints. Nothing else about the space is returned, and

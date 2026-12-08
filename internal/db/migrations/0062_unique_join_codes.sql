@@ -5,8 +5,9 @@
 -- code from the same alphabet the application uses. Each forced rotation is
 -- written to org_audit_log, so an owner can see why their code changed.
 --
--- Rotated codes are not restored on rollback: dropping the index is the whole
--- of undoing this.
+-- Rotated codes are not restored on rollback. An older binary refuses to start
+-- once this migration has run (schema version ahead), so downgrading means
+-- restoring a pre-upgrade backup.
 do $$
 declare
     alphabet constant text := 'ACDEFGHJKMNPQRTUVWXY34679';
