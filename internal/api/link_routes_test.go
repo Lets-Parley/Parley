@@ -92,8 +92,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// on this instance it is not there to serve.
 	"GET /plugin-ui/{name}/{version}": {status: http.StatusNotFound},
 	"DELETE /api/me":                  {status: http.StatusNoContent},
-	"PATCH /api/me/avatar":            {status: http.StatusForbidden},
-	"PATCH /api/me/settings":          {status: http.StatusForbidden},
+	// A guest picks its own avatar: the write touches only the caller's own
+	// users row and never the name. TestLinkGuestCanSetOwnAvatar pins that.
+	"PATCH /api/me/avatar":   {status: http.StatusOK, body: `{"icon":"fox"}`},
+	"PATCH /api/me/settings": {status: http.StatusForbidden},
 	// The calendar feed is an account credential. A link guest has no account,
 	// so minting, reading and revoking one are refused before any token is
 	// written. The feed itself is not a cookie route: a bad token is 404,

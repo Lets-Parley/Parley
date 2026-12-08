@@ -594,8 +594,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		r.Delete("/me", a.handleDeleteMe)
 		// Its own route, and permitted under both auth modes: choosing an
 		// avatar is not choosing a name, so the provider owning names in OIDC
-		// mode does not reach it. It answers 401 itself.
-		r.With(rejectLinkPrincipal).Patch("/me/avatar", a.handlePatchMeAvatar)
+		// mode does not reach it. It answers 401 itself. Open to a link guest:
+		// it writes only the caller's own users.avatar_icon, never the name,
+		// so it cannot be used to impersonate anyone on the roster. An expired
+		// or revoked link resolves as no principal and gets that 401.
+		r.Patch("/me/avatar", a.handlePatchMeAvatar)
 		r.With(rejectLinkPrincipal).Patch("/me/settings", a.handlePatchMeSettings)
 		// The personal calendar feed. The plaintext token is returned once,
 		// from the mint, and is not recoverable after that. A link guest has

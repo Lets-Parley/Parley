@@ -282,7 +282,7 @@ expires (24 hours) or the facilitator revokes it. Send it the way you would send
 a room code.
 
 A link guest may read the one room the link names, take part in it, read their
-own identity, and end their own session — and may do nothing else. Every other route refuses them,
+own identity, pick their own avatar, and end their own session — and may do nothing else. Every other route refuses them,
 including routes that are open to anonymous callers: the identity **writes**
 (the initial redemption name is not checked, so the roster marks every guest
 seat regardless), the space view, the CSV export of the room they are in,
@@ -300,8 +300,14 @@ out. It
 carries no space, no slug, no other member and no other session, the same line
 the room envelope's redaction draws.
 
-`DELETE /api/me` is the second exception, and the only **write** on identity a
-guest may make: it spends the credential rather than reshaping it. A guest link
+`PATCH /api/me/avatar` is open too: a guest may pick its own avatar.
+It writes the avatar column of the guest's own `users` row and nothing else — not
+the name, so it cannot be used to wear somebody else's identity on the roster,
+and never another user's row. An expired or revoked link resolves as nobody, so
+the write answers `401`.
+
+`DELETE /api/me` is the second exception, and the only **write** on the guest's
+credential: it spends the credential rather than reshaping it. A guest link
 is aimed at somebody outside the team, often on a borrowed or shared machine,
 and the `HttpOnly` cookie carries no `Max-Age`: it lasts the browsing session,
 not the rest of the link's 24 hours. That is shorter than it used to be, and
