@@ -273,4 +273,11 @@ func TestAttemptLimiterRefillWithoutSweep(t *testing.T) {
 	if !l.take(ctx, "addr|space") {
 		t.Fatal("a window past its minute should refill")
 	}
+	// The refill starts a fresh window: the rest of its budget, then a refusal.
+	for range passcodeAttemptLimit - 1 {
+		l.take(ctx, "addr|space")
+	}
+	if l.take(ctx, "addr|space") {
+		t.Fatal("a refilled window should run out like any other")
+	}
 }

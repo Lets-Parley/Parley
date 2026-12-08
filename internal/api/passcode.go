@@ -96,8 +96,9 @@ func (a *app) checkSpacePasscode(w http.ResponseWriter, r *http.Request, sp stor
 	return true
 }
 
-// A six-character code out of a 25-character alphabet is ~244M combinations,
-// which a script would walk in an afternoon unthrottled. Attempts are counted
+// A legacy six-character code out of a 25-character alphabet is ~244M
+// combinations (new codes are eight, ~152 billion), which a script would walk
+// in an afternoon unthrottled. Attempts are counted
 // per client address so a wrong-code loop stalls long before it gets anywhere.
 //
 // The counter lives in Postgres, so every replica spends from the same budget:
