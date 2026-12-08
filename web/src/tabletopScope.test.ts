@@ -13,7 +13,10 @@ describe("tabletop.css component rules", () => {
       .map((s) => s.trim())
       .filter((s) => s && !s.startsWith("from") && !s.startsWith("to"));
     expect(selectors.length).toBeGreaterThan(20);
-    const unscoped = selectors.filter((s) => !s.includes('[data-world="tabletop"]'));
+    // The scope must be a real ancestor (or the element itself): a mention
+    // inside :not(), as in `:not([data-world="tabletop"]) dialog`, would
+    // select exactly the unmigrated pages.
+    const unscoped = selectors.filter((s) => !s.replace(/:not\([^)]*\)/g, "").includes('[data-world="tabletop"]'));
     expect(unscoped).toEqual([]);
   });
 });

@@ -282,7 +282,7 @@ Surface fill, 12px radius, hairline edge, 20px padding. No nested cards, no icon
 40px high, 8px radius, 1px Line Strong border, 12px padding; label above in small 600, hint in ink-soft. Focus: 2px ink outline (marigold on dark and felt). Error: stop border plus an icon and text message.
 
 ### Join code cells
-Six 42x50 mono cells, 8px radius, `data-code-input` behavior: typing, backspace, arrows, paste of a code or an invite link; filled cells go sunken.
+Eight mono cells in two groups of four (`CodeInput` `length` defaults to 8; doors that still take older codes pass `acceptLengths={[6, 8]}`, and a 6-cell input groups 3+3). Cells are fluid up to 46x54 so eight fit a 390px phone, 8px radius, `data-code-input` behavior: typing, backspace, arrows, paste of a code or an invite link (`#c=`); filled cells go sunken, a recognized code goes green.
 
 ### Navigation
 Rail items are 56px wide with 12px labels; the current item has a sunken tile and a 3px ink bar. Space nav rows are 40px, current row sunken and bold. Tabs are underlined in ink. Org switcher is a shared menu.

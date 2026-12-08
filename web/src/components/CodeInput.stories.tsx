@@ -37,3 +37,6 @@ export const SixOrEight: Story = {
 export const SixOrEightDark: Story = { ...SixOrEight, ...dark, play: undefined };
 export const WithError: Story = { args: { error: "No room has that code. Check it and try again." } };
 export const WithErrorDark: Story = { ...WithError, ...dark };
+/** The code matched a room. */
+export const Found: Story = { args: { found: true } };
+export const FoundDark: Story = { ...Found, ...dark };

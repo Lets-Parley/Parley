@@ -118,6 +118,7 @@ export function Modal({
       }}
       aria-labelledby={titleId}
       data-modal={opaque ? "opaque" : ""}
+      data-anchor={anchor}
       className={
         "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
@@ -179,15 +180,17 @@ export function Modal({
   );
 }
 
-/* Pills, not rectangles — every control on the table is a chip you could pick up. */
+/* Pills, not rectangles — every control on the table is a chip you could pick up.
+   The tt-btn classes carry no style of their own; tabletop.css maps them to
+   the Tabletop buttons inside the opt-in scope. */
 export const buttonPrimary =
-  "touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-piece touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonQuiet =
-  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-quiet touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
 export const buttonDanger =
-  "touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-danger touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonGo =
-  "touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-go touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const inputClass =
   "min-h-11 w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
 /* The label spec itself, with no spacing opinion — for labels that sit inside

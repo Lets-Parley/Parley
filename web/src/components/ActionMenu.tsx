@@ -41,6 +41,7 @@ export function ActionMenu({
   const localTrigger = useRef<HTMLButtonElement>(null);
   const button = triggerRef ?? localTrigger;
   const [isOpen, setIsOpen] = useState(false);
+  const focusLast = useRef(false);
   const dismiss = () => {
     if (canPopover() && pop.current?.matches(":popover-open")) pop.current.hidePopover();
     setIsOpen(false);
@@ -65,10 +66,24 @@ export function ActionMenu({
     el.style.maxHeight = `${available}px`;
     el.style.overflowY = "auto";
     el.style.top = `${Math.max(8, placeAbove ? r.top - height - 6 : r.bottom + 6)}px`;
-    el.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
-    if (menu) el.querySelectorAll("a[href], button").forEach((item) => item.setAttribute("role", "menuitem"));
-    el.querySelector<HTMLElement>("a[href], button:not(:disabled)")?.focus({ preventScroll: true });
+    // Right-aligned to the trigger, unless that runs off the left edge (a
+    // trigger near the left of a phone): then left-aligned.
+    const x = r.right - w < 8 ? r.left : r.right - w;
+    el.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    const items = enabledItems(el);
+    (focusLast.current ? items[items.length - 1] : items[0])?.focus({ preventScroll: true });
+    focusLast.current = false;
   }, [isOpen]);
+
+  // Every render, so items the caller renders later get the role too. Roving
+  // focus: no item is in the tab order, so Tab leaves the menu (and closes it).
+  useLayoutEffect(() => {
+    if (!menu || !pop.current) return;
+    pop.current.querySelectorAll("a[href], button").forEach((item) => {
+      item.setAttribute("role", "menuitem");
+      item.setAttribute("tabindex", "-1");
+    });
+  });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -76,9 +91,13 @@ export function ActionMenu({
       close();
       return;
     }
+    if (menu && e.key === "Tab") {
+      dismiss();
+      return;
+    }
     if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    const items = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
+    const items = enabledItems(e.currentTarget);
     const i = items.indexOf(document.activeElement as HTMLElement);
     const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[n]?.focus();
@@ -129,6 +148,13 @@ export function ActionMenu({
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
         onClick={() => (isOpen ? close() : setIsOpen(true))}
+        onKeyDown={(e) => {
+          // Menu button: the arrows open it on the first or the last item.
+          if (!menu || isOpen || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+          e.preventDefault();
+          focusLast.current = e.key === "ArrowUp";
+          setIsOpen(true);
+        }}
         className={triggerClassName}
       >
         {trigger}
@@ -157,6 +183,10 @@ export function ActionMenu({
       )}
     </>
   );
+}
+
+function enabledItems(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
 }
 
 export const menuItem =

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -214,5 +215,60 @@ describe("ActionMenu as a menu button", () => {
     await userEvent.click(trigger());
     expect(trigger().getAttribute("aria-haspopup")).toBeNull();
     expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+
+  it("opens from the trigger with ArrowDown on the first item and ArrowUp on the last", async () => {
+    renderCommands();
+    const t = screen.getByRole("button", { name: "Room options" });
+    t.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item("Hand off"));
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(t);
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(item("End room"));
+  });
+
+  it("keeps items out of the tab order, so Tab leaves and closes the menu", async () => {
+    renderCommands();
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(item("Hand off").getAttribute("tabindex")).toBe("-1");
+    await userEvent.tab();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("gives the menuitem role to an item rendered after the menu opened", async () => {
+    function Late() {
+      const [more, setMore] = useState(false);
+      return (
+        <ActionMenu label="Room options" trigger="⋯" triggerClassName="" menu>
+          {() => (
+            <>
+              <button type="button" className={menuItem} onClick={() => setMore(true)}>Show more</button>
+              {more && <button type="button" className={menuItem}>Export</button>}
+            </>
+          )}
+        </ActionMenu>
+      );
+    }
+    renderApp(<Late />);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    await userEvent.click(item("Show more"));
+    expect(item("Export")).toBeTruthy();
+  });
+
+  it("left-aligns to a trigger near the left edge instead of running off it", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this.tagName === "BUTTON"
+        ? { top: 10, bottom: 54, left: 12, right: 56, width: 44, height: 44 }
+        : { top: 0, bottom: 100, left: 0, right: 224, width: 224, height: 100 }) as DOMRect;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(224);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    renderCommands();
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    // right - width = 56 - 224 < 8, so the list starts at the trigger's left, 12px.
+    expect(screen.getByRole("menu").style.left).toBe("12px");
+    vi.restoreAllMocks();
   });
 });

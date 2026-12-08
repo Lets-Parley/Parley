@@ -36,4 +36,10 @@ describe("ConfirmDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(no).toHaveBeenCalledTimes(1);
   });
+
+  it("matches the typed word case-sensitively", async () => {
+    render(<ConfirmDialog title="Delete?" action="Delete space" word="platform-team" onConfirm={() => {}} onCancel={() => {}}>Body</ConfirmDialog>);
+    await userEvent.type(screen.getByLabelText("Type platform-team to confirm"), "Platform-Team");
+    expect((screen.getByRole("button", { name: "Delete space" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

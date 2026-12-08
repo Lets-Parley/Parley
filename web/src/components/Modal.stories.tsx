@@ -1,6 +1,6 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
-import { Modal, buttonPrimary } from "./Modal";
+import { Modal, buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh" }}>
@@ -22,7 +22,16 @@ const meta = {
   args: {
     title: "Rename room",
     onClose: () => {},
-    children: <button className={buttonPrimary}>Save</button>,
+    children: (
+      <>
+        <label htmlFor="room-name" className={labelClass} data-label="">Room name</label>
+        <input id="room-name" className={inputClass} defaultValue="Sprint 34 planning" />
+        <div className="mt-5 flex justify-end gap-2.5">
+          <button className={buttonQuiet}>Cancel</button>
+          <button className={buttonPrimary}>Save</button>
+        </div>
+      </>
+    ),
   },
 } satisfies Meta<typeof Modal>;
 export default meta;

@@ -33,10 +33,12 @@ export function ConfirmDialog({
   const ready = !blocked && (!word || typed.trim() === word);
   return (
     <Modal title={title} onClose={onCancel}>
-      <p className="mt-2 text-sm leading-relaxed text-ink-soft">{children}</p>
+      <p className="mt-2 text-sm leading-relaxed text-ink-soft" data-dialog-body="">
+        {children}
+      </p>
       {word && (
         <>
-          <label htmlFor={fieldId} className={labelClass}>
+          <label htmlFor={fieldId} className={labelClass} data-label="">
             Type <span className="select-all font-mono normal-case tracking-normal text-ink">{word}</span> to confirm
           </label>
           <input

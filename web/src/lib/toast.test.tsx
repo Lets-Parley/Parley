@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastProvider, useCopy } from "./ui";
 
@@ -14,20 +14,28 @@ describe("copy toasts", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("confirms only after the clipboard accepts", async () => {
-    clipboard(() => Promise.resolve());
+    let accept = () => {};
+    clipboard(() => new Promise<void>((resolve) => (accept = resolve)));
     render(<ToastProvider><Copy /></ToastProvider>);
     const region = screen.getByRole("status");
-    expect(region.textContent).toBe("");
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    // The write is still pending: nothing may be claimed yet.
+    expect(region.textContent).toBe("");
+    await act(async () => accept());
     expect(region.textContent).toBe("Join code copied");
   });
 
   it("shows the text, selectable, in the same live region when the clipboard refuses", async () => {
     clipboard(() => Promise.reject(new Error("denied")));
     render(<ToastProvider><Copy /></ToastProvider>);
-    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
     const region = screen.getByRole("status");
-    expect(region.textContent).toBe("Could not copy — copy it by hand. K7QM4PAC✕");
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(region.textContent ?? ""));
+    watch.observe(region, { childList: true, subtree: true, characterData: true });
+    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    watch.disconnect();
+    expect(seen.some((t) => t.includes("Join code copied"))).toBe(false);
+    expect(region.textContent).toBe("Could not copy — copy it by hand.K7QM4PAC");
     expect(region.querySelector("code")?.className).toContain("select-all");
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(region.textContent).toBe("");

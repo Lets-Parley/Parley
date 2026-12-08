@@ -128,7 +128,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div role="status" aria-live="polite" data-toast="" data-world={toast?.world}>
         {toast && (
           <div
-            className="fixed left-1/2 z-[70] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift"
+            className={
+              "fixed left-1/2 z-[70] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
+              (toast.fallback ? " flex max-w-[calc(100vw-32px)] items-center gap-2.5" : "")
+            }
             style={{
               bottom: "calc(1.5rem + var(--safe-bottom))",
               transform: "translate(-50%,0)",
@@ -138,15 +141,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {toast.msg}
             {toast.fallback && (
               <>
-                {" "}
-                <code className="select-all font-mono">{toast.fallback}</code>
+                <code className="select-all whitespace-nowrap font-mono">{toast.fallback}</code>
                 <button
                   type="button"
                   onClick={() => setToast(null)}
                   aria-label="Dismiss"
-                  className="touch-hit -my-3 ml-2 inline-flex items-center text-ink-faint hover:text-ink"
+                  className="touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
                 >
-                  ✕
+                  <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                    <path d="m4 4 8 8M12 4l-8 8" />
+                  </svg>
                 </button>
               </>
             )}

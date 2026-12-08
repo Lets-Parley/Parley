@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { Fragment, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { labelClass } from "./Modal";
 
 /** The join-code alphabet; mirrors passcodeAlphabet in internal/api/passcode.go. */
@@ -10,31 +10,67 @@ function cleanCode(text: string): string {
 }
 
 /**
- * One cell per character of a join code. Typing advances, Backspace on an
- * empty cell steps back, a paste spreads across the cells. `onComplete` fires
- * when every cell is filled, when a pasted code has one of `acceptLengths`, or
- * on Enter at one of those lengths (so a legacy 6-character code can go
- * through an 8-cell input). `error` is announced and marks every cell invalid.
+ * What a paste holds. A link is never cleaned character by character: only an
+ * invite link (lib/invite.ts puts the code in the fragment as `#c=`) yields a
+ * code, and any other link yields null.
+ */
+function pastedCode(text: string): string | null {
+  const t = text.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\/|^\//i.test(t)) return cleanCode(t);
+  const m = /#(?:[^#]*&)?c=([^&\s]+)/.exec(t);
+  return m ? cleanCode(decodeURIComponent(m[1])) : null;
+}
+
+/**
+ * One cell per character of a join code, in two groups. Typing advances to the
+ * cell after the one edited, Backspace on an empty cell steps back, a paste of
+ * a code or an invite link spreads across the cells.
+ *
+ * `onComplete` fires once for each distinct full code: when the last empty
+ * cell is filled, or when a paste has one of `acceptLengths` (so a legacy
+ * 6-character code goes through an 8-cell input). Enter submits again, but
+ * only a gapless code of an accepted length. `error` is announced and marks
+ * the cells invalid; `found` shows the code was recognized.
  */
 export function CodeInput({
   label,
+  labelledBy,
   length = 8,
   acceptLengths = [length],
   onComplete,
   error,
+  found = false,
   disabled = false,
 }: {
-  label: string;
+  /** Visible label. Omit it when `labelledBy` points at a page heading. */
+  label?: string;
+  labelledBy?: string;
   length?: number;
   acceptLengths?: number[];
   onComplete: (code: string) => void;
   error?: string;
+  found?: boolean;
   disabled?: boolean;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
+  const [badPaste, setBadPaste] = useState(false);
   const cells = useRef<(HTMLInputElement | null)[]>([]);
+  const fired = useRef("");
   const labelId = useId();
   const errorId = useId();
+  const message = error ?? (badPaste ? "That link has no join code in it. Paste the code or the invite link." : undefined);
+  const half = length >= 6 && length % 2 === 0 ? length / 2 : -1;
+
+  /** The code if the filled cells run without a gap from the first, else null. */
+  const gapless = (next: string[]) => {
+    const n = next.indexOf("");
+    return n >= 0 && next.slice(n).some(Boolean) ? null : next.join("");
+  };
+  const submit = (code: string) => {
+    if (code === fired.current) return;
+    fired.current = code;
+    onComplete(code);
+  };
 
   const fill = (text: string, from: number) => {
     const add = cleanCode(text).slice(0, length - from);
@@ -42,20 +78,22 @@ export function CodeInput({
     const next = [...chars];
     [...add].forEach((c, k) => (next[from + k] = c));
     setChars(next);
-    const empty = next.indexOf("");
-    cells.current[empty < 0 ? length - 1 : empty]?.focus();
-    if (empty < 0) onComplete(next.join(""));
+    setBadPaste(false);
+    cells.current[Math.min(from + add.length, length - 1)]?.focus();
+    if (!next.includes("")) submit(next.join(""));
   };
 
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const code = cleanCode(e.clipboardData.getData("text")).slice(0, length);
+    const raw = pastedCode(e.clipboardData.getData("text"));
+    setBadPaste(raw === null);
+    const code = raw?.slice(0, length);
     if (!code) return;
     const next = Array<string>(length).fill("");
     [...code].forEach((c, k) => (next[k] = c));
     setChars(next);
     cells.current[Math.min(code.length, length - 1)]?.focus();
-    if (code.length === length || acceptLengths.includes(code.length)) onComplete(code);
+    if (code.length === length || acceptLengths.includes(code.length)) submit(code);
   };
 
   const onKeyDown = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
@@ -66,49 +104,57 @@ export function CodeInput({
     } else if (e.key === "ArrowLeft" && i > 0) cells.current[i - 1]?.focus();
     else if (e.key === "ArrowRight" && i < length - 1) cells.current[i + 1]?.focus();
     else if (e.key === "Enter") {
-      const code = chars.join("");
-      if (acceptLengths.includes(code.length)) onComplete(code);
+      const code = gapless(chars);
+      if (code && acceptLengths.includes(code.length)) {
+        fired.current = code;
+        onComplete(code);
+      }
     }
   };
 
   return (
     <div>
-      <span id={labelId} className={labelClass}>
-        {label}
-      </span>
+      {!labelledBy && (
+        <span id={labelId} className={labelClass} data-label="">
+          {label}
+        </span>
+      )}
       <div
         role="group"
-        aria-labelledby={labelId}
-        aria-describedby={error ? errorId : undefined}
+        aria-labelledby={labelledBy ?? labelId}
+        aria-describedby={message ? errorId : undefined}
         data-code-cells=""
+        data-state={found ? "ok" : undefined}
         className="flex gap-1.5"
         onPaste={onPaste}
       >
         {chars.map((c, i) => (
-          <input
-            key={i}
-            ref={(el) => {
-              cells.current[i] = el;
-            }}
-            value={c}
-            onChange={(e) => {
-              if (e.target.value === "") setChars(chars.map((x, k) => (k === i ? "" : x)));
-              else fill(e.target.value.replace(c, ""), i);
-            }}
-            onKeyDown={(e) => onKeyDown(i, e)}
-            aria-label={`Character ${i + 1} of ${length}`}
-            aria-invalid={error ? true : undefined}
-            autoComplete={i === 0 ? "one-time-code" : "off"}
-            autoCapitalize="characters"
-            spellCheck={false}
-            disabled={disabled}
-            data-filled={c ? "" : undefined}
-            className="h-12 w-10 rounded-chip border border-line-strong bg-surface-hi p-0 text-center font-mono text-xl font-semibold uppercase text-ink focus-visible:border-accent"
-          />
+          <Fragment key={i}>
+            {i === half && <span aria-hidden="true" data-code-gap="" className="w-1 flex-none" />}
+            <input
+              ref={(el) => {
+                cells.current[i] = el;
+              }}
+              value={c}
+              onChange={(e) => {
+                if (e.target.value === "") setChars(chars.map((x, k) => (k === i ? "" : x)));
+                else fill(e.target.value.replace(c, ""), i);
+              }}
+              onKeyDown={(e) => onKeyDown(i, e)}
+              aria-label={`Character ${i + 1} of ${length}`}
+              aria-invalid={message ? true : undefined}
+              autoComplete={i === 0 ? "one-time-code" : "off"}
+              autoCapitalize="characters"
+              spellCheck={false}
+              disabled={disabled}
+              data-filled={c ? "" : undefined}
+              className="h-12 w-10 min-w-0 rounded-chip border border-line-strong bg-surface-hi p-0 text-center font-mono text-xl font-semibold uppercase text-ink focus-visible:border-accent"
+            />
+          </Fragment>
         ))}
       </div>
       <p id={errorId} role="alert" className="mt-2 text-[13px] font-bold text-stop empty:hidden">
-        {error}
+        {message}
       </p>
     </div>
   );

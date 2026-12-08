@@ -86,4 +86,57 @@ describe("CodeInput", () => {
     expect(screen.getByRole("group", { name: "Join code" }).getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     expect(cell(1).getAttribute("aria-invalid")).toBe("true");
   });
+
+  it("does not submit a code with a gap on Enter", async () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" acceptLengths={[6, 8]} onComplete={done} />);
+    await userEvent.click(cell(1));
+    await userEvent.keyboard("K7");
+    await userEvent.click(cell(4));
+    await userEvent.keyboard("M4PA{Enter}");
+    // Cells read K 7 _ M 4 P A _: six filled, but not six in a row.
+    expect(done).not.toHaveBeenCalled();
+  });
+
+  it("focuses the cell after the one edited and fires once per distinct full code", async () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("K7QM4PAC");
+    expect(done).toHaveBeenCalledTimes(1);
+    await userEvent.click(cell(3));
+    await userEvent.keyboard("X");
+    expect(cell(3).value).toBe("X");
+    expect(document.activeElement).toBe(cell(4));
+    expect(done).toHaveBeenLastCalledWith("K7XM4PAC");
+    await userEvent.click(cell(3));
+    await userEvent.keyboard("X");
+    expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the code out of an invite link", () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("https://parley.example/o/acme/s/platform#c=K7QM4PAC");
+    expect(done).toHaveBeenCalledWith("K7QM4PAC");
+    expect(screen.getByRole("alert").textContent).toBe("");
+  });
+
+  it("refuses a link with no join code instead of cleaning it into junk", () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("https://example.com/watch?v=AC4K7");
+    expect(done).not.toHaveBeenCalled();
+    expect(cell(1).value).toBe("");
+    expect(screen.getByRole("alert").textContent).toBe("That link has no join code in it. Paste the code or the invite link.");
+  });
+
+  it("can be labeled by a heading on the page", () => {
+    render(
+      <>
+        <h2 id="code-heading">Have a code?</h2>
+        <CodeInput labelledBy="code-heading" onComplete={() => {}} />
+      </>,
+    );
+    expect(screen.getByRole("group", { name: "Have a code?" })).toBeTruthy();
+  });
 });
