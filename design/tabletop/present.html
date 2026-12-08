@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Present · Sprint 34 planning · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  /* Full-bleed shared screen: the felt is the whole page; one scroll region only when the window is too small. */
+  html, body { height: 100%; overflow: hidden; }
+  body { background: var(--felt-deep); color: var(--felt-ink); }
+  .present {
+    height: 100dvh; overflow-y: auto; padding: 40px 56px 32px; position: relative;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 24px;
+    background: radial-gradient(110% 85% at 50% 42%, var(--felt-hi) 0%, var(--felt) 52%, var(--felt-deep) 100%);
+    box-shadow: inset 0 0 0 14px var(--felt-deep), inset 0 0 0 15px rgb(0 0 0 / .25), inset 0 24px 60px rgb(0 0 0 / .25);
+  }
+  .p-head { display: flex; align-items: flex-start; gap: 32px; }
+  .p-head .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .p-head h1 { font: 700 60px/64px var(--font-display); letter-spacing: -0.03em; color: var(--felt-ink); max-width: 24ch; overflow-wrap: anywhere; }
+  .p-head h1 .ref { font: 500 26px/1 var(--font-mono); color: var(--felt-ink-soft); letter-spacing: 0; margin-right: 14px; vertical-align: 10px; }
+  .p-head h1 .av { width: 56px; height: 56px; vertical-align: -6px; margin-right: 14px; box-shadow: 0 0 0 4px var(--signal); }
+  .p-sub { font: 500 26px/34px var(--font-sans); color: var(--felt-ink-soft); }
+  .p-sub b { color: var(--felt-ink); font-weight: 600; }
+  .exit { height: 44px; padding: 0 16px; background: rgb(255 255 255 / .1); color: var(--felt-ink); font-size: 15px; flex: none; }
+  .exit:hover { background: rgb(255 255 255 / .18) !important; }
+
+  .p-table { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 28px; min-height: 0; }
+  /* Faces in an arc: the middle of the table sits farther away, so the middle seats rise. */
+  .arc { position: relative; height: 268px; flex: none; }
+  .pseat { position: absolute; left: calc(var(--x) * 1%); top: var(--y); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 150px; }
+  .pseat .face { position: relative; transform-origin: 50% 85%; }
+  .pseat .av { width: var(--av-xl); height: var(--av-xl); box-shadow: 0 0 0 4px var(--felt-deep), 0 5px 0 rgb(0 0 0 / .22); }
+  .pseat.now .av { box-shadow: 0 0 0 4px var(--signal), 0 5px 0 rgb(0 0 0 / .22); }
+  .pseat .name { font: 700 22px/26px var(--font-display); letter-spacing: -0.01em; }
+  .pseat .st { font: 500 16px/20px var(--font-sans); color: var(--felt-ink-soft); height: 20px; display: inline-flex; gap: 6px; align-items: center; }
+  .pseat .st .i { width: 16px; height: 16px; }
+  .pseat.now .st { color: var(--felt-ink); font-weight: 600; }
+  .pseat.now .st::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--signal); }
+  .pseat .card-at { width: 56px; aspect-ratio: 46 / 64; margin-top: 4px; }
+  .pseat .card-at.is-waiting { border-radius: 9px; border: 2.5px dashed rgb(255 255 255 / .3); }
+  .pseat .card-at .pcard { --w: 56px; rotate: var(--tilt); }
+  .pseat .card-at .pcard .i { aspect-ratio: 1; height: auto; }
+  body[data-kind="standup"] .pseat .card-at { display: none; }
+  .pseat.thinking .face { animation: think var(--think, 3.4s) ease-in-out var(--think-delay, 0s) infinite alternate; }
+  @keyframes think { from { transform: rotate(-4deg); } to { transform: rotate(3deg) translateY(-1px); } }
+  .pseat.away .av { filter: grayscale(.7) brightness(.78); opacity: .62; }
+  .pseat.done .av { filter: saturate(.75); }
+  .pseat .puck { width: 28px; height: 28px; font-size: 14px; right: -6px; top: -4px; }
+  .zzz { position: absolute; right: -14px; top: -18px; width: 34px; height: 36px; pointer-events: none; }
+  .zzz svg { position: absolute; left: 0; bottom: 0; width: 15px; height: 15px; fill: none; stroke: var(--felt-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; animation: zfloat 3.6s cubic-bezier(.2,.6,.35,1) infinite; }
+  .zzz svg:nth-child(2) { animation-delay: 1.2s; } .zzz svg:nth-child(3) { animation-delay: 2.4s; }
+  @keyframes zfloat { 0% { opacity: 0; transform: translate(0,0) scale(.55); } 18% { opacity: .95; } 70% { opacity: .7; } 100% { opacity: 0; transform: translate(18px,-36px) scale(1.15) rotate(-8deg); } }
+  html.reduce .zzz svg { animation: none; opacity: .9; }
+  html.reduce .zzz svg:nth-child(1) { transform: scale(.6); } html.reduce .zzz svg:nth-child(2) { transform: translate(8px, -11px) scale(.8); } html.reduce .zzz svg:nth-child(3) { transform: translate(16px, -23px); }
+  @media (prefers-reduced-motion: reduce) {
+    .zzz svg { animation: none; opacity: .9; }
+    .zzz svg:nth-child(1) { transform: scale(.6); } .zzz svg:nth-child(2) { transform: translate(8px, -11px) scale(.8); } .zzz svg:nth-child(3) { transform: translate(16px, -23px); }
+  }
+
+  .p-center { display: flex; align-items: center; justify-content: center; gap: 56px; min-height: 220px; }
+  .p-count { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .p-count .big { font: 700 96px/1 var(--font-display); letter-spacing: -0.04em; }
+  .p-count .big.timer { font: 600 120px/1 var(--font-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .p-count .sub { font: 500 30px/38px var(--font-sans); color: var(--felt-ink-soft); }
+  .p-count .sub b { color: var(--felt-ink); font-weight: 600; }
+  .turns { display: flex; gap: 10px; margin-top: 6px; }
+  .turns i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--felt-ink-soft); }
+  .turns i.done { background: var(--felt-ink-soft); box-shadow: none; }
+  .turns i.now { background: var(--signal); box-shadow: none; }
+  .p-result { display: flex; align-items: center; gap: 28px; }
+  .p-num { font: 800 190px/.82 var(--font-display); letter-spacing: -0.05em; text-shadow: 0 6px 0 rgb(0 0 0 / .18); display: inline-block; }
+  .p-num.tie { font-size: 120px; }
+  .p-meta { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .p-meta .badge { height: 36px; padding: 0 14px; font-size: 18px; border-radius: 8px; }
+  .badge.consensus { background: var(--felt-ink); color: var(--felt-deep); }
+  .badge.split { background: rgb(0 0 0 / .2); color: var(--felt-ink); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .35); }
+  .p-meta .sub { font: 500 22px/30px var(--font-sans); color: var(--felt-ink-soft); max-width: 16ch; }
+  .p-meta .sub b { color: var(--felt-ink); font-weight: 600; }
+  .phist { display: flex; gap: 10px; align-items: flex-end; padding: 18px 20px 18px; border-radius: 20px; background: rgb(0 0 0 / .16); }
+  .pcol { width: 54px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .pcol .n { font: 700 22px/24px var(--font-display); color: var(--felt-ink); height: 24px; }
+  .pcol .faces { display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; }
+  .pcol .faces .av { width: 34px; height: 34px; box-shadow: 0 0 0 3px var(--felt-deep); }
+  .pcol .pcard { --w: 52px; margin-top: 2px; }
+  .pcol .pcard .i { aspect-ratio: 1; height: auto; }
+  .pcol.none .pcard { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .3); color: var(--felt-ink-soft); font-size: 20px; }
+  .pcol.win .pcard { box-shadow: inset 0 0 0 3px var(--signal), var(--shadow-card-play); }
+
+  .p-foot { display: flex; align-items: flex-end; gap: 24px; }
+  .join { display: flex; align-items: center; gap: 24px; padding: 16px 22px; border-radius: 16px; background: rgb(0 0 0 / .22); }
+  .join .lab { font: 600 16px/20px var(--font-sans); color: var(--felt-ink-soft); }
+  .join .code { font: 600 40px/1 var(--font-mono); letter-spacing: .14em; color: var(--felt-ink); margin-top: 6px; }
+  .join .url { font: 500 20px/1.2 var(--font-mono); color: var(--felt-ink); margin-top: 6px; }
+  .join .sep { width: 1px; align-self: stretch; background: rgb(255 255 255 / .16); }
+  .p-foot .where { margin-left: auto; display: flex; align-items: center; gap: 12px; font: 600 18px var(--font-sans); color: var(--felt-ink-soft); }
+  .p-foot .live { color: var(--felt-ink); font-size: 16px; }
+  .p-foot .logo { width: 36px; height: 36px; margin: 0; border-radius: 9px; }
+  .p-foot .logo svg { width: 22px; height: 22px; }
+
+  @media (max-width: 1100px) {
+    .p-center { flex-direction: column; gap: 24px; }
+    .p-head h1 { font-size: 44px; line-height: 48px; }
+    .p-head h1 .ref { font-size: 20px; vertical-align: 6px; }
+  }
+  @media (max-width: 760px) {
+    .present { padding: 20px 18px 20px; gap: 18px; box-shadow: inset 0 0 0 6px var(--felt-deep); grid-template-rows: auto auto auto; }
+    .p-table { justify-content: flex-start; gap: 20px; min-height: auto; }
+    .p-num { line-height: 1; }
+    .p-head { gap: 12px; }
+    .p-head h1 { font-size: 28px; line-height: 32px; }
+    .p-head h1 .ref { font-size: 14px; vertical-align: 4px; margin-right: 8px; }
+    .p-head h1 .av { width: 32px; height: 32px; margin-right: 8px; box-shadow: 0 0 0 3px var(--signal); }
+    .p-sub { font-size: 16px; line-height: 22px; }
+    .exit { height: 44px; padding: 0 12px; }
+    .arc { height: auto; display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 14px; }
+    .pseat { position: static; translate: none; width: auto; gap: 4px; }
+    .pseat .av { width: 52px; height: 52px; box-shadow: 0 0 0 3px var(--felt-deep); }
+    .pseat.now .av { box-shadow: 0 0 0 3px var(--signal); }
+    .pseat .name { font-size: 15px; line-height: 18px; }
+    .pseat .st { font-size: 12px; height: 16px; }
+    .pseat .card-at { width: 32px; }
+    .pseat .card-at .pcard { --w: 32px; }
+    .pseat .puck { width: 22px; height: 22px; font-size: 12px; }
+    .zzz { right: auto; left: -16px; top: -10px; }
+    .p-center { min-height: 0; gap: 16px; }
+    .p-count .big { font-size: 52px; } .p-count .big.timer { font-size: 64px; } .p-count .sub { font-size: 18px; line-height: 24px; }
+    .p-num { font-size: 104px; } .p-num.tie { font-size: 64px; }
+    .p-result { gap: 16px; }
+    .p-meta .badge { height: 28px; font-size: 14px; padding: 0 10px; }
+    .p-meta .sub { font-size: 15px; line-height: 21px; }
+    .phist { gap: 3px; padding: 10px 8px; }
+    .pcol { width: 29px; gap: 4px; }
+    .pcol .n { font-size: 14px; line-height: 16px; height: 16px; }
+    .pcol .pcard { --w: 28px; }
+    .pcol.none .pcard { font-size: 12px; }
+    .pcol .faces { gap: 2px; }
+    .pcol .faces .av { width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--felt-deep); }
+    .p-foot { flex-direction: column; align-items: stretch; gap: 12px; }
+    .p-foot .where { margin-left: 0; font-size: 14px; }
+    .join { gap: 14px; padding: 12px 14px; flex-wrap: wrap; }
+    .join .sep { display: none; }
+    .join .code { font-size: 26px; } .join .url { font-size: 14px; } .join .lab { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<script>
+  /* Which room this screen presents: ?kind=poker (default) or ?kind=standup. Set before proto.js so the prototype bar lists the right states. */
+  (() => {
+    const k = new URLSearchParams(location.search).get("kind") === "standup" ? "standup" : "poker";
+    document.body.dataset.kind = k;
+    document.body.dataset.states = k === "standup" ? "gathering:Gathering,round:Speaking,done:Round complete" : "voting:Voting,revealed:Revealed,consensus:Consensus";
+  })();
+</script>
+<main class="present on-felt" id="present-root">
+  <header class="p-head">
+    <div class="txt">
+      <h1 id="p-title"></h1>
+      <p class="p-sub" id="p-sub" hidden></p>
+    </div>
+    <a class="btn exit" id="exit" href="poker.html"><svg class="i"><use href="#door"/></svg>Exit</a>
+  </header>
+
+  <section class="p-table" aria-label="Room">
+    <div class="arc" id="arc"></div>
+    <div class="p-center" id="p-center" aria-live="polite"></div>
+  </section>
+
+  <footer class="p-foot">
+    <div class="join">
+      <div><div class="lab">Join code</div><div class="code">K7QM4P</div></div>
+      <span class="sep" aria-hidden="true"></span>
+      <div><div class="lab">Or open</div><div class="url">parley.acme.dev/o/default/s/platform-team</div></div>
+    </div>
+    <div class="where"><span class="logo" aria-hidden="true"><svg class="i"><use href="#mark"/></svg></span><span id="where">Platform Team · Sprint 34 planning</span> <span class="live">Live</span></div>
+  </footer>
+</main>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const { icon, CAST, av } = TT;
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const KIND = document.body.dataset.kind;
+  const Q = new URLSearchParams(location.search);
+  const list = (a) => a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  let timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const clear = () => { timers.forEach(clearTimeout); timers = []; clearInterval(tick); };
+  let tick = null;
+
+  /* Exit closes this tab (it was opened from the room); if the browser refuses, go back to the room. */
+  const ROOM_URL = KIND === "standup" ? "standup.html" : "poker.html";
+  $("#exit").href = ROOM_URL;
+  const exit = (e) => { e?.preventDefault(); window.close(); setTimeout(() => { if (!window.closed) location.href = ROOM_URL; }, 250); };
+  $("#exit").addEventListener("click", exit);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") exit(e); });
+
+  const SEATS = KIND === "standup"
+    ? [{ id: "ben" }, { id: "priya" }, { id: "dana", fac: true }, { id: "marcus" }, { id: "tomas" }, { id: "nina", away: true }]
+    : [{ id: "dana", fac: true, tilt: -6 }, { id: "ben", tilt: 5 }, { id: "priya", tilt: -4, think: "3.1s" }, { id: "nina", tilt: 7, think: "3.8s" }, { id: "tomas", away: true, tilt: 3 }, { id: "marcus", tilt: -8 }];
+  SEATS.forEach((s, i) => s.d = Math.min(i, SEATS.length - i)); // seat distance from the facilitator, for the flip wave
+
+  // Arc: x spread across the table, middle seats rise.
+  $("#arc").innerHTML = SEATS.map((s, i) => {
+    const t = i / (SEATS.length - 1), x = 9 + t * 82, y = Math.round(40 - Math.sin(t * Math.PI) * 40), p = CAST[s.id];
+    return `<div class="pseat" id="ps-${s.id}" style="--x:${x};--y:${y}px;--tilt:${s.tilt || 0}deg;--think:${s.think || "3.4s"};--think-delay:-${(i * .7).toFixed(1)}s">
+      <div class="face"><span class="av xl" style="--h:${p.h}"><img src="assets/av/${p.av}.svg" alt="${p.name}"></span>
+        ${s.fac ? '<span class="puck" aria-label="Facilitator">D</span>' : ""}
+        ${s.away ? '<span class="zzz" aria-hidden="true">' + '<svg viewBox="0 0 12 12"><path d="M2.5 2.5h7l-7 7h7"/></svg>'.repeat(3) + "</span>" : ""}</div>
+      <span class="name">${p.short}</span><span class="st"></span><span class="card-at"></span></div>`;
+  }).join("");
+  const G = 2600;
+  function drop(el, { h = 22, delay = 0, sq = .1 } = {}) {
+    if (TT.reduced() || !el) return;
+    const T = Math.sqrt(2 * h / G), N = 12, kf = [];
+    for (let i = 0; i <= N; i++) { const t = T * i / N; kf.push({ transform: `translateY(${(-h + G * t * t / 2).toFixed(2)}px)`, opacity: i ? 1 : 0, offset: i / N }); }
+    const a = el.animate(kf, { duration: T * 1000, delay, easing: "linear", fill: "backwards" });
+    a.finished.then(() => TT.squash(el, { amount: sq })).catch(() => {});
+  }
+
+  /* ================= Poker ================= */
+  const DECK = ["1", "2", "3", "5", "8", "13", "21", "34", "?", "coffee"];
+  const NUM = DECK.filter(v => !isNaN(+v));
+  const faceHTML = (v) => v === "coffee" ? icon("coffee") : v;
+  const label = (v) => v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v;
+  const voterIds = SEATS.filter(s => !s.away).map(s => s.id);
+  // The same result model as poker.html: unanimous is Consensus; otherwise name the split. No mean of the deck.
+  const tally = (votes, ids) => TT.tally(votes, ids, DECK), resultLine = (r) => TT.resultLine(r);
+
+  let votes = {}, phase = null, round = null, flying = new Set();
+  const setTitle = (ref, title) => { $("#p-title").innerHTML = `${ref ? `<span class="ref">${ref}</span>` : ""}${title}`; };
+  function seatUpdate(s, face) {
+    const el = $("#ps-" + s.id), at = $(".card-at", el), v = votes[s.id];
+    el.classList.toggle("thinking", phase === "voting" && !s.away && !v);
+    el.classList.toggle("away", !!s.away);
+    $(".st", el).innerHTML = s.away ? "away" : phase === "idle" ? "here" : v ? (phase === "voting" ? icon("check") + "played" : "") : phase === "voting" ? "thinking" : "no card";
+    at.classList.toggle("is-waiting", phase === "voting" && !s.away && !v);
+    at.innerHTML = v && phase !== "idle" ? `<span class="pcard${face ? " face" : ""}" aria-label="${CAST[s.id].short}${face ? " played " + label(v) : " has played"}">${face ? faceHTML(v) : ""}</span>` : "";
+  }
+  function count() {
+    const n = voterIds.filter(id => votes[id]).length, w = voterIds.filter(id => !votes[id]).map(id => CAST[id].short);
+    $("#p-center").innerHTML = `<div class="p-count"><div class="big">${n} of ${voterIds.length}</div><div class="sub">${w.length ? `waiting on <b>${list(w)}</b>` : "everyone has played"}</div></div>`;
+  }
+  function showResult(r, streak) {
+    const by = {}; voterIds.forEach(id => { if (votes[id]) (by[votes[id]] = by[votes[id]] || []).push(id); });
+    $("#p-center").innerHTML = (r.none ? `<div class="p-count"><div class="big">No numbers played</div><div class="sub">${resultLine(r)}</div></div>` :
+      `<div class="p-result"><span class="p-num${r.value ? "" : " tie"}" id="p-num">${r.value ?? r.modes.join(" / ")}</span>
+        <div class="p-meta"><span class="badge ${r.unanimous ? "consensus" : "split"}">${r.kind}</span>
+        <span class="sub">${resultLine(r)}</span></div></div>`) +
+      `<div class="phist" role="img" aria-label="Votes on the deck: ${Object.entries(by).map(([v, ids]) => `${ids.length} on ${label(v)} (${list(ids.map(i => CAST[i].short))})`).join("; ")}">
+        ${DECK.map(v => { const ids = by[v] || []; return `<div class="pcol${ids.length ? "" : " none"}${r.modes.includes(v) ? " win" : ""}">
+          <span class="n">${ids.length || ""}</span>
+          <div class="faces">${ids.map(id => `<span class="av" style="--h:${CAST[id].h}"><img src="assets/av/${CAST[id].av}.svg" alt=""></span>`).join("")}</div>
+          <span class="pcard face">${faceHTML(v)}</span></div>`; }).join("")}
+      </div>`;
+  }
+  async function throwIn(id, v) {
+    if (phase !== "voting" || votes[id] || flying.has(id)) return;
+    flying.add(id); const r0 = round;
+    const from = $(`#ps-${id} .av`).getBoundingClientRect(), at = $(`#ps-${id} .card-at`);
+    const w = at.offsetWidth, f = document.createElement("div");
+    Object.assign(f.style, { position: "fixed", zIndex: 70, width: w + "px", left: from.left + from.width / 2 - w / 2 + "px", top: from.top + from.height / 2 - w * .7 + "px", pointerEvents: "none" });
+    f.innerHTML = `<span class="pcard" style="--w:${w}px"></span>`; document.body.append(f);
+    try { await TT.throwTo(f, at, { arc: 60, spin: 16, duration: 480 }).finished; } catch {}
+    f.remove(); flying.delete(id);
+    if (phase !== "voting" || round !== r0) return;
+    votes[id] = v; seatUpdate(SEATS.find(s => s.id === id)); count();
+    TT.squash($(`#ps-${id} .face`), { amount: .06 });
+  }
+  async function reveal(kind, streak = 0) {
+    const r0 = round; phase = kind; $("#p-center").innerHTML = "";
+    SEATS.forEach(s => seatUpdate(s));
+    const order = SEATS.filter(s => votes[s.id]);
+    await Promise.all(order.map(s => { const c = $(`#ps-${s.id} .card-at .pcard`); return c ? TT.flip(c, faceHTML(votes[s.id]), { delay: 120 + s.d * 190 + Math.random() * 60 }) : null; }));
+    if (round !== r0 || phase !== kind) return;
+    const r = tally(votes, voterIds);
+    showResult(r, streak);
+    const num = $("#p-num"), st = num && TT.stamp(num, { neighbors: [...$$(".card-at .pcard"), ...$$(".pseat .face")] });
+    const cols = $$(".pcol"), wi = Math.max(0, cols.findIndex(c => c.classList.contains("win")));
+    cols.forEach((col, i) => drop($(".pcard", col), { h: 20, delay: 260 + Math.abs(i - wi) * 40 + Math.random() * 20, sq: .08 }));
+    cols.forEach((col, i) => $$(".faces .av, .n", col).forEach((a, j) => drop(a, { h: 38 + j * 8, delay: 540 + Math.abs(i - wi) * 44 + j * 80 })));
+    try { await st?.finished; } catch {}
+    if (round !== r0) return;
+    if (r.unanimous && !TT.calm() && num) { const b = num.getBoundingClientRect(); TT.confetti(b.left + b.width / 2, b.top + b.height / 3, { count: 120, within: $("#present-root") }); }
+  }
+  // Fixtures for review (?state=) and when no room tab is open.
+  function pokerFixture(state) {
+    clear(); round = "fixture-" + state + Math.random(); flying.clear();
+    setTitle("PLAT-412", "Rotate ingest credentials");
+    if (state === "voting") {
+      phase = "voting"; votes = { dana: "5", ben: "5", marcus: "3" }; SEATS.forEach(s => seatUpdate(s)); count();
+      later(() => throwIn("priya", "5"), 6000); later(() => throwIn("nina", "8"), 11000);
+    } else {
+      votes = state === "consensus" ? Object.fromEntries(voterIds.map(id => [id, "5"])) : { dana: "5", ben: "5", priya: "5", marcus: "3", nina: "8" };
+      phase = "voting"; SEATS.forEach(s => seatUpdate(s)); reveal(state);
+    }
+  }
+  // Live: follow the poker room open in another tab (same browser), story for story.
+  function applySnap(snap) {
+    if (!snap) return;
+    const next = snap.state, sameRound = snap.round === round;
+    if (next === "idle" || next === "ended") {
+      clear(); round = snap.round; phase = "idle"; votes = {};
+      setTitle("", next === "ended" ? "This room has ended" : "Nothing on the table");
+      SEATS.forEach(s => seatUpdate(s));
+      $("#p-center").innerHTML = `<div class="p-count"><div class="sub">${next === "ended" ? "The summary is in the space logbook." : snap.next ? `Next up: <b>${snap.next}</b>` : "The queue is empty."}</div></div>`;
+      return;
+    }
+    setTitle(snap.ref, snap.title);
+    if (next === "voting") {
+      if (phase !== "voting" || !sameRound) { clear(); round = snap.round; phase = "voting"; votes = { ...snap.votes }; flying.clear(); SEATS.forEach(s => seatUpdate(s)); count(); return; }
+      Object.entries(snap.votes).forEach(([id, v]) => { if (!votes[id] && voterIds.includes(id)) throwIn(id, v); });
+      Object.keys(votes).forEach(id => { if (!snap.votes[id]) { delete votes[id]; seatUpdate(SEATS.find(s => s.id === id)); count(); } });
+      return;
+    }
+    if ((next === "revealed" || next === "consensus") && (phase !== next || !sameRound)) {
+      clear(); round = snap.round; flying.clear();
+      votes = Object.fromEntries(Object.entries(snap.votes).filter(([id]) => voterIds.includes(id)));
+      phase = "voting"; SEATS.forEach(s => seatUpdate(s)); reveal(next, snap.streak);
+    }
+  }
+
+  /* ================= Standup ================= */
+  const ORDER = ["ben", "priya", "dana", "marcus", "tomas"]; // Nina is away today
+  const SECONDS = 90;
+  function standup(state) {
+    clear();
+    const sub = $("#p-sub"), c = $("#p-center"), set = (id, cls, st) => { const el = $("#ps-" + id); el.className = "pseat " + cls; $(".st", el).innerHTML = st; };
+    $("#where").textContent = "Platform Team · Daily standup";
+    document.title = "Present · Daily standup · Parley";
+    if (state === "gathering") {
+      const ready = ["ben", "priya"], writing = ORDER.filter(id => !ready.includes(id));
+      $("#p-title").textContent = "Gathering updates";
+      sub.hidden = false; sub.innerHTML = `<b>${ready.length} of ${ORDER.length}</b> ready · still writing: ${list(writing.map(id => CAST[id].short))}`;
+      ORDER.forEach(id => set(id, ready.includes(id) ? "" : "thinking", ready.includes(id) ? icon("check") + "ready" : "writing"));
+      set("nina", "away", "away · back Fri");
+      c.innerHTML = `<div class="p-count"><div class="big">${ready.length} of ${ORDER.length}</div><div class="sub">ready to start</div></div>`;
+    } else if (state === "round") {
+      const at = 1, speaker = ORDER[at], next = ORDER[at + 1];
+      $("#p-title").innerHTML = `${av(speaker, "lg")}${CAST[speaker].short} is speaking`;
+      sub.hidden = true;
+      ORDER.forEach((id, i) => set(id, i < at ? "done" : i === at ? "now" : "", i < at ? icon("check") + "done" : i === at ? "speaking" : i === at + 1 ? "up next" : "waiting"));
+      set("nina", "away", "away · back Fri");
+      let left = 52;
+      const draw = () => {
+        const over = left < 0, s = Math.abs(left);
+        c.innerHTML = `<div class="p-count"><div class="big timer" role="timer" aria-label="${over ? "Over time" : "Time left"}">${over ? "+" : ""}${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}</div>
+          <div class="sub">${over ? "<b>Over time</b> · " : ""}Next: <b>${CAST[next].short}</b> · ${at + 1} of ${ORDER.length}</div>
+          <div class="turns" role="progressbar" aria-label="Turn progress" aria-valuenow="${at + 1}" aria-valuemax="${ORDER.length}">${ORDER.map((id, i) => `<i class="${i < at ? "done" : i === at ? "now" : ""}"></i>`).join("")}</div></div>`;
+      };
+      draw(); tick = setInterval(() => { left--; draw(); }, 1000);
+    } else {
+      $("#p-title").textContent = "Round complete";
+      sub.hidden = false; sub.innerHTML = "<b>4</b> gave updates · <b>1</b> skipped · <b>1</b> reported a blocker";
+      ORDER.forEach(id => set(id, "done", id === "tomas" ? "skipped" : icon("check") + "done"));
+      set("nina", "away", "away · back Fri");
+      c.innerHTML = "";
+    }
+  }
+
+  /* ---------- Boot ---------- */
+  if (KIND === "standup") {
+    standup(document.body.dataset.state);
+    document.addEventListener("statechange", (e) => standup(e.detail));
+  } else {
+    document.addEventListener("statechange", (e) => pokerFixture(e.detail));
+    let snap = null;
+    try { snap = JSON.parse(localStorage.getItem("tt-poker-live") || "null"); } catch {}
+    const fresh = snap && Date.now() - snap.ts < 6 * 3600e3;
+    if (!Q.has("state") && fresh) applySnap(snap); else pokerFixture(document.body.dataset.state);
+    if (!Q.has("state") && "BroadcastChannel" in window) new BroadcastChannel("tt-poker").onmessage = (e) => applySnap(e.data);
+  }
+})();
+</script>
+</body>
+</html>

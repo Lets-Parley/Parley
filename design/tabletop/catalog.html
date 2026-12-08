@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalog · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .pg { padding: var(--s6) var(--s8) var(--s12); max-width: 1160px; display: flex; flex-direction: column; gap: var(--s5); }
+  .pg-head { display: flex; align-items: center; gap: var(--s3); }
+  .pg-head h1 { margin-right: auto; }
+  .tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+  .toolbar .field { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); gap: 4px; }
+  .toolbar .select, .toolbar .input { height: 36px; width: auto; min-width: 150px; font: 500 var(--t-ui) var(--font-sans); }
+  .toolbar .search .input { padding-left: 36px; min-width: 240px; }
+  .toolbar .sp { flex: 1; }
+  .tcard { overflow: hidden; }
+  .table th { height: 44px; padding-top: 0; padding-bottom: 0; }
+  .table th button { min-height: 32px; color: inherit; }
+  .table th button:hover { color: var(--ink); }
+  .table th .i { opacity: .45; }
+  .table th[aria-sort="ascending"] .i, .table th[aria-sort="descending"] .i { opacity: 1; color: var(--ink); }
+  .table th[aria-sort="descending"] .i { transform: scaleY(-1); }
+  .table th[aria-sort="ascending"], .table th[aria-sort="descending"] { color: var(--ink); }
+  .table th.act, .table td.act { width: 56px; text-align: right; padding-left: 4px; }
+  .table tr.dim td { color: var(--ink-mute); }
+  .table .num { font-variant-numeric: tabular-nums; }
+  .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .who .nm { font: 600 var(--t-ui) var(--font-sans); color: var(--ink); }
+  .who .nm button { all: unset; cursor: pointer; font: inherit; border-radius: 4px; }
+  .who .nm button:hover { text-decoration: underline; }
+  .who .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .who .sub.ref { font: 500 12px var(--font-mono); }
+  .who > div { min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .badge .i { width: 14px; height: 14px; }
+  .foot-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .impact { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .impact li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-ui) var(--font-sans); }
+  .impact li .i { margin-top: 1px; flex: none; color: var(--ink-soft); }
+  .impact li.block { background: var(--stop-wash); color: var(--stop); }
+  .impact li.block .i { color: var(--stop); }
+  .impact li.block a { color: inherit; font-weight: 700; }
+  .impact li > div { min-width: 0; }
+  .lnk { text-decoration: underline; text-underline-offset: 3px; }
+  .menu button small { display: block; font: 500 12px/16px var(--font-sans); color: var(--ink-mute); }
+  .menu .menu-text { display: flex; flex-direction: column; }
+  .empty-card .empty { padding: var(--s10) var(--s6); }
+  .dlg-sec { display: flex; flex-direction: column; gap: var(--s2); }
+  .dlg-sec + .dlg-sec { padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .dlg-sec h3 { font: 700 14px var(--font-display); }
+  .dlg-row { display: flex; gap: var(--s2); align-items: flex-end; }
+  .dlg-row .field { flex: 1; }
+  .kv { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); font: 500 var(--t-ui) var(--font-sans); }
+  dialog.dialog { max-height: calc(100dvh - 32px); overflow: auto; }
+  .dialog-foot { flex-wrap: wrap; }
+  .drop { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border-radius: var(--r-card); background: var(--sunken); box-shadow: inset 0 0 0 1.5px var(--line-strong); text-align: center; }
+  .drop.over { background: var(--signal-wash); box-shadow: inset 0 0 0 2px var(--ink); }
+  .drop .input { max-width: 100%; height: auto; padding: 8px; }
+  .drop input[type=file]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--r-control); padding: 6px 12px; background: var(--surface); color: var(--ink); box-shadow: var(--edge-card); font: 600 var(--t-ui) var(--font-sans); cursor: pointer; }
+  .up-msg { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); font: 500 var(--t-ui) var(--font-sans); }
+  .up-msg.ok { background: color-mix(in oklab, var(--go) 14%, transparent); color: var(--ink); }
+  .up-msg.ok .i { color: var(--go); }
+  .up-msg.bad { background: var(--stop-wash); color: var(--stop); }
+  @media (max-width: 760px) {
+    .pg { padding: var(--s4) var(--s4) var(--s12); gap: var(--s4); }
+    .hide-sm { display: none !important; }
+    .toolbar .select, .toolbar .input { width: 100%; }
+    .toolbar .field, .toolbar .search { flex: 1 1 100%; }
+    .toolbar .btn { flex: 1 1 auto; }
+    .table td { padding: 12px 10px; }
+    .table th { padding: 0 10px; }
+    .table th.act, .table td.act { width: 48px; }
+    .table .btn.sm.icon { min-width: 44px; min-height: 44px; }
+    .tabs { gap: var(--s4); }
+    .table th button { min-height: 44px; }
+  }
+  .pg { max-width: 1240px; }
+  .pg-head .btn { flex: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--s4); }
+  .plug { display: flex; flex-direction: column; overflow: hidden; }
+  .art { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--sunken); color: var(--ink); }
+  .art .sw { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+  .art .sw i { width: 13px; height: 13px; border-radius: 4px; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
+  .phead { display: flex; gap: 12px; align-items: center; }
+  .pbody { padding: var(--s4) var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s2); flex: 1; }
+  .pbody h2 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .pbody .by { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .pbody p { color: var(--ink-soft); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .pfoot { margin-top: auto; padding-top: var(--s3); display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+  .pfoot .sp { flex: 1; }
+  .member-only { display: none; }
+  body[data-state="member"] .member-only { display: revert; }
+  body[data-state="member"] .btn.member-only { display: inline-flex; }
+  body[data-state="member"] .admin-only { display: none !important; }
+  .vt { width: 100%; border-collapse: collapse; font: 400 var(--t-ui) var(--font-sans); }
+  .vt th { text-align: left; font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+  .vt td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .vt .chg { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); display: block; }
+  .vt .dg { all: unset; cursor: pointer; font: 500 12px var(--font-mono); color: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; }
+  .vt .dg:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .gh { font: 700 14px var(--font-display); }
+  .g-cap { display: block; margin-top: 2px; font: 500 12px var(--font-mono); color: var(--ink-mute); }
+  .sel-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+  .where { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .stat { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-ui) var(--font-sans); }
+  .stat .i { margin-top: 1px; flex: none; color: var(--ink-soft); }
+  @media (max-width: 760px) {
+    .grid { grid-template-columns: 1fr; }
+    .vt thead { display: none; }
+    .vt, .vt tbody, .vt tr, .vt td { display: block; width: 100%; }
+    .vt tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .vt td { border: 0; padding: 2px 0; display: flex; justify-content: space-between; gap: var(--s3); align-items: center; }
+    .vt td::before { content: attr(data-l); font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+    .sel-row { grid-template-columns: 1fr; }
+    .vt td[data-l="Version"] { font-weight: 700; }
+    .pg-head .btn .label { display: none; }
+  }
+</style>
+</head>
+<body data-states="admin:Admin,member:Member,empty:Empty catalog,upload:Add a bundle,install:Install dialog,consent:Upgrade consent">
+<div class="frame no-nav no-aside">
+  <nav class="rail" data-rail="catalog"></nav>
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb"><span aria-current="page">Catalog</span></nav>
+    <span class="spacer"></span>
+    <button class="btn icon hide-phone" data-theme-toggle data-tip="Theme" aria-label="Toggle theme"><svg class="i" data-theme-icon><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="main" id="main">
+    <div class="pg">
+      <div class="pg-head"><h1>Catalog</h1><button class="btn quiet admin-only" data-dialog="bundle" aria-label="Add a bundle"><svg class="i"><use href="#upload"/></svg><span class="label">Add a bundle</span></button></div>
+      <div class="toolbar">
+        <div class="search"><svg class="i s16"><use href="#search"/></svg><input class="input" id="q" type="search" placeholder="Find a plugin or theme" aria-label="Find a plugin or theme"></div>
+        <label class="field">Type<select class="select" id="type"><option value="">Plugins and themes</option><option value="plugin">Room kinds</option><option value="theme">Themes</option></select></label>
+        <span class="sp"></span>
+        <span class="mute member-only">Only an org admin can install. Ask one with the button on a plugin.</span>
+        <a class="btn quiet admin-only" href="admin-plugins.html"><svg class="i"><use href="#admin"/></svg>Installed plugins</a>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="card empty-card" id="empty" hidden>
+        <div class="empty"><h2 id="empty-h">The catalog is empty</h2><p id="empty-p"></p><button class="btn quiet" id="clear" hidden><svg class="i"><use href="#x"/></svg>Clear search</button><button class="btn piece admin-only" data-dialog="bundle" id="empty-add"><svg class="i"><use href="#upload"/></svg>Add a bundle</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog class="dialog" id="detail" aria-labelledby="dt-t" style="width:min(640px,calc(100vw - 32px))">
+  <div class="dialog-head"><h2 id="dt-t"></h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body" id="dt-body"></div>
+  <div class="dialog-foot"><button class="btn" data-close>Close</button></div>
+</dialog>
+
+<dialog class="dialog" id="install" aria-labelledby="in-t" style="width:min(520px,calc(100vw - 32px))">
+  <div class="dialog-head"><h2 id="in-t"></h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body">
+    <div class="sel-row"><label class="field">Organization<select class="select" id="in-org"></select></label><label class="field">Version<select class="select" id="in-ver"></select></label></div>
+    <div class="stat" id="in-stat" role="status"></div>
+  </div>
+  <div class="dialog-foot"><button class="btn" data-close>Cancel</button><button class="btn piece" id="in-go"><svg class="i"><use href="#arrow-r"/></svg><span id="in-go-t">Review</span></button></div>
+</dialog>
+<script src="js/proto.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ic = (n, c = "") => TT.icon(n, c);
+const avx = (id, size = "sm") => TT.CAST[id] ? TT.av(id, size) : "";
+const face = (img, h, size = "sm") => `<span class="av ${size}" style="--h:${h}"><img src="assets/av/${img}.svg" alt=""></span>`;
+const noFace = (size = "sm") => `<span class="av ${size} initials" style="background:var(--sunken);box-shadow:inset 0 0 0 1.5px var(--line-strong)" aria-hidden="true">${ic("user", "s16")}</span>`;
+const onState = (fn) => { fn(document.body.dataset.state); document.addEventListener("statechange", (e) => fn(e.detail)); };
+
+/* Prototype clock: 8 Dec 2026, 12:00. Every table timestamp is an epoch value, so sorting and display share one source. */
+const NOW = new Date(2026, 11, 8, 12, 0).getTime(), DAY0 = new Date(2026, 11, 8).getTime();
+const at = (daysAgo, hh = 12, mm = 0) => new Date(2026, 11, 8 - daysAgo, hh, mm).getTime();
+const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+const dayWord = (ts) => { const d = new Date(ts), n = Math.round((DAY0 - new Date(ts).setHours(0, 0, 0, 0)) / 864e5); return n === 0 ? "Today" : n === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const when = (ts) => `<time datetime="${new Date(ts).toISOString()}">${dayWord(ts)} ${hhmm(new Date(ts))}</time>`;
+
+/* One stateful table sort per page. The key and direction survive filtering and re-render; headers are painted from state. */
+function sorter(keys, key, dir) {
+  const S = { key, dir };
+  return { S,
+    apply: (rows) => { const k = keys[S.key]; return rows.slice().sort((a, b) => { const x = k(a), y = k(b); return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * S.dir; }); },
+    paint: () => $$("th[data-key]").forEach(th => th.setAttribute("aria-sort", th.dataset.key === S.key ? (S.dir > 0 ? "ascending" : "descending") : "none")),
+  };
+}
+function wireSort(sort, render) {
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("th [data-sort]"); if (!b) return;
+    const th = b.closest("th"), k = th.dataset.key, S = sort.S;
+    if (S.key === k) S.dir *= -1; else { S.key = k; S.dir = th.dataset.first === "desc" ? -1 : 1; }
+    render();
+    $("#sortmsg").textContent = `Sorted by ${b.textContent.trim().toLowerCase()}, ${S.dir > 0 ? (th.dataset.asc || "ascending") : (th.dataset.desc || "descending")}`;
+  });
+}
+
+/* One row-action menu per page: the trigger carries data-id, the items are filled just before the shared menu opens */
+const moreBtn = (id, label) => `<button class="btn sm icon" data-menu="row-menu" data-id="${esc(id)}" aria-label="${esc(label)}" aria-haspopup="menu" aria-expanded="false">${ic("more")}</button>`;
+function rowMenu(itemsFor, run) {
+  const m = $("#row-menu"); let cur = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest('[data-menu="row-menu"]'); if (!t) return;
+    cur = t.dataset.id; m.setAttribute("aria-label", t.getAttribute("aria-label"));
+    m.innerHTML = itemsFor(cur).map(it => it === "-" ? "<hr>" : `<button role="menuitem" type="button" class="${it.cls || ""}" data-act="${it.act}">${ic(it.ic)}<span class="menu-text">${it.t}</span></button>`).join("");
+  }, true);
+  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) run(cur, b.dataset.act); });
+}
+const refocus = (id) => requestAnimationFrame(() => $(`[data-menu="row-menu"][data-id="${id}"]`)?.focus());
+const impactList = (items) => `<ul class="impact">${items.map(i => `<li class="${i.k || ""}">${ic(i.ic || (i.k === "block" ? "lock" : "alert"))}<div>${i.t}</div></li>`).join("")}</ul>`;
+/* A refusal: the shared confirm with its action permanently disabled, so a refused step can never look available */
+function refuse(o) {
+  const p = TT.confirm({ ...o, word: "" }); const d = $$("dialog[open]").pop();
+  d.querySelector('[value="yes"]').disabled = true;
+  const no = d.querySelector('.dialog-foot [value="no"]'); no.textContent = "Close"; no.focus();
+  return p;
+}
+/* The one add-a-bundle dialog: one labeled file input, success only after the file is checked */
+function bundleDialog(id, title) {
+  return `<dialog class="dialog" id="${id}" aria-labelledby="${id}-t"><div class="dialog-head"><h2 id="${id}-t">${title}</h2><button class="btn icon" data-close aria-label="Close">${ic("x")}</button></div>
+  <div class="dialog-body"><div class="drop" id="${id}-drop"><label class="field" for="${id}-file">Signed bundle (.parley) or theme (.json)</label><input class="input" type="file" id="${id}-file" accept=".parley,.json"></div>
+  <div id="${id}-msg" role="status"></div></div>
+  <div class="dialog-foot"><button class="btn piece" data-close>${ic("check")}Done</button></div></dialog>`;
+}
+function wireBundle(id, onAdded) {
+  const f = $("#" + id + "-file"), msg = $("#" + id + "-msg"), drop = $("#" + id + "-drop");
+  const show = (ok, t) => { msg.innerHTML = `<div class="up-msg ${ok ? "ok" : "bad"}">${ic(ok ? "check" : "alert")}<div>${t}</div></div>`; };
+  const check = (file) => {
+    if (!file) return; msg.innerHTML = `<div class="up-msg">${ic("clock")}<div>Checking the signature of ${esc(file.name)}…</div></div>`;
+    setTimeout(() => {
+      if (!/\.(parley|json)$/i.test(file.name)) return show(false, `${esc(file.name)} isn't a .parley bundle or a theme .json, so nothing was added.`);
+      if (/unsigned/i.test(file.name)) return show(false, `${esc(file.name)} has no signature. Unsigned bundles are refused.`);
+      show(true, `${esc(file.name)} is signed and was added to the catalog. Installing it is a separate step.`); onAdded && onAdded(file);
+    }, 600);
+  };
+  f.addEventListener("change", () => check(f.files[0]));
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => { if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); });
+  return { error: () => show(false, "That file has no signature. Unsigned bundles are refused.") };
+}
+document.body.insertAdjacentHTML("beforeend", bundleDialog("bundle", "Add a bundle"));
+wireBundle("bundle");
+
+const ORGS = ["Default", "Platform Guild"], MY_ORG = "Default";
+const G = {
+  kv: { name: "Store its own data", icon: "stack", cap: "kv: board", desc: 'Store and read back data of its own on this server, under keys beginning "board". It cannot see what another plugin stored.' },
+  read: { name: "Read room state", icon: "eye", cap: "session:read", desc: "Read the live state of every room running a ceremony this plugin itself provides, in any space in this org. It cannot read a planning poker or standup room, or any other plugin's rooms." },
+  act: { name: "Act as the person viewing it", icon: "baton", cap: "session:act", desc: "Take room actions using the authority of whoever is viewing its panel, in a room running its own ceremony. Parley checks each action as that viewer." },
+  jobs: { name: "Run scheduled work", icon: "clock", cap: "jobs", desc: "Schedule its own work to run later on this server, outside any request a person made." },
+  fetch: { name: "Send data to hooks.slack.com", icon: "external", cap: "fetch: hooks.slack.com", desc: "Send anything it holds, including session data it has read, to hooks.slack.com and nothing else." },
+  secret: { name: "Keep a secret", icon: "key", cap: "secrets: webhook_url", desc: 'Store and read back the secret "webhook_url", encrypted on this server. Combined with outbound access, it can send it.' },
+  kv2: { name: "Store its own data", icon: "stack", cap: "kv", desc: "Store and read back data of its own under any key. It cannot see what another plugin stored." },
+};
+const V = (v, d, signer, dg, chg, grants) => ({ v, d, signer, dg, chg, grants });
+const C = [
+  { id: "retro", name: "Retrospective", by: "Parley project", type: "plugin", icon: "k-retro", desc: "A room for team retrospectives: cards, groups, votes and action items.", inst: { Default: "0.2.0" },
+    versions: [V("0.3.0", "Dec 2", "a41f09c2", "9c1e55d0a3f7", "Adds: jobs", [G.kv, G.read, G.act, G.jobs]), V("0.2.0", "Nov 11", "a41f09c2", "3f9a1c7e04b2", "", [G.kv, G.read, G.act]), V("0.1.0", "Oct 20", "a41f09c2", "e07b2a9941cd", "", [G.kv, G.read, G.act])] },
+  { id: "digest", name: "Room digest", by: "Community", type: "plugin", icon: "list", desc: "Posts a summary of each ended room to a webhook.", inst: {},
+    versions: [V("0.4.1", "Nov 28", "7be2c41d", "b8d41f20c6e9", "", [G.fetch, G.secret, G.kv2])] },
+  { id: "demo", name: "Settings demo", by: "Parley project", type: "plugin", icon: "sliders", desc: "An example room kind that shows how plugin settings render: text, switch, choice and a secret.", inst: { Default: "0.1.0" },
+    versions: [V("0.1.0", "Oct 20", "a41f09c2", "52c07de81f3a", "", [])] },
+  { id: "hello", name: "Hello", by: "Parley project", type: "plugin", icon: "smile", desc: "The smallest possible room kind. Use it to check that a new install works.", inst: { Default: "0.1.0" },
+    versions: [V("0.1.0", "Oct 20", "a41f09c2", "0d9e6a47b215", "", [])] },
+  { id: "dusk", name: "Dusk", by: "Parley project", type: "theme", desc: "Violet felt and warm card faces. A theme pack is sixteen colors and nothing else.", inst: { Default: "1.0.0" }, sw: ["#2B2547", "#4B3F7A", "#F0B429", "#F6F3EA"],
+    versions: [V("1.0.0", "Nov 3", "a41f09c2", "6a13f0cd9e82", "", [])] },
+  { id: "parchment", name: "Parchment", by: "Parley project", type: "theme", desc: "Warm paper chrome with a deep green felt. Passes the contrast check.", inst: {}, sw: ["#EFE6D2", "#B9A27A", "#14594B", "#14171F"],
+    versions: [V("1.0.0", "Nov 3", "a41f09c2", "c4482e7b10fd", "", [])] },
+];
+let LIST = C.slice();
+const get = (id) => C.find(c => c.id === id);
+const CAPCHIP = (g) => g.name;
+const art = (c) => c.type === "theme" ? `<div class="art" aria-hidden="true"><div class="sw">${c.sw.slice(0, 4).map(x => `<i style="--c:${x}"></i>`).join("")}</div></div>` : `<div class="art" aria-hidden="true">${ic(c.icon)}</div>`;
+const cmp = (a, b) => a.split(".").map(Number).reduce((r, n, i) => r || n - b.split(".")[i], 0);
+/* Status is always per org: what an org runs says nothing about another */
+const needsUpgrade = (c, org) => c.inst[org] && cmp(c.versions[0].v, c.inst[org]) > 0;
+const where = (c) => ORGS.filter(o => c.inst[o]).map(o => `<span class="badge go">${ic("check")}${o} ${c.inst[o]}</span>${needsUpgrade(c, o) ? `<span class="badge outline">${c.versions[0].v} available in ${o}</span>` : ""}`).join("");
+function render() {
+  const q = $("#q").value.trim().toLowerCase(), t = $("#type").value;
+  const rows = LIST.filter(c => (!q || c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) && (!t || c.type === t));
+  $("#grid").innerHTML = rows.map(c => { const l = c.versions[0];
+    const caps = l.grants.length ? l.grants.map(g => `<span class="badge outline">${CAPCHIP(g)}</span>`).join("") : '<span class="badge outline">No capabilities</span>';
+    const upg = ORGS.some(o => needsUpgrade(c, o)), all = ORGS.every(o => c.inst[o] && !needsUpgrade(c, o));
+    const ask = `Could you ${upg ? "upgrade" : "install"} ${c.name} ${l.v} from the catalog in ${MY_ORG}?`;
+    const hereOk = c.inst[MY_ORG] && !needsUpgrade(c, MY_ORG);
+    return `<article class="card plug" data-id="${c.id}">
+      <div class="pbody"><div class="phead">${art(c)}<h2>${c.name} <span class="badge">${l.v}</span></h2></div><div class="by">by ${c.by} · ${c.type === "theme" ? "Theme" : "Room kind"}</div><p>${c.desc}</p><div class="chips">${caps}</div>
+      <div class="where">${where(c)}</div>
+      <div class="pfoot"><button class="btn quiet sm" data-detail="${c.id}">${ic("info", "s16")}Details</button><span class="sp"></span>
+        ${all ? "" : `<button class="btn piece admin-only" data-install="${c.id}">${ic(upg ? "refresh" : "download")}${upg ? "Upgrade…" : hereOk ? "Install in another org…" : "Install…"}</button>
+        <button class="btn quiet member-only" data-copy="${esc(ask)}" data-copy-toast="Request copied. Send it to an admin.">${ic("users")}Ask an admin</button>`}
+      </div></div></article>`; }).join("");
+  const none = rows.length === 0; $("#grid").hidden = none; $("#empty").hidden = !none;
+  const emptyCat = LIST.length === 0;
+  $("#empty-h").textContent = emptyCat ? "The catalog is empty" : "Nothing matches";
+  $("#empty-p").textContent = emptyCat ? "An org admin on the default org adds signed bundles. Once one does, your org can install it." : "Clear the search to see everything in the catalog.";
+  $("#clear").hidden = emptyCat; $("#empty-add").hidden = !emptyCat;
+}
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("[data-detail]"); if (d) return openDetail(get(d.dataset.detail), d);
+  const i = e.target.closest("[data-install]"); if (i) return openInstall(get(i.dataset.install));
+});
+let from = null;
+function openDetail(c, trigger) {
+  from = trigger; $("#dt-t").textContent = c.name;
+  const l = c.versions[0];
+  const gl = (gs) => gs.length ? `<ul class="grants">${gs.map(g => `<li>${ic(g.icon, "s16")}<div><div class="g-name">${g.name}</div><div class="g-desc">${g.desc}</div><span class="g-cap">${g.cap}</span></div></li>`).join("")}</ul>` : `<ul class="grants"><li>${ic("check", "s16")}<div><div class="g-name">No capabilities</div><div class="g-desc">It asks for nothing and runs no code that reads your rooms.</div></div></li></ul>`;
+  $("#dt-body").innerHTML = `<p class="soft">${c.desc} By ${c.by}.</p>
+    <div class="where">${where(c) || '<span class="badge outline">Not installed in any org</span>'}</div>
+    <div><div class="gh" style="margin-bottom:var(--s2)">What ${l.v} may do</div>${gl(l.grants)}</div>
+    <div><div class="gh" style="margin-bottom:var(--s2)">Versions</div>
+    <table class="vt"><caption class="sr">Versions of ${c.name}</caption><thead><tr><th>Version</th><th>Signer</th><th>Published</th><th>Digest</th></tr></thead><tbody>
+    ${c.versions.map(v => `<tr><td data-l="Version"><b>${v.v}</b>${v.chg ? `<span class="chg">${v.chg}</span>` : ""}</td><td data-l="Signer"><span class="badge">${ic("shield")}Key ${v.signer}</span></td><td data-l="Published">${v.d}</td><td data-l="Digest"><button class="dg" data-copy="${v.dg}" data-copy-toast="Digest copied" aria-label="Copy digest ${v.dg}">${v.dg}${ic("copy", "s16")}</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("#detail").showModal();
+}
+
+/* Install or upgrade: pick the org and version here, then the shared consent. The outcome lands on that org only. */
+let cur = null;
+const keyOf = (g) => g.cap + "|" + g.name;
+function syncInstall() {
+  const c = cur, org = $("#in-org").value, ver = $("#in-ver").value, have = c.inst[org];
+  let msg, ok = true, ico = "info";
+  if (!have) msg = `${c.name} is not installed in ${org}.`;
+  else if (cmp(ver, have) === 0) { msg = `${org} already runs ${have}.`; ok = false; ico = "check"; }
+  else if (cmp(ver, have) < 0) { msg = `${org} runs ${have}. Roll back from that org's Plugins page.`; ok = false; }
+  else msg = `${org} runs ${have} and keeps running it until you accept ${ver}.`;
+  $("#in-stat").innerHTML = `${ic(ico)}<div>${msg}</div>`; $("#in-go").disabled = !ok;
+  $("#in-go-t").textContent = have ? "Review upgrade" : "Review install";
+  $("#in-t").textContent = `${have ? "Upgrade" : "Install"} ${c.name}`;
+}
+function openInstall(c) {
+  cur = c; const first = ORGS.find(o => needsUpgrade(c, o)) || ORGS.find(o => !c.inst[o]) || ORGS[0];
+  $("#in-org").innerHTML = ORGS.map(o => `<option value="${o}" ${o === first ? "selected" : ""}>${o}${c.inst[o] ? " (runs " + c.inst[o] + ")" : ""}</option>`).join("");
+  $("#in-ver").innerHTML = c.versions.map(v => `<option>${v.v}</option>`).join("");
+  syncInstall(); $("#install").showModal();
+}
+$("#in-org").onchange = syncInstall; $("#in-ver").onchange = syncInstall;
+$("#in-go").onclick = async () => {
+  const c = cur, org = $("#in-org").value, ver = $("#in-ver").value, have = c.inst[org];
+  const v = c.versions.find(x => x.v === ver), old = have && c.versions.find(x => x.v === have);
+  const before = old ? old.grants.map(keyOf) : [];
+  const none = c.type === "theme"
+    ? { name: "Change the colors Parley shows", icon: "palette", cap: "", desc: "A theme pack is colors only. It runs no code and asks for no capabilities." }
+    : { name: "Nothing beyond its own room kind", icon: "check", cap: "", desc: "It asks for no capabilities and runs no code that reads your rooms." };
+  const grants = (v.grants.length ? v.grants : [none]).map(g => ({ name: g.name, desc: g.desc, icon: g.icon, added: !!have && !before.includes(keyOf(g)) }));
+  $("#install").close();
+  const ok = await TT.consent({ plugin: c.name, version: ver, from: have, org, mode: have ? "upgrade" : "install", grants });
+  if (ok) { c.inst[org] = ver; render(); TT.toast(`${c.name} ${ver} ${have ? "upgraded" : "installed"} in ${org}. Other orgs are unchanged.`); }
+  $(`[data-install="${c.id}"]`)?.focus();
+};
+document.addEventListener("click", (e) => { if (e.target.closest('[data-dialog="bundle"]')) { $("#bundle-file").value = ""; $("#bundle-msg").innerHTML = ""; } });
+$("#q").oninput = render; $("#type").onchange = render; $("#clear").onclick = () => { $("#q").value = ""; render(); $("#q").focus(); };
+onState((s) => {
+  $$("dialog[open]").forEach(d => d.close());
+  LIST = s === "empty" ? [] : C.slice(); $("#q").value = ""; render();
+  if (s === "upload") { $("#bundle-msg").innerHTML = ""; $("#bundle").showModal(); }
+  if (s === "install") openInstall(get("digest"));
+  if (s === "consent") openInstall(get("retro"));
+});
+</script>
+</body>
+</html>

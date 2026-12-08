@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint 34 planning · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  /* ---------- Room frame: main is a column of stage (scrolls) + docked hand (never scrolls) ---------- */
+  .frame > .main.room-main { overflow: hidden; display: flex; flex-direction: column; scrollbar-gutter: auto; }
+  .room-main > .guest-banner { flex: none; }
+  .stage { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: var(--s5) var(--s6) var(--s4); display: flex; flex-direction: column; gap: var(--s4); container-type: inline-size; container-name: stage; }
+  .pane-seg { display: none; }
+
+  /* Story header: the ref sits inline before the title */
+  .story-head { display: flex; align-items: flex-end; gap: var(--s4); flex: none; }
+  .story-head .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .story-head h1 { overflow-wrap: anywhere; }
+  .story-head h1 .ref { font: 500 15px/1 var(--font-mono); color: var(--ink-mute); margin-right: 8px; vertical-align: 3px; letter-spacing: 0; }
+  .story-head .note { color: var(--ink-soft); font: 400 var(--t-body) var(--font-sans); }
+  .story-head .actions { display: flex; gap: var(--s2); flex: none; align-items: center; }
+  .fac-note { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .streak { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; background: rgb(0 0 0 / .2); color: var(--felt-ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); font: 600 13px var(--font-sans); }
+
+  /* ---------- The table ---------- */
+  .felt.table { flex: 1; min-height: 400px; max-height: 640px; overflow: hidden; isolation: isolate; }
+  .seats { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .seat { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); translate: -50% -50%; pointer-events: auto; }
+  .seat .face { position: relative; transform-origin: 50% 85%; }
+  .seat .av { width: var(--av-lg); height: var(--av-lg); }
+  .seat .who { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .seat .state { display: inline-flex; align-items: center; gap: 4px; }
+  .seat .state .i { width: 14px; height: 14px; }
+  .seat.voted .state { color: var(--felt-ink); }
+  .seat.you .name::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); margin-left: 6px; vertical-align: 2px; }
+  .seat.thinking .face { animation: think var(--think, 3.4s) ease-in-out var(--think-delay, 0s) infinite alternate; }
+  @keyframes think { from { transform: rotate(-4deg); } to { transform: rotate(3deg) translateY(-1px); } }
+  .seat.away .av { filter: grayscale(.7) brightness(.78); opacity: .62; }
+  .seat.away .name { color: var(--felt-ink-soft); }
+  .zzz { position: absolute; right: -10px; top: -14px; width: 28px; height: 30px; pointer-events: none; }
+  .zzz svg { position: absolute; left: 0; bottom: 0; width: 12px; height: 12px; fill: none; stroke: var(--felt-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; animation: zfloat 3.6s cubic-bezier(.2,.6,.35,1) infinite; }
+  .zzz svg:nth-child(2) { animation-delay: 1.2s; } .zzz svg:nth-child(3) { animation-delay: 2.4s; }
+  @keyframes zfloat { 0% { opacity: 0; transform: translate(0, 0) scale(.55); } 18% { opacity: .95; } 70% { opacity: .7; } 100% { opacity: 0; transform: translate(16px, -30px) scale(1.15) rotate(-8deg); } }
+  /* Reduced motion: the z's hold still, stepped up and out, so "away" still reads */
+  html.reduce .zzz svg { animation: none; opacity: .9; }
+  html.reduce .zzz svg:nth-child(1) { transform: scale(.6); } html.reduce .zzz svg:nth-child(2) { transform: translate(7px, -9px) scale(.8); } html.reduce .zzz svg:nth-child(3) { transform: translate(14px, -19px); }
+  @media (prefers-reduced-motion: reduce) {
+    .zzz svg { animation: none; opacity: .9; }
+    .zzz svg:nth-child(1) { transform: scale(.6); } .zzz svg:nth-child(2) { transform: translate(7px, -9px) scale(.8); } .zzz svg:nth-child(3) { transform: translate(14px, -19px); }
+  }
+
+  /* Card slot beside each face */
+  .seat-slot { position: absolute; top: 50%; translate: 0 -50%; width: 40px; aspect-ratio: 46 / 64; }
+  .seat[data-side="r"] .seat-slot { left: calc(100% + 12px); }
+  .seat[data-side="l"] .seat-slot { right: calc(100% + 12px); }
+  .seat-slot.is-empty { border-radius: 7px; border: 2px dashed rgb(255 255 255 / .3); }
+  .seat-slot .pcard { --w: 40px; rotate: var(--tilt, 0deg); }
+  .seat-slot button.pcard { border: 0; padding: 0; cursor: pointer; }
+  .seat-slot button.pcard:hover { translate: 0 -3px; }
+  .react-btn { position: absolute; left: -14px; bottom: -6px; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0; display: grid; place-items: center; background: var(--felt-deep); color: var(--felt-ink); box-shadow: 0 2px 0 rgb(0 0 0 / .3); }
+  .react-btn:hover { background: #0B3A31; }
+  .react-btn .i { width: 16px; height: 16px; }
+  .emote-bar { position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: var(--raised); box-shadow: var(--shadow-float), var(--edge-card); z-index: 5; }
+  .emote-bar button { width: 36px; height: 36px; border: 0; border-radius: 7px; background: none; color: var(--ink); display: grid; place-items: center; }
+  .emote-bar button:hover { background: var(--sunken); }
+  .emote-p { position: fixed; left: 0; top: 0; z-index: 75; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--card-face); color: var(--card-ink); box-shadow: 0 3px 0 rgb(0 0 0 / .2), 0 6px 14px rgb(0 0 0 / .18); pointer-events: none; }
+  .emote-p .i { width: 22px; height: 22px; }
+
+  /* Center of the felt */
+  .center { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 3; display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s3); width: min(50%, 560px); }
+  .count { font: 700 34px/1 var(--font-display); letter-spacing: -0.03em; }
+  .count-sub { font: 500 17px/24px var(--font-sans); color: var(--felt-ink-soft); text-wrap: balance; }
+  .count-sub b { color: var(--felt-ink); font-weight: 600; }
+  .result-row { display: flex; align-items: center; gap: var(--s4); }
+  .result-num { font: 800 88px/.86 var(--font-display); letter-spacing: -0.05em; color: var(--felt-ink); text-shadow: 0 4px 0 rgb(0 0 0 / .18); display: inline-block; }
+  .result-num.tie { font-size: 60px; }
+  .result-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; }
+  .result-meta .badge { height: 26px; font-size: 13px; padding: 0 10px; }
+  .badge.consensus { background: var(--felt-ink); color: var(--felt-deep); }
+  .badge.split { background: rgb(0 0 0 / .2); color: var(--felt-ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
+  .result-meta .sub { font: 500 14px/20px var(--font-sans); color: var(--felt-ink-soft); }
+  .result-meta .sub b { color: var(--felt-ink); font-weight: 600; }
+
+  /* Face histogram on the deck scale: count on every occupied bin, faces never overlap */
+  .hist { display: flex; gap: 6px; align-items: flex-end; padding: 10px 12px 12px; border-radius: 14px; background: rgb(0 0 0 / .16); }
+  .hcol { width: 34px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .hcol .n { font: 700 14px/16px var(--font-display); color: var(--felt-ink); height: 16px; }
+  .hcol .faces { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
+  .hcol .faces .av { width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--felt-deep); }
+  .hcol .pcard { --w: 32px; margin-top: 2px; }
+  .hcol.none .pcard { background: transparent; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .3); color: var(--felt-ink-soft); font-size: 14px; font-weight: 700; }
+  .hcol.win .pcard { box-shadow: inset 0 0 0 2.5px var(--signal), var(--shadow-card-play); }
+
+  /* Idle */
+  .deck { position: relative; width: 58px; height: 81px; margin-bottom: var(--s2); }
+  .deck .pcard { --w: 58px; position: absolute; left: 0; top: 0; }
+  .deck .pcard:nth-child(1) { translate: 4px 6px; rotate: 4deg; }
+  .deck .pcard:nth-child(2) { translate: 2px 3px; rotate: -2deg; }
+  .idle-title { font: 700 26px/30px var(--font-display); letter-spacing: -0.02em; }
+  .idle-next { font: 500 15px/22px var(--font-sans); color: var(--felt-ink-soft); }
+  .idle-next .code { color: var(--felt-ink); }
+  .weed { position: absolute; left: 0; top: 0; width: 46px; height: 46px; z-index: 1; pointer-events: none; }
+  .highfive-spark { position: fixed; z-index: 76; width: 64px; height: 64px; pointer-events: none; fill: none; stroke: var(--signal); stroke-width: 3; stroke-linecap: round; }
+
+  /* ---------- Container: a narrow stage (tablet with the queue open, phone) seats the room in rows ---------- */
+  @container stage (max-width: 620px) {
+    .story-head { flex-direction: column; align-items: stretch; gap: var(--s2); }
+    .story-head .actions { flex-wrap: wrap; }
+    .felt.table { flex: none; min-height: 0; max-height: none; padding: 18px 10px; display: flex; flex-direction: column; gap: var(--s4); }
+    .seats { position: static; display: grid; grid-template-columns: repeat(3, 1fr); row-gap: var(--s4); }
+    .seat { position: relative; left: auto; top: auto; translate: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .seat .av { width: 46px; height: 46px; }
+    .seat .seat-slot, .seat[data-side] .seat-slot { width: 26px; left: calc(50% + 28px); right: auto; top: 2px; translate: 0 0; }
+    .seat-slot .pcard { --w: 26px; }
+    .seat-slot.is-empty { border-radius: 5px; }
+    .seat .name { font-size: 12px; }
+    .seat .state { font-size: 12px; }
+    .zzz { right: auto; left: -18px; top: -8px; }
+    .zzz svg { animation-name: zfloat-l; }
+    .react-btn { left: -10px; }
+    .center { position: static; translate: none; width: auto; }
+    .count { font-size: 28px; }
+    .count-sub { font-size: 15px; line-height: 21px; }
+    .result-num { font-size: 64px; } .result-num.tie { font-size: 44px; }
+    .hist { gap: 3px; padding: 8px 6px 8px; }
+    .hcol { width: 26px; }
+    .hcol .pcard { --w: 25px; }
+    .hcol.none .pcard { font-size: 12px; }
+    .hcol .faces .av { width: 18px; height: 18px; }
+  }
+  @keyframes zfloat-l { 0% { opacity: 0; transform: translate(0, 0) scale(.55); } 18% { opacity: .95; } 70% { opacity: .7; } 100% { opacity: 0; transform: translate(-10px, -24px) scale(1.1) rotate(8deg); } }
+
+  /* ---------- The hand: docked footer of main, sized to its container by layoutFan() ---------- */
+  .hand-dock { flex: none; display: flex; flex-direction: column; padding: 8px var(--s6) 0; background: var(--surface); box-shadow: inset 0 1px 0 var(--line); overflow: hidden; position: relative; container-type: inline-size; container-name: dock; }
+  @container dock (max-width: 560px) { .hand-bar h2, .hand-bar .wide-only, #pickup-btn { display: none !important; } }
+  .hand-bar { display: flex; align-items: center; gap: var(--s3); min-height: 36px; padding-bottom: 8px; position: relative; z-index: 2; }
+  .hand-bar h2 { font: 600 var(--t-ui) var(--font-sans); letter-spacing: 0; }
+  .hand-status { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); min-width: 0; }
+  .hand-status b { color: var(--ink); font-weight: 700; }
+  .dock-act { display: none; gap: var(--s2); }
+  .fan { position: relative; height: 140px; --cw: 64px; }
+  .hand-dock.closed .fan { display: none; }
+  .hcard {
+    --cw: 64px; position: absolute; left: 50%; bottom: var(--fb, 14px); width: var(--cw); aspect-ratio: 46 / 64; margin-left: calc(var(--cw) / -2);
+    translate: var(--x, 0) var(--dy, 0); rotate: var(--rot, 0deg); transform-origin: 50% 130%;
+    transform: translateX(var(--push, 0px)) translateY(var(--lift, 0px));
+    border: 0; padding: 0; border-radius: calc(var(--cw) * .17); background: var(--card-face); color: var(--card-ink);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / .1), 0 2px 0 rgb(0 0 0 / .14), 0 8px 18px rgb(20 23 31 / .14);
+    font: 800 calc(var(--cw) * .44)/1 var(--font-display); letter-spacing: -0.03em; display: grid; place-items: center;
+    padding-right: var(--cover, 0px);
+    transition: transform 420ms cubic-bezier(.34, 1.45, .5, 1), box-shadow 200ms;
+  }
+  .fan .hcard:last-child { padding-right: 0; }
+  .fan .hcard { --cw: inherit; }
+  .hcard .i { width: 56%; height: auto; aspect-ratio: 1; stroke-width: 1.6; }
+  .pcard .i { aspect-ratio: 1; height: auto; }
+  .hcard .corner { position: absolute; left: 6px; top: 5px; font: 800 12px/1 var(--font-display); }
+  .hcard:hover:not([aria-disabled="true"]), .hcard:focus-visible { --lift: -20px; z-index: 3; }
+  .hcard:focus-visible { outline-offset: 3px; }
+  /* The played card stays readable in the hand: an outline with its value, lowered */
+  .hcard.played { background: var(--surface); color: var(--ink-mute); box-shadow: none; outline: 2px dashed var(--line-strong); outline-offset: -2px; --lift: 8px; }
+  .hcard.played:hover { --lift: -6px; }
+  .hcard[aria-disabled="true"] { cursor: default; }
+  .fly { position: fixed; z-index: 70; pointer-events: none; width: 40px; }
+  .fly .pcard { --w: 40px; }
+
+  /* ---------- Aside: queue + people ---------- */
+  .aside > * { flex-shrink: 0; }
+  .q-meta { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: calc(var(--s2) * -1); }
+  .q-meta b { color: var(--ink); font-weight: 700; }
+  .segbar { display: flex; gap: 3px; height: 8px; }
+  .segbar i { flex: 1; border-radius: 3px; background: var(--sunken); transition: background var(--dur-move); }
+  .segbar i.done { background: var(--felt); }
+  .segbar i.current { background: var(--ink); }
+  .segbar i.skip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+  .seg-legend { display: flex; gap: var(--s3); flex-wrap: wrap; font: 500 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  .seg-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .seg-legend i { width: 10px; height: 8px; border-radius: 2px; background: var(--sunken); display: inline-block; }
+  .seg-legend i.done { background: var(--felt); } .seg-legend i.current { background: var(--ink); }
+  .seg-legend i.skip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+  .queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .q-row { position: relative; display: flex; align-items: center; gap: 4px; min-height: 58px; padding: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); }
+  .q-row:hover { background: var(--sunken); }
+  .q-row.current { background: var(--sunken); box-shadow: inset 0 0 0 1.5px var(--ink); position: sticky; top: 38px; bottom: 0; z-index: 1; }
+  .q-row.dragging { box-shadow: var(--shadow-float); z-index: 3; background: var(--raised); }
+  .grip { width: 28px; height: 40px; flex: none; border: 0; background: none; padding: 0; color: var(--ink-mute); cursor: grab; border-radius: 6px; display: grid; place-items: center; position: relative; z-index: 2; touch-action: none; }
+  .grip:hover { color: var(--ink); }
+  .grip:active { cursor: grabbing; }
+  .q-row.done .grip, .q-row.skipped .grip { visibility: hidden; }
+  .q-pad { width: 12px; flex: none; }
+  .q-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; background: none; padding: 2px 0; text-align: left; color: var(--ink); }
+  button.q-main::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+  button.q-main:focus-visible { outline: none; }
+  button.q-main:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .q-line { display: flex; gap: 6px; align-items: baseline; font: 500 var(--t-micro) var(--font-sans); color: var(--ink-soft); }
+  .q-main .ref { font-size: 12px; line-height: 16px; }
+  .q-title { font: 600 var(--t-ui) var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-row.done .q-title, .q-row.skipped .q-title { color: var(--ink-soft); }
+  .q-row.current .ref { color: var(--ink); }
+  .q-end { flex: none; display: flex; align-items: center; gap: 4px; position: relative; z-index: 2; pointer-events: none; }
+  .pts { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; background: var(--card-face); color: var(--card-ink); box-shadow: inset 0 0 0 1px var(--line), 0 1px 0 rgb(0 0 0 / .08); font: 800 15px/1 var(--font-display); letter-spacing: -0.02em; }
+  .deal-hint { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink); opacity: 0; transition: opacity var(--dur-quick); }
+  .q-row:hover .deal-hint, .q-row:focus-within .deal-hint { opacity: 1; }
+  .q-more { position: relative; z-index: 2; opacity: 0; }
+  .q-row:hover .q-more, .q-row:focus-within .q-more, .q-more:focus-visible, .q-more[aria-expanded="true"] { opacity: 1; }
+  @media (hover: none) { .q-more, .deal-hint { opacity: 1; } }
+  .people { display: flex; flex-direction: column; gap: 2px; }
+  .person-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: 8px; font: 600 var(--t-ui) var(--font-sans); }
+  .person-row .pname { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-puck { width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--signal); color: #14171F; display: grid; place-items: center; font: 800 12px var(--font-display); }
+  .person-row .end { margin-left: auto; font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); white-space: nowrap; }
+  .person-row .end.go { color: var(--go); font-weight: 600; }
+  body[data-state="ended"] .live-only { display: none !important; }
+  body:not([data-state="ended"]) .ended-only { display: none !important; }
+  /* A finished room has nothing to invite to or present, and no one to hand it to */
+  body[data-state="ended"] .room-tools > [data-menu="room-invite"], body[data-state="ended"] .room-tools > a[href^="present"],
+  body[data-state="ended"] #room-more [data-room-action="handoff"], body[data-state="ended"] #room-more [data-room-action="end"], body[data-state="ended"] #room-more hr { display: none !important; }
+
+  /* Menus */
+  .menu-switch { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; font: 600 var(--t-ui) var(--font-sans); cursor: pointer; }
+  .menu-switch:hover { background: var(--sunken); }
+  .menu-switch .switch { margin-left: auto; }
+  .menu .hint-line { padding: 0 10px 6px; font: 500 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  .menu button:disabled { color: var(--ink-mute); cursor: not-allowed; background: none; }
+
+  /* ---------- Ended summary ---------- */
+  .summary { display: flex; flex-direction: column; gap: var(--s6); max-width: 1080px; padding-bottom: var(--s8); }
+  .sum-head { display: flex; align-items: flex-end; gap: var(--s4); }
+  .sum-head .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .sum-head .meta { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); font: 500 var(--t-small) var(--font-sans); flex-wrap: wrap; }
+  .played { padding: var(--s6) var(--s8) var(--s6); display: flex; flex-direction: column; gap: var(--s5); }
+  .played h2 { font: 700 30px/34px var(--font-display); letter-spacing: -0.025em; color: var(--felt-ink); }
+  .played .line { font: 500 15px/22px var(--font-sans); color: var(--felt-ink-soft); margin-top: 4px; }
+  .played .line b { color: var(--felt-ink); font-weight: 600; }
+  .played-row { display: flex; gap: var(--s5); flex-wrap: wrap; }
+  .pl { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 92px; text-align: center; }
+  .pl .pcard { --w: 58px; }
+  .pl .pcard.slot { box-shadow: none; outline: 2px dashed rgb(255 255 255 / .3); outline-offset: -2px; }
+  .pl .pcard.skipped { rotate: -6deg; }
+  .pl .ref { color: var(--felt-ink); font-size: 12px; }
+  .pl .cap { font: 500 12px/15px var(--font-sans); color: var(--felt-ink-soft); }
+  .sum-table .est { font: 800 22px/1 var(--font-display); letter-spacing: -0.02em; }
+  .sum-table td:first-child { max-width: 320px; }
+  .sum-table .t { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dist { display: flex; flex-direction: column; gap: 2px; }
+  .dist .d { font: 600 var(--t-ui) var(--font-sans); font-variant-numeric: tabular-nums; }
+  .dist .x { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .rounds-sm { display: none; font: 500 var(--t-micro) var(--font-sans); color: var(--ink-soft); margin-top: 4px; }
+  .attend { display: flex; flex-wrap: wrap; gap: var(--s5); }
+  .att { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+  .att .t { font: 600 var(--t-ui) var(--font-sans); }
+  .att .m { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .att.dim .av { filter: grayscale(.6); opacity: .7; }
+
+  /* State visibility */
+  body[data-state="ended"] .story-head, body[data-state="ended"] .felt.table, body[data-state="ended"] .hand-dock { display: none; }
+  body:not([data-state="ended"]) .summary { display: none; }
+
+  /* ---------- Phone ---------- */
+  @media (max-width: 760px) {
+    .pane-seg { display: flex; flex: none; }
+    .top .live { font-size: 0; gap: 0; margin-left: 2px; }
+    .pane-seg .btn { flex: 1; }
+    .stage { padding: var(--s3); gap: var(--s3); }
+    .story-head { flex-direction: column; align-items: stretch; gap: var(--s2); }
+    .story-head h1 { font-size: 22px; line-height: 26px; }
+    .story-head h1 .ref { font-size: 13px; vertical-align: 2px; }
+    .story-head .note { font-size: 14px; line-height: 20px; }
+    .story-head .actions .primary { display: none; }
+    .story-head .actions:empty { display: none; }
+    .hand-dock { padding: 6px var(--s3) 0; }
+    .hand-bar { min-height: 44px; padding-bottom: 6px; }
+    .hand-bar h2 { display: none; }
+    .dock-act { display: flex; }
+    .hcard .corner { display: none; }
+    .played { padding: var(--s5); }
+    .played h2 { font-size: 24px; line-height: 28px; }
+    .pl { width: 64px; } .pl .pcard { --w: 44px; }
+    .sum-head { flex-direction: column; align-items: stretch; }
+    .sum-table .hide-sm { display: none; }
+    .rounds-sm { display: block; }
+    .sum-table th, .sum-table td { padding: 10px 10px; }
+    .sum-table td:first-child { max-width: 150px; }
+    .att { min-width: 150px; }
+    .q-more { opacity: 1; }
+    .deal-hint { opacity: 1; }
+  }
+</style>
+</head>
+<body data-states="idle:Idle,voting:Voting,revealed:Revealed,consensus:Consensus,ended:Ended" data-roles>
+<div class="frame no-nav">
+  <nav class="rail" data-rail="spaces"></nav>
+
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep">/</span>
+      <a href="space.html">Platform Team</a>
+      <span class="sep">/</span>
+      <span aria-current="page">Sprint 34 planning</span>
+    </nav>
+    <span class="live live-only">Live</span>
+    <span class="badge ended-only">Ended</span>
+    <span class="spacer"></span>
+    <div data-room-tools data-kind="poker" data-room="Sprint 34 planning"></div>
+  </header>
+
+  <main class="main room-main" id="main">
+    <div class="stage" id="stage">
+      <div class="btn-group pane-seg" role="group" aria-label="Pane">
+        <button class="btn" data-pane="main" aria-pressed="true">Table</button>
+        <button class="btn" data-pane="aside" aria-pressed="false">Queue</button>
+      </div>
+
+      <div class="story-head" id="story-head">
+        <div class="txt">
+          <h1><span class="ref" id="s-ref">PLAT-412</span><span id="s-title">Rotate ingest credentials</span></h1>
+          <p class="note" id="s-note">Blocked on the vault policy landing first.</p>
+        </div>
+        <div class="actions" id="s-actions"></div>
+      </div>
+
+      <section class="felt table" id="felt" aria-label="Table">
+        <div class="seats" id="seats"></div>
+        <div class="center" id="center" aria-live="polite"></div>
+      </section>
+
+      <section class="summary" id="summary" aria-label="Room summary"></section>
+    </div>
+
+    <section class="hand-dock" id="hand" aria-labelledby="hand-h">
+      <div class="hand-bar">
+        <h2 id="hand-h">Your hand</h2>
+        <span class="hand-status" id="hand-status"></span>
+        <span class="spacer"></span>
+        <button class="btn sm" id="pickup-btn" hidden><svg class="i s16"><use href="#rotate"/></svg>Pick up</button>
+        <button class="btn sm" id="spectate-btn" aria-pressed="false"><svg class="i s16"><use href="#eye"/></svg>Spectate</button>
+        <div class="dock-act" id="dock-act" data-hide="guest member"></div>
+      </div>
+      <div class="fan" id="fan" role="group" aria-label="Your vote"></div>
+    </section>
+  </main>
+
+  <aside class="aside" aria-label="Queue and people">
+    <div class="btn-group pane-seg" role="group" aria-label="Pane">
+      <button class="btn" data-pane="main" aria-pressed="false">Table</button>
+      <button class="btn" data-pane="aside" aria-pressed="true">Queue</button>
+    </div>
+    <div class="aside-head"><h2>Queue</h2><button class="btn sm quiet live-only" data-dialog="add-story" data-hide="guest member"><svg class="i s16"><use href="#plus"/></svg>Add story</button></div>
+    <div class="q-meta" id="q-meta"></div>
+    <div class="segbar" id="segbar" role="img"></div>
+    <div class="seg-legend" id="seg-legend"></div>
+    <ul class="queue" id="queue" aria-label="Stories"></ul>
+    <p id="grip-help" hidden>Drag to reorder, or press the Up and Down arrow keys.</p>
+    <hr class="divider live-only" style="margin:var(--s2) 0">
+    <h2 class="live-only" id="people-h" style="font-size:16px">People in this room</h2>
+    <div class="people live-only" id="people"></div>
+  </aside>
+</div>
+
+<!-- Round options (facilitator) -->
+<div class="menu" id="round-menu" hidden role="dialog" aria-label="Round options" style="width:290px">
+  <button role="menuitem" data-act="reset"><svg class="i"><use href="#rotate"/></svg>Reset round</button>
+  <button role="menuitem" data-act="skip"><svg class="i"><use href="#arrow-r"/></svg>Leave unestimated</button>
+  <hr>
+  <label class="menu-switch keep-open">Auto-reveal<input type="checkbox" class="switch" id="opt-auto"></label>
+  <label class="menu-switch keep-open">Wait for absent voters<input type="checkbox" class="switch" id="opt-wait"></label>
+  <p class="hint-line">Waits for everyone seated, even if away.</p>
+  <label class="menu-switch keep-open">Table antics<input type="checkbox" class="switch" id="opt-antics" checked></label>
+</div>
+
+<div class="menu" id="row-menu" hidden role="menu" aria-label="Story actions">
+  <button role="menuitem" data-act="row-up"><svg class="i"><use href="#arrow-u"/></svg>Move up</button>
+  <button role="menuitem" data-act="row-down"><svg class="i"><use href="#arrow-d"/></svg>Move down</button>
+  <hr>
+  <button role="menuitem" data-act="row-edit"><svg class="i"><use href="#pencil"/></svg>Edit</button>
+  <button role="menuitem" data-act="row-split"><svg class="i"><use href="#split"/></svg>Split</button>
+  <button role="menuitem" data-act="row-skip"><svg class="i"><use href="#arrow-r"/></svg>Leave unestimated</button>
+  <hr><button role="menuitem" class="danger" data-act="row-remove"><svg class="i"><use href="#trash"/></svg>Remove from queue</button>
+</div>
+
+<!-- Dialogs -->
+<dialog class="dialog" id="add-story">
+  <div class="dialog-head"><h2>Add stories</h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body">
+    <label class="field">Stories<textarea class="textarea" id="add-lines" rows="4">PLAT-430 Rate-limit the export endpoint
+Decide on the retention default</textarea><span class="hint">One per line. Start with a ticket ref to link it.</span></label>
+  </div>
+  <div class="dialog-foot"><button class="btn" data-close>Cancel</button><button class="btn piece" data-close id="add-go"><svg class="i"><use href="#plus"/></svg>Add to queue</button></div>
+</dialog>
+
+<dialog class="dialog" id="split-dlg">
+  <div class="dialog-head"><h2 id="split-h">Split PLAT-412</h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body">
+    <label class="field">First story<input class="input" id="split-a" value="Rotate ingest credentials in staging"></label>
+    <label class="field">Second story<input class="input" id="split-b" value="Cut production over after the vault policy lands"></label>
+  </div>
+  <div class="dialog-foot"><button class="btn" data-close>Cancel</button><button class="btn piece" data-close id="split-go"><svg class="i"><use href="#split"/></svg>Split</button></div>
+</dialog>
+
+<dialog class="dialog" id="handoff" style="width:min(440px,calc(100vw - 32px))">
+  <div class="dialog-head"><h2>Hand off the room</h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body" id="handoff-list" role="radiogroup" aria-label="Who runs the room next"></div>
+  <div class="dialog-foot"><button class="btn" data-close>Cancel</button><button class="btn piece" data-close id="handoff-go"><svg class="i"><use href="#baton"/></svg>Hand off</button></div>
+</dialog>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const { icon, av, CAST } = TT;
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const phone = () => matchMedia("(max-width:760px)").matches;
+  const FAC = TT.role === "owner";                       // Dana facilitates; members and guests vote only
+  const ME = TT.role === "guest" ? "sam" : TT.role === "member" ? "ben" : "dana";
+
+  /* Reactions drawn on the 20px / 1.75 grid, added to the shared sprite. */
+  $("svg defs").insertAdjacentHTML("beforeend", [
+    ["r-thumb", '<path d="M6.5 9v7.5H4V9z"/><path d="M6.5 9 9.3 3.6c1 0 2 .8 2 2.1V8h3.5a1.6 1.6 0 0 1 1.6 1.9l-1.1 5.3a1.7 1.7 0 0 1-1.7 1.3H6.5"/>'],
+    ["r-party", '<path d="M3.5 16.5 7 6.8l6.2 6.2z"/><path d="M8.6 11.4 5.9 9.8M10 3.5c.7.8.7 1.8 0 2.6M16.5 10c-.8-.7-1.8-.7-2.6 0M13.3 3.4v.1M16.6 6.7v.1M12.4 7.6l2.2-2.2"/>'],
+    ["r-laugh", '<circle cx="10" cy="10" r="6.5"/><path d="M6.6 8.4q1-1.3 2 0M11.4 8.4q1-1.3 2 0"/><path d="M6.6 11.2h6.8a3.4 3.4 0 0 1-6.8 0z"/>'],
+    ["r-think", '<path d="M15.9 11.6A6.3 6.3 0 1 0 9.6 16"/><path d="M7.5 8.1h.1M12.5 8.1h.1M8.3 11.3h2.4"/><path d="M11 17.6l1.4-3.1a1.2 1.2 0 0 1 2.2 1l-.5 1.1h2.4"/>'],
+  ].map(([k, v]) => `<symbol id="${k}" viewBox="0 0 20 20">${v}</symbol>`).join(""));
+
+  /* ---------- Data ---------- */
+  const DECK = ["1", "2", "3", "5", "8", "13", "21", "34", "?", "coffee"];
+  const NUM = DECK.filter(v => !isNaN(+v));
+  const SEATS = [ // clockwise from the facilitator; flips travel outward from her seat
+    { id: "dana", tilt: -7, fac: true },
+    { id: "ben", tilt: 6 },
+    { id: "priya", tilt: -5, think: "3.1s" },
+    { id: "nina", tilt: 8, think: "3.9s" },
+    { id: "tomas", tilt: 4, away: true },
+    { id: "marcus", tilt: -9, think: "3.5s" },
+  ];
+  if (ME === "sam") SEATS.splice(5, 0, { id: "sam", tilt: 5, guest: true });
+  SEATS.forEach((s, i) => { s.a = 210 + i * 360 / SEATS.length; s.side = Math.cos(s.a * Math.PI / 180) > 0.2 ? "l" : "r"; s.you = s.id === ME; s.d = Math.min(i, SEATS.length - i); });
+  const PICKS = { dana: "5", ben: "5", priya: "5", marcus: "3", nina: "8", sam: "5" };
+  const baseStories = () => [
+    { id: "409", ref: "PLAT-409", title: "Shard the events table", est: "8", rounds: 2, first: false, votes: { dana: "8", ben: "8", priya: "13", marcus: "8", nina: "8" } },
+    { id: "411", ref: "PLAT-411", title: "Audit log retention flag", est: "5", rounds: 1, first: true, votes: { dana: "5", ben: "5", priya: "5", marcus: "5", nina: "5" } },
+    { id: "412", ref: "PLAT-412", title: "Rotate ingest credentials", note: "Blocked on the vault policy landing first." },
+    { id: "418", ref: "PLAT-418", title: "Paginate the audit log", note: "Cursor-based; keep the offset param for one release." },
+    { id: "421", ref: "PLAT-421", title: "Retry webhooks with backoff", note: "Exponential with jitter, capped at 10 minutes." },
+    { id: "425", ref: "PLAT-425", title: "Drop the legacy /v1 route", note: "After the mobile app ships 4.2." },
+  ];
+  // round: every deal, re-vote, reveal and state jump starts a new one. A throw commits against the round it was made in.
+  const M = { state: "voting", round: 0, revealing: false, stories: baseStories(), current: "412", votes: {}, streak: 0, spectate: false, antics: true, auto: false, sound: true };
+  const story = (id) => M.stories.find(s => s.id === id);
+  const cur = () => story(M.current);
+  const seat = (id) => SEATS.find(s => s.id === id);
+  const voters = () => SEATS.filter(s => !s.away && !(s.you && M.spectate));
+  const nameOf = (id) => id === ME ? "you" : CAST[id].short;
+  const list = (a) => a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  const faceHTML = (v) => v === "coffee" ? icon("coffee") : v;
+  const label = (v) => v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v;
+
+  function canonical(state) {
+    M.stories = baseStories(); M.spectate = false; M.current = "412"; M.votes = {}; M.streak = 0; M.revealing = false;
+    const vs = voters().map(s => s.id);
+    if (state === "idle") M.current = null;
+    if (state === "voting") M.votes = { dana: "5", ben: "5", marcus: "3" };
+    if (state === "revealed") vs.forEach(id => M.votes[id] = PICKS[id]);
+    if (state === "consensus") { vs.forEach(id => M.votes[id] = "5"); M.streak = 2; }
+    if (state === "ended") {
+      M.current = null;
+      Object.assign(story("412"), { est: "5", rounds: 1, first: false, votes: { dana: "5", ben: "5", priya: "5", marcus: "3", nina: "8" } });
+      Object.assign(story("418"), { est: "3", rounds: 1, first: true, votes: { dana: "3", ben: "3", priya: "3", marcus: "3", nina: "3" } });
+      Object.assign(story("421"), { skipped: true, rounds: 1, votes: { dana: "5", ben: "13", priya: "?", marcus: "8", nina: "coffee" } });
+    }
+  }
+
+  /* ---------- One honest result model (present.html uses the same one) ----------
+     Unanimous is Consensus. Anything else names the split: how many on the most-picked card, the spread, the specials. No mean of the deck. */
+  const tally = (votes, ids) => TT.tally(votes, ids, DECK), resultLine = TT.resultLine;
+  const result = () => tally(M.votes, voters().map(s => s.id));
+
+  /* ---------- Seats ---------- */
+  const seatsEl = $("#seats");
+  let shown = null; // the card of yours that is actually on the felt (lags your committed vote while it flies)
+  function buildSeats() {
+    seatsEl.innerHTML = SEATS.map(s => {
+      const x = 50 + 41 * Math.cos(s.a * Math.PI / 180), y = 50 + 37 * Math.sin(s.a * Math.PI / 180);
+      const p = CAST[s.id];
+      return `<div class="seat${s.you ? " you" : ""}" id="seat-${s.id}" data-side="${s.side}" style="--x:${x.toFixed(1)};--y:${y.toFixed(1)};--tilt:${s.tilt}deg;--think:${s.think || "3.4s"};--think-delay:-${(Math.random() * 3).toFixed(2)}s">
+        <div class="face">
+          <span class="av lg" style="--h:${p.h}"><img src="assets/av/${p.av}.svg" alt="${p.name}"></span>
+          ${s.fac ? '<span class="puck" aria-label="Facilitator" title="Facilitator">D</span>' : ""}
+          ${s.away ? '<span class="zzz" aria-hidden="true">' + '<svg viewBox="0 0 12 12"><path d="M2.5 2.5h7l-7 7h7"/></svg>'.repeat(3) + "</span>" : ""}
+          ${s.you ? `<button class="react-btn live-only" aria-label="React" aria-expanded="false" data-tip="React">${icon("smile")}</button>` : ""}
+          <span class="seat-slot is-empty"></span>
+        </div>
+        <div class="who"><span class="name">${p.short}${s.guest ? " · guest" : ""}</span><span class="state"></span></div>
+      </div>`;
+    }).join("");
+  }
+  const slotVal = (s) => s.id === ME && M.state === "voting" ? shown : M.votes[s.id];
+  function seatState(s) {
+    if (s.away) return { cls: "away", text: "away" };
+    if (s.you && M.spectate) return { cls: "", text: "watching" };
+    const st = M.state, v = slotVal(s);
+    if (st === "idle") return { cls: "", text: s.you ? "you" : "here" };
+    if (st === "voting") return v ? { cls: "voted", text: s.you ? "you · played" : "played" } : { cls: "thinking", text: s.you ? "you · your turn" : "thinking" };
+    return M.votes[s.id] ? { cls: "voted", text: s.you ? "you" : "" } : { cls: "", text: "no card" };
+  }
+  function updateSeat(s, { revealFaces = false } = {}) {
+    const el = $("#seat-" + s.id), slot = $(".seat-slot", el), st = seatState(s);
+    el.classList.toggle("voted", st.cls === "voted"); el.classList.toggle("thinking", st.cls === "thinking"); el.classList.toggle("away", st.cls === "away");
+    $(".state", el).innerHTML = st.cls === "voted" && M.state === "voting" ? icon("check") + st.text : st.text;
+    const v = slotVal(s), roundOn = ["voting", "revealed", "consensus"].includes(M.state);
+    slot.classList.toggle("is-empty", M.state === "voting" && !v && !s.away && !(s.you && M.spectate));
+    if (!roundOn || !v) { slot.innerHTML = ""; return; }
+    const tag = s.you && M.state === "voting" ? "button" : "span";
+    slot.innerHTML = `<${tag} class="pcard${revealFaces ? " face" : ""}" ${tag === "button" ? `aria-label="Pick up your ${label(v)} card" data-tip="Pick up"` : `aria-label="${CAST[s.id].short}${revealFaces ? " played " + label(v) : " has played"}"`}>${revealFaces ? faceHTML(v) : ""}</${tag}>`;
+  }
+  const updateSeats = (o) => SEATS.forEach(s => updateSeat(s, o));
+  const slotCard = (id) => $(`#seat-${id} .seat-slot .pcard`);
+
+  /* ---------- Header ---------- */
+  const nextStory = () => M.stories.find(x => !x.est && !x.skipped && x.id !== M.current);
+  const facNote = (t) => `<span class="fac-note">${av("dana", "xs")}${t}</span>`;
+  function primaryHTML() {
+    const st = M.state;
+    if (!FAC) return "";
+    if (st === "idle") return nextStory() ? `<button class="btn piece primary" data-act="deal">${icon("play")}Deal next</button>` : "";
+    if (st === "voting" || M.revealing) return `<button class="btn piece primary" data-act="reveal" ${M.revealing ? "disabled" : ""}>${icon("eye")}${M.revealing ? "Revealing" : "Reveal"}</button>`;
+    const r = result();
+    if (r.none || r.modes.length > 2) return ""; // a three-way tie is a re-vote, not a pick
+    return r.modes.map(m => `<button class="btn ${st === "consensus" ? "go" : "piece"} primary" data-act="accept" data-v="${m}">${icon("check")}Accept ${m}</button>`).join("");
+  }
+  function renderHead() {
+    const s = cur(), st = M.state, act = $("#s-actions");
+    const roundMenu = `<button class="btn icon" data-menu="round-menu" aria-label="Round options" data-tip="Round options">${icon("sliders")}</button>`;
+    if (st === "idle") {
+      $("#s-ref").hidden = true;
+      $("#s-title").textContent = "Nothing on the table";
+      const left = M.stories.filter(x => !x.est && !x.skipped).length;
+      $("#s-note").textContent = `${left} ${left === 1 ? "story" : "stories"} left in the queue`;
+      act.innerHTML = FAC ? primaryHTML() : facNote("Dana deals the next story");
+    } else if (s) {
+      $("#s-ref").hidden = !s.ref; $("#s-ref").textContent = s.ref;
+      $("#s-title").textContent = s.title; $("#s-note").textContent = s.note || "";
+      if (!FAC) act.innerHTML = facNote(st === "voting" || M.revealing ? "Dana reveals when everyone has played" : "Dana is deciding");
+      else if (st === "voting" || M.revealing) act.innerHTML = `<button class="btn" data-act="split">${icon("split")}Split</button>${roundMenu}${primaryHTML()}`;
+      else act.innerHTML = `<button class="btn" data-act="split">${icon("split")}Split</button><button class="btn quiet" data-act="revote">${icon("rotate")}Re-vote</button>${roundMenu}${primaryHTML()}`;
+    }
+    $("#dock-act").innerHTML = primaryHTML();
+    $$("[data-menu]", act).forEach(t => { t.setAttribute("aria-haspopup", "menu"); t.setAttribute("aria-expanded", "false"); });
+  }
+
+  /* ---------- Center ---------- */
+  const center = $("#center");
+  function renderCount() {
+    const vs = voters(), n = vs.filter(s => M.votes[s.id]).length;
+    const waiting = vs.filter(s => !M.votes[s.id]).map(s => nameOf(s.id));
+    center.innerHTML = `<div class="count">${n} of ${vs.length}</div>
+      <div class="count-sub">${waiting.length ? `waiting on <b>${list(waiting)}</b>` : "everyone has played"}</div>`;
+  }
+  function renderIdle() {
+    const n = nextStory();
+    center.innerHTML = `<div class="deck" id="deck"><span class="pcard"></span><span class="pcard"></span><span class="pcard" id="deck-top"></span></div>
+      <div class="idle-title">No story on the table</div>
+      ${n ? `<div class="idle-next">Next in the queue: <span class="code">${n.ref}</span> ${n.title}</div>` : `<div class="idle-next">The queue is empty. Add a story to keep going.</div>`}`;
+  }
+  function histHTML(r) {
+    const byVal = {}; voters().forEach(s => { const v = M.votes[s.id]; if (v) (byVal[v] = byVal[v] || []).push(s.id); });
+    return `<div class="hist" role="img" aria-label="Votes on the deck: ${Object.entries(byVal).map(([v, ids]) => `${ids.length} on ${label(v)} (${list(ids.map(i => CAST[i].short))})`).join("; ")}">` +
+      DECK.map(v => {
+        const ids = byVal[v] || [];
+        return `<div class="hcol${ids.length ? "" : " none"}${r && r.modes.includes(v) ? " win" : ""}" data-v="${v}">
+          <span class="n">${ids.length || ""}</span>
+          <div class="faces">${ids.map(id => `<span class="av" style="--h:${CAST[id].h}"><img src="assets/av/${CAST[id].av}.svg" alt=""></span>`).join("")}</div>
+          <span class="pcard face">${faceHTML(v)}</span></div>`;
+      }).join("") + "</div>";
+  }
+  function renderResult() {
+    const r = result();
+    if (r.none) { center.innerHTML = `<div class="count">No numbers played</div><div class="count-sub">${resultLine(r, nameOf)}</div>` + histHTML(r); return; }
+    const big = r.value ?? r.modes.join(" / ");
+    center.innerHTML = `<div class="result-row"><span class="result-num${r.value ? "" : " tie"}" id="result-num">${big}</span>
+      <div class="result-meta"><span class="badges"><span class="badge ${r.unanimous ? "consensus" : "split"}">${r.kind}</span>${M.state === "consensus" && M.streak >= 2 ? `<span class="streak" id="streak">${icon("sparkle", "s16")}${M.streak} in a row</span>` : ""}</span><span class="sub">${resultLine(r, nameOf)}</span></div></div>` + histHTML(r);
+  }
+
+  /* ---------- Motion helpers local to the room (all gated on reduced motion) ---------- */
+  const G = 2600; // px/s², one gravity for the whole table
+  // Falls h px under constant gravity, then squashes on contact.
+  function drop(el, { h = 22, delay = 0, sq = .1 } = {}) {
+    if (TT.reduced() || !el) return;
+    const T = Math.sqrt(2 * h / G), N = 12, kf = [];
+    for (let i = 0; i <= N; i++) { const t = T * i / N; kf.push({ transform: `translateY(${(-h + G * t * t / 2).toFixed(2)}px)`, opacity: i ? 1 : 0, offset: i / N }); }
+    const a = el.animate(kf, { duration: T * 1000, delay, easing: "linear", fill: "backwards" });
+    a.finished.then(() => TT.squash(el, { amount: sq })).catch(() => {});
+    return a;
+  }
+  // Leaves the felt straight up under gravity and comes back down: launch speed from the height, lands with a squash.
+  function hop(el, { h = 12, delay = 0 } = {}) {
+    if (TT.reduced() || !el) return;
+    const v0 = Math.sqrt(2 * G * h), T = 2 * v0 / G, N = 16, kf = [];
+    for (let i = 0; i <= N; i++) { const t = T * i / N; kf.push({ transform: `translateY(${-(v0 * t - G * t * t / 2).toFixed(2)}px)` }); }
+    const a = el.animate(kf, { duration: T * 1000, delay, easing: "linear" });
+    a.finished.then(() => TT.squash(el, { amount: .1 })).catch(() => {});
+    return a;
+  }
+
+  /* ---------- Hand ---------- */
+  const fan = $("#fan"), hand = $("#hand");
+  fan.innerHTML = DECK.map(v => `<button class="hcard" data-v="${v}" aria-label="Play ${label(v)}">${v === "coffee" ? icon("coffee") : v}</button>`).join("");
+  const hcards = $$(".hcard", fan);
+  // The fan is sized to its own width: every card keeps at least 26px exposed, so all ten stay reachable at any width.
+  function layoutFan() {
+    const W = fan.clientWidth; if (!W) return;
+    const N = hcards.length, p = phone();
+    let cw = p ? 46 : 64, sp = Math.min(p ? 38 : 58, (W - cw - 28) / (N - 1));
+    if (sp < 26) { sp = 26; cw = Math.max(34, W - 28 - sp * (N - 1)); }
+    if (cw > sp * 1.7 && !p) { cw = Math.max(44, sp * 1.7); sp = Math.min(58, (W - cw - 28) / (N - 1)); }
+    const maxRot = Math.min(13, sp / 4.4), arc = Math.min(20, sp / 2.9), ch = cw * 64 / 46;
+    const fb = arc + 10 + cw / 2 * Math.sin(maxRot * Math.PI / 180); // outer corners dip by the arc plus the tilt; the played card sinks 8px more
+    fan.style.setProperty("--cw", cw + "px"); fan.style.setProperty("--fb", fb.toFixed(1) + "px");
+    fan.style.setProperty("--cover", Math.max(0, cw - sp - 4).toFixed(1) + "px"); // the next card covers this much: center the value in what shows
+    fan.style.height = Math.ceil(ch + fb + 24) + "px";
+    hcards.forEach((c, i) => {
+      const t = (i - (N - 1) / 2) / ((N - 1) / 2);
+      c.style.setProperty("--x", ((i - (N - 1) / 2) * sp).toFixed(1) + "px");
+      c.style.setProperty("--rot", (t * maxRot).toFixed(2) + "deg");
+      c.style.setProperty("--dy", (t * t * arc).toFixed(1) + "px");
+    });
+  }
+  new ResizeObserver(layoutFan).observe(fan);
+  hcards.forEach((c, i) => {
+    c.addEventListener("pointerenter", () => { if (!canVote()) return; hcards.forEach((o, j) => { const d = j - i; o.style.setProperty("--push", d ? (Math.sign(d) * 16 * Math.exp(-(Math.abs(d) - 1) * 0.75)).toFixed(1) + "px" : "0px"); }); });
+    c.addEventListener("pointerleave", () => hcards.forEach(o => o.style.setProperty("--push", "0px")));
+  });
+  const canVote = () => M.state === "voting" && !M.revealing && !M.spectate;
+
+  // The dock opens while a round takes votes and collapses to its status bar otherwise.
+  let dockOpen = null, booted = false;
+  const springHeight = (h0, h1) => { const f = TT.springFrames(320, 30, 1, 36); hand.animate(f.map(x => ({ height: (h1 + (h0 - h1) * x).toFixed(1) + "px" })), { duration: f.length * 16.7, easing: "linear" }); };
+  async function setDock(open) {
+    if (open === dockOpen) return;
+    const first = dockOpen === null; dockOpen = open;
+    const anim = booted && !first && !TT.reduced();
+    hcards.forEach(c => c.getAnimations().forEach(a => a.cancel()));
+    if (!open) {
+      if (anim) { // the cards drop out of the dock under gravity, outer ones first
+        const mid = (hcards.length - 1) / 2, D = fan.offsetHeight + 40;
+        await Promise.all(hcards.map((c, i) => {
+          const T = Math.sqrt(2 * D / G), kf = [];
+          for (let k = 0; k <= 10; k++) { const t = T * k / 10; kf.push({ transform: `translateY(${(G * t * t / 2).toFixed(1)}px) rotate(${(i - mid) * 2 * k / 10}deg)` }); }
+          return c.animate(kf, { duration: T * 1000, delay: (mid - Math.abs(i - mid)) * 28 + Math.random() * 30, easing: "linear", fill: "forwards" }).finished.catch(() => {});
+        }));
+      }
+      if (dockOpen !== false) return;
+      const h0 = hand.offsetHeight; hand.classList.add("closed"); hcards.forEach(c => c.getAnimations().forEach(a => a.cancel()));
+      if (anim) springHeight(h0, hand.offsetHeight);
+    } else {
+      const h0 = hand.offsetHeight; hand.classList.remove("closed"); layoutFan();
+      if (!anim) return;
+      springHeight(h0, hand.offsetHeight);
+      const mid = (hcards.length - 1) / 2, D = fan.offsetHeight;
+      hcards.forEach((c, i) => { // dealt back up on a spring, from the middle outward
+        const f = TT.springFrames(240 + Math.random() * 60, 17, 1, 44);
+        c.animate(f.map(x => ({ transform: `translateY(${(D * x).toFixed(1)}px)` })), { duration: f.length * 16.7, delay: Math.abs(i - mid) * 34 + Math.random() * 24, easing: "linear", fill: "backwards" });
+      });
+    }
+  }
+  function renderHand() {
+    const st = M.state, mine = M.votes[ME], on = canVote();
+    setDock((st === "voting" || M.revealing) && !M.spectate);
+    fan.inert = !on;
+    hcards.forEach(c => {
+      const played = (st === "voting" || M.revealing) && c.dataset.v === mine;
+      c.classList.toggle("played", played);
+      c.setAttribute("aria-disabled", on ? "false" : "true");
+      c.setAttribute("aria-label", played ? `Pick up your ${label(c.dataset.v)} card` : `Play ${label(c.dataset.v)}`);
+      c.setAttribute("aria-pressed", played ? "true" : "false");
+    });
+    $("#pickup-btn").hidden = !(on && mine);
+    $("#spectate-btn").hidden = st !== "voting" && st !== "idle";
+    $("#spectate-btn").setAttribute("aria-pressed", M.spectate);
+    $("#spectate-btn").innerHTML = M.spectate ? `${icon("user", "s16")}Take your seat` : `${icon("eye", "s16")}Spectate`;
+    const v = (x) => `<b>${x === "coffee" ? "coffee" : x}</b>`;
+    $("#hand-status").innerHTML = M.spectate ? "Spectating · your seat is kept" :
+      M.revealing ? "Turning the cards" :
+      st === "voting" ? (mine ? `You played ${v(mine)}<span class="wide-only"> · hidden until reveal</span>` : "Pick a card to throw it on the table")
+      : st === "idle" ? (FAC ? "Your hand opens when you deal a story" : "Your hand opens when Dana deals")
+      : mine ? `You played ${v(mine)}` : "You had no card this round";
+  }
+
+  /* ---------- Throwing: your intent commits at click time; the card on the felt catches up ---------- */
+  const flights = new Set();
+  function fly(fromRect, html, cls = "") {
+    const f = document.createElement("div"); f.className = "fly";
+    const w = slotWidth();
+    Object.assign(f.style, { width: w + "px", left: (fromRect.left + fromRect.width / 2 - w / 2) + "px", top: (fromRect.top + fromRect.height / 2 - w * 64 / 46 / 2) + "px" });
+    f.innerHTML = `<span class="pcard ${cls}" style="--w:${w}px">${html}</span>`;
+    document.body.append(f); flights.add(f); return f;
+  }
+  const slotWidth = () => $(".seat-slot")?.offsetWidth || 40;
+  const land = (f) => { flights.delete(f); f.remove(); };
+  function cancelFlights() { flights.forEach(f => { f.getAnimations({ subtree: true }).forEach(a => a.cancel()); f.remove(); }); flights.clear(); }
+
+  let syncing = false;
+  function play(v) {
+    if (!canVote()) return;
+    if (M.votes[ME] === v) return pickUp();
+    M.votes[ME] = v;                       // the latest intent wins, against this round
+    renderHand(); renderCount(); updateRoster(); publish();
+    syncMine();
+    maybeAutoReveal();
+  }
+  function pickUp() {
+    if (!canVote() || !M.votes[ME]) return;
+    delete M.votes[ME];
+    renderHand(); renderCount(); updateRoster(); publish();
+    syncMine();
+  }
+  // Moves the card on the felt toward the committed vote, one flight at a time. Clicks during a flight collapse to the latest.
+  async function syncMine() {
+    if (syncing) return; syncing = true;
+    const round = M.round;
+    try {
+      while (M.round === round && M.state === "voting") {
+        const want = M.votes[ME] || null;
+        if (shown === want) break;
+        if (shown) await flyBack(shown, round); else await flyOut(want, round);
+      }
+    } catch { /* a new round cancelled the flight */ }
+    syncing = false;
+  }
+  async function flyOut(v, round) {
+    const c = hcards.find(x => x.dataset.v === v), slot = $(`#seat-${ME} .seat-slot`);
+    const k = c.offsetWidth / slotWidth(), f = fly(c.getBoundingClientRect(), faceHTML(v), "face"), inner = f.firstElementChild, dur = 620;
+    if (!TT.reduced()) {
+      inner.animate([{ transform: `scale(${k})` }, { transform: `scale(${(k + 1) / 2}) rotateY(90deg)`, offset: .5 }, { transform: "scale(1) rotateY(0)" }], { duration: dur, easing: "linear" });
+      setTimeout(() => { inner.classList.remove("face"); inner.innerHTML = ""; }, dur / 2);
+    }
+    await TT.throwTo(f, slot, { arc: phone() ? 70 : 130, spin: 22, duration: dur }).finished;
+    land(f); if (M.round !== round) throw 0;
+    shown = v; updateSeat(seat(ME)); publish();
+    TT.squash($(`#seat-${ME} .face`), { amount: .06 });
+  }
+  async function flyBack(v, round) {
+    const card = slotCard(ME), target = hcards.find(x => x.dataset.v === v);
+    const k = target.offsetWidth / slotWidth(), f = fly(card.getBoundingClientRect(), ""), inner = f.firstElementChild, dur = 440;
+    shown = null; updateSeat(seat(ME)); publish();
+    if (!TT.reduced()) {
+      inner.animate([{ transform: "scale(1)" }, { transform: `scale(${(k + 1) / 2}) rotateY(90deg)`, offset: .5 }, { transform: `scale(${k})` }], { duration: dur, easing: "linear", fill: "forwards" });
+      setTimeout(() => { inner.classList.add("face"); inner.innerHTML = faceHTML(v); }, dur / 2);
+    }
+    await TT.throwTo(f, target, { arc: 50, spin: -10, duration: dur, land: false }).finished;
+    land(f); if (M.round !== round) throw 0;
+    TT.spring(target, { from: .18 });
+  }
+  // Someone else plays: a face-down card leaves their face and lands in their slot. It counts only if the round is still open.
+  async function otherThrows(id, v) {
+    if (M.state !== "voting" || M.revealing || M.votes[id] || !voters().some(s => s.id === id)) return;
+    const round = M.round, f = fly($(`#seat-${id} .face .av`).getBoundingClientRect(), "");
+    try { await TT.throwTo(f, $(`#seat-${id} .seat-slot`), { arc: 46, spin: 14, duration: 440 }).finished; } catch { return; }
+    land(f); if (M.round !== round || M.state !== "voting" || M.revealing) return;
+    M.votes[id] = v; updateSeat(seat(id)); TT.squash($(`#seat-${id} .face`), { amount: .06 });
+    renderCount(); updateRoster(); publish(); maybeAutoReveal();
+  }
+  function maybeAutoReveal() {
+    if (!voters().every(s => M.votes[s.id])) return;
+    if (M.auto && FAC) later(() => M.state === "voting" && !M.revealing && reveal(), 700);
+    if (!FAC) later(() => M.state === "voting" && !M.revealing && reveal(), 1800); // Dana reveals for the room
+  }
+  fan.addEventListener("click", (e) => { const c = e.target.closest(".hcard"); if (c) play(c.dataset.v); });
+  seatsEl.addEventListener("click", (e) => { if (e.target.closest(`#seat-${ME} button.pcard`)) pickUp(); });
+  $("#pickup-btn").addEventListener("click", () => { pickUp(); fan.querySelector(".hcard:not(.played)")?.focus(); });
+  $("#spectate-btn").addEventListener("click", () => {
+    if (!M.spectate && M.votes[ME] && M.state === "voting") pickUp();
+    M.spectate = !M.spectate; updateSeats({ revealFaces: M.state === "revealed" || M.state === "consensus" });
+    renderHand(); if (M.state === "voting") renderCount(); updateRoster(); publish();
+    $("#spectate-btn").focus();
+  });
+
+  /* ---------- Reveal: flips travel outward from the facilitator; the result stamps when the last card settles;
+     the header, roster, queue chip and Accept change only after the stamp lands. ---------- */
+  async function reveal(fromBar) {
+    if (!fromBar && (M.state !== "voting" || M.revealing)) return;
+    const round = ++M.round; clearTimers(); cancelFlights(); syncing = false;
+    const r = result(), kind = r.unanimous ? "consensus" : "revealed";
+    if (!fromBar) M.streak = kind === "consensus" ? M.streak + 1 : 0;
+    M.state = kind; M.revealing = true; shown = null;
+    if (!fromBar) go(kind);
+    updateSeats(); renderHead(); renderHand(); publish();
+    center.innerHTML = "";
+    const order = SEATS.filter(s => M.votes[s.id] && voters().includes(s));
+    await Promise.all(order.map(s => { const c = slotCard(s.id); return c ? TT.flip(c, faceHTML(M.votes[s.id]), { delay: 90 + s.d * 170 + Math.random() * 50 }) : null; }));
+    if (round !== M.round) return;
+    renderResult();
+    const num = $("#result-num"), stamp = num && TT.stamp(num, { neighbors: [...$$(".seat .seat-slot .pcard"), ...$$(".seat .face")] });
+    // Bins drop onto the felt from the winning card outward; faces fall into their columns after.
+    const cols = $$(".hcol", center), wi = Math.max(0, cols.findIndex(c => c.classList.contains("win")));
+    cols.forEach((col, i) => drop($(".pcard", col), { h: 16, delay: 220 + Math.abs(i - wi) * 38 + Math.random() * 20, sq: .08 }));
+    cols.forEach((col, i) => $$(".faces .av, .n", col).forEach((a, j) => drop(a, { h: 30 + j * 6, delay: 480 + Math.abs(i - wi) * 40 + j * 70 })));
+    try { await stamp?.finished; } catch {}
+    if (round !== M.round) return;
+    M.revealing = false;
+    renderHead(); updateRoster(); renderQueue(); renderHand(); publish();
+    const pts = $(".q-row.current .pts"); if (pts) TT.squash(pts, { amount: .2 });
+    if (kind === "consensus") celebrate(round);
+    else if (!r.none && !TT.calm()) later(() => { const lo = SEATS.find(s => M.votes[s.id] === r.lo && !s.you); if (lo) emoteFrom(lo.id, "r-think"); }, 1100);
+  }
+
+  /* ---------- Consensus: escalates with the streak; Calm celebrations and reduced motion keep only the stamp ---------- */
+  function nearestPair() {
+    const ids = voters().map(s => s.id), c = (id) => { const r = $(`#seat-${id} .face .av`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    let best = null;
+    ids.forEach((a, i) => ids.slice(i + 1).forEach(b => { const [ax, ay] = c(a), [bx, by] = c(b), d = Math.hypot(ax - bx, ay - by); if (!best || d < best.d) best = { a, b, d }; }));
+    return best;
+  }
+  async function celebrate(round) {
+    if (TT.calm()) return;
+    const pair = nearestPair(); if (pair) highFive($(`#seat-${pair.a} .face`), $(`#seat-${pair.b} .face`));
+    const num = $("#result-num"); if (!num) return;
+    const fire = () => { if (round !== M.round) return; const r = num.getBoundingClientRect(); TT.confetti(r.left + r.width / 2, r.top + r.height / 3, { count: 90, within: $("#felt") }); };
+    later(fire, 380);
+    if (M.streak >= 2) { later(fire, 1050); later(() => TT.spring($("#streak"), { from: .5 }), 1050); }
+    if (M.streak >= 3) later(() => SEATS.forEach(s => hop(slotCard(s.id), { h: 10 + Math.random() * 6, delay: s.d * 110 + Math.random() * 40 })), 1400);
+    const cheer = voters().find(s => !s.you && (!pair || (s.id !== pair.a && s.id !== pair.b))) || voters().find(s => !s.you);
+    if (cheer) later(() => emoteFrom(cheer.id, "r-party"), 1700);
+  }
+  function highFive(a, b) {
+    if (TT.reduced() || !a || !b) return;
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const dx = rb.left - ra.left, dy = rb.top - ra.top, d = Math.hypot(dx, dy) || 1;
+    const k = Math.max(0, (d / 2 - ra.width * 0.5) / d);
+    const leg = (sx) => [{ transform: "none" }, { transform: "translateY(5px) scale(1.07,.9)", offset: .16 },
+      { transform: `translate(${sx * dx * k * .8}px,${sx * dy * k * .8 - 22}px) rotate(${sx * 10}deg)`, offset: .42 },
+      { transform: `translate(${sx * dx * k}px,${sx * dy * k}px) scale(.93,1.07) rotate(${sx * 4}deg)`, offset: .52 },
+      { transform: `translate(${sx * dx * k * .5}px,${sx * dy * k * .5 - 8}px)`, offset: .72 },
+      { transform: "translateY(0) scale(1.05,.95)", offset: .9 }, { transform: "none" }];
+    a.animate(leg(1), { duration: 980, easing: "cubic-bezier(.3,.7,.4,1)" });
+    b.animate(leg(-1), { duration: 1040, easing: "cubic-bezier(.3,.7,.4,1)" });
+    later(() => { // the slap: rays shoot out from the contact point and their tails catch up, so they leave rather than fade
+      const mx = ra.left + ra.width / 2 + dx / 2, my = ra.top + ra.height / 2 + dy / 2;
+      const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 64 64"); s.classList.add("highfive-spark");
+      s.innerHTML = [0, 45, 90, 135, 180, 225, 270, 315].map(r => `<path d="M32 22V2" pathLength="20" stroke-dasharray="0 20" transform="rotate(${r} 32 32)"/>`).join("");
+      Object.assign(s.style, { left: mx - 32 + "px", top: my - 32 - 10 + "px" }); document.body.append(s);
+      Promise.all($$("path", s).map((p, i) => p.animate([{ strokeDasharray: "0 20", strokeDashoffset: 0 }, { strokeDasharray: "8 20", strokeDashoffset: -2, offset: .4 }, { strokeDasharray: "0 20", strokeDashoffset: -20 }], { duration: 300 + (i % 3) * 40, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" }).finished)).then(() => s.remove());
+    }, 510);
+  }
+
+  /* ---------- Emotes: pop off the avatar, fall back, bounce on the head, settle, then sink back in ---------- */
+  function emoteFrom(id, name) {
+    const a = $(`#seat-${id} .face .av`); if (!a) return;
+    const r = a.getBoundingClientRect(), S = 38, floor = r.top - S + 10;
+    const p = document.createElement("div"); p.className = "emote-p"; p.innerHTML = icon(name); document.body.append(p);
+    let x = r.left + r.width / 2 - S / 2, y = r.top + 4, ang = 0, sc = .4;
+    const put = () => p.style.transform = `translate(${x}px,${y}px) rotate(${ang}deg) scale(${sc})`;
+    const sink = () => p.animate([{ transform: p.style.transform }, { transform: `translate(${x}px,${floor + 22}px) rotate(0deg) scale(.2)` }], { duration: 220, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards" }).finished.then(() => p.remove());
+    if (TT.reduced()) { y = floor; sc = 1; put(); setTimeout(() => p.remove(), 1800); return; }
+    let vx = (Math.random() - .5) * 1.6, vy = -9.2 - Math.random() * 1.4, va = (Math.random() - .5) * 6, last = performance.now(), t = 0;
+    (function step(now) {
+      const k = Math.min(2, (now - last) / 16.7); last = now; t += k;
+      vy += .45 * k; x += vx * k; y += vy * k; ang += va * k; sc = Math.min(1, .4 + t / 9);
+      if (y >= floor && vy > 0) { y = floor; vy = -vy * .42; vx *= .5; va = -va * .4; ang *= .5; if (Math.abs(vy) < 1.3) { ang = 0; sc = 1; put(); setTimeout(sink, 1100); return; } }
+      put(); requestAnimationFrame(step);
+    })(last);
+  }
+  let bar;
+  seatsEl.addEventListener("click", (e) => {
+    const b = e.target.closest(".react-btn"); if (!b) return;
+    if (bar) { bar.remove(); bar = null; b.setAttribute("aria-expanded", "false"); b.focus(); return; }
+    b.setAttribute("aria-expanded", "true");
+    bar = document.createElement("div"); bar.className = "emote-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Reactions");
+    bar.innerHTML = [["r-thumb", "Thumbs up"], ["r-party", "Party"], ["r-laugh", "Laugh"], ["r-think", "Thinking"], ["heart", "Heart"]].map(([n, l]) => `<button data-emote="${n}" aria-label="${l}" data-tip="${l}">${icon(n)}</button>`).join("");
+    $(`#seat-${ME} .face`).append(bar); TT.spring(bar, { from: .3 });
+    bar.querySelector("button").focus();
+  });
+  document.addEventListener("click", (e) => {
+    const em = e.target.closest("[data-emote]");
+    if (em) { emoteFrom(ME, em.dataset.emote); return; }
+    if (bar && !e.target.closest(".emote-bar,.react-btn")) { bar.remove(); bar = null; $(".react-btn")?.setAttribute("aria-expanded", "false"); }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && bar) { bar.remove(); bar = null; const b = $(".react-btn"); b?.setAttribute("aria-expanded", "false"); b?.focus(); } });
+
+  /* ---------- Queue ---------- */
+  function renderQueue() {
+    const st = M.state, ended = st === "ended";
+    const done = M.stories.filter(s => s.est), pts = done.reduce((a, s) => a + +s.est, 0);
+    $("#q-meta").innerHTML = `<span><b>${done.length} of ${M.stories.length}</b> estimated</span><span><b>${pts}</b> points${ended ? "" : " so far"}</span>`;
+    const segs = M.stories.map(s => s.est ? "done" : s.skipped ? "skip" : s.id === M.current ? "current" : "");
+    $("#segbar").innerHTML = segs.map(c => `<i class="${c}"></i>`).join("");
+    $("#segbar").setAttribute("aria-label", `${done.length} estimated${M.current ? ", 1 on the table" : ""}${segs.includes("skip") ? `, ${segs.filter(x => x === "skip").length} left unestimated` : ""}, ${segs.filter(x => !x).length} ${ended ? "not dealt" : "to go"}`);
+    $("#seg-legend").innerHTML = `<span><i class="done"></i>Estimated</span>` + (M.current ? `<span><i class="current"></i>On the table</span>` : "") + (segs.includes("skip") ? `<span><i class="skip"></i>Unestimated</span>` : "") + `<span><i></i>${ended ? "Not dealt" : "To go"}</span>`;
+    const r = M.current && st !== "voting" && !M.revealing ? result() : null;
+    $("#queue").innerHTML = M.stories.map(s => {
+      const isCur = s.id === M.current, dealable = FAC && !ended && !s.est && !s.skipped && !isCur;
+      const cls = s.est ? "done" : s.skipped ? "skipped" : isCur ? "current" : "";
+      const main = `<span class="q-line">${s.ref ? `<span class="ref">${s.ref}</span>` : ""}${isCur ? "<span>on the table</span>" : ""}</span><span class="q-title">${s.title}</span>`;
+      const end = s.est ? `<span class="pts" aria-label="${s.est} points">${s.est}</span>` : s.skipped ? `<span class="badge outline">Unestimated</span>` : isCur && r && !r.none ? `<span class="pts" aria-label="Most picked ${r.modes.join(" or ")}">${r.modes.join("/")}</span>` : dealable ? `<span class="deal-hint">${icon("play")}</span>` : ended ? `<span class="mute">Not dealt</span>` : "";
+      const edit = FAC && !ended;
+      return `<li class="q-row ${cls}" data-id="${s.id}">
+        ${edit ? `<button class="grip" aria-label="Reorder ${s.ref || s.title}" aria-describedby="grip-help">${icon("grip")}</button>` : '<span class="q-pad"></span>'}
+        ${dealable ? `<button class="q-main" data-deal="${s.id}" aria-label="Deal ${s.ref} ${s.title}">${main}</button>` : `<div class="q-main">${main}</div>`}
+        <span class="q-end">${end}</span>
+        ${edit ? `<button class="btn sm icon q-more" data-menu="row-menu" data-row="${s.id}" aria-label="${s.ref || s.title} actions" aria-haspopup="menu" aria-expanded="false">${icon("more")}</button>` : ""}
+      </li>`;
+    }).join("");
+  }
+  $("#queue").addEventListener("click", (e) => { const d = e.target.closest("[data-deal]"); if (d) deal(d.dataset.deal); });
+  // Reorder: drag the grip, arrow keys on it, or Move up / Move down in the row menu. Neighbors glide (FLIP).
+  function flipMove(fn) {
+    const rows = $$(".q-row"), before = new Map(rows.map(r => [r, r.getBoundingClientRect().top]));
+    fn();
+    if (TT.reduced()) return;
+    rows.forEach(r => { const d = before.get(r) - r.getBoundingClientRect().top; if (d && !r.classList.contains("dragging")) { const f = TT.springFrames(420, 30, 1, 30); r.animate(f.map(x => ({ transform: `translateY(${(d * x).toFixed(1)}px)` })), { duration: f.length * 16.7, easing: "linear" }); } });
+  }
+  const syncOrder = () => { const ids = $$(".q-row").map(r => r.dataset.id); M.stories.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); publish(); };
+  const movable = (row) => row && !row.classList.contains("done") && !row.classList.contains("skipped");
+  function moveRow(row, up) {
+    const sib = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!movable(sib)) return false;
+    flipMove(() => up ? sib.before(row) : sib.after(row)); syncOrder();
+    TT.toast(`Moved ${story(row.dataset.id).ref} ${up ? "up" : "down"}`, up ? "arrow-u" : "arrow-d");
+    return true;
+  }
+  $("#queue").addEventListener("keydown", (e) => {
+    const g = e.target.closest(".grip"); if (!g || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault(); moveRow(g.closest(".q-row"), e.key === "ArrowUp"); g.focus();
+  });
+  $("#queue").addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".grip"); if (!g) return;
+    const row = g.closest(".q-row"); row.classList.add("dragging"); g.setPointerCapture(e.pointerId);
+    let lastY = e.clientY, offset = 0;
+    const move = (ev) => {
+      offset += ev.clientY - lastY; lastY = ev.clientY; row.style.transform = `translateY(${offset}px)`;
+      const mid = row.getBoundingClientRect().top + row.offsetHeight / 2;
+      for (const s of $$(".q-row:not(.dragging):not(.done):not(.skipped)")) {
+        const r = s.getBoundingClientRect(), below = s.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING;
+        if ((!below && mid > r.top + r.height / 2 && mid < r.bottom + 4) || (below && mid < r.top + r.height / 2 && mid > r.top - 4)) {
+          const t0 = row.getBoundingClientRect().top; flipMove(() => below ? s.after(row) : s.before(row));
+          offset -= row.getBoundingClientRect().top - t0; row.style.transform = `translateY(${offset}px)`; break;
+        }
+      }
+    };
+    const up = () => {
+      g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+      if (!TT.reduced()) { const f = TT.springFrames(420, 26, 1, 30); row.animate(f.map(x => ({ transform: `translateY(${(offset * x).toFixed(1)}px)` })), { duration: f.length * 16.7, easing: "linear" }); }
+      row.style.transform = ""; row.classList.remove("dragging"); syncOrder();
+    };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+  });
+  // Row menu acts on the row whose button opened it.
+  let rowFor = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-row]"); if (!t) return;
+    rowFor = t.dataset.row; const row = t.closest(".q-row"), s = story(rowFor);
+    const m = $("#row-menu");
+    $('[data-act="row-up"]', m).disabled = !movable(row.previousElementSibling);
+    $('[data-act="row-down"]', m).disabled = !movable(row.nextElementSibling);
+    $('[data-act="row-skip"]', m).disabled = !!(s.est || s.skipped);
+    $('[data-act="row-remove"]', m).disabled = s.id === M.current;
+  }, true);
+
+  /* ---------- People ---------- */
+  function updateRoster() {
+    const st = M.state, ended = st === "ended";
+    $("#people-h").textContent = ended ? "Who was here" : "People in this room";
+    const rows = SEATS.map(s => {
+      const p = CAST[s.id]; let end, cls = "";
+      if (ended) end = s.away ? "joined, away" : s.fac ? "facilitated" : "voted every round";
+      else if (s.away) end = "away";
+      else if (s.you && M.spectate) end = "watching";
+      else if (st === "voting" || M.revealing) { end = M.votes[s.id] ? "played" : "thinking"; cls = M.votes[s.id] ? "go" : ""; }
+      else if (M.votes[s.id] && st !== "idle") end = "played " + (M.votes[s.id] === "coffee" ? "coffee" : M.votes[s.id]);
+      else end = st === "idle" ? "here" : "no card";
+      if (s.you && !ended) end = "you · " + end;
+      if (s.guest && !ended) end = "guest · " + end;
+      return `<div class="person-row"><span class="person">${av(s.id, "sm")}<i class="presence${s.away ? " away" : ""}"></i></span><span class="pname">${p.name}</span>${s.fac && !ended ? '<span class="mini-puck" aria-label="Facilitator" title="Facilitator">D</span>' : ""}<span class="end ${cls}">${end}</span></div>`;
+    });
+    if (ME !== "sam") rows.push(`<div class="person-row"><span class="person">${av("sam", "sm")}<i class="presence"></i></span><span class="pname">Sam Ortega</span><span class="end">${ended ? "watched as a guest" : "guest · watching"}</span></div>`);
+    $("#people").innerHTML = rows.join("");
+  }
+  $("#handoff-list").innerHTML = ["ben", "priya", "marcus", "nina"].map((id, i) => `<label class="check" style="align-items:center"><input type="radio" name="fac" value="${id}" ${i ? "" : "checked"}>${av(id, "md")}${CAST[id].name}</label>`).join("");
+
+  /* ---------- Ended summary (from the room's own record) ---------- */
+  function distCell(votes) {
+    const r = tally(votes || {}, Object.keys(votes || {}));
+    const sp = [r.unsure && `${r.unsure} unsure`, r.coffee && `${r.coffee} coffee`].filter(Boolean).join(", ");
+    const main = r.none ? "No numbers" : r.unanimous ? `All ${r.n} on ${r.lo}` : r.dist.join(", ");
+    return `<div class="dist"><span class="d">${main}</span>${sp ? `<span class="x">${sp}</span>` : ""}</div>`;
+  }
+  function renderSummary() {
+    const est = M.stories.filter(s => s.est), skipped = M.stories.filter(s => s.skipped), never = M.stories.filter(s => !s.est && !s.skipped);
+    const pts = est.reduce((a, s) => a + +s.est, 0), firsts = est.filter(s => s.first).length;
+    const headline = est.length ? `${pts} points across ${est.length} ${est.length === 1 ? "story" : "stories"}` : "Nothing was estimated";
+    const parts = [];
+    if (skipped.length) parts.push(`<b>${skipped.length}</b> left unestimated`);
+    if (never.length) parts.push(`<b>${never.length}</b> never dealt`);
+    if (est.length) parts.push(`<b>${firsts} of ${est.length}</b> unanimous on the first vote`);
+    $("#summary").innerHTML = `
+      <div class="sum-head">
+        <div class="txt"><h1>Sprint 34 planning</h1>
+          <div class="meta">${av("dana", "xs")}<span>Facilitated by Dana · ended Dec 8, 10:47 · 47 min · Fibonacci</span></div></div>
+        <button class="btn piece" data-act="csv">${icon("download")}Download CSV</button>
+      </div>
+      <section class="felt slim played" aria-label="What the room produced">
+        <div><h2>${headline}</h2><p class="line">${parts.join(" · ") || "No stories were in this room."}</p></div>
+        <div class="played-row">${M.stories.map(s => `<div class="pl">
+            ${s.est ? `<span class="pcard face">${s.est}</span>` : s.skipped ? `<span class="pcard skipped" aria-label="Left unestimated"></span>` : `<span class="pcard slot" aria-label="Not dealt"></span>`}
+            <span class="ref">${s.ref}</span><span class="cap">${s.est ? (s.rounds > 1 ? `${s.rounds} rounds` : "1 round") : s.skipped ? "left unestimated" : "not dealt"}</span></div>`).join("")}</div>
+      </section>
+      <div><h2 style="margin-bottom:var(--s3)">Stories</h2>
+        <div class="card" style="overflow:hidden"><table class="table sum-table">
+          <thead><tr><th>Story</th><th>Estimate</th><th>Final votes</th><th class="hide-sm">Rounds</th><th class="hide-sm">First vote</th></tr></thead>
+          <tbody>${M.stories.map(s => `<tr>
+            <td><span class="ref">${s.ref}</span><span class="t">${s.title}</span></td>
+            <td>${s.est ? `<span class="est">${s.est}</span>` : s.skipped ? `<span class="badge outline">Unestimated</span>` : `<span class="mute">Not dealt</span>`}${s.rounds ? `<span class="rounds-sm">${s.rounds} ${s.rounds === 1 ? "round" : "rounds"}${s.est ? (s.first ? ", unanimous" : "") : ""}</span>` : ""}</td>
+            <td>${s.votes ? distCell(s.votes) : `<span class="mute">No votes</span>`}</td>
+            <td class="hide-sm">${s.rounds || '<span class="mute">None</span>'}</td>
+            <td class="hide-sm">${s.est ? (s.first ? `<span class="badge go">${icon("check", "s16")}Unanimous</span>` : `<span class="mute">Not unanimous</span>`) : '<span class="mute">None</span>'}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </div>
+      <div><h2 style="margin-bottom:var(--s3)">Who was here</h2>
+        <div class="attend">
+          ${["dana", "ben", "priya", "marcus", "nina"].map(id => `<div class="att">${av(id, "md")}<div><div class="t">${CAST[id].name}</div><div class="m">${id === "dana" ? "facilitated · voted" : `voted on all ${est.length + skipped.length} stories dealt`}</div></div></div>`).join("")}
+          <div class="att dim">${av("tomas", "md")}<div><div class="t">Tomas Herrera</div><div class="m">joined, away the whole room</div></div></div>
+          <div class="att">${av("sam", "md")}<div><div class="t">Sam Ortega</div><div class="m">guest · watched</div></div></div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------- Live snapshot for the presenter tab (present.html reads the same room) ---------- */
+  const bc = "BroadcastChannel" in window ? new BroadcastChannel("tt-poker") : null;
+  function publish() {
+    const s = cur(), votes = {};
+    voters().forEach(v => { const x = M.state === "voting" ? slotVal(v) : M.votes[v.id]; if (x) votes[v.id] = x; });
+    const snap = { state: M.state, ref: s?.ref || "", title: s?.title || "", next: nextStory()?.ref ? `${nextStory().ref} ${nextStory().title}` : "", votes, round: M.round, streak: M.streak, ts: Date.now() };
+    try { localStorage.setItem("tt-poker-live", JSON.stringify(snap)); } catch {}
+    bc?.postMessage(snap);
+  }
+
+  /* ---------- Transitions ---------- */
+  let timers = [], antTimer = null;
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; clearTimeout(antTimer); antTimer = null; }
+  let internal = false;
+  function go(state) { internal = true; document.querySelector(`.proto-bar [data-state-set="${state}"]`)?.click(); internal = false; }
+  function newRound() { M.round++; clearTimers(); cancelFlights(); syncing = false; shown = null; M.revealing = false; }
+
+  function scheduleOthers() {
+    voters().filter(s => !s.you && !M.votes[s.id]).forEach((s, i) => later(() => otherThrows(s.id, PICKS[s.id]), 2400 + i * 2100 + Math.random() * 900));
+  }
+  function deal(id) {
+    if (M.state === "ended") return;
+    newRound(); M.current = id; M.votes = {}; M.state = "voting"; go("voting");
+    renderAll();
+    drop($("#story-head h1"), { h: 14, sq: .04 });
+    TT.toast(`Dealt ${story(id).ref}`, "play");
+    scheduleOthers();
+    (fan.querySelector(".hcard") || $("#main")).focus({ preventScroll: true });
+  }
+  function accept(v) {
+    const r = result(), s = cur(); if (r.none || !s) return;
+    s.est = v || r.value || r.modes[0]; s.rounds = (s.rounds || 0) + 1; s.votes = { ...M.votes }; s.first = s.first ?? r.unanimous;
+    newRound(); M.current = null; M.votes = {}; M.state = "idle"; go("idle"); renderAll();
+    const badge = $(`.q-row[data-id="${s.id}"] .pts`); if (badge) TT.stamp(badge, { neighbors: $$(".q-row .pts") });
+    TT.toast(`Saved ${s.est} to ${s.ref}`);
+    ($('[data-act="deal"]') || $("#main")).focus({ preventScroll: true });
+  }
+  // Re-vote: every card on the felt is tossed back to its owner (outward from the facilitator), then the new round opens.
+  function revote() {
+    const s = cur(); if (!s) return;
+    s.rounds = (s.rounds || 0) + 1; if (s.first === undefined) s.first = false;
+    newRound();
+    let longest = 0;
+    if (!TT.reduced()) SEATS.forEach(x => {
+      const c = slotCard(x.id); if (!c) return;
+      const f = fly(c.getBoundingClientRect(), "", ""), delay = x.d * 90 + Math.random() * 40, dur = 380 + Math.random() * 60;
+      c.remove(); f.style.visibility = "hidden";
+      setTimeout(() => { f.style.visibility = ""; TT.throwTo(f, $(`#seat-${x.id} .face .av`), { arc: 40, spin: -12, duration: dur, land: false }).finished.then(() => land(f)).catch(() => {}); f.firstElementChild.animate([{ scale: 1 }, { scale: .3 }], { duration: dur, easing: "linear", fill: "forwards" }); }, delay);
+      longest = Math.max(longest, delay + dur);
+    });
+    const round = M.round;
+    setTimeout(() => { if (M.round !== round) return; M.votes = {}; M.state = "voting"; go("voting"); renderAll(); scheduleOthers(); }, longest);
+  }
+  function skip(id = M.current) {
+    const s = story(id); if (!s || s.est || s.skipped) return;
+    s.skipped = true;
+    if (id === M.current) { newRound(); M.current = null; M.votes = {}; M.state = "idle"; go("idle"); renderAll(); } else renderQueue();
+    TT.toast(`Left ${s.ref} unestimated`, "arrow-r");
+  }
+  function endRoom() { newRound(); M.state = "ended"; M.current = null; M.votes = {}; go("ended"); renderAll(); TT.toast("Room ended · summary saved to the logbook", "flag"); }
+
+  function renderAll() {
+    const st = M.state;
+    updateSeats({ revealFaces: st === "revealed" || st === "consensus" });
+    renderHead(); renderHand(); renderQueue(); updateRoster();
+    if (st === "idle") renderIdle(); else if (st === "voting") renderCount(); else if (st === "revealed" || st === "consensus") renderResult();
+    if (st === "ended") renderSummary();
+    if (st === "idle") startAntics();
+    publish();
+  }
+
+  /* ---------- Idle antics: tumbleweed (rigid body) and a card that slides off and rights itself ---------- */
+  const felt = $("#felt");
+  let anticTurn = 0;
+  function startAntics() {
+    clearTimeout(antTimer);
+    if (!M.antics || TT.reduced()) return;
+    const run = () => { if (M.state !== "idle" || !M.antics) return; (anticTurn++ % 2 ? cardSlide : tumbleweed)(); antTimer = setTimeout(run, 8000); };
+    antTimer = setTimeout(run, 900);
+  }
+  function tumbleweed() {
+    const W = felt.clientWidth, H = felt.clientHeight, r = 23;
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    el.setAttribute("viewBox", "0 0 46 46"); el.classList.add("weed"); el.setAttribute("aria-hidden", "true");
+    el.innerHTML = `<g fill="none" stroke="#D8C08A" stroke-width="1.6" stroke-linecap="round" opacity=".9">
+      <circle cx="23" cy="23" r="19"/><ellipse cx="23" cy="23" rx="19" ry="9" transform="rotate(30 23 23)"/><ellipse cx="23" cy="23" rx="18" ry="7" transform="rotate(-40 23 23)"/>
+      <ellipse cx="23" cy="23" rx="12" ry="17" transform="rotate(75 23 23)"/><path d="M8 18c6 2 10 9 9 17M30 6c-2 7 1 13 9 15M14 37c5-4 13-4 18 1M26 22l9 9"/></g>`;
+    felt.append(el);
+    const ground = (x) => H - 34 - 7 * Math.sin(x / 61) - 4 * Math.sin(x / 23 + 1.3);
+    let x = -2 * r, y = H * 0.42, vx = 3.1, vy = 0, ang = 0, t = 0, acc = 0, last = performance.now();
+    const dt = 1 / 120;
+    (function frame(now) {
+      acc += Math.min(.05, (now - last) / 1000); last = now;
+      while (acc >= dt) {
+        acc -= dt; t += dt;
+        const gust = 230 + 140 * Math.sin(t * 1.3) + 90 * Math.sin(t * 3.7 + 1);
+        vx += (gust / 60 - vx) * 0.9 * dt;
+        vy += 1500 / 60 * dt * 60 * dt;
+        x += vx * 60 * dt; y += vy * 60 * dt;
+        const g = ground(x);
+        if (y + r > g) { y = g - r; if (vy > 2.2) vy = -vy * 0.48; else vy = 0; vx *= 0.996; }
+        ang += (vx * 60 * dt) / r;
+      }
+      el.style.transform = `translate(${x - r}px,${y - r}px) rotate(${ang}rad)`;
+      if (x < W + 2 * r && M.state === "idle") requestAnimationFrame(frame); else el.remove();
+    })(last);
+  }
+  function cardSlide() {
+    const top = $("#deck-top"); if (!top) return;
+    const v0 = 520, mu = 900, tStop = v0 / mu, dist = v0 * tStop / 2, N = 18, kf = [];
+    for (let i = 0; i <= N; i++) { const t = tStop * i / N, s = v0 * t - mu * t * t / 2; kf.push({ transform: `translate(${s}px,${s * .08}px) rotate(${-38 * s / dist}deg)`, offset: i / N * .45 }); }
+    const sf = TT.springFrames(260, 9, 1, 42);
+    sf.forEach((k, i) => kf.push({ transform: `translate(${dist}px,${dist * .08}px) rotate(${-38 * k}deg)`, offset: .45 + (i + 1) / sf.length * .4 }));
+    kf.push({ transform: `translate(${dist}px,${dist * .08}px) rotate(0deg)`, offset: .9 }, { transform: "none", offset: 1 });
+    top.animate(kf, { duration: 3400, easing: "linear" });
+  }
+
+  /* ---------- Seat arrival (once, on load): squash on landing, neighbors sway ---------- */
+  function arrive(id) {
+    if (TT.reduced()) return;
+    const s = $(`#seat-${id}`), f = $(".face", s);
+    f.animate([{ transform: "translateY(-120px)", opacity: 0 }, { transform: "translateY(-120px)", opacity: 1, offset: .05 },
+      { transform: "translateY(0) scale(1)", offset: .5, easing: "cubic-bezier(.2,0,.4,1)" },
+      { transform: "translateY(4px) scale(1.12,.84)", offset: .58 }, { transform: "translateY(-14px) scale(.96,1.05)", offset: .72, easing: "cubic-bezier(.55,0,1,.45)" },
+      { transform: "translateY(0) scale(1.04,.96)", offset: .84 }, { transform: "none" }], { duration: 900, easing: "cubic-bezier(.55,0,1,.45)", delay: 300, fill: "backwards" });
+    const ix = SEATS.findIndex(x => x.id === id), n = SEATS.length, nb = [SEATS[(ix + n - 1) % n], SEATS[(ix + 1) % n]];
+    nb.forEach((x, j) => {
+      const fr = TT.springFrames(220, 7, 1, 60), dir = j ? 1 : -1;
+      $(`#seat-${x.id} .face`).animate(fr.map(k => ({ transform: `rotate(${dir * 9 * k}deg)` })), { duration: fr.length * 16.7, delay: 300 + 470, easing: "linear" });
+    });
+  }
+
+  /* ---------- Controls ---------- */
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-act]"); if (!a || a.disabled) return;
+    const act = a.dataset.act;
+    if (act === "reveal") reveal();
+    if (act === "accept") accept(a.dataset.v);
+    if (act === "revote" || act === "reset") { if (M.current && (M.state === "voting" || M.state === "revealed" || M.state === "consensus")) revote(); }
+    if (act === "deal") { const n = nextStory(); n && deal(n.id); }
+    if (act === "skip") skip();
+    if (act === "split" || act === "row-split") { const s = story(act === "split" ? M.current : rowFor); if (s) { $("#split-h").textContent = `Split ${s.ref || s.title}`; $("#split-dlg").showModal(); } }
+    if (act === "csv") TT.toast("sprint-34-planning.csv downloaded", "download");
+    if (act === "row-up" || act === "row-down") { const row = $(`.q-row[data-id="${rowFor}"]`); if (row && moveRow(row, act === "row-up")) setTimeout(() => $(`.q-row[data-id="${rowFor}"] .q-more`)?.focus(), 0); }
+    if (act === "row-skip") skip(rowFor);
+    if (act === "row-edit") TT.toast("Editing opens inline on the row", "pencil");
+    if (act === "row-remove") { const s = story(rowFor); if (s && s.id !== M.current) { M.stories = M.stories.filter(x => x !== s); renderQueue(); publish(); TT.toast(`Removed ${s.ref || s.title} from the queue`, "trash"); } }
+  });
+  document.addEventListener("roomaction", (e) => {
+    const { action, on } = e.detail;
+    if (action === "csv") { e.preventDefault(); TT.toast("sprint-34-planning.csv downloaded", "download"); }
+    if (action === "handoff") { e.preventDefault(); $("#handoff").showModal(); }
+    if (action === "end") {
+      e.preventDefault();
+      TT.confirm({ title: "End Sprint 34 planning?", body: '<p class="soft">Stories not estimated stay unestimated. The summary goes to the space logbook.</p>', action: "End room", icon: "flag" }).then(ok => ok && endRoom());
+    }
+    if (action === "sound") { M.sound = on; TT.toast(on ? "Sounds on" : "Sounds off", on ? "volume" : "volume-off"); }
+    if (action === "calm") TT.toast(on ? "Calm celebrations on" : "Celebrations back on", "sparkle");
+  });
+  $("#handoff-go").addEventListener("click", () => { const id = $('#handoff-list input:checked').value; TT.toast(`${CAST[id].short} runs the room now`, "baton"); });
+  $("#split-go").addEventListener("click", () => TT.toast(`Split into 2 stories`, "split"));
+  $("#opt-antics").addEventListener("change", (e) => { M.antics = e.target.checked; if (M.state === "idle") startAntics(); TT.toast(M.antics ? "Table antics on" : "Table antics off", "sparkle"); });
+  $("#opt-auto").addEventListener("change", (e) => { M.auto = e.target.checked; TT.toast(M.auto ? "Reveals when the last card lands" : "Auto-reveal off", "eye"); if (M.auto) maybeAutoReveal(); });
+  $("#opt-wait").addEventListener("change", (e) => TT.toast(e.target.checked ? "Waiting for absent voters" : "Absent voters don't hold the round", "clock"));
+  $("#add-go").addEventListener("click", () => {
+    const lines = $("#add-lines").value.split("\n").map(l => l.trim()).filter(Boolean);
+    lines.forEach((l, i) => { const m = l.match(/^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/); M.stories.push({ id: "n" + Date.now() + i, ref: m ? m[1] : "", title: m ? m[2] : l }); });
+    renderQueue(); publish(); TT.toast(`Added ${lines.length} ${lines.length === 1 ? "story" : "stories"}`, "plus");
+  });
+  document.addEventListener("click", (e) => { const b = e.target.closest(".pane-seg [data-pane]"); if (!b) return; $$(".pane-seg [data-pane]").forEach(x => x.setAttribute("aria-pressed", x.dataset.pane === b.dataset.pane)); });
+
+  function enter(state) {
+    newRound(); canonical(state); shown = state === "voting" ? M.votes[ME] || null : null;
+    if (state === "revealed" || state === "consensus") { M.state = "voting"; renderAll(); reveal(true); return; }
+    M.state = state; renderAll();
+    if (state === "voting") { later(() => otherThrows("priya", "5"), 7000); later(() => otherThrows("nina", "8"), 12500); }
+  }
+  document.addEventListener("statechange", (e) => { if (!internal) enter(e.detail); });
+
+  /* ---------- Boot ---------- */
+  buildSeats();
+  enter(document.body.dataset.state);
+  booted = true;
+  if (M.state === "voting") arrive("nina");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform Team settings · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+
+  .pg { padding: var(--s6) var(--s8) var(--s12); max-width: 1160px; display: flex; flex-direction: column; gap: var(--s5); }
+  .pg-head { display: flex; align-items: center; gap: var(--s3); }
+  .pg-head h1 { margin-right: auto; }
+  .tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+  .toolbar .field { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); gap: 4px; }
+  .toolbar .select, .toolbar .input { height: 36px; width: auto; min-width: 150px; font: 500 var(--t-ui) var(--font-sans); }
+  .toolbar .search .input { padding-left: 36px; min-width: 240px; }
+  .toolbar .sp { flex: 1; }
+  .tcard { overflow: hidden; }
+  .table th { height: 44px; padding-top: 0; padding-bottom: 0; }
+  .table th button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+  .table th button { min-height: 32px; color: inherit; }
+  .table th button:hover { color: var(--ink); }
+  .table th .i { opacity: .35; }
+  .table th[aria-sort="ascending"] .i, .table th[aria-sort="descending"] .i { opacity: 1; color: var(--ink); }
+  .table th[aria-sort="descending"] .i { transform: scaleY(-1); }
+  .table th.act, .table td.act { width: 56px; text-align: right; padding-left: 4px; }
+  .table tr.dim td { color: var(--ink-mute); }
+  .table .num { font-variant-numeric: tabular-nums; }
+  .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .who .nm { font: 600 var(--t-ui) var(--font-sans); color: var(--ink); }
+  .who .nm button { all: unset; cursor: pointer; font: inherit; }
+  .who .nm button:hover { text-decoration: underline; }
+  .who .nm button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .who .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .who .sub.ref { font: 500 12px var(--font-mono); }
+  .who > div { min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .badge .i { width: 14px; height: 14px; }
+  .foot-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .impact { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .impact li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-ui) var(--font-sans); }
+  .impact li .i { margin-top: 1px; color: var(--ink-soft); }
+  .impact li.block { background: var(--stop-wash); color: var(--stop); }
+  .impact li.block .i { color: var(--stop); }
+  .impact li.block a, .impact li.block button.lnk { color: inherit; font-weight: 700; }
+  .impact li.ok .i { color: var(--go); }
+  .impact li > div { min-width: 0; }
+  .word { padding: 1px 6px; border-radius: 4px; background: var(--sunken); font-weight: 700; user-select: all; }
+  .lnk { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .lnk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+  .menu button:disabled { color: var(--ink-mute); cursor: not-allowed; }
+  .menu button:disabled:hover { background: none; }
+  .menu button small { display: block; font: 500 12px/16px var(--font-sans); color: var(--ink-mute); }
+  .menu .menu-text { display: flex; flex-direction: column; }
+  .empty-card .empty { padding: var(--s10) var(--s6); }
+  .dlg-field { display: flex; flex-direction: column; gap: 6px; }
+  .dlg-row { display: flex; gap: var(--s2); align-items: flex-end; }
+  .dlg-row .field { flex: 1; }
+  .dlg-sec { display: flex; flex-direction: column; gap: var(--s2); }
+  .dlg-sec + .dlg-sec { padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .dlg-sec h3 { font: 700 14px var(--font-display); }
+  .kv { display: flex; justify-content: space-between; gap: var(--s3); font: 500 var(--t-ui) var(--font-sans); }
+  dialog.dialog { max-height: calc(100dvh - 32px); overflow: auto; }
+  /* Typed-word confirm (TT.confirm): keep "Type <word> to confirm" on one line */
+  dialog label.field:has([data-word]) { display: block; line-height: 1.6; }
+  dialog label.field:has([data-word]) .input { display: block; margin-top: 6px; }
+  dialog label.field:has([data-word]) code { padding: 1px 6px; border-radius: 4px; background: var(--sunken); }
+  .dialog-foot { flex-wrap: wrap; }
+  @media (max-width: 760px) {
+    .pg { padding: var(--s4) var(--s4) var(--s12); gap: var(--s4); }
+    .hide-sm { display: none !important; }
+    .toolbar .select, .toolbar .input { width: 100%; }
+    .toolbar .field, .toolbar .search { flex: 1 1 100%; }
+    .toolbar .btn { flex: 1 1 auto; }
+    .table td { padding: 12px 10px; }
+    .table th { padding: 0 10px; }
+    .table th.act, .table td.act { width: 48px; }
+    .table .btn.sm.icon { min-width: 44px; min-height: 44px; }
+    .tabs { gap: var(--s4); }
+    .table th button { min-height: 44px; }
+    .pg-head .btn .label { display: none; }
+  }
+
+
+  .main { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { .main { scroll-behavior: auto; } }
+  .pg { max-width: 860px; gap: var(--s10); }
+  .sec { display: flex; flex-direction: column; gap: var(--s3); scroll-margin-top: var(--s6); }
+  .sec > h2 { font-size: 20px; line-height: 26px; }
+  .block { padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+  .block h3 { font: 700 15px var(--font-display); }
+  .block .why { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .rowline { display: flex; align-items: flex-end; gap: var(--s2); flex-wrap: wrap; }
+  .rowline .field { flex: 1; min-width: 200px; }
+  .slug { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: var(--r-control); background: var(--sunken); }
+  .slug .i { color: var(--ink-mute); }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .code-show { display: flex; gap: 6px; }
+  .code-show span { width: 38px; height: 46px; border-radius: var(--r-control); background: var(--sunken); display: grid; place-items: center; font: 600 20px var(--font-mono); }
+  .status { display: inline-flex; align-items: center; gap: 8px; font: 700 var(--t-ui) var(--font-sans); }
+  .dc { min-width: 28px; height: 36px; padding: 0 6px; border-radius: 5px; background: var(--card-face); color: var(--card-ink); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 1px 0 rgb(0 0 0 / .22); font: 800 14px var(--font-display); display: inline-grid; place-items: center; }
+  .dc.sp { background: var(--card-back); color: var(--signal); box-shadow: inset 0 0 0 1.5px var(--signal); }
+  .deck { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); }
+  .deck + .deck { border-top: 1px solid var(--line); }
+  .deck .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .deck .info b { font: 600 var(--t-ui) var(--font-sans); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cards { display: flex; flex-wrap: wrap; gap: 4px; }
+  .deck-label { padding: var(--s2) var(--s4); font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); background: var(--sunken); }
+  .days { display: flex; gap: 6px; flex-wrap: wrap; }
+  .days button { min-width: 48px; height: 40px; border-radius: var(--r-control); border: 0; background: var(--sunken); font: 600 var(--t-ui) var(--font-sans); }
+  .days button[aria-pressed="true"] { background: var(--ink); color: var(--ground); box-shadow: var(--edge-piece); }
+  .sched { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+  .sched .wide { grid-column: 1 / -1; }
+  .sched .closes { align-self: end; height: 40px; display: flex; align-items: center; color: var(--ink-soft); font: 500 var(--t-ui) var(--font-sans); }
+  .switch-row { display: flex; align-items: center; gap: 10px; font: 600 var(--t-ui) var(--font-sans); }
+  .link-new { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); border-radius: var(--r-control); background: var(--signal-wash); }
+  .link-new .row { display: flex; gap: 6px; }
+  .link-new .input { font: 500 13px var(--font-mono); height: 40px; }
+  .link-new .mute { color: var(--signal-ink); }
+  .seg .btn { min-width: 96px; }
+  .danger-block { display: flex; align-items: center; gap: var(--s4); padding: var(--s4) var(--s5); }
+  .danger-block .t { flex: 1; }
+  .danger-block h3 { font: 700 15px var(--font-display); }
+  .danger-block p { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: 2px; }
+  .nav-row[aria-current="true"] { background: var(--sunken); font-weight: 700; }
+  .nav-row.bad { color: var(--stop); }
+  .tbl-sm td, .tbl-sm th { padding-top: 10px; padding-bottom: 10px; }
+  .empty-line { padding: var(--s6) var(--s5); text-align: center; color: var(--ink-soft); display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
+  @media (max-width: 760px) {
+    .pg { gap: var(--s8); }
+    .sched { grid-template-columns: 1fr 1fr; }
+    .sched .closes { grid-column: 1 / -1; }
+    .block { padding: var(--s4); }
+    .danger-block { flex-direction: column; align-items: stretch; }
+    .code-show span { width: 36px; }
+    .deck { align-items: flex-start; }
+    .seg .btn { min-width: 0; flex: 1; }
+    .pg { padding-bottom: calc(var(--s12) + 24px); }
+    .sec { scroll-margin-top: var(--s3); }
+    .code-show { flex-wrap: wrap; }
+  }
+
+</style>
+</head>
+<body data-states="settings:Settings,open:Open to anyone,unlisted:Unlisted,guests-empty:No guest links,last-owner:Last owner,delete:Delete confirm">
+<div class="frame no-aside">
+  <nav class="rail" data-rail="spaces"></nav>
+  <header class="top">
+    <button class="btn icon show-phone" data-nav-toggle aria-label="Settings sections"><svg class="i"><use href="#panel"/></svg></button>
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep">/</span><a href="space.html">Platform Team</a><span class="sep">/</span>
+      <span aria-current="page">Settings</span>
+    </nav>
+    <span class="spacer"></span>
+    <a class="btn quiet hide-phone" href="space.html"><svg class="i"><use href="#spaces"/></svg>Open space</a>
+    <button class="btn icon hide-phone" data-theme-toggle data-theme-icon data-tip="Theme" aria-label="Theme"><svg class="i"><use href="#moon"/></svg></button>
+  </header>
+
+  <aside class="nav" aria-label="Settings sections" id="secnav">
+    <div class="nav-head">Settings</div>
+    <a class="nav-row" href="#general"><svg class="i"><use href="#sliders"/></svg>General</a>
+    <a class="nav-row" href="#access"><svg class="i"><use href="#lock"/></svg>Access</a>
+    <a class="nav-row" href="#members"><svg class="i"><use href="#users"/></svg>Members</a>
+    <a class="nav-row" href="#guests"><svg class="i"><use href="#key"/></svg>Guest links</a>
+    <a class="nav-row" href="#decks"><svg class="i"><use href="#shuffle"/></svg>Decks</a>
+    <a class="nav-row" href="#standup"><svg class="i"><use href="#calendar"/></svg>Standup schedule</a>
+    <a class="nav-row bad" href="#danger"><svg class="i"><use href="#alert"/></svg>Danger zone</a>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="pg">
+
+      <section class="sec" id="general" aria-labelledby="h-general">
+        <h2 id="h-general">General</h2>
+        <div class="card block">
+          <div class="rowline"><label class="field">Space name<input class="input" id="name" value="Platform Team" maxlength="64"></label><button class="btn quiet" id="rename" disabled>Rename</button></div>
+          <div class="field">Address<span class="slug"><svg class="i s16"><use href="#lock"/></svg><span class="code">/o/default/s/platform-team</span></span><span class="hint">Fixed, so invites already sent keep working.</span></div>
+        </div>
+      </section>
+
+      <section class="sec" id="access" aria-labelledby="h-access">
+        <h2 id="h-access">Access</h2>
+        <div class="card block" id="entry">
+          <h3>Who can join</h3>
+          <div id="entry-body"></div>
+        </div>
+        <div class="card block" id="listing">
+          <h3>Who can find it</h3>
+          <div class="btn-group seg" role="group" aria-label="Listing" style="align-self:flex-start"><button class="btn" id="b-listed" aria-pressed="true"><svg class="i s16"><use href="#eye"/></svg>Listed</button><button class="btn" id="b-unlisted" aria-pressed="false"><svg class="i s16"><use href="#eye-off"/></svg>Unlisted</button></div>
+          <p id="listing-line"></p>
+          <p class="why">Being listed does not open the door. A space with a join code still asks for it.</p>
+        </div>
+      </section>
+
+      <section class="sec" id="members" aria-labelledby="h-members">
+        <h2 id="h-members">Members</h2>
+        <div class="card tcard" style="overflow:hidden">
+          <table class="table tbl-sm"><caption class="sr">Members of Platform Team</caption>
+            <thead><tr><th>Member</th><th>Role</th><th class="act"><span class="sr">Actions</span></th></tr></thead>
+            <tbody id="mrows"></tbody></table>
+        </div>
+      </section>
+
+      <section class="sec" id="guests" aria-labelledby="h-guests">
+        <h2 id="h-guests">Guest links</h2>
+        <div class="card block">
+          <div class="rowline"><label class="field">Room<select class="select" id="g-room"><option>Sprint 34 planning</option><option>Daily standup</option><option>Sprint 34 sizing</option></select></label><button class="btn piece" id="g-new"><svg class="i"><use href="#plus"/></svg>Create link</button></div>
+          <p class="why">Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to 25 joins.</p>
+          <div id="g-minted"></div>
+        </div>
+        <div class="card" style="overflow:hidden" id="g-card">
+          <table class="table tbl-sm"><caption class="sr">Live guest links</caption>
+            <thead><tr><th>Room</th><th class="hide-sm">Used</th><th class="hide-sm">Expires</th><th class="act" style="width:120px"><span class="sr">Actions</span></th></tr></thead>
+            <tbody id="grows"></tbody></table>
+          <div class="empty-line" id="g-empty" hidden><b style="color:var(--ink)">No guest links yet</b><span>Create one above for a single room.</span></div>
+        </div>
+      </section>
+
+      <section class="sec" id="decks" aria-labelledby="h-decks">
+        <h2 id="h-decks">Decks</h2>
+        <div class="card" style="overflow:hidden">
+          <div class="deck-label">Built in</div>
+          <div id="d-built"></div>
+          <div class="deck-label">This space</div>
+          <div id="d-custom"></div>
+          <div style="padding:var(--s3) var(--s4);border-top:1px solid var(--line);display:flex;align-items:center;gap:var(--s3)"><button class="btn quiet" id="d-new"><svg class="i"><use href="#plus"/></svg>New deck</button><span class="mute">A coffee card and ? are always dealt.</span></div>
+        </div>
+      </section>
+
+      <section class="sec" id="standup" aria-labelledby="h-standup">
+        <h2 id="h-standup">Standup schedule</h2>
+        <form class="card block" id="sched" novalidate>
+          <label class="switch-row"><input class="switch" type="checkbox" role="switch" id="s-on" checked>Start an async standup on schedule</label>
+          <div class="field">Days<div class="days" id="s-days" role="group" aria-label="Days"></div></div>
+          <div class="sched">
+            <label class="field">Opens<input class="input" type="time" id="s-time" value="09:00"></label>
+            <label class="field">Time zone<select class="select" id="s-zone"><option>America/New_York</option><option>America/Chicago</option><option>America/Los_Angeles</option><option>Europe/London</option><option>Europe/Berlin</option><option>Asia/Tokyo</option><option>UTC</option></select></label>
+            <label class="field">Window (minutes)<input class="input" type="number" id="s-win" value="240" min="1" max="1440" inputmode="numeric"><span class="err" id="s-err" hidden><svg class="i s16"><use href="#alert"/></svg>Use a whole number from 1 to 1440.</span></label>
+            <div class="closes" id="s-closes"></div>
+          </div>
+          <div><button class="btn piece" type="submit" id="s-save" disabled>Save schedule</button></div>
+        </form>
+      </section>
+
+      <section class="sec" id="danger" aria-labelledby="h-danger">
+        <h2 id="h-danger">Danger zone</h2>
+        <div class="card danger-block"><div class="t"><h3>Delete this space</h3><p>Removes its 4 rooms and every result, for 6 members. This cannot be undone.</p></div><button class="btn danger solid" id="del"><svg class="i"><use href="#trash"/></svg>Delete space…</button></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog class="dialog" id="deck-form" aria-labelledby="df-t">
+  <div class="dialog-head"><h2 id="df-t">New deck</h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body">
+    <label class="field">Deck name<input class="input" id="df-name" maxlength="64" autocomplete="off"></label>
+    <label class="field">Cards, separated by commas<input class="input" id="df-cards" placeholder="1, 2, 3, 5, 8" autocomplete="off"></label>
+    <div class="cards" id="df-prev" aria-label="Preview" style="min-height:36px"></div>
+    <label class="check"><input type="checkbox" id="df-ord"><span><b style="font-weight:600">These cards are an order, not numbers</b><br><span class="soft">Like T-shirt sizes. A round reports the mode and the range instead of an average.</span></span></label>
+  </div>
+  <div class="dialog-foot"><button class="btn" data-close>Cancel</button><button class="btn piece" id="df-save" disabled>Save deck</button></div>
+</dialog>
+<script src="js/proto.js"></script>
+<script>
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ic = (n, c = "") => TT.icon(n, c);
+const avx = (id, size = "sm") => TT.CAST[id] ? TT.av(id, size) : "";
+const face = (name, h, img, size = "sm") => `<span class="av ${size}" style="--h:${h}"><img src="assets/av/${img}.svg" alt=""></span>`;
+const noFace = (size = "sm") => `<span class="av ${size} initials" style="background:var(--sunken);box-shadow:inset 0 0 0 1.5px var(--line-strong)" aria-hidden="true">${ic("user", "s16")}</span>`;
+const onState = (fn) => { fn(document.body.dataset.state); document.addEventListener("statechange", (e) => fn(e.detail)); };
+
+/* Row action menus: one popover per row, built from a list */
+function mkMenu(id, items, onAct) {
+  document.getElementById(id)?.remove();
+  const m = document.createElement("div"); m.className = "menu"; m.id = id; m.hidden = true; m.setAttribute("role", "menu");
+  m.innerHTML = items.map(it => it === "-" ? "<hr>" : `<button role="menuitem" type="button" class="${it.cls || ""}" data-act="${it.act}" ${it.dis ? "disabled" : ""}>${ic(it.ic)}<span class="menu-text">${it.t}${it.note ? `<small>${it.note}</small>` : ""}</span></button>`).join("");
+  document.body.append(m);
+  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; onAct(b.dataset.act); });
+}
+const moreBtn = (id, label) => `<button class="btn sm icon" data-menu="${id}" aria-label="${esc(label)}" data-tip="Actions" aria-haspopup="menu" aria-expanded="false"><svg class="i"><use href="#more"/></svg></button>`;
+
+/* Destructive and access changes go through the shared TT.confirm; the impact list is the body */
+async function confirmDlg({ title, impacts = [], word, action, done, tone = "danger", icon = "trash", extra }) {
+  const body = `<ul class="impact">${impacts.map(i => `<li class="${i.k || ""}">${ic(i.ic || "alert")}<div>${i.t}</div></li>`).join("")}</ul>`;
+  const ok = await TT.confirm({ title, body, word: word || "", action, icon, danger: tone === "danger" });
+  if (ok) { TT.toast(done || "Done"); extra && extra(); }
+  return ok;
+}
+
+const CODE = "K7QM4P";
+const S = { listed: true, code: CODE, copied: false };
+const card = (c) => c === "coffee" ? `<span class="dc sp" aria-label="coffee">${ic("coffee", "s16")}</span>` : `<span class="dc">${esc(c)}</span>`;
+
+/* ---------- Access: listing and entry are two separate controls ---------- */
+function renderAccess() {
+  $("#b-listed").setAttribute("aria-pressed", S.listed); $("#b-unlisted").setAttribute("aria-pressed", !S.listed);
+  $("#listing-line").textContent = S.listed ? "Everyone in Default sees this space in the directory." : "Only a link or an invite finds this space. Org admins can still see that it exists.";
+  $("#entry-body").innerHTML = S.code ? `
+    <div style="display:flex;flex-direction:column;gap:var(--s3)">
+      <div class="status">${ic("lock")}Protected: new members need the join code</div>
+      <div class="code-show" aria-label="Join code ${CODE}">${CODE.split("").map(c => `<span>${c}</span>`).join("")}</div>
+      <div class="acts"><button class="btn piece" data-copy="https://parley.acme.dev/o/default/s/platform-team?code=${CODE}" data-copy-toast="Invite link copied">${ic("link")}Copy invite link</button><button class="btn quiet" data-copy="${CODE}" data-copy-toast="Join code copied">${ic("copy")}Copy code</button><button class="btn quiet" id="newcode">${ic("refresh")}New code…</button><button class="btn" id="opensp">${ic("unlock")}Remove join code…</button></div>
+    </div>` : `
+    <div style="display:flex;flex-direction:column;gap:var(--s3)">
+      <div class="status">${ic("unlock")}No join code: anyone with the link can join</div>
+      <div class="acts"><button class="btn piece" data-copy="https://parley.acme.dev/o/default/s/platform-team" data-copy-toast="Invite link copied">${ic("link")}Copy invite link</button><button class="btn quiet" id="protect">${ic("lock")}Add a join code</button></div>
+    </div>`;
+}
+$("#b-listed").onclick = () => { if (!S.listed) { S.listed = true; renderAccess(); TT.toast("Listed. Everyone in Default can find this space"); } };
+$("#b-unlisted").onclick = () => { if (S.listed) { S.listed = false; renderAccess(); TT.toast("Unlisted. Only a link or an invite finds this space"); } };
+$("#entry").addEventListener("click", (e) => {
+  if (e.target.closest("#newcode")) confirmDlg({ title: "Make a new join code?", impacts: [{ k: "warn", t: "The old code stops working at once. People who already joined keep their seat; anyone still holding the old code is locked out." }], action: "New join code", tone: "piece", icon: "refresh", done: "New join code, the old one stops working" });
+  if (e.target.closest("#opensp")) confirmDlg({ title: "Remove the join code?", impacts: [{ k: "warn", ic: "unlock", t: "Anyone with the link can join without a code. You can add one again any time." }], action: "Remove join code", tone: "piece", icon: "unlock", done: "Join code removed", extra: () => { S.code = null; renderAccess(); $("#protect")?.focus(); } });
+  if (e.target.closest("#protect")) { S.code = CODE; renderAccess(); TT.toast("Join code added. New members need it"); $("#opensp")?.focus(); }
+});
+
+/* ---------- Members ---------- */
+const MB = [{ id: "dana", role: "owner", me: true }, { id: "ben", role: "member" }, { id: "priya", role: "member" }, { id: "marcus", role: "member" }, { id: "nina", role: "member" }, { id: "tomas", role: "member" }];
+function renderMembers() {
+  const owners = MB.filter(m => m.role === "owner").length;
+  $("#mrows").innerHTML = MB.map(m => `<tr><td><div class="who">${avx(m.id, "sm")}<div><div class="nm">${TT.CAST[m.id].name}${m.me ? ' <span class="mute">you</span>' : ""}</div></div></div></td>
+    <td><span class="badge ${m.role === "owner" ? "" : "outline"}">${m.role === "owner" ? "Owner" : "Member"}</span></td>
+    <td class="act">${moreBtn("mm-" + m.id, "Actions for " + TT.CAST[m.id].name)}</td></tr>`).join("");
+  MB.forEach(m => {
+    const last = m.role === "owner" && owners === 1;
+    mkMenu("mm-" + m.id, [
+      { t: m.role === "owner" ? "Make member" : "Make owner", ic: "shield", act: "role", dis: last, note: last ? "Promote someone else first" : "" },
+      "-", { t: "Remove from space…", ic: "x", act: "rm", cls: "danger", dis: last, note: last ? "A space needs an owner" : "" },
+    ], (a) => a === "role" ? (m.role = m.role === "owner" ? "member" : "owner", renderMembers(), TT.toast(TT.CAST[m.id].short + " is now " + (m.role === "owner" ? "an owner" : "a member"))) :
+      confirmDlg({ title: "Remove " + TT.CAST[m.id].short + "?", impacts: [{ k: "warn", ic: "door", t: TT.CAST[m.id].short + " loses their seat in this space and any live room." }], action: "Remove " + TT.CAST[m.id].short, icon: "door", done: TT.CAST[m.id].short + " removed", extra: () => { MB.splice(MB.indexOf(m), 1); renderMembers(); } }));
+  });
+}
+
+/* ---------- Guest links (one room each) ---------- */
+let LINKS = [{ room: "Sprint 34 planning", used: 3, exp: "in 19 hours" }, { room: "Daily standup", used: 0, exp: "in 6 hours" }];
+function renderLinks() {
+  $("#grows").innerHTML = LINKS.map((l, i) => `<tr><td><div class="nm" style="font:600 var(--t-ui) var(--font-sans)">${l.room}</div><div class="sub show-phone mute">${l.used} of 25 used · expires ${l.exp}</div></td>
+    <td class="hide-sm">${l.used} of 25</td><td class="hide-sm">${l.exp}</td>
+    <td class="act"><button class="btn sm danger" data-rev="${i}" aria-label="Revoke the ${l.room} link">${ic("x", "s16")}Revoke</button></td></tr>`).join("");
+  $("#g-empty").hidden = LINKS.length > 0; $("#g-card thead").hidden = LINKS.length === 0;
+}
+$("#g-card").addEventListener("click", (e) => { const b = e.target.closest("[data-rev]"); if (!b) return; const l = LINKS[+b.dataset.rev];
+  confirmDlg({ title: "Revoke the " + l.room + " link?", impacts: [{ k: "warn", ic: "key", t: `It stops working now. ${l.used ? l.used + " guests already inside stay seated until they leave." : "Nobody has used it yet."}` }], action: "Revoke link", icon: "x", done: "Link revoked", extra: () => { LINKS.splice(+b.dataset.rev, 1); renderLinks(); ($("[data-rev]") || $("#g-new")).focus(); } }); });
+$("#g-new").onclick = () => {
+  const room = $("#g-room").value, url = "https://parley.acme.dev/link#t=" + Math.random().toString(36).slice(2, 12);
+  LINKS.unshift({ room, used: 0, exp: "in 24 hours" }); renderLinks();
+  $("#g-minted").innerHTML = `<div class="link-new"><label class="field" style="color:var(--ink)">Guest link for ${room}<div class="row"><input class="input" id="g-url" readonly value="${url}" onfocus="this.select()"><button class="btn piece" data-copy="${url}" data-copy-select="#g-url" data-copy-toast="Guest link copied">${ic("copy")}Copy link</button></div></label><span class="mute">Shown once. Copy it before you leave this page.</span></div>`;
+};
+
+/* ---------- Decks ---------- */
+const BUILT = [["Fibonacci", "0 1 2 3 5 8 13 21".split(" "), false], ["Modified Fibonacci", "0 ½ 1 2 3 5 8 13 20 40 100".split(" "), false], ["T-shirt", "XS S M L XL".split(" "), true], ["Powers of two", "1 2 4 8 16 32 64".split(" "), false]];
+let DECKS = [{ id: 1, name: "Platform deck", cards: "1 2 3 5 8 13 40".split(" "), ord: false }, { id: 2, name: "Effort", cards: "Trivial,Small,Medium,Big".split(","), ord: true }];
+const deckRow = (n, cards, ord, menu) => `<div class="deck"><div class="info"><b>${esc(n)}${ord ? '<span class="badge">Ordinal</span>' : ""}</b><div class="cards">${cards.map(card).join("")}${card("coffee")}</div></div>${menu || ""}</div>`;
+function renderDecks() {
+  $("#d-built").innerHTML = BUILT.map(([n, c, o]) => deckRow(n, c, o)).join("");
+  $("#d-custom").innerHTML = DECKS.length ? DECKS.map(d => deckRow(d.name, d.cards, d.ord, moreBtn("dk-" + d.id, "Actions for " + d.name))).join("") : `<div class="empty-line"><b style="color:var(--ink)">No decks of your own yet</b><span>The built-in four are always on offer. Add one for your team's scale.</span></div>`;
+  DECKS.forEach(d => mkMenu("dk-" + d.id, [{ t: "Edit…", ic: "pencil", act: "e" }, "-", { t: "Delete…", ic: "trash", act: "d", cls: "danger" }], (a) => a === "e" ? deckForm(d) : confirmDlg({ title: "Delete " + d.name + "?", impacts: [{ k: "", ic: "info", t: "Rooms already created keep their cards. Only this template goes." }], action: "Delete deck", done: d.name + " is no longer on offer", extra: () => { DECKS.splice(DECKS.indexOf(d), 1); renderDecks(); } })));
+}
+let editing = null;
+function deckForm(d) {
+  editing = d; $("#df-t").textContent = d ? "Edit " + d.name : "New deck"; $("#df-name").value = d ? d.name : ""; $("#df-cards").value = d ? d.cards.join(", ") : ""; $("#df-ord").checked = d ? d.ord : false; prev(); $("#deck-form").showModal(); $("#df-name").focus();
+}
+const list = () => $("#df-cards").value.split(",").map(s => s.trim()).filter(Boolean);
+function prev() { $("#df-prev").innerHTML = list().map(card).join(""); $("#df-save").disabled = !$("#df-name").value.trim() || !list().length; }
+["df-name", "df-cards"].forEach(id => $("#" + id).oninput = prev);
+$("#d-new").onclick = () => deckForm(null);
+$("#df-save").onclick = () => { const d = { id: editing ? editing.id : Date.now(), name: $("#df-name").value.trim(), cards: list(), ord: $("#df-ord").checked }; if (editing) DECKS[DECKS.indexOf(editing)] = d; else DECKS.push(d); $("#deck-form").close(); renderDecks(); TT.toast(d.name + (editing ? " updated" : " is ready to deal")); };
+
+/* ---------- Standup schedule ---------- */
+const DN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], base = { days: [0, 1, 2, 3, 4], time: "09:00", zone: "America/New_York", win: 240, on: true };
+let days = base.days.slice();
+$("#s-days").innerHTML = DN.map((d, i) => `<button type="button" aria-pressed="${days.includes(i)}" data-d="${i}">${d}</button>`).join("");
+function sched() {
+  const win = +$("#s-win").value, ok = Number.isInteger(win) && win >= 1 && win <= 1440; $("#s-err").hidden = ok; $("#s-win").setAttribute("aria-invalid", !ok);
+  const [h, m] = $("#s-time").value.split(":").map(Number), t = h * 60 + m + (ok ? win : 0), cl = String(Math.floor(t / 60) % 24).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  $("#s-closes").textContent = ok ? "Closes at " + cl + (t >= 1440 ? " the next day" : "") : "";
+  const dirty = days.slice().sort().join() !== base.days.join() || $("#s-time").value !== base.time || $("#s-zone").value !== base.zone || win !== base.win || $("#s-on").checked !== base.on;
+  $("#s-save").disabled = !(dirty && ok && days.length);
+}
+$("#s-days").onclick = (e) => { const b = e.target.closest("[data-d]"); if (!b) return; const i = +b.dataset.d; days = days.includes(i) ? days.filter(x => x !== i) : [...days, i]; b.setAttribute("aria-pressed", days.includes(i)); sched(); };
+["s-time", "s-zone", "s-win", "s-on"].forEach(id => $("#" + id).addEventListener("input", sched));
+$("#sched").onsubmit = (e) => { e.preventDefault(); if ($("#s-save").disabled) return; base.days = days.slice().sort(); base.time = $("#s-time").value; base.zone = $("#s-zone").value; base.win = +$("#s-win").value; base.on = $("#s-on").checked; sched(); TT.toast("Schedule saved. It applies from the next standup"); };
+
+/* ---------- General, danger ---------- */
+$("#name").oninput = (e) => { $("#rename").disabled = !e.target.value.trim() || e.target.value.trim() === "Platform Team"; };
+$("#rename").onclick = () => { TT.toast("Renamed. The address still works"); $("#rename").disabled = true; };
+const delSpace = () => confirmDlg({ title: "Delete Platform Team?", impacts: [{ k: "warn", t: "Removes its 4 rooms and every result, for 6 members. This cannot be undone." }], word: "Platform Team", action: "Delete space", done: "Platform Team deleted" });
+$("#del").onclick = delSpace;
+
+/* ---------- Section nav: scroll-spy; the phone drawer closes after a pick ---------- */
+const links = $$("#secnav a"), mainEl = $("#main"), secs = $$(".sec");
+const mark = (id) => links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + id ? "true" : "false"));
+const spy = () => { let cur = secs[0].id; secs.forEach(s => { if (s.getBoundingClientRect().top - mainEl.getBoundingClientRect().top < 120) cur = s.id; }); if (mainEl.scrollTop + mainEl.clientHeight >= mainEl.scrollHeight - 4) cur = secs[secs.length - 1].id; mark(cur); };
+mainEl.addEventListener("scroll", spy, { passive: true });
+links.forEach(a => a.addEventListener("click", () => { const f = $(".frame"); if (matchMedia("(max-width:760px)").matches) f.dataset.nav = "closed"; setTimeout(spy, 450); mark(a.getAttribute("href").slice(1)); }));
+
+renderAccess(); renderMembers(); renderLinks(); renderDecks(); sched(); spy();
+onState((s) => {
+  $$("dialog[open]").forEach(d => d.close());
+  S.listed = s !== "unlisted"; S.code = s === "open" ? null : CODE; renderAccess();
+  LINKS = s === "guests-empty" ? [] : (LINKS.length ? LINKS : [{ room: "Sprint 34 planning", used: 3, exp: "in 19 hours" }, { room: "Daily standup", used: 0, exp: "in 6 hours" }]); renderLinks();
+  if (s === "guests-empty") $("#guests").scrollIntoView();
+  if (s === "last-owner") { $("#members").scrollIntoView(); setTimeout(() => $('[data-menu="mm-dana"]').click(), 350); }
+  if (s === "delete") delSpace();
+  if (s === "open") $("#access").scrollIntoView();
+  setTimeout(spy, 450);
+});
+if (location.hash) setTimeout(() => { spy(); }, 100);
+</script>
+</body>
+</html>

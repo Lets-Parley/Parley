@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin: Spaces · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .pg { padding: var(--s6) var(--s8) var(--s12); max-width: 1160px; display: flex; flex-direction: column; gap: var(--s5); }
+  .pg-head { display: flex; align-items: center; gap: var(--s3); }
+  .pg-head h1 { margin-right: auto; }
+  .tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+  .toolbar .field { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); gap: 4px; }
+  .toolbar .select, .toolbar .input { height: 36px; width: auto; min-width: 150px; font: 500 var(--t-ui) var(--font-sans); }
+  .toolbar .search .input { padding-left: 36px; min-width: 240px; }
+  .toolbar .sp { flex: 1; }
+  .tcard { overflow: hidden; }
+  .table th { height: 44px; padding-top: 0; padding-bottom: 0; }
+  .table th button { min-height: 32px; color: inherit; }
+  .table th button:hover { color: var(--ink); }
+  .table th .i { opacity: .45; }
+  .table th[aria-sort="ascending"] .i, .table th[aria-sort="descending"] .i { opacity: 1; color: var(--ink); }
+  .table th[aria-sort="descending"] .i { transform: scaleY(-1); }
+  .table th[aria-sort="ascending"], .table th[aria-sort="descending"] { color: var(--ink); }
+  .table th.act, .table td.act { width: 56px; text-align: right; padding-left: 4px; }
+  .table tr.dim td { color: var(--ink-mute); }
+  .table .num { font-variant-numeric: tabular-nums; }
+  .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .who .nm { font: 600 var(--t-ui) var(--font-sans); color: var(--ink); }
+  .who .nm button { all: unset; cursor: pointer; font: inherit; border-radius: 4px; }
+  .who .nm button:hover { text-decoration: underline; }
+  .who .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .who .sub.ref { font: 500 12px var(--font-mono); }
+  .who > div { min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .badge .i { width: 14px; height: 14px; }
+  .foot-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .impact { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .impact li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-ui) var(--font-sans); }
+  .impact li .i { margin-top: 1px; flex: none; color: var(--ink-soft); }
+  .impact li.block { background: var(--stop-wash); color: var(--stop); }
+  .impact li.block .i { color: var(--stop); }
+  .impact li.block a { color: inherit; font-weight: 700; }
+  .impact li > div { min-width: 0; }
+  .lnk { text-decoration: underline; text-underline-offset: 3px; }
+  .menu button small { display: block; font: 500 12px/16px var(--font-sans); color: var(--ink-mute); }
+  .menu .menu-text { display: flex; flex-direction: column; }
+  .empty-card .empty { padding: var(--s10) var(--s6); }
+  .dlg-sec { display: flex; flex-direction: column; gap: var(--s2); }
+  .dlg-sec + .dlg-sec { padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .dlg-sec h3 { font: 700 14px var(--font-display); }
+  .dlg-row { display: flex; gap: var(--s2); align-items: flex-end; }
+  .dlg-row .field { flex: 1; }
+  .kv { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); font: 500 var(--t-ui) var(--font-sans); }
+  dialog.dialog { max-height: calc(100dvh - 32px); overflow: auto; }
+  .dialog-foot { flex-wrap: wrap; }
+  .drop { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border-radius: var(--r-card); background: var(--sunken); box-shadow: inset 0 0 0 1.5px var(--line-strong); text-align: center; }
+  .drop.over { background: var(--signal-wash); box-shadow: inset 0 0 0 2px var(--ink); }
+  .drop .input { max-width: 100%; height: auto; padding: 8px; }
+  .drop input[type=file]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--r-control); padding: 6px 12px; background: var(--surface); color: var(--ink); box-shadow: var(--edge-card); font: 600 var(--t-ui) var(--font-sans); cursor: pointer; }
+  .up-msg { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); font: 500 var(--t-ui) var(--font-sans); }
+  .up-msg.ok { background: color-mix(in oklab, var(--go) 14%, transparent); color: var(--ink); }
+  .up-msg.ok .i { color: var(--go); }
+  .up-msg.bad { background: var(--stop-wash); color: var(--stop); }
+  @media (max-width: 760px) {
+    .pg { padding: var(--s4) var(--s4) var(--s12); gap: var(--s4); }
+    .hide-sm { display: none !important; }
+    .toolbar .select, .toolbar .input { width: 100%; }
+    .toolbar .field, .toolbar .search { flex: 1 1 100%; }
+    .toolbar .btn { flex: 1 1 auto; }
+    .table td { padding: 12px 10px; }
+    .table th { padding: 0 10px; }
+    .table th.act, .table td.act { width: 48px; }
+    .table .btn.sm.icon { min-width: 44px; min-height: 44px; }
+    .tabs { gap: var(--s4); }
+    .table th button { min-height: 44px; }
+  }
+  @media (max-width: 760px) { .toolbar .field { flex: 1 1 calc(50% - 6px); } .toolbar .sp { display: none; } .toolbar .search { flex-basis: 100%; } }
+  .owners { display: flex; align-items: center; gap: 8px; }
+  .owners .nm { font: 600 var(--t-ui) var(--font-sans); }
+  .owners .more { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  .live-tag { color: var(--go); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .live-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--go); }
+  .badges.show-phone { display: none; margin-top: 4px; }
+  @media (max-width: 760px) { .badges.show-phone { display: flex; } }
+  .org-row { display: flex; align-items: center; gap: var(--s4); padding: var(--s4) var(--s5); }
+  .org-row .t { flex: 1; min-width: 0; }
+  .org-row h2 { font-size: 16px; }
+  .org-row p { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: 2px; }
+  @media (max-width: 760px) { .org-row { flex-direction: column; align-items: stretch; } }
+</style>
+</head>
+<body data-states="list:List,archived:Archived,empty:No match,delete:Delete space,purge:Purge refused,purge-guild:Purge other org">
+<div class="frame no-nav no-aside">
+  <nav class="rail" data-rail="admin"></nav>
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch hide-phone" id="org-sw" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep hide-phone">/</span>
+      <a href="admin-spaces.html">Admin</a><span class="sep">/</span><span aria-current="page">Spaces</span>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn icon hide-phone" data-theme-toggle data-tip="Theme" aria-label="Toggle theme"><svg class="i" data-theme-icon><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="main" id="main">
+    <div class="pg">
+      <div class="pg-head"><h1>Admin</h1></div>
+      <nav class="tabs" aria-label="Org admin"><a href="admin-spaces.html" aria-current="page">Spaces</a><a href="admin-members.html">Members</a><a href="admin-plugins.html">Plugins</a><a href="admin-audit.html">Audit log</a></nav>
+      <div class="toolbar">
+        <div class="search"><svg class="i s16"><use href="#search"/></svg><input class="input" id="q" type="search" placeholder="Find a space" aria-label="Find a space"></div>
+        <label class="field">Show<select class="select" id="show"><option value="active">Active (5)</option><option value="archived">Archived (1)</option></select></label>
+        <label class="field">Owner<select class="select" id="owner"><option value="">Anyone</option></select></label>
+      </div>
+      <div class="card tcard" id="listcard">
+        <table class="table" id="tbl">
+          <caption class="sr">Spaces in this org</caption>
+          <thead><tr>
+            <th data-key="name"><button data-sort>Space<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th class="hide-sm">Owner</th>
+            <th class="num hide-sm" data-key="members" data-first="desc" style="text-align:right"><button data-sort>Members<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th class="num hide-sm" data-key="rooms" data-first="desc" style="text-align:right"><button data-sort>Rooms<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th class="hide-sm" data-key="act" data-first="desc" data-asc="least recent first" data-desc="most recent first"><button data-sort>Last activity<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th class="hide-sm">Access</th>
+            <th class="act"><span class="sr">Actions</span></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="foot-row"><span id="count"></span></div>
+      </div>
+      <div class="card empty-card" id="empty" hidden>
+        <div class="empty"><h2>No spaces match</h2><p id="empty-line"></p><button class="btn quiet" id="clear"><svg class="i"><use href="#x"/></svg>Clear filters</button></div>
+      </div>
+      <div class="card org-row">
+        <div class="t"><h2>Purge this org</h2><p>Deletes every space, room and member record in <b id="org-name">Default</b>. The audit log keeps a record of the purge and of earlier actions.</p></div>
+        <button class="btn danger" id="purge-btn"><svg class="i"><use href="#trash"/></svg>Purge org…</button>
+      </div>
+      <span class="sr" id="sortmsg" role="status"></span>
+    </div>
+  </main>
+</div>
+
+<div class="menu" id="row-menu" hidden role="menu" aria-label="Space actions"></div>
+<dialog class="dialog" id="manage" aria-labelledby="mg-title" style="width:min(560px,calc(100vw - 32px))">
+  <div class="dialog-head"><h2 id="mg-title"></h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body" id="mg-body"></div>
+  <div class="dialog-foot"><button class="btn piece" data-close><svg class="i"><use href="#check"/></svg>Done</button></div>
+</dialog>
+<script src="js/proto.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ic = (n, c = "") => TT.icon(n, c);
+const avx = (id, size = "sm") => TT.CAST[id] ? TT.av(id, size) : "";
+const face = (img, h, size = "sm") => `<span class="av ${size}" style="--h:${h}"><img src="assets/av/${img}.svg" alt=""></span>`;
+const noFace = (size = "sm") => `<span class="av ${size} initials" style="background:var(--sunken);box-shadow:inset 0 0 0 1.5px var(--line-strong)" aria-hidden="true">${ic("user", "s16")}</span>`;
+const onState = (fn) => { fn(document.body.dataset.state); document.addEventListener("statechange", (e) => fn(e.detail)); };
+
+/* Prototype clock: 8 Dec 2026, 12:00. Every table timestamp is an epoch value, so sorting and display share one source. */
+const NOW = new Date(2026, 11, 8, 12, 0).getTime(), DAY0 = new Date(2026, 11, 8).getTime();
+const at = (daysAgo, hh = 12, mm = 0) => new Date(2026, 11, 8 - daysAgo, hh, mm).getTime();
+const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+const dayWord = (ts) => { const d = new Date(ts), n = Math.round((DAY0 - new Date(ts).setHours(0, 0, 0, 0)) / 864e5); return n === 0 ? "Today" : n === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const when = (ts) => `<time datetime="${new Date(ts).toISOString()}">${dayWord(ts)} ${hhmm(new Date(ts))}</time>`;
+
+/* One stateful table sort per page. The key and direction survive filtering and re-render; headers are painted from state. */
+function sorter(keys, key, dir) {
+  const S = { key, dir };
+  return { S,
+    apply: (rows) => { const k = keys[S.key]; return rows.slice().sort((a, b) => { const x = k(a), y = k(b); return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * S.dir; }); },
+    paint: () => $$("th[data-key]").forEach(th => th.setAttribute("aria-sort", th.dataset.key === S.key ? (S.dir > 0 ? "ascending" : "descending") : "none")),
+  };
+}
+function wireSort(sort, render) {
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("th [data-sort]"); if (!b) return;
+    const th = b.closest("th"), k = th.dataset.key, S = sort.S;
+    if (S.key === k) S.dir *= -1; else { S.key = k; S.dir = th.dataset.first === "desc" ? -1 : 1; }
+    render();
+    $("#sortmsg").textContent = `Sorted by ${b.textContent.trim().toLowerCase()}, ${S.dir > 0 ? (th.dataset.asc || "ascending") : (th.dataset.desc || "descending")}`;
+  });
+}
+
+/* One row-action menu per page: the trigger carries data-id, the items are filled just before the shared menu opens */
+const moreBtn = (id, label) => `<button class="btn sm icon" data-menu="row-menu" data-id="${esc(id)}" aria-label="${esc(label)}" aria-haspopup="menu" aria-expanded="false">${ic("more")}</button>`;
+function rowMenu(itemsFor, run) {
+  const m = $("#row-menu"); let cur = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest('[data-menu="row-menu"]'); if (!t) return;
+    cur = t.dataset.id; m.setAttribute("aria-label", t.getAttribute("aria-label"));
+    m.innerHTML = itemsFor(cur).map(it => it === "-" ? "<hr>" : `<button role="menuitem" type="button" class="${it.cls || ""}" data-act="${it.act}">${ic(it.ic)}<span class="menu-text">${it.t}</span></button>`).join("");
+  }, true);
+  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) run(cur, b.dataset.act); });
+}
+const refocus = (id) => requestAnimationFrame(() => $(`[data-menu="row-menu"][data-id="${id}"]`)?.focus());
+const impactList = (items) => `<ul class="impact">${items.map(i => `<li class="${i.k || ""}">${ic(i.ic || (i.k === "block" ? "lock" : "alert"))}<div>${i.t}</div></li>`).join("")}</ul>`;
+/* A refusal: the shared confirm with its action permanently disabled, so a refused step can never look available */
+function refuse(o) {
+  const p = TT.confirm({ ...o, word: "" }); const d = $$("dialog[open]").pop();
+  d.querySelector('[value="yes"]').disabled = true;
+  const no = d.querySelector('.dialog-foot [value="no"]'); no.textContent = "Close"; no.focus();
+  return p;
+}
+/* The one add-a-bundle dialog: one labeled file input, success only after the file is checked */
+function bundleDialog(id, title) {
+  return `<dialog class="dialog" id="${id}" aria-labelledby="${id}-t"><div class="dialog-head"><h2 id="${id}-t">${title}</h2><button class="btn icon" data-close aria-label="Close">${ic("x")}</button></div>
+  <div class="dialog-body"><div class="drop" id="${id}-drop"><label class="field" for="${id}-file">Signed bundle (.parley) or theme (.json)</label><input class="input" type="file" id="${id}-file" accept=".parley,.json"></div>
+  <div id="${id}-msg" role="status"></div></div>
+  <div class="dialog-foot"><button class="btn piece" data-close>${ic("check")}Done</button></div></dialog>`;
+}
+function wireBundle(id, onAdded) {
+  const f = $("#" + id + "-file"), msg = $("#" + id + "-msg"), drop = $("#" + id + "-drop");
+  const show = (ok, t) => { msg.innerHTML = `<div class="up-msg ${ok ? "ok" : "bad"}">${ic(ok ? "check" : "alert")}<div>${t}</div></div>`; };
+  const check = (file) => {
+    if (!file) return; msg.innerHTML = `<div class="up-msg">${ic("clock")}<div>Checking the signature of ${esc(file.name)}…</div></div>`;
+    setTimeout(() => {
+      if (!/\.(parley|json)$/i.test(file.name)) return show(false, `${esc(file.name)} isn't a .parley bundle or a theme .json, so nothing was added.`);
+      if (/unsigned/i.test(file.name)) return show(false, `${esc(file.name)} has no signature. Unsigned bundles are refused.`);
+      show(true, `${esc(file.name)} is signed and was added to the catalog. Installing it is a separate step.`); onAdded && onAdded(file);
+    }, 600);
+  };
+  f.addEventListener("change", () => check(f.files[0]));
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => { if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); });
+  return { error: () => show(false, "That file has no signature. Unsigned bundles are refused.") };
+}
+
+const SP = [
+  { id: "platform", name: "Platform Team", slug: "platform-team", owners: ["dana"], members: 6, rooms: 4, ts: NOW, live: true, listed: true, prot: true },
+  { id: "design", name: "Design Crit", slug: "design-crit", owners: ["nina", "tomas"], members: 4, rooms: 2, ts: at(2, 14, 10), listed: true, prot: false },
+  { id: "incident", name: "Incident Review", slug: "incident-review", owners: ["marcus"], members: 3, rooms: 1, ts: at(6, 10, 30), listed: false, prot: true },
+  { id: "security", name: "Security Reviews", slug: "security-reviews", owners: ["priya"], members: 1, rooms: 1, ts: at(21, 16, 0), listed: false, prot: true },
+  { id: "hack", name: "Hack Week 2025", slug: "hack-week-2025", owners: [], members: 2, rooms: 3, ts: new Date(2026, 9, 14, 11, 0).getTime(), listed: true, prot: false },
+  { id: "offsite", name: "Q3 Offsite", slug: "q3-offsite", owners: ["ben"], members: 5, rooms: 2, ts: new Date(2026, 8, 20, 15, 0).getTime(), listed: true, prot: false, archived: true },
+];
+let ORG = { name: "Default", slug: "default" };
+const $q = $("#q"), $show = $("#show"), $owner = $("#owner");
+const byId = (id) => SP.find(s => s.id === id);
+const SORT = sorter({ name: s => s.name, members: s => s.members, rooms: s => s.rooms, act: s => s.ts }, "name", 1);
+[...new Set(SP.flatMap(s => s.owners))].forEach(k => $owner.insertAdjacentHTML("beforeend", `<option value="${k}">${TT.CAST[k].name}</option>`));
+$owner.insertAdjacentHTML("beforeend", '<option value="none">No owner</option>');
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+function ownersCell(s) {
+  if (!s.owners.length) return `<span class="owners">${noFace()}<span class="badge stop">No owner</span></span>`;
+  const first = TT.CAST[s.owners[0]];
+  return `<span class="owners"><span class="stack">${s.owners.map(o => avx(o, "sm")).join("")}</span><span class="nm">${first.short}</span>${s.owners.length > 1 ? `<span class="more">+${s.owners.length - 1}</span>` : ""}</span>`;
+}
+const access = (s) => `${s.archived ? '<span class="badge">Archived</span>' : ""}<span class="badge outline">${ic(s.listed ? "eye" : "eye-off")}${s.listed ? "Listed" : "Unlisted"}</span>${s.prot ? `<span class="badge outline">${ic("lock")}Protected</span>` : ""}`;
+function render() {
+  const q = $q.value.trim().toLowerCase(), arch = $show.value === "archived", o = $owner.value;
+  const rows = SORT.apply(SP.filter(s => !!s.archived === arch && (!q || s.name.toLowerCase().includes(q) || s.slug.includes(q)) && (!o || (o === "none" ? !s.owners.length : s.owners.includes(o)))));
+  $("#rows").innerHTML = rows.map(s => `<tr data-id="${s.id}" class="${s.archived ? "dim" : ""}">
+    <td><div class="who"><div><div class="nm"><button type="button" data-open="${s.id}">${esc(s.name)}</button></div><div class="sub ref">${s.slug}</div><div class="sub show-phone">${plural(s.members, "member")} · ${plural(s.rooms, "room")} · ${s.live ? "Live now" : dayWord(s.ts)}</div><div class="badges show-phone access">${access(s)}</div></div></div></td>
+    <td class="hide-sm">${ownersCell(s)}</td>
+    <td class="num hide-sm" style="text-align:right">${s.members}</td>
+    <td class="num hide-sm" style="text-align:right">${s.rooms}</td>
+    <td class="hide-sm">${s.live ? '<span class="live-tag">Live now</span>' : when(s.ts)}</td>
+    <td class="hide-sm"><div class="badges">${access(s)}</div></td>
+    <td class="act">${moreBtn(s.id, "Actions for " + s.name)}</td></tr>`).join("");
+  SORT.paint();
+  const none = rows.length === 0;
+  $("#listcard").hidden = none; $("#empty").hidden = !none;
+  $("#count").textContent = `${plural(rows.length, arch ? "archived space" : "active space")}${o && o !== "none" ? " owned by " + TT.CAST[o].name : ""}`;
+  $("#empty-line").textContent = q ? `Nothing is called "${$q.value.trim()}". Clear the search to see every ${arch ? "archived" : "active"} space.` : o ? "No space matches that owner. Clear the filters to see every space." : "There are no archived spaces yet.";
+  $("#clear").hidden = !q && !o;
+}
+wireSort(SORT, render);
+rowMenu((id) => { const s = byId(id); return [
+  { t: "Manage…", ic: "sliders", act: "manage" },
+  s.owners.length ? null : { t: "Claim this space…", ic: "key", act: "claim" },
+  { t: s.archived ? "Unarchive…" : "Archive…", ic: "history", act: "archive" },
+  "-", { t: "Delete…", ic: "trash", act: "delete", cls: "danger" }].filter(Boolean); },
+  (id, a) => { const s = byId(id); ({ manage: () => openManage(s), claim: () => claim(s), archive: () => archive(s), delete: () => del(s) })[a](); });
+
+async function archive(s) {
+  const ok = await TT.confirm({ title: (s.archived ? "Unarchive " : "Archive ") + s.name + "?", body: impactList([{ ic: "history", t: s.archived ? "It returns to the Active list." : "It leaves the org's Active list. Rooms and history stay; you can unarchive it here." }]), action: s.archived ? "Unarchive" : "Archive", icon: "history", danger: false });
+  if (ok) { s.archived = !s.archived; render(); TT.toast(s.name + (s.archived ? " archived" : " unarchived")); }
+  refocus(s.id);
+}
+async function claim(s) {
+  const ok = await TT.confirm({ title: "Claim " + s.name + "?", body: impactList([{ ic: "key", t: "You become its owner, with full access to its rooms and their history." }]), action: "Claim this space", icon: "key", danger: false });
+  if (ok) { s.owners = ["dana"]; render(); TT.toast("You now own " + s.name); }
+  refocus(s.id);
+}
+async function del(s) {
+  const d = $("#manage"); if (d.open) d.close();
+  const ok = await TT.confirm({ title: "Delete " + s.name + "?", body: impactList([
+    { k: "warn", t: `Removes its ${plural(s.rooms, "room")} and every result, for ${plural(s.members, "member")}. This cannot be undone.` },
+    s.owners.length ? { ic: "users", t: "Its owners lose the space too. No one can restore it." } : { ic: "info", t: "It has no owner, so no one else will notice until they look for it." },
+  ]), word: s.name, action: "Delete space", icon: "trash" });
+  if (ok) { SP.splice(SP.indexOf(s), 1); render(); TT.toast(s.name + " deleted"); }
+  $("#q").focus({ preventScroll: true });
+}
+function openManage(s) {
+  $("#mg-title").textContent = s.name;
+  const cand = ["Ben Alvarez", "Priya Raman", "Marcus Okonjo", "Nina Kowalski"];
+  $("#mg-body").innerHTML = `
+    <div class="dlg-sec"><h3>Name</h3><div class="dlg-row"><label class="field"><span class="sr">Space name</span><input class="input" value="${esc(s.name)}" maxlength="64"></label><button class="btn quiet" data-say="${esc(s.name)} renamed. Its address stays ${s.slug}">${ic("pencil")}Rename</button></div></div>
+    <div class="dlg-sec"><h3>Owners</h3><div class="dlg-row"><label class="field"><span class="sr">Add owner</span><select class="select"><option>Choose a member</option>${cand.map(c => `<option>${c}</option>`).join("")}</select></label><button class="btn quiet" data-say="Owner added">${ic("plus")}Add owner</button></div></div>
+    <div class="dlg-sec"><h3>Who can find it</h3><div class="kv"><span>${s.listed ? "Listed in the org directory" : "Unlisted. Only a link or an invite finds it."}</span>${s.listed ? `<button class="btn quiet sm" data-say="Unlisted. Only the owners can list it again">${ic("eye-off")}Unlist</button>` : ""}</div></div>
+    <div class="dlg-sec"><h3>Danger</h3><div class="kv"><span>Delete this space and all its history</span><button class="btn danger sm" data-del>${ic("trash")}Delete…</button></div></div>`;
+  $("#mg-body").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.say) TT.toast(b.dataset.say); if (b.hasAttribute("data-del")) del(s); };
+  $("#manage").showModal();
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openManage(byId(b.dataset.open)); });
+[$q, $show, $owner].forEach(x => x.oninput = render);
+$("#clear").onclick = () => { $q.value = ""; $owner.value = ""; render(); };
+
+async function purge() {
+  if (ORG.slug === "default") {
+    await refuse({ title: "Default can't be purged", body: impactList([{ k: "block", ic: "lock", t: "Default holds this instance's plugin catalog and first admins, so Parley refuses to purge it. Delete its spaces one at a time instead." }]), action: "Purge org", icon: "trash" });
+  } else {
+    const ok = await TT.confirm({ title: "Purge " + ORG.name + "?", body: impactList([
+      { k: "warn", t: "Deletes all 7 spaces, 19 rooms and 12 member records, in one step. This cannot be undone." },
+      { ic: "users", t: "Everyone in it loses access immediately and their live rooms close." },
+      { ic: "info", t: "The audit log keeps a record of the purge and of earlier actions." },
+    ]), word: ORG.slug, action: "Purge " + ORG.name, icon: "trash" });
+    if (ok) TT.toast(ORG.name + " purged");
+  }
+  $("#purge-btn").focus();
+}
+$("#purge-btn").onclick = purge;
+
+onState((s) => {
+  const setOrg = (o) => { ORG = o; $("#org-name").textContent = o.name; $("#org-sw").firstChild.textContent = o.name + " "; };
+  setOrg(s === "purge-guild" ? { name: "Platform Guild", slug: "platform-guild" } : { name: "Default", slug: "default" });
+  const ow = new URLSearchParams(location.search).get("owner");
+  $q.value = s === "empty" ? "tabletop" : ""; $show.value = s === "archived" ? "archived" : "active"; $owner.value = ow && TT.CAST[ow] ? ow : "";
+  render();
+  $$("dialog[open]").forEach(d => d.close());
+  if (s === "delete") del(byId("design"));
+  if (s === "purge" || s === "purge-guild") purge();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parley · planning poker and standups, joined with a link</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  /* Landing is the one Persuade surface. Still one fixed frame: the top bar never scrolls, main does. */
+  .lp { height: 100dvh; overflow: hidden; display: grid; grid-template-rows: var(--top-h) minmax(0, 1fr); }
+  .lp-top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s4) 0 var(--s5); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font: 700 19px/1 var(--font-display); letter-spacing: -0.02em; border-radius: 10px; }
+  .brand .logo { margin: 0; width: 34px; height: 34px; border-radius: 9px; }
+  .brand .logo svg { width: 22px; height: 22px; }
+  .lp-top .btn:not(.piece) { color: var(--ink-soft); }
+  .lp-top .btn:not(.piece):hover { color: var(--ink); }
+  .lp-main { overflow-y: auto; scrollbar-gutter: stable; }
+
+  /* Returning member: their spaces, one click away */
+  .yours { max-width: 1240px; margin: 0 auto; padding: var(--s6) var(--s8) 0; }
+  .yours-in { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s3) var(--s3) var(--s4); flex-wrap: wrap; }
+  .yours-who { display: flex; align-items: center; gap: var(--s3); margin-right: var(--s2); }
+  .yours-who h2 { font-size: 17px; line-height: 22px; }
+  .yours-list { display: flex; gap: var(--s2); flex-wrap: wrap; flex: 1; min-width: 0; }
+  .sp-link { display: inline-flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 10px; background: var(--sunken); color: var(--ink); text-decoration: none; font: 600 var(--t-ui) var(--font-sans); min-height: 44px; }
+  .sp-link:hover { background: color-mix(in oklab, var(--sunken) 80%, var(--line-strong)); }
+  .sp-link .tile { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--felt); color: var(--felt-ink); }
+  .sp-link .tile .i { width: 18px; height: 18px; }
+  .sp-link .st { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; }
+  .sp-link .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--go); }
+  body:not([data-state="returning"]) .ret-only { display: none !important; }
+
+  .hero { max-width: 1240px; margin: 0 auto; padding: var(--s12) var(--s8) var(--s10); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s12); align-items: center; }
+  body[data-state="returning"] .hero { padding-top: var(--s8); }
+  .pitch { display: flex; flex-direction: column; gap: var(--s5); }
+  .pitch h1 { font: 700 clamp(2.25rem, 3.6vw, 3.25rem)/1.04 var(--font-display); letter-spacing: -0.035em; max-width: 13ch; }
+  .pitch .lede { font: 400 17px/26px var(--font-sans); color: var(--ink-soft); max-width: 40ch; }
+
+  /* The primary path: a join code */
+  .code-card { padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); max-width: 440px; margin-top: var(--s2); }
+  .code-card h2 { font-size: 17px; }
+  .code-cells input { width: 46px; height: 54px; font-size: 24px; transition: background-color var(--dur-quick), border-color var(--dur-quick); }
+  .code-cells .gap { width: 6px; }
+  .code-cells.ok input { background: color-mix(in oklab, var(--go) 14%, var(--surface)); border-color: var(--go); color: var(--ink); }
+  .code-cells.bad input { border-color: var(--stop); }
+  .code-msg { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); min-height: 18px; display: flex; align-items: center; gap: 6px; }
+  .code-msg.err { color: var(--stop); font-weight: 600; }
+  .code-msg.found { color: var(--ink); font-weight: 600; }
+  .code-msg .stack { --stack-ring: var(--surface); }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .second { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+  .second .or { font: 600 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .create-inline { display: flex; gap: var(--s2); max-width: 440px; }
+  .create-inline .input { height: 36px; }
+
+  /* ---------- The hero: a real room at small scale (same felt, seats, side slots and hand as poker) ---------- */
+  .demo-wrap { justify-self: end; width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: var(--s3); }
+  .demo { aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate; }
+  .dseat { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 2; }
+  .dseat .av { width: 48px; height: 48px; box-shadow: 0 0 0 3px var(--felt-deep), 0 4px 0 rgb(0 0 0 / .22); }
+  .dseat.you .av { box-shadow: 0 0 0 3px var(--felt-deep), 0 0 0 5px var(--signal), 0 4px 0 rgb(0 0 0 / .22); }
+  .dseat .name { font: 600 13px/16px var(--font-sans); color: var(--felt-ink); white-space: nowrap; }
+  .dseat .state { font: 500 12px/14px var(--font-sans); color: var(--felt-ink-soft); display: inline-flex; align-items: center; gap: 4px; min-height: 14px; white-space: nowrap; }
+  .dseat .state .i { width: 14px; height: 14px; }
+  .dslot { position: absolute; top: 24px; translate: 0 -50%; width: 32px; aspect-ratio: 46 / 64; }
+  .dseat[data-side="r"] .dslot { left: calc(100% + 10px); }
+  .dseat[data-side="l"] .dslot { right: calc(100% + 10px); }
+  .dslot.is-empty { border-radius: 6px; border: 2px dashed rgb(255 255 255 / .3); }
+  .dslot .pcard { --w: 32px; rotate: var(--tilt, 0deg); }
+  .dmid { position: absolute; left: 50%; top: 45%; translate: -50% -50%; width: 50%; display: flex; flex-direction: column; align-items: center; gap: var(--s2); text-align: center; z-index: 1; }
+  .dstory { font: 600 var(--t-ui) var(--font-sans); color: var(--felt-ink); text-wrap: balance; }
+  .dstory .ref { color: var(--felt-ink-soft); margin-right: 6px; }
+  .dstatus { font: 500 var(--t-small) var(--font-sans); color: var(--felt-ink-soft); min-height: 18px; }
+  .dres { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+  .dres .pcard { --w: 44px; }
+  .dres .split { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+  .dres .split b { font: 700 15px/20px var(--font-display); color: var(--felt-ink); letter-spacing: -0.01em; }
+  .dres .split span { font: 500 var(--t-small) var(--font-sans); color: var(--felt-ink-soft); }
+  .flying { position: absolute; z-index: 5; --w: 32px; pointer-events: none; }
+  /* The hand, docked under the table like the real room */
+  .dhand { display: flex; justify-content: center; align-items: flex-end; height: 64px; margin-top: -6px; }
+  .dhand .pcard { --w: 38px; margin: 0 -3px; rotate: var(--r); translate: 0 var(--dy, 0); transition: translate var(--dur-move) var(--ease-out); }
+  .dhand .pcard.lift { --dy: -10px; }
+  .dhand .pcard.played { background: transparent; color: transparent; box-shadow: none; outline: 2px dashed var(--line-strong); outline-offset: -2px; }
+  .demo-cap { display: flex; align-items: center; gap: var(--s3); font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .demo-cap .i { color: var(--ink-mute); }
+  .demo-cap .btn { margin-left: auto; }
+
+  /* From a link to a seat: the real pieces, in order */
+  .path { max-width: 1240px; margin: 0 auto; padding: 0 var(--s8) var(--s10); display: flex; flex-direction: column; gap: var(--s4); }
+  .path h2 { font-size: 19px; }
+  .steps { display: grid; grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--s4); padding: var(--s5) var(--s6); }
+  .step { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; min-width: 0; }
+  .step p { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .step-arrow { color: var(--ink-mute); }
+  .lnk { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-code) var(--font-mono); color: var(--ink); max-width: 100%; min-width: 0; }
+  .lnk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lnk .i { color: var(--ink-mute); }
+  .mini-pick { display: flex; align-items: center; gap: 10px; }
+  .mini-pick .av { width: 48px; height: 48px; border-radius: 12px; }
+  .mini-pick .nm { font: 600 var(--t-ui) var(--font-sans); padding: 6px 10px; border-radius: var(--r-control); box-shadow: inset 0 0 0 1px var(--line-strong); min-width: 76px; }
+  .mini-seat { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  .mini-seat .stack { --stack-ring: var(--felt); }
+  .mini-seat .stack .av.you { box-shadow: 0 0 0 2px var(--felt), 0 0 0 4px var(--signal); margin-left: -4px; }
+  .mini-seat span.t { font: 600 var(--t-small) var(--font-sans); color: var(--felt-ink); }
+
+  .lp-foot { max-width: 1240px; margin: 0 auto; padding: var(--s6) var(--s8) var(--s8); display: flex; gap: var(--s5); flex-wrap: wrap; font: 600 var(--t-small) var(--font-sans); box-shadow: inset 0 1px 0 var(--line); }
+  .lp-foot a { color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .lp-foot a:hover { color: var(--ink); text-decoration-color: currentColor; }
+  .lp-foot span { color: var(--ink-soft); font-weight: 500; margin-right: auto; }
+
+  /* Mode switches (open mode vs a server with sign-in) */
+  body:not([data-state="oidc"]) .oidc-only { display: none !important; }
+  body[data-state="oidc"] .open-only { display: none !important; }
+
+  @media (max-width: 1080px) {
+    .hero { grid-template-columns: minmax(0, 1fr); gap: var(--s8); padding-top: var(--s8); }
+    .demo-wrap { justify-self: stretch; max-width: none; }
+    .steps { grid-template-columns: minmax(0, 1fr); padding: var(--s4); }
+    .step-arrow { rotate: 90deg; margin-left: var(--s4); }
+  }
+  @media (max-width: 760px) {
+    .lp-top { padding: 0 var(--s2) 0 var(--s4); }
+    .yours { padding: var(--s4) var(--s4) 0; }
+    .yours-in { padding: var(--s3); gap: var(--s3); }
+    .yours-list { flex-direction: column; width: 100%; flex: none; }
+    .yours-in > .btn { width: 100%; }
+    .hero { padding: var(--s6) var(--s4) var(--s8); gap: var(--s6); }
+    .pitch h1 { font-size: 2.125rem; }
+    .pitch .lede { font-size: 16px; line-height: 24px; }
+    .code-card { padding: var(--s4); }
+    .code-cells { gap: 5px; }
+    .code-cells input { width: 44px; height: 52px; }
+    .code-cells .gap { width: 2px; }
+    .demo { aspect-ratio: 1 / 1.02; border-radius: 22px; }
+    .dseat .av { width: 38px; height: 38px; }
+    .dseat .name { font-size: 12px; }
+    .dslot, .dslot .pcard, .flying { width: 24px; --w: 24px; }
+    .dslot { top: 19px; }
+    .dseat[data-side="r"] .dslot { left: calc(100% + 6px); }
+    .dseat[data-side="l"] .dslot { right: calc(100% + 6px); }
+    .dmid { width: 62%; top: 47%; }
+    .dstory { font-size: 13px; line-height: 18px; }
+    .dres .pcard { --w: 36px; }
+    .dhand .pcard { --w: 32px; }
+    .path { padding: 0 var(--s4) var(--s8); }
+    .lp-foot { padding: var(--s5) var(--s4) var(--s12); }
+  }
+</style>
+</head>
+<body data-states="open:Open mode,returning:Returning member,oidc:Sign-in mode,wrong:Code not found">
+<div class="lp">
+  <header class="lp-top">
+    <a class="brand" href="landing.html" aria-label="Parley home"><span class="logo"><svg class="i"><use href="#mark"/></svg></span>Parley</a>
+    <span class="spacer"></span>
+    <a class="btn hide-phone" href="https://www.letsparley.io">Docs</a>
+    <a class="btn hide-phone" href="https://github.com/lets-parley/parley">Source</a>
+    <button class="btn icon" data-theme-toggle data-theme-icon aria-label="Switch theme" data-tip="Theme"><svg class="i"><use href="#moon"/></svg></button>
+    <a class="btn piece oidc-only" href="home.html"><svg class="i"><use href="#door"/></svg>Sign in</a>
+    <a class="btn piece ret-only hide-phone" href="home.html"><svg class="i"><use href="#spaces"/></svg>Your spaces</a>
+  </header>
+
+  <main class="lp-main" id="main">
+    <!-- A recognized visitor (session still valid) gets their spaces first, not only the pitch -->
+    <section class="yours ret-only" aria-labelledby="yours-h">
+      <div class="card yours-in">
+        <div class="yours-who"><span class="av md" style="--h:30"><img src="assets/av/ada.svg" alt=""></span><h2 id="yours-h">Welcome back, Dana</h2></div>
+        <div class="yours-list">
+          <a class="sp-link" href="space.html"><span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>Platform Team<span class="st"><span class="dot"></span>2 rooms live</span></a>
+          <a class="sp-link" href="space.html?space=mobile-squad"><span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>Mobile Squad<span class="st"><span class="dot"></span>1 room live</span></a>
+          <a class="sp-link" href="space.html?space=data-infra"><span class="tile"><svg class="i"><use href="#k-poker"/></svg></span>Data Infra</a>
+        </div>
+        <a class="btn quiet" href="home.html">All your spaces<svg class="i"><use href="#arrow-r"/></svg></a>
+      </div>
+    </section>
+
+    <section class="hero">
+      <div class="pitch">
+        <h1>Planning poker and standups, joined with a link.</h1>
+        <p class="lede">Your team sits down with a face, not an account. Self-hosted, open source, and it runs the round for you.</p>
+
+        <!-- PENDING SECURITY SIGN-OFF: the "Have a join code?" entry needs an unauthenticated
+             join-code lookup on the server (rate limited, no space enumeration, one answer for
+             "no such code" and "not for you"). Designed here; not approved to ship yet.
+             Pasting an invite link into the cells is the fallback that needs no new endpoint. -->
+        <form class="card code-card" id="code-form" autocomplete="off" onsubmit="event.preventDefault()">
+          <h2 id="code-label">Have a join code?</h2>
+          <div class="code-cells" id="cells" data-code-input role="group" aria-labelledby="code-label">
+            <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+            <span class="gap" aria-hidden="true"></span>
+            <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+          </div>
+          <p class="code-msg" id="code-msg" role="status">Or paste the invite link.</p>
+        </form>
+
+        <div class="second open-only" id="second">
+          <span class="or">Setting one up?</span>
+          <button class="btn quiet" id="start-btn" aria-expanded="false" aria-controls="create-inline"><svg class="i"><use href="#plus"/></svg>Start a space</button>
+        </div>
+        <form class="create-inline open-only" id="create-inline" hidden onsubmit="event.preventDefault();location.href='space.html'">
+          <input class="input" aria-label="Space name" placeholder="Name your space, e.g. Platform Team" maxlength="64" required>
+          <button class="btn piece" type="submit">Create<svg class="i"><use href="#arrow-r"/></svg></button>
+        </form>
+        <div class="second oidc-only">
+          <span class="or">On this team already?</span>
+          <a class="btn quiet" href="home.html"><svg class="i"><use href="#door"/></svg>Sign in</a>
+        </div>
+      </div>
+
+      <div class="demo-wrap">
+        <div class="felt demo" id="demo" role="img" aria-label="A planning poker round on PLAT-412: five teammates play their cards face down, the cards flip, and the result lands: 3 on 5, spread 3 to 8.">
+          <div class="dseat" data-id="ben" data-side="r" style="--x:20;--y:20"><span class="av" style="--h:200"><img src="assets/av/bo.svg" alt=""></span><span class="name">Ben</span><span class="state"></span><span class="dslot is-empty" style="--tilt:-4deg"></span></div>
+          <div class="dseat" data-id="priya" data-side="l" style="--x:80;--y:20"><span class="av" style="--h:120"><img src="assets/av/kit.svg" alt=""></span><span class="name">Priya</span><span class="state"></span><span class="dslot is-empty" style="--tilt:3deg"></span></div>
+          <div class="dseat" data-id="marcus" data-side="l" style="--x:86;--y:66"><span class="av" style="--h:280"><img src="assets/av/otto.svg" alt=""></span><span class="name">Marcus</span><span class="state"></span><span class="dslot is-empty" style="--tilt:-2deg"></span></div>
+          <div class="dseat" data-id="nina" data-side="r" style="--x:14;--y:66"><span class="av" style="--h:340"><img src="assets/av/mira.svg" alt=""></span><span class="name">Nina</span><span class="state"></span><span class="dslot is-empty" style="--tilt:5deg"></span></div>
+          <div class="dseat you" data-id="dana" data-side="r" style="--x:50;--y:80"><span class="av" style="--h:30"><img src="assets/av/ada.svg" alt=""></span><span class="name">Dana</span><span class="state"></span><span class="dslot is-empty" style="--tilt:-3deg"></span></div>
+          <div class="dmid">
+            <div class="dstory"><span class="ref">PLAT-412</span>Retry failed webhook deliveries</div>
+            <div class="dres" id="dres"></div>
+            <div class="dstatus" id="dstatus">Voting · 0 of 5 down</div>
+          </div>
+        </div>
+        <div class="dhand" id="dhand" aria-hidden="true">
+          <span class="pcard face" style="--r:-12deg;--dy:8px">1</span><span class="pcard face" style="--r:-7deg;--dy:3px">2</span><span class="pcard face" style="--r:-2deg">3</span><span class="pcard face" data-mine style="--r:2deg">5</span><span class="pcard face" style="--r:7deg;--dy:3px">8</span><span class="pcard face" style="--r:12deg;--dy:8px">13</span>
+        </div>
+        <div class="demo-cap">
+          <svg class="i s16"><use href="#k-poker"/></svg><span>A planning poker round, as Dana sees it</span>
+          <button class="btn sm quiet" id="replay" type="button"><svg class="i s16"><use href="#skip"/></svg><span>Skip to result</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="path" aria-labelledby="path-h">
+      <h2 id="path-h">From a link to a seat</h2>
+      <div class="card steps">
+        <div class="step">
+          <div class="lnk"><svg class="i s16"><use href="#link"/></svg><span>parley.acme.dev/o/default/s/platform-team?code=K7QM4P</span></div>
+          <p>Someone shares the invite link. The code is built in.</p>
+        </div>
+        <svg class="i step-arrow" aria-hidden="true"><use href="#arrow-r"/></svg>
+        <div class="step">
+          <div class="mini-pick"><span class="av" style="--h:170"><img src="assets/av/wren.svg" alt=""></span><span class="nm">Sam</span></div>
+          <p>You pick a face and type a name.</p>
+        </div>
+        <svg class="i step-arrow" aria-hidden="true"><use href="#arrow-r"/></svg>
+        <div class="step">
+          <div class="felt flat mini-seat"><span class="stack"><span class="av sm" style="--h:120"><img src="assets/av/kit.svg" alt=""></span><span class="av sm" style="--h:200"><img src="assets/av/bo.svg" alt=""></span><span class="av sm you" style="--h:170"><img src="assets/av/wren.svg" alt=""></span></span><span class="t">You're in</span></div>
+          <p>You're at the table. No account in open mode.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="lp-foot">
+      <span>One Go binary plus Postgres, on your server · MIT licensed</span>
+      <a href="https://www.letsparley.io">Documentation</a>
+      <a href="https://github.com/lets-parley/parley">Source</a>
+      <a href="https://github.com/lets-parley/parley/releases">Releases</a>
+    </footer>
+  </main>
+</div>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  /* ---------- Join code: shared cells (data-code-input). Pasted guest or space links route straight to their join card. ---------- */
+  const box = $("cells"), ins = [...box.querySelectorAll("input")], msg = $("code-msg");
+  const setMsg = (html, cls = "") => { msg.className = "code-msg " + cls; msg.innerHTML = html; };
+  const idle = () => setMsg("Or paste the invite link.");
+  box.addEventListener("paste", (e) => {
+    const t = (e.clipboardData || window.clipboardData).getData("text");
+    const go = /\/link#t=/.test(t) ? "join.html?state=guest" : /\/s\/[^/?#\s]+/.test(t) && !/[?&]code=/.test(t) ? "join.html?state=invite" : null;
+    if (!go) return; // a bare code or an invite link with ?code= goes to the shared handler
+    e.preventDefault(); e.stopImmediatePropagation();
+    setMsg('<span class="spin"></span>Opening your invite…'); setTimeout(() => location.href = go, 500);
+  }, true);
+  box.addEventListener("input", () => { if (box.classList.contains("bad")) { box.classList.remove("bad"); idle(); } });
+  box.addEventListener("codecomplete", (e) => {
+    ins.forEach(i => i.disabled = true);
+    setMsg('<span class="spin"></span>Checking…');
+    setTimeout(() => {
+      ins.forEach(i => i.disabled = false);
+      if (document.body.dataset.state === "wrong" || e.detail.code === "000000") {
+        box.reset(); box.classList.add("bad");
+        setMsg('<svg class="i s16"><use href="#alert"/></svg>No space uses that code. Check it with whoever sent it.', "err");
+        if (!TT.reduced()) box.animate([0, -7, 6, -4, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 360, easing: "ease-out" });
+        return;
+      }
+      box.classList.add("ok");
+      if (!TT.reduced()) ins.forEach((c, k) => c.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], { duration: 280, delay: k * 40, easing: "cubic-bezier(.3,.7,.4,1)" }));
+      setMsg(`<span class="stack">${TT.av("priya", "xs")}${TT.av("ben", "xs")}${TT.av("tomas", "xs")}</span>Platform Team. Taking you in…`, "found");
+      setTimeout(() => location.href = "join.html?state=invite", 900);
+    }, 650);
+  });
+  document.addEventListener("statechange", () => { ins.forEach(i => { i.value = ""; i.disabled = false; i.classList.remove("filled"); }); box.classList.remove("bad", "ok"); idle(); });
+
+  /* ---------- Start a space (open mode): inline, no page jump ---------- */
+  const startBtn = $("start-btn"), createForm = $("create-inline");
+  startBtn.addEventListener("click", () => {
+    const open = createForm.hidden;
+    createForm.hidden = !open; startBtn.setAttribute("aria-expanded", open);
+    if (open) { createForm.querySelector("input").focus(); TT.spring(createForm, { from: 6, prop: "y" }); }
+  });
+
+  /* ---------- The hero: one round, played once, then it rests on the result. Replay plays it again. ---------- */
+  const demo = $("demo"), seats = [...demo.querySelectorAll(".dseat")], dres = $("dres"), dstatus = $("dstatus");
+  const hand = $("dhand"), mine = hand.querySelector("[data-mine]"), btn = $("replay");
+  const VOTES = { ben: "5", priya: "8", marcus: "5", nina: "3", dana: "5" };
+  const ORDER = ["ben", "nina", "dana", "priya", "marcus"];
+  const seat = (id) => demo.querySelector(`.dseat[data-id="${id}"]`);
+  const RESULT = '<span class="pcard face">5</span><span class="split"><b>3 on 5</b><span>Spread 3 to 8</span></span>';
+  const VOTED = '<svg class="i"><use href="#check"/></svg>Voted';
+  let run = 0;
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const setBtn = (playing) => {
+    btn.dataset.mode = playing ? "skip" : "replay";
+    btn.innerHTML = playing ? '<svg class="i s16"><use href="#skip"/></svg><span>Skip to result</span>' : '<svg class="i s16"><use href="#refresh"/></svg><span>Replay</span>';
+  };
+
+  function reset() {
+    demo.querySelectorAll(".flying").forEach(n => n.remove());
+    seats.forEach(s => { const sl = s.querySelector(".dslot"); sl.className = "dslot is-empty"; sl.innerHTML = ""; s.querySelector(".state").innerHTML = ""; });
+    mine.classList.remove("played", "lift");
+    dres.innerHTML = ""; dstatus.textContent = "Voting · 0 of 5 down";
+  }
+  function showFinal() {
+    run++; reset();
+    seats.forEach(s => { const sl = s.querySelector(".dslot"); sl.className = "dslot"; sl.innerHTML = `<span class="pcard face">${VOTES[s.dataset.id]}</span>`; s.querySelector(".state").innerHTML = VOTED; });
+    mine.classList.add("played");
+    dres.innerHTML = RESULT; dstatus.textContent = "Revealed · 5 of 5";
+    setBtn(false);
+  }
+  const fly = (from) => {
+    const dr = demo.getBoundingClientRect(), c = document.createElement("span");
+    c.className = "pcard flying"; demo.append(c);
+    c.style.left = (from.left - dr.left + from.width / 2 - c.offsetWidth / 2) + "px";
+    c.style.top = (from.top - dr.top + from.height / 2 - c.offsetHeight / 2) + "px";
+    return c;
+  };
+  async function round() {
+    const my = ++run; reset(); setBtn(true);
+    await wait(500);
+    for (let k = 0; k < ORDER.length; k++) {
+      if (my !== run) return;
+      const id = ORDER[k], s = seat(id), slot = s.querySelector(".dslot");
+      let card;
+      if (id === "dana") { // you: lift the card from your hand and throw it to your seat
+        mine.classList.add("lift"); await wait(220); if (my !== run) return;
+        card = fly(mine.getBoundingClientRect()); mine.classList.add("played"); mine.classList.remove("lift");
+        await TT.throwTo(card, slot, { arc: 90, spin: 20, duration: 560 }).finished.catch(() => {});
+      } else { // everyone else: a face-down card hops from their face to their slot
+        card = fly(s.querySelector(".av").getBoundingClientRect());
+        await TT.throwTo(card, slot, { arc: 40, spin: 14, duration: 420 }).finished.catch(() => {});
+      }
+      card.remove(); if (my !== run) return;
+      slot.className = "dslot"; slot.innerHTML = '<span class="pcard"></span>';
+      s.querySelector(".state").innerHTML = VOTED;
+      dstatus.textContent = `Voting · ${k + 1} of 5 down`;
+      await wait(140);
+    }
+    await wait(500); if (my !== run) return;
+    // Reveal: flips ripple out from the facilitator's seat; the result lands only after the last card settles.
+    const dc = seat("dana").getBoundingClientRect();
+    await Promise.all(seats.map(s => {
+      const r = s.getBoundingClientRect(), d = Math.hypot(r.left - dc.left, r.top - dc.top);
+      return TT.flip(s.querySelector(".dslot .pcard"), VOTES[s.dataset.id], { delay: d * 0.45 });
+    }));
+    if (my !== run) return;
+    await wait(120); if (my !== run) return;
+    dres.innerHTML = RESULT; dstatus.textContent = "Revealed · 5 of 5";
+    TT.stamp(dres.querySelector(".pcard"), { neighbors: [...demo.querySelectorAll(".dslot .pcard")] });
+    setBtn(false);
+  }
+  btn.addEventListener("click", () => { if (btn.dataset.mode === "skip" || TT.reduced()) showFinal(); else round(); });
+
+  // Play once, the first time the table is on screen. Reduced motion gets the result, still.
+  if (TT.reduced()) showFinal();
+  else {
+    setBtn(true);
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); round(); } });
+    io.observe(demo);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && btn.dataset.mode === "skip") showFinal(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+/* Tabletop — tokens. One source for every prototype view. */
+@font-face { font-family: "Geist"; src: url("../assets/fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("../assets/fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("../assets/fonts/instrument-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("../assets/fonts/instrument-sans-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("../assets/fonts/instrument-sans-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("../assets/fonts/instrument-sans-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+:root {
+  color-scheme: light;
+  /* Chrome: cool neutral */
+  --ground: #F3F4F6;
+  --surface: #FFFFFF;
+  --raised: #FFFFFF;
+  --sunken: #E6E8EC;
+  --line: #D3D7DE;
+  --line-strong: #767E8D;
+  --ink: #14171F;
+  --ink-soft: #474F5E;
+  --ink-mute: #5B6372;
+
+  /* The table: the only saturated surface */
+  --felt: #14594B;
+  --felt-hi: #1D6E5D;
+  --felt-deep: #0E4339;
+  --felt-ink: #F2F7F4;
+  --felt-ink-soft: #E3F0EA;
+
+  /* Signals */
+  --action: #14171F;
+  --action-ink: #FFFFFF;
+  --signal: #F0B429;          /* marigold: your turn, facilitator, card frame, Join */
+  --signal-ink: #7A5200;      /* marigold as text on light */
+  --signal-wash: #FDF3DA;
+  --go: #14594B;
+  --go-ink: #F2F7F4;
+  --stop: #B8301F;
+  --stop-wash: #FBE9E6;
+  --stop-solid: #B8301F;      /* fill behind white text */
+  --focus: #14171F;           /* focus ring: ink on light chrome, marigold on dark and on felt */
+  --link: #2B50C8;
+  --card-back: #1B2440;
+  --card-face: #FFFDF8;
+  --card-ink: #14171F;
+
+  /* Type */
+  --font-display: "Geist", "Instrument Sans", system-ui, sans-serif;
+  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;   /* codes, refs, timers only */
+  --t-display: 2.5rem/2.75rem;   /* 700 display -0.03em */
+  --t-title: 1.625rem/1.875rem;  /* 700 display -0.02em */
+  --t-heading: 1.1875rem/1.5rem; /* 700 display -0.01em */
+  --t-body: 0.9375rem/1.375rem;  /* 400 sans */
+  --t-ui: 0.875rem/1.25rem;      /* 600 sans */
+  --t-small: 0.8125rem/1.125rem; /* 400 sans, 600 for labels */
+  --t-micro: 0.75rem/1rem;       /* 600 sans; floor */
+  --t-code: 0.8125rem/1.125rem;  /* 500 mono */
+
+  /* Shape */
+  --r-control: 8px;
+  --r-card: 12px;
+  --r-table: 28px;
+  --r-round: 999px;
+
+  /* Elevation: hairline for cards, shadow only for floating things, pressable edge for pieces */
+  --edge-card: inset 0 0 0 1px var(--line);
+  --edge-piece: 0 2px 0 rgb(20 23 31 / 0.28);
+  --shadow-float: 0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08);
+  --shadow-card-play: 0 3px 0 rgb(0 0 0 / 0.28), 0 6px 14px rgb(0 0 0 / 0.18);
+
+  /* Space (4px base) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+
+  /* Avatars */
+  --av-xs: 24px; --av-sm: 32px; --av-md: 40px; --av-lg: 56px; --av-xl: 72px; --av-2xl: 120px;
+
+  /* Frame */
+  --rail-w: 64px;
+  --top-h: 56px;
+  --nav-w: 248px;
+  --aside-w: 340px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --dur-quick: 140ms;
+  --dur-move: 320ms;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #101216;
+  --surface: #1A1D23;
+  --raised: #20242B;
+  --sunken: #0A0B0E;
+  --line: #2B303A;
+  --line-strong: #737C8C;
+  --ink: #F1F2F4;
+  --ink-soft: #B5BBC7;
+  --ink-mute: #8D95A4;
+  --felt: #17604F;
+  --felt-hi: #1F7562;
+  --felt-deep: #0F463A;
+  --action: #F1F2F4;
+  --action-ink: #101216;
+  --signal-ink: #F0B429;
+  --signal-wash: #2E2614;
+  --go: #5FC9A8;
+  --go-ink: #0B1512;
+  --stop: #F0796A;
+  --stop-wash: #2E1714;
+  --stop-solid: #C2412F;
+  --focus: #F0B429;
+  --link: #8FA8FF;
+  --card-face: #F6F3EA;
+  --edge-card: inset 0 0 0 1px var(--line);
+  --edge-piece: 0 2px 0 rgb(0 0 0 / 0.55);
+  --shadow-float: 0 14px 36px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+}
+
+/* ---------- Base and browser surfaces ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--t-body) var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, h4, p { margin: 0; }
+h1 { font: 700 var(--t-title) var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font: 700 var(--t-heading) var(--font-display); letter-spacing: -0.01em; text-wrap: balance; }
+h3 { font: 600 var(--t-ui) var(--font-sans); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+::selection { background: color-mix(in oklab, var(--signal) 45%, transparent); color: var(--ink); }
+input, textarea { caret-color: var(--signal-ink); }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.felt :focus-visible, .on-felt :focus-visible, .felt:focus-visible { outline-color: var(--signal); }
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+.code, code, kbd { font: 500 var(--t-code) var(--font-mono); }
+.ref { font: 500 var(--t-code) var(--font-mono); color: var(--ink-mute); }
+.mute { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+.soft { color: var(--ink-soft); }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+html.reduce *, html.reduce *::before, html.reduce *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }

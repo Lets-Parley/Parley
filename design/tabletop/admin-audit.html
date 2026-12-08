@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin: Audit log · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .pg { padding: var(--s6) var(--s8) var(--s12); max-width: 1160px; display: flex; flex-direction: column; gap: var(--s5); }
+  .pg-head { display: flex; align-items: center; gap: var(--s3); }
+  .pg-head h1 { margin-right: auto; }
+  .tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+  .toolbar .field { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); gap: 4px; }
+  .toolbar .select, .toolbar .input { height: 36px; width: auto; min-width: 150px; font: 500 var(--t-ui) var(--font-sans); }
+  .toolbar .search .input { padding-left: 36px; min-width: 240px; }
+  .toolbar .sp { flex: 1; }
+  .tcard { overflow: hidden; }
+  .table th { height: 44px; padding-top: 0; padding-bottom: 0; }
+  .table th button { min-height: 32px; color: inherit; }
+  .table th button:hover { color: var(--ink); }
+  .table th .i { opacity: .45; }
+  .table th[aria-sort="ascending"] .i, .table th[aria-sort="descending"] .i { opacity: 1; color: var(--ink); }
+  .table th[aria-sort="descending"] .i { transform: scaleY(-1); }
+  .table th[aria-sort="ascending"], .table th[aria-sort="descending"] { color: var(--ink); }
+  .table th.act, .table td.act { width: 56px; text-align: right; padding-left: 4px; }
+  .table tr.dim td { color: var(--ink-mute); }
+  .table .num { font-variant-numeric: tabular-nums; }
+  .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .who .nm { font: 600 var(--t-ui) var(--font-sans); color: var(--ink); }
+  .who .nm button { all: unset; cursor: pointer; font: inherit; border-radius: 4px; }
+  .who .nm button:hover { text-decoration: underline; }
+  .who .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .who .sub.ref { font: 500 12px var(--font-mono); }
+  .who > div { min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .badge .i { width: 14px; height: 14px; }
+  .foot-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  .impact { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .impact li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--sunken); font: 500 var(--t-ui) var(--font-sans); }
+  .impact li .i { margin-top: 1px; flex: none; color: var(--ink-soft); }
+  .impact li.block { background: var(--stop-wash); color: var(--stop); }
+  .impact li.block .i { color: var(--stop); }
+  .impact li.block a { color: inherit; font-weight: 700; }
+  .impact li > div { min-width: 0; }
+  .lnk { text-decoration: underline; text-underline-offset: 3px; }
+  .menu button small { display: block; font: 500 12px/16px var(--font-sans); color: var(--ink-mute); }
+  .menu .menu-text { display: flex; flex-direction: column; }
+  .empty-card .empty { padding: var(--s10) var(--s6); }
+  .dlg-sec { display: flex; flex-direction: column; gap: var(--s2); }
+  .dlg-sec + .dlg-sec { padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .dlg-sec h3 { font: 700 14px var(--font-display); }
+  .dlg-row { display: flex; gap: var(--s2); align-items: flex-end; }
+  .dlg-row .field { flex: 1; }
+  .kv { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); font: 500 var(--t-ui) var(--font-sans); }
+  dialog.dialog { max-height: calc(100dvh - 32px); overflow: auto; }
+  .dialog-foot { flex-wrap: wrap; }
+  .drop { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border-radius: var(--r-card); background: var(--sunken); box-shadow: inset 0 0 0 1.5px var(--line-strong); text-align: center; }
+  .drop.over { background: var(--signal-wash); box-shadow: inset 0 0 0 2px var(--ink); }
+  .drop .input { max-width: 100%; height: auto; padding: 8px; }
+  .drop input[type=file]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--r-control); padding: 6px 12px; background: var(--surface); color: var(--ink); box-shadow: var(--edge-card); font: 600 var(--t-ui) var(--font-sans); cursor: pointer; }
+  .up-msg { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); font: 500 var(--t-ui) var(--font-sans); }
+  .up-msg.ok { background: color-mix(in oklab, var(--go) 14%, transparent); color: var(--ink); }
+  .up-msg.ok .i { color: var(--go); }
+  .up-msg.bad { background: var(--stop-wash); color: var(--stop); }
+  @media (max-width: 760px) {
+    .pg { padding: var(--s4) var(--s4) var(--s12); gap: var(--s4); }
+    .hide-sm { display: none !important; }
+    .toolbar .select, .toolbar .input { width: 100%; }
+    .toolbar .field, .toolbar .search { flex: 1 1 100%; }
+    .toolbar .btn { flex: 1 1 auto; }
+    .table td { padding: 12px 10px; }
+    .table th { padding: 0 10px; }
+    .table th.act, .table td.act { width: 48px; }
+    .table .btn.sm.icon { min-width: 44px; min-height: 44px; }
+    .tabs { gap: var(--s4); }
+    .table th button { min-height: 44px; }
+  }
+  .tgt { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .tgt .ref { color: var(--ink); }
+  .act-text { font: 600 var(--t-ui) var(--font-sans); }
+  .detail { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .when { white-space: nowrap; }
+  .when b { font-weight: 600; }
+  .when .abs { display: block; font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); }
+  @media (max-width: 760px) { .toolbar .field { flex: 1 1 calc(50% - 6px); } .toolbar .field:has(#ret) { flex-basis: 100%; } .toolbar .sp { display: none; } }
+</style>
+</head>
+<body data-states="list:List,empty:No results">
+<div class="frame no-nav no-aside">
+  <nav class="rail" data-rail="admin"></nav>
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch hide-phone" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep hide-phone">/</span>
+      <a href="admin-spaces.html">Admin</a><span class="sep">/</span><span aria-current="page">Audit log</span>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn icon hide-phone" data-theme-toggle data-tip="Theme" aria-label="Toggle theme"><svg class="i" data-theme-icon><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="main" id="main">
+    <div class="pg">
+      <div class="pg-head"><h1>Admin</h1></div>
+      <nav class="tabs" aria-label="Org admin"><a href="admin-spaces.html">Spaces</a><a href="admin-members.html">Members</a><a href="admin-plugins.html">Plugins</a><a href="admin-audit.html" aria-current="page">Audit log</a></nav>
+      <div class="toolbar">
+        <label class="field">Who<select class="select" id="f-actor"><option value="">Anyone</option></select></label>
+        <label class="field">Action<select class="select" id="f-fam"><option value="all">Everything</option><option value="spaces">Spaces</option><option value="members">Members</option><option value="plugins">Plugins and themes</option><option value="audit">Audit settings</option></select></label>
+        <label class="field">Date<select class="select" id="f-date"><option value="">Any time</option><option value="0">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+        <span class="sp"></span>
+        <label class="field">Keep records for<select class="select" id="ret"><option value="forever">Forever</option><option value="365">1 year</option><option value="90">90 days</option><option value="30">30 days</option></select></label>
+      </div>
+      <div class="card tcard" id="listcard">
+        <table class="table" id="tbl">
+          <caption class="sr">Audit log for this org</caption>
+          <thead><tr>
+            <th data-key="when" data-asc="oldest first" data-desc="newest first"><button data-sort>When<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th data-key="who"><button data-sort>Who<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th data-key="action"><button data-sort>Action<svg class="i s16"><use href="#sort"/></svg></button></th>
+            <th class="hide-sm">Target</th>
+            <th class="hide-sm">Detail</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="foot-row"><span id="count"></span><span class="sp" style="flex:1"></span><button class="btn sm quiet" id="older"><svg class="i s16"><use href="#history"/></svg>Load older</button></div>
+      </div>
+      <div class="card empty-card" id="empty" hidden>
+        <div class="empty"><h2>No records match</h2><p>Widen the date or choose Everything to see more.</p><button class="btn quiet" id="clear"><svg class="i"><use href="#x"/></svg>Clear filters</button></div>
+      </div>
+      <span class="sr" id="sortmsg" role="status"></span>
+    </div>
+  </main>
+</div>
+
+<script src="js/proto.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ic = (n, c = "") => TT.icon(n, c);
+const avx = (id, size = "sm") => TT.CAST[id] ? TT.av(id, size) : "";
+const face = (img, h, size = "sm") => `<span class="av ${size}" style="--h:${h}"><img src="assets/av/${img}.svg" alt=""></span>`;
+const noFace = (size = "sm") => `<span class="av ${size} initials" style="background:var(--sunken);box-shadow:inset 0 0 0 1.5px var(--line-strong)" aria-hidden="true">${ic("user", "s16")}</span>`;
+const onState = (fn) => { fn(document.body.dataset.state); document.addEventListener("statechange", (e) => fn(e.detail)); };
+
+/* Prototype clock: 8 Dec 2026, 12:00. Every table timestamp is an epoch value, so sorting and display share one source. */
+const NOW = new Date(2026, 11, 8, 12, 0).getTime(), DAY0 = new Date(2026, 11, 8).getTime();
+const at = (daysAgo, hh = 12, mm = 0) => new Date(2026, 11, 8 - daysAgo, hh, mm).getTime();
+const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+const dayWord = (ts) => { const d = new Date(ts), n = Math.round((DAY0 - new Date(ts).setHours(0, 0, 0, 0)) / 864e5); return n === 0 ? "Today" : n === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const when = (ts) => `<time datetime="${new Date(ts).toISOString()}">${dayWord(ts)} ${hhmm(new Date(ts))}</time>`;
+
+/* One stateful table sort per page. The key and direction survive filtering and re-render; headers are painted from state. */
+function sorter(keys, key, dir) {
+  const S = { key, dir };
+  return { S,
+    apply: (rows) => { const k = keys[S.key]; return rows.slice().sort((a, b) => { const x = k(a), y = k(b); return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * S.dir; }); },
+    paint: () => $$("th[data-key]").forEach(th => th.setAttribute("aria-sort", th.dataset.key === S.key ? (S.dir > 0 ? "ascending" : "descending") : "none")),
+  };
+}
+function wireSort(sort, render) {
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("th [data-sort]"); if (!b) return;
+    const th = b.closest("th"), k = th.dataset.key, S = sort.S;
+    if (S.key === k) S.dir *= -1; else { S.key = k; S.dir = th.dataset.first === "desc" ? -1 : 1; }
+    render();
+    $("#sortmsg").textContent = `Sorted by ${b.textContent.trim().toLowerCase()}, ${S.dir > 0 ? (th.dataset.asc || "ascending") : (th.dataset.desc || "descending")}`;
+  });
+}
+
+/* One row-action menu per page: the trigger carries data-id, the items are filled just before the shared menu opens */
+const moreBtn = (id, label) => `<button class="btn sm icon" data-menu="row-menu" data-id="${esc(id)}" aria-label="${esc(label)}" aria-haspopup="menu" aria-expanded="false">${ic("more")}</button>`;
+function rowMenu(itemsFor, run) {
+  const m = $("#row-menu"); let cur = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest('[data-menu="row-menu"]'); if (!t) return;
+    cur = t.dataset.id; m.setAttribute("aria-label", t.getAttribute("aria-label"));
+    m.innerHTML = itemsFor(cur).map(it => it === "-" ? "<hr>" : `<button role="menuitem" type="button" class="${it.cls || ""}" data-act="${it.act}">${ic(it.ic)}<span class="menu-text">${it.t}</span></button>`).join("");
+  }, true);
+  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) run(cur, b.dataset.act); });
+}
+const refocus = (id) => requestAnimationFrame(() => $(`[data-menu="row-menu"][data-id="${id}"]`)?.focus());
+const impactList = (items) => `<ul class="impact">${items.map(i => `<li class="${i.k || ""}">${ic(i.ic || (i.k === "block" ? "lock" : "alert"))}<div>${i.t}</div></li>`).join("")}</ul>`;
+/* A refusal: the shared confirm with its action permanently disabled, so a refused step can never look available */
+function refuse(o) {
+  const p = TT.confirm({ ...o, word: "" }); const d = $$("dialog[open]").pop();
+  d.querySelector('[value="yes"]').disabled = true;
+  const no = d.querySelector('.dialog-foot [value="no"]'); no.textContent = "Close"; no.focus();
+  return p;
+}
+/* The one add-a-bundle dialog: one labeled file input, success only after the file is checked */
+function bundleDialog(id, title) {
+  return `<dialog class="dialog" id="${id}" aria-labelledby="${id}-t"><div class="dialog-head"><h2 id="${id}-t">${title}</h2><button class="btn icon" data-close aria-label="Close">${ic("x")}</button></div>
+  <div class="dialog-body"><div class="drop" id="${id}-drop"><label class="field" for="${id}-file">Signed bundle (.parley) or theme (.json)</label><input class="input" type="file" id="${id}-file" accept=".parley,.json"></div>
+  <div id="${id}-msg" role="status"></div></div>
+  <div class="dialog-foot"><button class="btn piece" data-close>${ic("check")}Done</button></div></dialog>`;
+}
+function wireBundle(id, onAdded) {
+  const f = $("#" + id + "-file"), msg = $("#" + id + "-msg"), drop = $("#" + id + "-drop");
+  const show = (ok, t) => { msg.innerHTML = `<div class="up-msg ${ok ? "ok" : "bad"}">${ic(ok ? "check" : "alert")}<div>${t}</div></div>`; };
+  const check = (file) => {
+    if (!file) return; msg.innerHTML = `<div class="up-msg">${ic("clock")}<div>Checking the signature of ${esc(file.name)}…</div></div>`;
+    setTimeout(() => {
+      if (!/\.(parley|json)$/i.test(file.name)) return show(false, `${esc(file.name)} isn't a .parley bundle or a theme .json, so nothing was added.`);
+      if (/unsigned/i.test(file.name)) return show(false, `${esc(file.name)} has no signature. Unsigned bundles are refused.`);
+      show(true, `${esc(file.name)} is signed and was added to the catalog. Installing it is a separate step.`); onAdded && onAdded(file);
+    }, 600);
+  };
+  f.addEventListener("change", () => check(f.files[0]));
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => { if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); });
+  return { error: () => show(false, "That file has no signature. Unsigned bundles are refused.") };
+}
+
+const A = {
+  "space.rename": "Renamed a space", "space.visibility": "Changed a space's visibility", "space.archive": "Archived a space", "space.add_owner": "Added an owner to a space",
+  "member.role": "Changed a member's role", "member.revoke": "Revoked a member", "member.restore": "Restored a member",
+  "plugin.install": "Installed a plugin", "plugin.enable": "Enabled a plugin", "plugin.disable": "Disabled a plugin", "plugin.settings": "Changed a plugin's settings",
+  "plugin.upgrade_requested": "Requested a plugin upgrade", "plugin.catalog.refused": "Refused an unsigned plugin bundle", "theme.install": "Installed a theme",
+  "audit.retention_changed": "Changed how long records are kept",
+};
+const fam = (a) => a.startsWith("space.") ? "spaces" : a.startsWith("member.") ? "members" : (a.startsWith("plugin.") || a.startsWith("theme.")) ? "plugins" : "audit";
+// d = days ago, t = clock time; spaces are slugs, members and plugins carry their own face/name
+const L = [
+  { d: 0, t: "09:42", who: "dana", a: "plugin.upgrade_requested", tgt: { p: "retrospective" }, det: "0.2.0 to 0.3.0, waiting on: jobs" },
+  { d: 0, t: "09:15", who: "ben", a: "space.rename", tgt: { s: "platform-team" }, det: "Platform to Platform Team" },
+  { d: 1, t: "16:20", who: "dana", a: "member.revoke", tgt: { m: "Hana Mori", h: 150, img: "hana" }, det: "Revoked Hana Mori" },
+  { d: 1, t: "11:03", who: "marcus", a: "space.visibility", tgt: { s: "incident-review" }, det: "Listed to Unlisted" },
+  { d: 3, t: "14:48", who: "dana", a: "plugin.settings", tgt: { p: "settings-demo" }, det: "Changed 2 settings" },
+  { d: 3, t: "14:31", who: "dana", a: "plugin.enable", tgt: { p: "settings-demo" }, det: "" },
+  { d: 4, t: "10:12", who: "dana", a: "theme.install", tgt: { p: "dusk" }, det: "Dusk 1.0.0 applied" },
+  { d: 5, t: "17:40", who: "dana", a: "member.role", tgt: { m: "Ben Alvarez", cast: "ben" }, det: "Member to admin" },
+  { d: 6, t: "09:05", who: "nina", a: "space.rename", tgt: { s: "design-crit" }, det: "Crit to Design Crit" },
+  { d: 9, t: "15:22", who: "dana", a: "plugin.disable", tgt: { p: "hello" }, det: "" },
+  { d: 12, t: "13:10", who: "?", a: "plugin.catalog.refused", tgt: { p: "room-digest" }, det: "Bundle had no signature" },
+  { d: 14, t: "11:47", who: "dana", a: "plugin.install", tgt: { p: "retrospective" }, det: "0.2.0, 3 capabilities granted" },
+  { d: 21, t: "16:02", who: "dana", a: "space.archive", tgt: { s: "q3-offsite" }, det: "" },
+  { d: 24, t: "10:30", who: "dana", a: "member.restore", tgt: { m: "Tomas Herrera", cast: "tomas" }, det: "Restored Tomas Herrera" },
+  { d: 29, t: "09:00", who: "dana", a: "audit.retention_changed", tgt: {}, det: "Forever to 90 days" },
+].map(e => ({ ...e, ts: at(e.d, +e.t.slice(0, 2), +e.t.slice(3)) }));
+const PLUG = { retrospective: "Retrospective", "settings-demo": "Settings demo", hello: "Hello", dusk: "Dusk theme", "room-digest": "Room digest" };
+const whoName = (w) => w === "?" ? "~" : TT.CAST[w].name;
+const whoCell = (w) => w === "?" ? `<div class="who">${noFace("xs")}<span class="nm" style="font-weight:500;color:var(--ink-mute)">Unknown or removed account</span></div>` : `<div class="who">${avx(w, "xs")}<span class="nm">${TT.CAST[w].name}</span></div>`;
+const tgtCell = (t) => t.s ? `<span class="tgt">${ic("spaces", "s16")}<span class="ref">${t.s}</span></span>` : t.m ? `<span class="tgt">${t.cast ? avx(t.cast, "xs") : face(t.img, t.h, "xs")}<span>${t.m}</span></span>` : t.p ? `<span class="tgt">${ic(t.p === "dusk" ? "palette" : "puzzle", "s16")}<span>${PLUG[t.p]}</span></span>` : '<span class="mute">Whole org</span>';
+const tgtPlain = (e) => (e.tgt.s || e.tgt.m || (e.tgt.p && PLUG[e.tgt.p]) || "Whole org") + (e.det ? " · " + e.det : "");
+const $actor = $("#f-actor");
+Object.keys(TT.CAST).filter(k => L.some(e => e.who === k)).forEach(k => $actor.insertAdjacentHTML("beforeend", `<option value="${k}">${TT.CAST[k].name}</option>`));
+$actor.insertAdjacentHTML("beforeend", '<option value="?">Unknown or removed account</option>');
+
+/* One sort for the table: epoch timestamps, newest first to start, kept across every filter change */
+const SORT = sorter({ when: e => e.ts, who: e => whoName(e.who), action: e => A[e.a] }, "when", -1);
+function render() {
+  const f = $("#f-fam").value, d = $("#f-date").value, w = $actor.value;
+  const rows = SORT.apply(L.filter(e => (!w || e.who === w) && (f === "all" || fam(e.a) === f) && (d === "" || e.d <= +d)));
+  $("#rows").innerHTML = rows.map(e => `<tr>
+    <td class="when"><time datetime="${new Date(e.ts).toISOString()}"><b>${dayWord(e.ts)}</b><span class="abs">${e.t}</span></time></td>
+    <td>${whoCell(e.who)}<div class="detail show-phone" style="margin-top:4px">${tgtPlain(e)}</div></td>
+    <td><span class="act-text">${A[e.a]}</span></td>
+    <td class="hide-sm">${tgtCell(e.tgt)}</td>
+    <td class="hide-sm detail">${e.det || ""}</td></tr>`).join("");
+  SORT.paint();
+  const none = rows.length === 0; $("#listcard").hidden = none; $("#empty").hidden = !none;
+  $("#count").textContent = `${rows.length} ${rows.length === 1 ? "record" : "records"} loaded`;
+}
+wireSort(SORT, render);
+["f-actor", "f-fam", "f-date"].forEach(id => $("#" + id).onchange = render);
+$("#clear").onclick = () => { $actor.value = ""; $("#f-fam").value = "all"; $("#f-date").value = ""; render(); };
+$("#older").onclick = () => TT.toast("No older records are kept", "info");
+
+/* Retention: shortening deletes history, so it waits on the shared confirm */
+let cur = "forever";
+const ret = $("#ret");
+ret.onchange = async () => {
+  const v = ret.value, days = v === "forever" ? null : +v, curDays = cur === "forever" ? null : +cur, label = v === "365" ? "1 year" : v + " days";
+  if (days !== null && (curDays === null || days < curDays)) {
+    ret.value = cur;
+    const n = L.filter(e => e.d > days).length;
+    const ok = await TT.confirm({ title: "Delete records older than " + label + "?", body: impactList([{ t: `Audit entries older than ${label} are deleted and cannot be recovered. ${n ? n + " of the loaded records go now." : "None of the loaded records are that old."}` }]), action: "Delete older records", icon: "trash" });
+    if (ok) { cur = v; ret.value = v; TT.toast("Keeping records for " + label); }
+    ret.focus();
+  } else { cur = v; TT.toast(days === null ? "Keeping records forever" : "Keeping records for " + label); }
+};
+onState((s) => { $actor.value = s === "empty" ? "?" : ""; $("#f-fam").value = s === "empty" ? "members" : "all"; $("#f-date").value = ""; render(); });
+</script>
+</body>
+</html>

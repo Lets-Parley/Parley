@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform Team · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .space-main { padding: var(--s6) var(--s8) var(--s12); display: flex; flex-direction: column; gap: var(--s6); max-width: 1120px; }
+  .page-head { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+  .page-head h1 { margin-right: auto; }
+  .section-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: calc(var(--s3) * -1); }
+  .live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s4); }
+  .live-room { padding: var(--s5) var(--s6) var(--s5); min-height: 184px; display: flex; flex-direction: column; gap: var(--s2); text-decoration: none; transition: transform var(--dur-move) var(--ease-out); }
+  .live-room:hover { transform: translateY(-2px); }
+  .live-room:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .live-room .title { display: flex; align-items: center; gap: 10px; font: 700 22px/26px var(--font-display); letter-spacing: -0.02em; }
+  .live-room .title .i { width: 24px; height: 24px; }
+  .live-room .meta { font: 500 var(--t-small) var(--font-sans); color: var(--felt-ink-soft); }
+  .live-room .meta b { color: var(--felt-ink); font-weight: 600; }
+  .live-room .foot { margin-top: auto; display: flex; align-items: center; gap: var(--s3); --stack-ring: var(--felt); }
+  .live-room .speaking { box-shadow: 0 0 0 2px var(--signal) !important; }
+  .idle-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); color: inherit; text-decoration: none; }
+  .idle-row:hover { background: color-mix(in oklab, var(--sunken) 50%, transparent); }
+  .idle-row .t { font: 600 var(--t-ui) var(--font-sans); white-space: nowrap; }
+  .idle-row .mute { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .logbook td:first-child { width: 36px; padding-right: 0; }
+  .logbook .rn { color: var(--ink); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .logbook .rn:hover { text-decoration: underline; }
+  .logbook td:nth-child(3) { white-space: nowrap; }
+  .outcome { font: 800 20px/1 var(--font-display); letter-spacing: -0.02em; }
+  .agree { display: flex; flex-direction: column; gap: 6px; min-width: 150px; font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .ratio { display: block; width: 140px; height: 8px; border-radius: 4px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .ratio i { display: block; height: 100%; background: var(--go); border-radius: 4px 0 0 4px; }
+  .detail-sm { display: none; }
+  .foot-link { padding: var(--s2) var(--s2); border-top: 1px solid var(--line); }
+  /* Rhythm chart: 0-100 scale, a date per week, one bar color */
+  .rhythm { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 6px; }
+  .rhythm .y { position: relative; height: 120px; font: 600 12px/1 var(--font-sans); color: var(--ink-mute); text-align: right; }
+  .rhythm .y span { position: absolute; right: 0; transform: translateY(-50%); }
+  .rhythm .plot { position: relative; height: 120px; display: flex; align-items: flex-end; gap: 8px; padding: 0 2px; background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; box-shadow: inset 0 -1px 0 var(--line-strong); }
+  .rhythm .wk { flex: 1; height: 100%; position: relative; display: flex; align-items: flex-end; }
+  .rhythm .bar { width: 100%; background: var(--go); border-radius: 3px 3px 0 0; }
+  .rhythm .wk.miss .bar { height: 22px; background: none; border: 2px dashed var(--line-strong); border-bottom: 0; }
+  .rhythm .prev { position: absolute; left: -3px; right: -3px; height: 3px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--surface); }
+  .rhythm .x { grid-column: 2; display: flex; gap: 8px; padding: 0 2px; }
+  .rhythm .x span { flex: 1; text-align: center; font: 500 12px/15px var(--font-sans); color: var(--ink-mute); }
+  .rhythm .x b { display: block; font: 700 13px/18px var(--font-display); color: var(--ink-soft); }
+  .rhythm .x .now b { color: var(--ink); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font: 500 12px/16px var(--font-sans); color: var(--ink-soft); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { flex: none; display: inline-block; }
+  .legend .k-bar { width: 10px; height: 12px; background: var(--go); border-radius: 2px 2px 0 0; }
+  .legend .k-prev { width: 14px; height: 3px; background: var(--ink); border-radius: 2px; }
+  .legend .k-miss { width: 10px; height: 12px; border: 2px dashed var(--line-strong); border-bottom: 0; }
+  .kudo { padding: var(--s3) var(--s4); display: flex; gap: var(--s3); align-items: flex-start; }
+  .kudo.fresh { background: var(--signal-wash); box-shadow: none; }
+  .kudo p { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: 2px; }
+  .kudo b { font: 600 var(--t-small) var(--font-sans); color: var(--ink); }
+  .kudo-list { display: flex; flex-direction: column; gap: var(--s3); }
+  .invite-pop { width: 340px; padding: 14px; }
+  .invite-pop .row { display: flex; gap: 6px; margin-top: 6px; }
+  .invite-pop .row .input { font: 500 13px var(--font-mono); height: 36px; }
+  .invite-pop .code-line { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+  .invite-pop .btn:not(.block) { width: auto; flex: none; justify-content: center; }
+  .invite-pop .code-line .mute { white-space: nowrap; }
+  .invite-pop .btn.block { justify-content: center; }
+  /* Radio cards (kind, deck, mode, recipient): the input stays focusable; focus lands on the card */
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  legend { font: 600 var(--t-small) var(--font-sans); padding: 0; margin-bottom: 8px; }
+  .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .pick label { cursor: pointer; border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--line-strong); position: relative; }
+  .pick label:hover { background: color-mix(in oklab, var(--sunken) 60%, transparent); }
+  .pick label:has(input:checked) { box-shadow: inset 0 0 0 2px var(--ink); background: var(--sunken); }
+  .pick label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .kind-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+  .kind-pick label { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: var(--s4) var(--s2); font: 600 var(--t-ui) var(--font-sans); }
+  .kind-pick .i { width: 32px; height: 32px; }
+  .opt-pick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+  .opt-pick label { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .opt-pick b { font: 600 var(--t-small) var(--font-sans); }
+  .opt-pick .cap { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { min-width: 22px; height: 26px; padding: 0 5px; border-radius: 4px; display: inline-grid; place-items: center; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 12px var(--font-mono); }
+  .cols { display: flex; flex-wrap: wrap; gap: 6px; }
+  .who-pick { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .who-pick label { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px 6px; min-width: 64px; font: 600 12px var(--font-sans); cursor: pointer; border-radius: var(--r-card); position: relative; }
+  .who-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .who-pick label:has(input:checked) { background: var(--sunken); box-shadow: inset 0 0 0 2px var(--ink); }
+  .who-pick label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* States: space | history; guest sees neither */
+  .view-space { display: flex; flex-direction: column; gap: var(--s6); }
+  .view-history, .guest-only { display: none; }
+  body[data-state="history"] .view-space { display: none; }
+  body[data-state="history"] .view-history { display: flex; }
+  .crumbs.c-history { display: none; }
+  body[data-state="history"] .crumbs.c-space { display: none; }
+  body[data-state="history"] .crumbs.c-history { display: flex; }
+  body[data-role="guest"] .view-space, body[data-role="guest"] .view-history, body[data-role="guest"] .frame > .aside { display: none !important; }
+  body[data-role="guest"] .guest-only { display: flex; }
+  body[data-role="guest"] .frame { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+  .hist-tools { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
+  .hist-tools .search { width: 260px; }
+  .hist-tools .search .input { height: 36px; }
+  .hist-empty { padding: var(--s8) var(--s5); text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--s2); color: var(--ink-soft); }
+  .team-pane { display: none; }
+  .team-pane .aside-head { position: static; background: none; }
+  .phone-tabs { display: none; }
+  @media (max-width: 760px) {
+    .space-main { padding: var(--s4) var(--s4) var(--s12); gap: var(--s5); }
+    .live-grid { grid-template-columns: 1fr; }
+    .live-room { min-height: 150px; }
+    .logbook .hide-sm { display: none; }
+    .detail-sm { display: block; margin-top: 6px; white-space: normal; }
+    .detail-sm .ratio { width: 120px; margin-top: 4px; }
+    .phone-tabs { display: flex; align-self: flex-start; }
+    .team-pane:not([hidden]) { display: flex; flex-direction: column; gap: var(--s3); }
+    .rooms-pane[hidden] { display: none !important; }
+    .idle-row .mute { display: none; }
+    .hist-tools .search { width: 100%; }
+    .top .invite-btn { padding: 0 12px; }
+  }
+</style>
+</head>
+<body data-states="space:Space,history:History,new-room:New room,new-standup:New standup,thank:Thank someone,invite:Invite" data-roles>
+<div class="frame">
+  <nav class="rail" data-rail="spaces"></nav>
+
+  <header class="top">
+    <button class="btn icon show-phone" data-nav-toggle aria-label="Rooms and people" data-hide="guest"><svg class="i"><use href="#panel"/></svg></button>
+    <nav class="crumbs c-space" aria-label="Breadcrumb">
+      <button class="org-switch" data-menu="org-menu" data-hide="guest">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep" data-hide="guest">/</span>
+      <span aria-current="page">Platform Team</span>
+    </nav>
+    <nav class="crumbs c-history" aria-label="Breadcrumb">
+      <button class="org-switch" data-menu="org-menu" data-hide="guest">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep">/</span>
+      <a href="space.html" data-go-state="space">Platform Team</a>
+      <span class="sep">/</span>
+      <span aria-current="page">History</span>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn piece invite-btn" data-menu="invite-pop" data-hide="guest"><svg class="i"><use href="#link"/></svg>Invite</button>
+    <button class="btn code hide-phone" data-copy="K7QM4P" data-copy-toast="Join code copied" data-tip="Copy join code" aria-label="Copy join code K7QM4P" data-hide="guest"><svg class="i s16"><use href="#copy"/></svg><span><span class="hop">K</span><span class="hop">7</span><span class="hop">Q</span><span class="hop">M</span><span class="hop">4</span><span class="hop">P</span></span></button>
+    <button class="btn icon hide-phone" data-theme-toggle data-theme-icon data-tip="Theme" aria-label="Theme"><svg class="i"><use href="#moon"/></svg></button>
+  </header>
+
+  <aside class="nav" aria-label="Space">
+    <div class="nav-head">Rooms <button class="btn sm icon" data-new-room aria-label="New room" data-tip="New room"><svg class="i s16"><use href="#plus"/></svg></button></div>
+    <a class="nav-row" href="poker.html"><svg class="i"><use href="#k-poker"/></svg>Sprint 34 planning<span class="live-dot" aria-hidden="true"></span><span class="sr">, live</span></a>
+    <a class="nav-row" href="standup.html?state=round"><svg class="i"><use href="#k-standup"/></svg>Daily standup<span class="live-dot" aria-hidden="true"></span><span class="sr">, live</span></a>
+    <a class="nav-row" href="poker.html?state=idle"><svg class="i"><use href="#k-poker"/></svg>Sprint 34 sizing</a>
+    <a class="nav-row" href="retro.html?state=write"><svg class="i"><use href="#k-retro"/></svg>Sprint 34 retro</a>
+    <a class="nav-row" href="space.html?state=history" data-go-state="history"><svg class="i"><use href="#clock"/></svg>History<span class="end">23</span></a>
+    <div class="nav-head" style="margin-top:var(--s3)">People · 6</div>
+    <div id="people"></div>
+    <div class="nav-foot" data-hide="member"><a class="nav-row" href="space-settings.html"><svg class="i"><use href="#sliders"/></svg>Space settings</a></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="space-main">
+
+      <!-- Guest: a guest link reaches one room, never the space -->
+      <div class="guest-only card pad" style="flex-direction:column;gap:var(--s3);align-items:flex-start;max-width:520px">
+        <h1>This link opens one room</h1>
+        <p class="soft">Your guest link seats you in Sprint 34 planning only. Platform Team itself is for members.</p>
+        <a class="btn signal" href="poker.html?state=voting&role=guest">Join Sprint 34 planning<svg class="i"><use href="#arrow-r"/></svg></a>
+      </div>
+
+      <!-- ===== Space ===== -->
+      <div class="view-space">
+        <div class="page-head">
+          <h1>Platform Team</h1>
+          <div class="search hide-phone" style="width:240px"><svg class="i s16"><use href="#search"/></svg><input class="input" id="find" placeholder="Find a room" aria-label="Find a room" style="height:36px"></div>
+          <button class="btn quiet" data-new-room><svg class="i"><use href="#plus"/></svg>New room</button>
+        </div>
+
+        <div class="btn-group phone-tabs" id="phone-tabs" aria-label="Section">
+          <button class="btn" id="tab-rooms" aria-controls="rooms-pane">Rooms</button>
+          <button class="btn" id="tab-team" aria-controls="team-pane">Team</button>
+        </div>
+
+        <div class="rooms-pane" id="rooms-pane" style="display:flex;flex-direction:column;gap:var(--s6)">
+          <h2 class="section-head">Live now</h2>
+          <div class="live-grid">
+            <a class="felt slim live-room" href="poker.html" data-room="sprint 34 planning poker">
+              <div class="title"><svg class="i"><use href="#k-poker"/></svg>Sprint 34 planning</div>
+              <div class="meta">Voting on <b>PLAT-412</b> · 3 of 5 cards down · Fibonacci</div>
+              <div class="foot">
+                <span class="stack"><span class="av md" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="av md" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av md" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span><span class="av md" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span><span class="av md" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span></span>
+                <span class="spacer"></span>
+                <span class="btn signal">Join<svg class="i"><use href="#arrow-r"/></svg></span>
+              </div>
+            </a>
+            <a class="felt slim live-room" href="standup.html?state=round" data-room="daily standup">
+              <div class="title"><svg class="i" style="color:var(--felt-ink)"><use href="#k-standup"/></svg>Daily standup</div>
+              <div class="meta"><b>Priya</b> is speaking · 3 of 5 done · Nina away</div>
+              <div class="foot">
+                <span class="stack"><span class="av md speaking" style="--h:120"><img src="assets/av/kit.svg" alt="Priya, speaking"></span><span class="av md" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av md" style="--h:60"><img src="assets/av/zeke.svg" alt="Tomas"></span></span>
+                <span class="spacer"></span>
+                <span class="btn signal">Join<svg class="i"><use href="#arrow-r"/></svg></span>
+              </div>
+            </a>
+          </div>
+
+          <div class="card" style="overflow:hidden">
+            <a class="idle-row" href="poker.html?state=idle" data-room="sprint 34 sizing poker">
+              <svg class="i"><use href="#k-poker"/></svg><span class="t">Sprint 34 sizing</span><span class="mute">T-shirt · 7 stories queued · nobody here</span><span class="spacer"></span><span class="btn sm quiet">Join<svg class="i s16"><use href="#arrow-r"/></svg></span>
+            </a>
+            <hr class="divider">
+            <a class="idle-row" href="retro.html?state=write" data-room="sprint 34 retro">
+              <svg class="i"><use href="#k-retro"/></svg><span class="t">Sprint 34 retro</span><span class="mute">Retrospective · 14 notes so far · nobody here</span><span class="spacer"></span><span class="btn sm quiet">Join<svg class="i s16"><use href="#arrow-r"/></svg></span>
+            </a>
+          </div>
+          <p class="mute" id="find-none" hidden>No room here matches. The logbook below keeps ended rooms.</p>
+
+          <div class="section-head"><h2>Logbook</h2><span class="mute">What each room produced</span></div>
+          <div class="card" style="overflow:hidden">
+            <table class="table logbook">
+              <caption class="sr">Recently ended rooms</caption>
+              <thead><tr><th><span class="sr">Kind</span></th><th>Room</th><th>Outcome</th><th class="hide-sm">Details</th><th class="hide-sm">Who</th><th><span class="sr">Actions</span></th></tr></thead>
+              <tbody id="log-rows"></tbody>
+            </table>
+            <div class="foot-link"><button class="btn sm" data-go-state="history"><svg class="i s16"><use href="#clock"/></svg>All 23 ended rooms<svg class="i s16"><use href="#chev"/></svg></button></div>
+          </div>
+        </div>
+
+        <div class="team-pane" id="team-pane" hidden></div>
+      </div>
+
+      <!-- ===== History ===== -->
+      <div class="view-history" style="flex-direction:column;gap:var(--s5)">
+        <div class="page-head"><h1>History</h1><span class="mute" id="h-count" aria-live="polite">23 ended rooms</span></div>
+        <div class="hist-tools">
+          <div class="btn-group" role="group" aria-label="Kind" id="h-kind">
+            <button class="btn" aria-pressed="true" data-k="all">All</button>
+            <button class="btn" aria-pressed="false" data-k="poker"><svg class="i s16"><use href="#k-poker"/></svg>Poker</button>
+            <button class="btn" aria-pressed="false" data-k="standup"><svg class="i s16"><use href="#k-standup"/></svg>Standup</button>
+            <button class="btn" aria-pressed="false" data-k="retro"><svg class="i s16"><use href="#k-retro"/></svg>Retro</button>
+          </div>
+          <div class="search"><svg class="i s16"><use href="#search"/></svg><input class="input" id="h-q" type="search" placeholder="Search ended rooms" aria-label="Search ended rooms"></div>
+        </div>
+        <div class="card" style="overflow:hidden">
+          <table class="table logbook">
+            <caption class="sr">Every ended room in Platform Team, newest first</caption>
+            <thead><tr><th><span class="sr">Kind</span></th><th>Room</th><th>Outcome</th><th class="hide-sm">Details</th><th class="hide-sm">Who</th><th><span class="sr">Actions</span></th></tr></thead>
+            <tbody id="h-rows"></tbody>
+          </table>
+          <div class="hist-empty" id="h-empty" hidden><b style="color:var(--ink)" id="h-empty-t">No ended rooms match</b><button class="btn sm quiet" id="h-clear"><svg class="i s16"><use href="#x"/></svg>Clear filters</button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="aside" aria-label="Team">
+    <div class="team-content" style="display:flex;flex-direction:column;gap:var(--s3)">
+      <div class="aside-head"><h2>Standup rhythm</h2></div>
+      <p class="mute" style="margin-top:calc(var(--s2) * -1)">Share of the team who answered, by week</p>
+      <div class="rhythm">
+        <div class="y" aria-hidden="true"><span style="top:0">100</span><span style="top:50%">50</span><span style="top:100%">0</span></div>
+        <div class="plot" role="img" aria-label="Share of the team who answered, by week: Oct 27 80 percent, Nov 3 80, Nov 10 70, Nov 17 not shown, Nov 24 90, Dec 1 100 percent">
+          <div class="wk"><div class="bar" style="height:80%"></div></div>
+          <div class="wk"><div class="bar" style="height:80%"></div></div>
+          <div class="wk"><div class="bar" style="height:70%"></div></div>
+          <div class="wk miss"><div class="bar"></div></div>
+          <div class="wk"><div class="bar" style="height:90%"></div></div>
+          <div class="wk now"><div class="bar" style="height:100%"></div><i class="prev" style="bottom:calc(90% - 1px)"></i></div>
+        </div>
+        <div class="x" aria-hidden="true"><span><b>80%</b>Oct 27</span><span><b>80%</b>Nov 3</span><span><b>70%</b>Nov 10</span><span><b>n/a</b>Nov 17</span><span><b>90%</b>Nov 24</span><span class="now"><b>100%</b>Dec 1</span></div>
+      </div>
+      <p style="font:600 var(--t-ui) var(--font-sans)">Last week everyone answered, up 10 points.</p>
+      <div class="legend"><span><i class="k-bar"></i>Share who answered</span><span><i class="k-prev"></i>Week before</span><span><i class="k-miss"></i>Under four people, not shown</span></div>
+      <hr class="divider" style="margin:var(--s3) 0">
+      <div class="aside-head"><h2>Kudos</h2><button class="btn sm quiet" data-thank><svg class="i s16"><use href="#heart"/></svg>Thank</button></div>
+      <div class="kudo-list">
+        <div class="card kudo fresh"><span class="stack"><span class="av md" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av md" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span></span><div><b>Ben to Priya</b><p>Untangled the vault policy in an hour. Hero.</p></div></div>
+        <div class="card kudo"><span class="stack"><span class="av md" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span><span class="av md" style="--h:60"><img src="assets/av/zeke.svg" alt="Tomas"></span></span><div><b>Nina to Tomas</b><p>Paired on the webhook retries all afternoon.</p></div></div>
+        <div class="card kudo"><span class="stack"><span class="av md" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="av md" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span></span><div><b>Dana to Marcus</b><p>That migration rollback plan saved Thursday.</p></div></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- Invite popover: one link with the join code built in, the same link the room toolbar shares -->
+<div class="menu invite-pop" id="invite-pop" hidden role="dialog" aria-label="Invite to Platform Team">
+  <label class="field" for="inv-link">Invite link<span class="hint">Opens Platform Team; no code to type.</span></label>
+  <div class="row"><input class="input" id="inv-link" readonly value="https://parley.acme.dev/o/default/s/platform-team?code=K7QM4P"><button class="btn piece" data-copy="https://parley.acme.dev/o/default/s/platform-team?code=K7QM4P" data-copy-select="#inv-link" data-copy-toast="Invite link copied"><svg class="i s16"><use href="#copy"/></svg>Copy</button></div>
+  <div class="code-line"><span class="mute" id="inv-code-l">Join code</span><button class="btn code sm" data-copy="K7QM4P" data-copy-toast="Join code copied" aria-describedby="inv-code-l">K7QM4P<svg class="i s16"><use href="#copy"/></svg></button></div>
+  <div data-hide="member">
+    <hr class="divider" style="margin:12px 0">
+    <button class="btn block" data-dialog="guest-dlg"><svg class="i s16"><use href="#user"/></svg>Guest link for one room…</button>
+  </div>
+</div>
+
+<!-- Guest link for one room (owner): same shape as the in-room dialog, plus a room picker -->
+<dialog class="dialog" id="guest-dlg">
+  <div class="dialog-head"><h2>Guest link for one room</h2><button class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="dialog-body" id="gd-form">
+    <label class="field">Room<select class="select" id="gd-room"><option>Sprint 34 planning</option><option>Daily standup</option><option>Sprint 34 sizing</option><option>Sprint 34 retro</option></select></label>
+    <p class="mute">Guests get that room only, never as facilitator. Expires in 24 hours, up to 25 joins.</p>
+  </div>
+  <div class="dialog-body" id="gd-done" hidden>
+    <label class="field" for="gd-link" id="gd-label">Guest link</label>
+    <div style="display:flex;gap:6px"><input class="input" id="gd-link" readonly style="font:500 13px var(--font-mono)"><button class="btn piece" id="gd-copy" data-copy-select="#gd-link" data-copy-toast="Guest link copied"><svg class="i s16"><use href="#copy"/></svg>Copy</button></div>
+    <a href="space-settings.html#guests" class="mute">See and revoke guest links in Space settings</a>
+  </div>
+  <div class="dialog-foot"><button class="btn" data-close id="gd-cancel">Cancel</button><button class="btn piece" id="gd-create"><svg class="i s16"><use href="#link"/></svg>Create link</button></div>
+</dialog>
+
+<div class="menu" id="row-menu" hidden role="menu" aria-label="Room actions">
+  <a role="menuitem" href="poker.html?state=ended" id="rm-summary"><svg class="i"><use href="#eye"/></svg>View summary</a>
+  <button role="menuitem" data-row-act="csv"><svg class="i"><use href="#download"/></svg>Download CSV</button>
+  <button role="menuitem" data-row-act="again"><svg class="i"><use href="#rotate"/></svg>Run again</button>
+  <hr data-hide="member"><button role="menuitem" class="danger" data-row-act="delete" data-hide="member"><svg class="i"><use href="#trash"/></svg>Delete room…</button>
+</div>
+
+<!-- New room: a real form; fields follow the kind -->
+<dialog class="dialog" id="new-room">
+  <form id="nr-form" novalidate>
+    <div class="dialog-head"><h2>New room</h2><button type="button" class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+    <div class="dialog-body">
+      <fieldset>
+        <legend>Kind</legend>
+        <div class="pick kind-pick">
+          <label><input type="radio" name="kind" value="poker" checked><svg class="i"><use href="#k-poker"/></svg>Poker</label>
+          <label><input type="radio" name="kind" value="standup"><svg class="i"><use href="#k-standup"/></svg>Standup</label>
+          <label><input type="radio" name="kind" value="retro"><svg class="i"><use href="#k-retro"/></svg>Retro</label>
+        </div>
+      </fieldset>
+      <label class="field">Name<input class="input" id="nr-name" name="name" maxlength="200" autocomplete="off"></label>
+
+      <div data-for="poker" style="display:flex;flex-direction:column;gap:var(--s4)">
+        <fieldset>
+          <legend>Deck</legend>
+          <div class="pick opt-pick">
+            <label><input type="radio" name="deck" value="fibonacci" checked><b>Fibonacci</b><span class="chips"><span>1</span><span>2</span><span>3</span><span>5</span><span>8</span><span>13</span></span></label>
+            <label><input type="radio" name="deck" value="modified"><b>Modified Fibonacci</b><span class="chips"><span>0</span><span>½</span><span>1</span><span>2</span><span>3</span><span>5</span></span></label>
+            <label><input type="radio" name="deck" value="tshirt"><b>T-shirt</b><span class="chips"><span>XS</span><span>S</span><span>M</span><span>L</span><span>XL</span></span></label>
+            <label><input type="radio" name="deck" value="platform"><b>Platform deck</b><span class="chips"><span>1</span><span>2</span><span>3</span><span>5</span><span>8</span><span>40</span></span></label>
+          </div>
+        </fieldset>
+        <label class="check"><input type="checkbox" name="autoreveal">Reveal when everyone has voted</label>
+        <label class="check"><input type="checkbox" name="antics">Table antics (tumbleweed when nobody votes)</label>
+      </div>
+
+      <div data-for="standup" hidden style="display:flex;flex-direction:column;gap:var(--s4)">
+        <fieldset>
+          <legend>Mode</legend>
+          <div class="pick opt-pick">
+            <label><input type="radio" name="mode" value="live" checked><b>Live round</b><span class="cap">Everyone speaks in turn.</span></label>
+            <label><input type="radio" name="mode" value="async"><b>Async</b><span class="cap">Answer any time before the cutoff.</span></label>
+          </div>
+        </fieldset>
+        <label class="field" data-mode="live">Minutes per person<input class="input" type="number" name="minutes" value="1.5" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+        <label class="field" data-mode="async" hidden>Cutoff<input class="input" type="datetime-local" name="cutoff"><span class="hint">Optional. With none, it stays open until you end it.</span></label>
+        <p class="mute"><svg class="i s16" style="vertical-align:-3px"><use href="#calendar"/></svg> An async standup already starts itself weekdays at 09:00. <a href="space-settings.html#standup">Schedule</a></p>
+      </div>
+
+      <div data-for="retro" hidden style="display:flex;flex-direction:column;gap:var(--s3)">
+        <div class="field">Columns<span class="cols"><span class="badge">Went well</span><span class="badge">To improve</span><span class="badge">Puzzles</span></span></div>
+        <p class="mute">Names on notes stay hidden until you reveal them.</p>
+      </div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn piece"><svg class="i"><use href="#arrow-r"/></svg><span id="nr-go">Start room</span></button></div>
+  </form>
+</dialog>
+
+<!-- Thank someone: real radios -->
+<dialog class="dialog" id="thank">
+  <form id="thank-form">
+    <div class="dialog-head"><h2>Thank someone</h2><button type="button" class="btn icon" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+    <div class="dialog-body">
+      <fieldset>
+        <legend>Who</legend>
+        <div class="who-pick" id="who-pick"></div>
+      </fieldset>
+      <label class="field">For<textarea class="textarea" name="note" id="thank-note" placeholder="What did they do?" maxlength="280"></textarea></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn piece" id="thank-send"><svg class="i"><use href="#heart"/></svg>Send to Ben</button></div>
+  </form>
+</dialog>
+
+<!-- Member card -->
+<dialog class="dialog" id="member-card" style="width:min(380px,calc(100vw - 32px))">
+  <div style="padding:var(--s6) var(--s5) var(--s4);display:flex;flex-direction:column;align-items:center;gap:var(--s3);text-align:center">
+    <span id="mc-face"></span>
+    <div><h2 id="mc-name">Ben Alvarez</h2><div class="mute" style="margin-top:4px" id="mc-sub"></div></div>
+    <div style="display:flex;gap:var(--s5);font:500 var(--t-small) var(--font-sans);color:var(--ink-soft)"><span><b style="font:800 18px var(--font-display);color:var(--ink)" id="mc-st">31</b> standups</span><span><b style="font:800 18px var(--font-display);color:var(--ink)" id="mc-k">9</b> kudos given</span></div>
+  </div>
+  <div class="dialog-foot" style="justify-content:center"><button class="btn quiet" id="mc-thank"><svg class="i"><use href="#heart"/></svg><span>Thank Ben</span></button><button class="btn" data-close>Close</button></div>
+</dialog>
+
+<script src="js/proto.js"></script>
+<script>
+/* ?space=<slug>: the other spaces linked from home and landing. Dana is a member there, not an owner.
+   Swaps the name and role only; the rooms shown stay Platform Team's sample data. */
+(() => {
+  const SPACES = { "data-infra": "Data Infra", "design-systems": "Design Systems", "mobile-squad": "Mobile Squad", "support-rotation": "Support Rotation" };
+  const q = new URLSearchParams(location.search), nm = SPACES[q.get("space")];
+  if (!nm) return;
+  document.querySelectorAll('h1, .crumbs [aria-current="page"], .crumbs .back-t').forEach(el => { if (el.textContent.trim() === "Platform Team") el.textContent = nm; });
+  document.title = nm + " · Parley";
+  if (!q.has("role")) document.body.dataset.role = "member";
+})();
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const { CAST, av, icon, toast } = TT;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const isPhone = () => matchMedia("(max-width:760px)").matches;
+
+/* ---------- State switching from in-page links (History and back) ---------- */
+const goState = (s) => { const b = document.querySelector(`.proto-bar [data-state-set="${s}"]`); if (b) b.click(); $("#main").scrollTop = 0; };
+document.addEventListener("click", (e) => {
+  const g = e.target.closest("[data-go-state]"); if (!g) return;
+  e.preventDefault(); goState(g.dataset.goState);
+  if (isPhone()) $(".frame").dataset.nav = "closed";
+  (g.dataset.goState === "history" ? $("#h-q") : $("h1"))?.focus?.({ preventScroll: true });
+});
+
+/* ---------- People (nav) and member card ---------- */
+const PEOPLE = [["dana", "", 112, 14], ["ben", "", 31, 9], ["priya", "", 44, 12], ["marcus", "", 38, 6], ["nina", "away", 27, 11], ["tomas", "away", 19, 4]];
+$("#people").innerHTML = PEOPLE.map(([id, away]) => `<a class="nav-row" href="#" data-person="${id}"><span class="person">${av(id, "sm")}<i class="presence ${away}"></i></span><span>${CAST[id].name}</span>${id === "dana" ? '<span class="end">you</span>' : away ? '<span class="end">away</span>' : ""}</a>`).join("");
+let cardFor = "ben";
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("[data-person]"); if (!p) return; e.preventDefault();
+  const [id, away, st, k] = PEOPLE.find(x => x[0] === p.dataset.person); cardFor = id;
+  $("#mc-face").innerHTML = av(id, "xxl"); $("#mc-name").textContent = CAST[id].name;
+  $("#mc-sub").textContent = id === "dana" ? "Owner · you" : `Member since Mar 2026 · ${away ? "away" : "here now"}`;
+  $("#mc-st").textContent = st; $("#mc-k").textContent = k;
+  $("#mc-thank").hidden = id === "dana"; $("#mc-thank span").textContent = "Thank " + CAST[id].short;
+  $("#member-card").showModal();
+});
+$("#mc-thank").onclick = () => { $("#member-card").close(); openThank(cardFor); };
+
+/* ---------- Kudos ---------- */
+const RECIP = ["ben", "priya", "marcus", "nina", "tomas"];
+$("#who-pick").innerHTML = RECIP.map(id => `<label><input type="radio" name="who" value="${id}">${av(id, "lg").replace(`alt="${CAST[id].name}"`, 'alt=""')}${CAST[id].short}</label>`).join("");
+const sendLabel = () => { const w = $('#thank-form [name="who"]:checked')?.value; $("#thank-send").lastChild.textContent = w ? "Send to " + CAST[w].short : "Send"; $("#thank-send").disabled = !w || !$("#thank-note").value.trim(); };
+$("#thank-form").addEventListener("input", sendLabel); $("#thank-form").addEventListener("change", sendLabel);
+function openThank(id) {
+  $("#thank-form").reset(); if (id) $(`#thank-form [value="${id}"]`).checked = true;
+  sendLabel(); $("#thank").showModal(); (id ? $("#thank-note") : $('#thank-form [name="who"]')).focus();
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-thank]")) openThank(); });
+$("#thank-form").addEventListener("submit", (e) => {
+  e.preventDefault(); const id = $('#thank-form [name="who"]:checked')?.value, note = $("#thank-note").value.trim(); if (!id || !note) return;
+  $("#thank").close();
+  $$(".kudo-list").forEach((list) => {
+    list.querySelectorAll(".kudo.fresh").forEach(k => k.classList.remove("fresh"));
+    list.insertAdjacentHTML("afterbegin", `<div class="card kudo fresh"><span class="stack">${av("dana", "md")}${av(id, "md")}</span><div><b>Dana to ${CAST[id].short}</b><p>${esc(note)}</p></div></div>`);
+    TT.spring(list.firstElementChild, { from: 12, prop: "y" });
+  });
+  toast("Kudos sent to " + CAST[id].short, "heart");
+});
+
+/* ---------- Logbook and history (one data set) ---------- */
+const WHO = { all6: ["dana", "ben", "priya", "marcus"], some: ["dana", "ben", "nina"] };
+// 23 ended rooms, newest first. The logbook shows the latest four.
+const HIST = [
+  { k: "standup", n: "Daily standup", d: "Dec 7", m: 9, spoke: 6, of: 6, avg: "1:24", blk: 1, who: WHO.all6, more: 2 },
+  { k: "poker", n: "Sprint 33 planning", d: "Nov 24", m: 48, pts: 42, st: 14, first: 11, who: WHO.all6, more: 2 },
+  { k: "retro", n: "Sprint 33 retro", d: "Nov 20", m: 52, act: 4, notes: 22, groups: 6, who: WHO.all6, more: 2 },
+  { k: "poker", n: "Sprint 32 planning", d: "Nov 10", m: 55, pts: 37, st: 12, first: 8, who: WHO.some, more: 3 },
+];
+["Dec 4", "Dec 3", "Dec 2", "Dec 1", "Nov 30", "Nov 27", "Nov 26", "Nov 25", "Nov 23"].forEach((d, i) => HIST.push({ k: "standup", n: "Daily standup", d, m: 7 + (i % 4), spoke: i % 3 ? 6 : 5, of: 6, avg: ["1:12", "1:31", "1:05", "1:40"][i % 4], blk: i % 4 === 1 ? 1 : 0, who: WHO.all6, more: 2 }));
+[[31, "Oct 27", 39, 13, 10], [30, "Oct 13", 34, 11, 9], [29, "Sep 29", 41, 15, 9]].forEach(([s, d, pts, st, first]) => HIST.push({ k: "poker", n: `Sprint ${s} planning`, d, m: 50, pts, st, first, who: WHO.some, more: 3 }));
+[[32, "Nov 6", 3, 18, 5], [31, "Oct 23", 5, 25, 7], [30, "Oct 9", 2, 14, 4], [29, "Sep 25", 4, 19, 6], [28, "Sep 11", 3, 16, 5], [27, "Aug 28", 2, 12, 4], [26, "Aug 14", 3, 15, 5]].forEach(([s, d, act, notes, groups]) => HIST.push({ k: "retro", n: `Sprint ${s} retro`, d, m: 45, act, notes, groups, who: WHO.some, more: 3 }));
+HIST.sort((a, b) => Date.parse(b.d + " 2026") - Date.parse(a.d + " 2026"));
+const LOG = [HIST[0], ...HIST.filter(r => r.k !== "standup").slice(0, 3)];
+const day = (d) => d === "Dec 7" ? "Yesterday" : d;
+
+const outcome = (r) => r.k === "poker" ? `<span class="outcome">${r.pts}</span> <span class="mute">pts · ${r.st} stories</span>`
+  : r.k === "standup" ? `<span class="outcome">${r.spoke}/${r.of}</span> <span class="mute">spoke</span>`
+  : `<span class="outcome">${r.act}</span> <span class="mute">actions</span>`;
+const detail = (r) => r.k === "poker" ? `<span class="agree"><span>${r.first} of ${r.st} agreed first vote</span><span class="ratio" aria-hidden="true"><i style="width:${(r.first / r.st * 100).toFixed(1)}%"></i></span></span>`
+  : r.k === "standup" ? `<span class="agree"><span>${r.avg} average turn · ${r.blk ? r.blk + " blocker" : "no blockers"}</span></span>`
+  : `<span class="agree"><span>${r.notes} notes in ${r.groups} groups</span></span>`;
+const href = (r) => r.k === "poker" ? "poker.html?state=ended" : r.k === "standup" ? "standup.html?state=wrap" : "retro.html?state=actions";
+const row = (r, i, src) => `<tr data-i="${i}" data-src="${src}">
+  <td><svg class="i" role="img" aria-label="${r.k === "poker" ? "Poker" : r.k === "standup" ? "Standup" : "Retro"}"><use href="#k-${r.k}"/></svg></td>
+  <td><a class="rn" href="${href(r)}">${esc(r.n)}</a><div class="mute">${day(r.d)} · ${r.m} min</div></td>
+  <td>${outcome(r)}<div class="detail-sm">${detail(r)}</div></td>
+  <td class="hide-sm">${detail(r)}</td>
+  <td class="hide-sm"><span class="stack">${r.who.map(id => av(id, "xs")).join("")}<span class="more">+${r.more}</span></span></td>
+  <td style="width:48px"><button class="btn sm icon" aria-label="Actions for ${esc(r.n)}, ${day(r.d)}" data-tip="Room actions" data-menu="row-menu"><svg class="i"><use href="#more"/></svg></button></td></tr>`;
+const renderLog = () => { $("#log-rows").innerHTML = LOG.map((r, i) => row(r, i, "log")).join(""); };
+renderLog();
+
+let hk = "all";
+function renderHist() {
+  const q = $("#h-q").value.trim().toLowerCase();
+  const rows = HIST.map((r, i) => [r, i]).filter(([r]) => (hk === "all" || r.k === hk) && (!q || (r.n + " " + r.d).toLowerCase().includes(q)));
+  $("#h-rows").innerHTML = rows.map(([r, i]) => row(r, i, "hist")).join("");
+  $("#h-empty").hidden = rows.length > 0; $("#h-rows").closest("table").hidden = !rows.length;
+  $("#h-empty-t").textContent = q ? `No ended rooms match “${q}”` : "No ended rooms of this kind";
+  $("#h-count").textContent = rows.length === HIST.length ? `${HIST.length} ended rooms` : `${rows.length} of ${HIST.length} ended rooms`;
+}
+$("#h-kind").addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (!b) return; hk = b.dataset.k; $$("#h-kind [data-k]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderHist(); });
+$("#h-q").addEventListener("input", renderHist);
+$("#h-clear").onclick = () => { $("#h-q").value = ""; hk = "all"; $$("#h-kind [data-k]").forEach(x => x.setAttribute("aria-pressed", x.dataset.k === "all")); renderHist(); $("#h-q").focus(); };
+renderHist();
+
+// Row menu: remember which row opened it
+let rowCtx = null;
+document.addEventListener("click", (e) => {
+  const t = e.target.closest('[data-menu="row-menu"]'); if (!t) return;
+  const tr = t.closest("tr"); rowCtx = { src: tr.dataset.src, i: +tr.dataset.i, btn: t };
+  const r = (rowCtx.src === "log" ? LOG : HIST)[rowCtx.i]; rowCtx.r = r; $("#rm-summary").href = href(r);
+}, true);
+$("#row-menu").addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-row-act]"); if (!a || !rowCtx) return; const { r } = rowCtx;
+  if (a.dataset.rowAct === "csv") toast(`${r.n} CSV downloaded`, "download");
+  if (a.dataset.rowAct === "again") openNewRoom(r.k, r.n.replace(/Sprint (\d+)/, (_, n) => "Sprint " + (Math.max(+n, 34) + 1)));
+  if (a.dataset.rowAct === "delete") {
+    const ok = await TT.confirm({ title: `Delete ${r.n} (${day(r.d)})?`, body: `<p class="soft">Its results and CSV go with it. This cannot be undone.</p>`, action: "Delete room" });
+    if (!ok) return rowCtx.btn.focus();
+    [LOG, HIST].forEach(list => { const j = list.indexOf(r); if (j >= 0) list.splice(j, 1); });
+    renderLog(); renderHist(); toast(`${r.n} deleted`, "trash");
+    $("main h1")?.focus?.();
+  }
+});
+
+/* ---------- New room ---------- */
+const NAMES = { poker: "Sprint 35 planning", standup: "Daily standup", retro: "Sprint 34 retro" };
+const nr = $("#nr-form"); let nameTouched = false;
+const kindNow = () => nr.kind.value;
+function syncNewRoom() {
+  const k = kindNow();
+  $$("#nr-form [data-for]").forEach(g => g.hidden = g.dataset.for !== k);
+  const async = nr.mode.value === "async";
+  $('#nr-form [data-mode="live"]').hidden = async; $('#nr-form [data-mode="async"]').hidden = !async;
+  if (!nameTouched) $("#nr-name").value = NAMES[k];
+  $("#nr-name").placeholder = NAMES[k];
+}
+$("#nr-name").addEventListener("input", () => { nameTouched = true; });
+nr.addEventListener("change", syncNewRoom);
+function openNewRoom(kind = "poker", name) {
+  nr.reset(); nameTouched = !!name;
+  nr.querySelector(`[name="kind"][value="${kind}"]`).checked = true;
+  syncNewRoom(); if (name) $("#nr-name").value = name;
+  TT.closeMenu(); $("#new-room").showModal();
+  nr.querySelector('[name="kind"]:checked').focus();
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-new-room]")) openNewRoom(); });
+nr.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const k = kindNow(), name = $("#nr-name").value.trim() || NAMES[k];
+  const to = { poker: "poker.html?state=idle", standup: nr.mode.value === "async" ? "standup.html?state=gathering&mode=async" : "standup.html?state=gathering", retro: "retro.html?state=write" }[k];
+  $("#nr-go").textContent = "Starting…";
+  toast(`${name} is ready`, "check");
+  setTimeout(() => { location.href = to + "&name=" + encodeURIComponent(name); }, TT.reduced() ? 0 : 450);
+});
+
+/* ---------- Guest link for one room ---------- */
+const gd = $("#guest-dlg");
+$("#gd-create").onclick = () => {
+  const room = $("#gd-room").value, url = "https://parley.acme.dev/link#t=" + Math.random().toString(36).slice(2, 12);
+  $("#gd-link").value = url; $("#gd-copy").dataset.copy = url; $("#gd-label").textContent = "Guest link for " + room;
+  $("#gd-form").hidden = true; $("#gd-done").hidden = false; $("#gd-create").hidden = true; $("#gd-cancel").textContent = "Done";
+  $("#gd-copy").focus();
+};
+gd.addEventListener("close", () => { $("#gd-form").hidden = false; $("#gd-done").hidden = true; $("#gd-create").hidden = false; $("#gd-cancel").textContent = "Cancel"; });
+
+/* ---------- Find a room (desktop) ---------- */
+$("#find").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase(); let n = 0;
+  $$("[data-room]").forEach(el => { const hit = !q || el.dataset.room.includes(q); el.hidden = !hit; n += hit; });
+  $$(".idle-row + .divider").forEach(d => d.hidden = !!q);
+  $("#find-none").hidden = n > 0;
+});
+
+/* ---------- Phone: Rooms | Team tabs (real tab pattern, arrow keys) ---------- */
+document.querySelector(".team-pane").append(document.querySelector(".team-content").cloneNode(true));
+const tabs = [$("#tab-rooms"), $("#tab-team")], panes = [$("#rooms-pane"), $("#team-pane")];
+function selectTab(i, focus) {
+  tabs.forEach((t, j) => { t.setAttribute("aria-selected", i === j); t.tabIndex = i === j ? 0 : -1; panes[j].hidden = i !== j; });
+  if (focus) tabs[i].focus();
+}
+function tabMode() {
+  const on = isPhone();
+  $("#phone-tabs").setAttribute("role", on ? "tablist" : "presentation");
+  tabs.forEach((t, j) => { if (on) { t.setAttribute("role", "tab"); panes[j].setAttribute("role", "tabpanel"); panes[j].setAttribute("aria-labelledby", t.id); } else { t.removeAttribute("role"); panes[j].removeAttribute("role"); } });
+  if (on) selectTab(tabs.findIndex(t => t.getAttribute("aria-selected") === "true") > 0 ? 1 : 0);
+  else { panes[0].hidden = false; panes[1].hidden = true; }
+}
+tabs.forEach((t, i) => { t.onclick = () => selectTab(i); t.onkeydown = (e) => { if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) { e.preventDefault(); selectTab(e.key === "Home" ? 0 : e.key === "End" ? 1 : 1 - i, true); } }; });
+matchMedia("(max-width:760px)").addEventListener("change", tabMode); tabMode();
+
+/* ---------- Prototype states ---------- */
+const applyState = (s) => {
+  $$("dialog[open]").forEach(d => d.close()); TT.closeMenu();
+  if (s === "new-room") setTimeout(() => openNewRoom("poker"), 60);
+  if (s === "new-standup") setTimeout(() => openNewRoom("standup"), 60);
+  if (s === "thank") setTimeout(() => openThank("priya"), 60);
+  if (s === "invite") setTimeout(() => $(".invite-btn").click(), 120);
+};
+document.addEventListener("statechange", (e) => applyState(e.detail));
+applyState(document.body.dataset.state);
+</script>
+</body>
+</html>

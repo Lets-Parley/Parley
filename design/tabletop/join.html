@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join Daily standup · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  /* Someone arriving is not a member yet: no rail. One fixed top bar, main scrolls. */
+  .jp { height: 100dvh; overflow: hidden; display: grid; grid-template-rows: var(--top-h) minmax(0, 1fr); }
+  .jp-top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s4) 0 var(--s4); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); min-width: 0; }
+  .jp-top .logo { margin: 0 var(--s2) 0 0; width: 34px; height: 34px; border-radius: 9px; flex: none; }
+  .jp-top .logo svg { width: 22px; height: 22px; }
+  .jp-top .crumbs span:not(.sep):not([aria-current]) { padding: 4px 6px; white-space: nowrap; }
+  .jp-main { overflow-y: auto; display: grid; place-items: start center; padding: clamp(24px, 7vh, 72px) var(--s4) var(--s12); }
+
+  /* ---------- JoinCard: one component for every way in ---------- */
+  .joincard { width: min(460px, 100%); overflow: hidden; box-shadow: var(--edge-card), 0 18px 40px rgb(20 23 31 / .08); }
+  :root[data-theme="dark"] .joincard { box-shadow: var(--edge-card), 0 18px 40px rgb(0 0 0 / .35); }
+  .jc-felt { border-radius: 0; box-shadow: none; padding: var(--s6) var(--s6) 80px; display: flex; flex-direction: column; gap: var(--s3); }
+  .jc-felt h1 { font: 700 28px/32px var(--font-display); letter-spacing: -0.025em; color: var(--felt-ink); display: flex; align-items: center; gap: 10px; }
+  .jc-felt h1 .i { width: 24px; height: 24px; flex: none; }
+  /* Presence line: who is here, then your own seat previewing the face you picked */
+  .jc-here { display: flex; align-items: center; gap: 10px; min-height: 40px; font: 500 var(--t-small) var(--font-sans); color: var(--felt-ink-soft); }
+  .jc-here .stack { --stack-ring: var(--felt); flex: none; }
+  .jc-here .stack .av { width: 32px; height: 32px; }
+  .jc-here .lead { color: var(--felt-ink); font-weight: 600; display: block; }
+  .jc-here .who { min-width: 0; }
+  .your-seat { width: 32px; height: 32px; border-radius: 50%; flex: none; margin-left: -2px; outline: 2px dashed var(--signal); outline-offset: 2px; display: grid; place-items: center; }
+  .your-seat .av { width: 32px; height: 32px; opacity: .72; }
+  .your-seat.taken { outline-style: solid; }
+  .your-seat.taken .av { opacity: 1; }
+  .locked-note { display: flex; align-items: center; gap: 8px; color: var(--felt-ink-soft); }
+  .locked-note .i { width: 18px; height: 18px; color: var(--felt-ink); }
+  .room-pick { background: rgb(0 0 0 / .18); align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+  .room-pick .btn { color: var(--felt-ink); gap: 6px; }
+  .room-pick .btn .i { width: 16px; height: 16px; }
+  .room-pick .btn:hover { background: rgb(255 255 255 / .12); color: var(--felt-ink); }
+  .room-pick .btn[aria-pressed="true"], .room-pick .btn[aria-pressed="true"]:hover { background: var(--felt-ink); color: var(--felt-deep); box-shadow: none; }
+
+  .jc-body { padding: 0 var(--s6) var(--s6); display: flex; flex-direction: column; gap: var(--s4); }
+  .picker { margin-top: -68px; display: flex; flex-direction: column; align-items: center; gap: var(--s3); position: relative; z-index: 1; }
+  .picker-row { display: flex; align-items: center; gap: var(--s5); }
+  .preview { padding: 5px; background: var(--surface); border-radius: 23px; box-shadow: 0 2px 0 rgb(0 0 0 / .1), 0 8px 18px rgb(20 23 31 / .12); }
+  .preview .av.xxl { display: block; }
+  .arrow { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); display: grid; place-items: center; margin-top: 40px; }
+  .arrow:hover { background: var(--sunken); }
+  .strip-row { display: flex; align-items: center; gap: var(--s2); }
+  .strip { display: flex; align-items: center; gap: 6px; }
+  .strip button { border: 0; padding: 0; background: none; border-radius: 50%; }
+  .strip .av { width: 32px; height: 32px; transition: transform var(--dur-quick) var(--ease-out); }
+  .strip button:hover .av { transform: translateY(-2px); }
+  .strip button[aria-pressed="true"] .av { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+
+  .codebox { display: flex; flex-direction: column; gap: var(--s2); }
+  .codebox label { font: 600 var(--t-small) var(--font-sans); }
+  .code-cells input { width: 100%; min-width: 0; height: 54px; font-size: 24px; flex: 1; }
+  .code-cells { gap: 7px; }
+  .code-cells .gap { width: 4px; flex: none; }
+  .code-cells.ok input { background: color-mix(in oklab, var(--go) 14%, var(--surface)); border-color: var(--go); }
+  .code-cells.bad input { border-color: var(--stop); }
+  .codebox .msg { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); display: flex; align-items: center; gap: 6px; min-height: 18px; }
+  .codebox .msg:empty { display: none; }
+  .codebox .msg.err { color: var(--stop); font-weight: 600; }
+  .codebox .msg.ok { color: var(--go); font-weight: 600; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .welcome { text-align: center; font: 700 var(--t-heading) var(--font-display); letter-spacing: -0.01em; margin-top: calc(var(--s1) * -1); }
+  .identity { display: flex; flex-direction: column; gap: var(--s4); }
+  .gated .identity, .gated .picker { display: none; }
+  .gated .jc-felt { padding-bottom: var(--s6); }
+  .gated .jc-body { padding-top: var(--s5); }
+  .field .err { font-weight: 600; }
+  .join-btn { width: 100%; }
+  .foot { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); text-align: center; text-wrap: balance; }
+  .foot a, .linkish { color: var(--ink-soft); font: inherit; font-weight: 600; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .foot a:hover, .linkish:hover { color: var(--ink); }
+
+  .flyer { position: fixed; z-index: 70; pointer-events: none; border-radius: 18px; }
+  .flyer .av { width: 120px; height: 120px; border-radius: 18px; display: block; }
+
+  @media (max-width: 760px) {
+    .jp-main { padding: var(--s4) var(--s3) var(--s12); }
+    .jc-felt { padding: var(--s5) var(--s4) 76px; }
+    .jc-felt h1 { font-size: 24px; line-height: 28px; }
+    .jc-body { padding: 0 var(--s4) var(--s5); }
+    .picker-row { gap: var(--s3); }
+    .arrow { width: 44px; height: 44px; }
+    .code-cells { gap: 5px; }
+    .code-cells input { height: 52px; }
+    .strip [data-face]:first-child, .strip [data-face]:nth-child(7) { display: none; }
+  }
+</style>
+</head>
+<body data-states="invite:Invite link,code:Protected space,guest:Guest link,stranger:Room link,returning:Returning">
+<div class="jp">
+  <header class="jp-top">
+    <a class="logo" href="landing.html" aria-label="Parley home"><svg class="i"><use href="#mark"/></svg></a>
+    <nav class="crumbs" aria-label="Breadcrumb" id="crumbs"></nav>
+    <span class="spacer"></span>
+    <button class="btn icon" data-theme-toggle data-theme-icon aria-label="Switch theme" data-tip="Theme"><svg class="i"><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="jp-main" id="main">
+    <!-- JoinCard. One component for invite links, protected spaces, guest links, room links and returning people. -->
+    <section class="card joincard" id="card" aria-labelledby="room-title">
+      <div class="felt flat jc-felt">
+        <h1 id="room-title"></h1>
+        <div class="btn-group room-pick" id="room-pick" role="group" aria-label="Room" hidden></div>
+        <div class="jc-here" id="jc-here"></div>
+      </div>
+
+      <div class="jc-body">
+        <div class="picker" id="picker">
+          <div class="picker-row">
+            <button class="arrow" id="prev" type="button" aria-label="Previous face"><svg class="i"><use href="#chev-l"/></svg></button>
+            <div class="preview" id="preview"></div>
+            <button class="arrow" id="next" type="button" aria-label="Next face"><svg class="i"><use href="#chev"/></svg></button>
+          </div>
+          <div class="strip-row">
+            <div class="strip" id="strip" role="group" aria-label="Faces"></div>
+            <button class="btn sm quiet" type="button" id="shuffle-btn"><svg class="i s16"><use href="#shuffle"/></svg>Shuffle</button>
+          </div>
+        </div>
+
+        <p class="welcome" id="welcome" hidden>Welcome back, Sam</p>
+
+        <div class="codebox" id="codebox" hidden>
+          <label id="code-label">Join code</label>
+          <div class="code-cells" id="cells" data-code-input role="group" aria-labelledby="code-label">
+            <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+            <span class="gap" aria-hidden="true"></span>
+            <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+          </div>
+          <p class="msg" id="code-msg" role="status"></p>
+        </div>
+
+        <form class="identity" id="identity" novalidate>
+          <label class="field">Your name
+            <input class="input" id="name" maxlength="64" placeholder="Your name" autocomplete="nickname" aria-describedby="name-err">
+            <span class="err" id="name-err" hidden><svg class="i s16"><use href="#alert"/></svg>Add a name so your team knows who sat down.</span>
+          </label>
+          <button class="btn signal lg join-btn" id="join" type="submit"><span id="join-label">Join</span><svg class="i"><use href="#arrow-r"/></svg></button>
+        </form>
+
+        <p class="foot" id="foot"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const C = TT.CAST;
+  const FACES = ["ada","bo","cleo","noor","eli","fern","gil","hana","ines","jai","kit","lior","mira","nils","otto","pia","quinn","rafa","sana","tam","uma","vik","wren","xiu","yara","zeke","ari","bex","cai","dot"];
+  const HUE = 170; // Sam's identity hue
+  const SPACE = new URLSearchParams(location.search).get("space") || "Platform Team";
+  const ROOMS = {
+    standup: { title: "Daily standup", kind: "k-standup", href: "standup.html?state=round", here: ["priya", "ben", "tomas", "dana", "marcus"], lead: "Priya is speaking" },
+    poker:   { title: "Sprint 34 planning", kind: "k-poker", href: "poker.html?state=voting", here: ["dana", "ben", "priya", "marcus", "nina"], lead: "Voting on PLAT-412" },
+  };
+  const NOACCOUNT = "No account. Your name and face stay on this server.";
+  // Code-protected entries reveal who is inside only after the code checks out: the server
+  // answers a non-member with the space name and "protected", nothing more.
+  const STATES = {
+    invite:    { rooms: ["standup"], name: "", face: "fern", foot: NOACCOUNT },
+    code:      { rooms: ["standup", "poker"], name: "", face: "fern", code: true, foot: NOACCOUNT },
+    guest:     { rooms: ["poker"], name: "", face: "hana", guest: true, foot: `Guest link for ${"Platform Team"}: this room only, until it expires or you leave.` },
+    stranger:  { rooms: ["standup"], name: "", face: "fern", code: true, gate: true, foot: "No code? Ask whoever sent you this link." },
+    returning: { rooms: ["standup"], name: "Sam Ortega", face: "wren", welcome: true, foot: 'This browser remembered your name and face. <button class="linkish" id="notyou" type="button">Not you?</button>' },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const card = $("card"), box = $("cells"), ins = [...box.querySelectorAll("input")];
+  let st, roomKey, face, verified, joining = false;
+
+  const faceAv = (id, cls = "", h = HUE, alt = "") => `<span class="av ${cls}" style="--h:${h}"><img src="assets/av/${id}.svg" alt="${alt}"></span>`;
+  const others = (ids) => { const n = ids.slice(1).map(i => C[i].short); return n.length > 2 ? `${n[0]}, ${n[1]} and ${n.length - 2} others are here` : n.join(" and ") + " are here"; };
+
+  function render() {
+    const key = document.body.dataset.state || "invite";
+    st = STATES[key]; verified = !st.code; joining = false;
+    roomKey = st.rooms[0]; face = st.face;
+    card.classList.toggle("gated", !!st.gate);
+    $("crumbs").innerHTML = st.guest
+      ? `<span aria-current="page">Sprint 34 planning</span>`
+      : `<span class="hide-phone">Default</span><span class="sep hide-phone">/</span><span aria-current="page">${SPACE}</span>`;
+    $("welcome").hidden = !st.welcome;
+    $("codebox").hidden = !st.code;
+    $("name").value = st.name; $("name").removeAttribute("aria-invalid"); $("name-err").hidden = true;
+    $("foot").innerHTML = st.foot;
+    $("notyou")?.addEventListener("click", () => {
+      $("welcome").hidden = true; $("name").value = "";
+      setFace(FACES[(Math.random() * FACES.length) | 0], 1);
+      $("foot").textContent = NOACCOUNT; $("name").focus();
+    });
+    resetCells(); setMsg("");
+    renderPick(); renderFelt(false); renderStrip(); renderPreview(0); renderJoin();
+    if (st.code) ins[0].focus(); else if (!st.name) $("name").focus();
+  }
+
+  /* Room choice: buttons are built once per state and updated in place, so focus stays on the one you pressed */
+  function renderPick() {
+    const pick = $("room-pick");
+    pick.innerHTML = st.rooms.map(k => `<button class="btn" type="button" data-room="${k}" aria-pressed="${k === roomKey}"><svg class="i"><use href="#${ROOMS[k].kind}"/></svg>${ROOMS[k].title}</button>`).join("");
+  }
+  $("room-pick").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-room]"); if (!b || b.dataset.room === roomKey) return;
+    roomKey = b.dataset.room;
+    $("room-pick").querySelectorAll("[data-room]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    renderFelt(false); renderJoin();
+  });
+
+  function seatHTML() { return faceAv(face, "", HUE); }
+  function renderFelt(reveal) {
+    const room = ROOMS[roomKey];
+    $("room-title").innerHTML = verified ? `<svg class="i" aria-hidden="true"><use href="#${room.kind}"/></svg>${room.title}` : SPACE;
+    $("room-pick").hidden = !(verified && st.rooms.length > 1);
+    $("jc-here").innerHTML = verified
+      ? `<span class="stack">${room.here.map(i => TT.av(i, "sm")).join("")}</span><span class="your-seat" id="your-seat" title="Your seat">${seatHTML()}</span><span class="who"><span class="lead">${room.lead}</span><span id="here-line">${others(room.here)}</span></span>`
+      : `<span class="locked-note"><svg class="i"><use href="#lock"/></svg>${st.gate ? "Someone shared a room in this space. Enter its code to see who is here." : "Protected space. Enter the join code to see who is here."}</span>`;
+    if (reveal && !TT.reduced()) $("jc-here").querySelectorAll(".stack .av, .your-seat").forEach((a, i) => a.animate(
+      [{ transform: "translateY(-26px) scale(.6)", opacity: 0 }, { transform: "translateY(2px) scale(1.06,.94)", opacity: 1, offset: .7 }, { transform: "none", opacity: 1 }],
+      { duration: 420, delay: i * 60, easing: "cubic-bezier(.3,.7,.4,1)", fill: "backwards" }));
+  }
+
+  function renderJoin() {
+    const room = ROOMS[roomKey];
+    $("join-label").textContent = verified ? `Join ${room.title}` : `Open ${SPACE}`;
+    $("join").setAttribute("aria-disabled", !verified);
+    document.title = `${verified ? "Join " + room.title : SPACE} · Parley`;
+  }
+
+  /* ---------- Avatar picker: pre-picked face, arrows, strip, shuffle. Your seat on the felt previews it. ---------- */
+  const idx = () => FACES.indexOf(face);
+  function renderPreview(dir) {
+    const p = $("preview");
+    p.innerHTML = faceAv(face, "xxl", HUE, "Your face");
+    if (dir && !TT.reduced()) p.firstElementChild.animate([{ transform: `translateX(${dir * 26}px) rotate(${dir * 6}deg)`, opacity: .2 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.16,1,.3,1)" });
+    const seat = $("your-seat"); if (seat && !seat.classList.contains("taken")) seat.innerHTML = seatHTML();
+  }
+  function renderStrip() {
+    const i = idx(), around = [-3, -2, -1, 0, 1, 2, 3].map(d => FACES[(i + d + FACES.length) % FACES.length]);
+    $("strip").innerHTML = around.map(id => `<button type="button" data-face="${id}" aria-pressed="${id === face}" aria-label="Face ${FACES.indexOf(id) + 1} of ${FACES.length}">${faceAv(id)}</button>`).join("");
+  }
+  function setFace(id, dir) { face = id; renderPreview(dir); renderStrip(); }
+  $("prev").addEventListener("click", () => setFace(FACES[(idx() - 1 + FACES.length) % FACES.length], -1));
+  $("next").addEventListener("click", () => setFace(FACES[(idx() + 1) % FACES.length], 1));
+  $("shuffle-btn").addEventListener("click", () => {
+    let n; do { n = FACES[(Math.random() * FACES.length) | 0]; } while (n === face);
+    setFace(n, 1); TT.spring($("preview"), { from: 0.18, prop: "scale" });
+  });
+  $("strip").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-face]"); if (!b) return;
+    setFace(b.dataset.face, FACES.indexOf(b.dataset.face) > idx() ? 1 : -1);
+    $("strip").querySelector(`[data-face="${face}"]`)?.focus();
+  });
+
+  /* ---------- Join code: shared cells (data-code-input) ---------- */
+  function setMsg(html, cls = "") { const m = $("code-msg"); m.className = "msg " + cls; m.innerHTML = html; }
+  function resetCells() { ins.forEach(i => { i.value = ""; i.disabled = false; i.classList.remove("filled"); }); box.classList.remove("ok", "bad"); }
+  box.addEventListener("input", () => { if (box.classList.contains("bad")) { box.classList.remove("bad"); setMsg(""); } });
+  box.addEventListener("codecomplete", (e) => {
+    ins.forEach(i => i.disabled = true);
+    setMsg('<span class="spin"></span>Checking…');
+    setTimeout(() => {
+      ins.forEach(i => i.disabled = false);
+      if (e.detail.code === "000000") {
+        box.reset(); box.classList.add("bad");
+        setMsg(`<svg class="i s16"><use href="#alert"/></svg>That code doesn’t open ${SPACE}. Check it and try again.`, "err");
+        if (!TT.reduced()) box.animate([0, -7, 6, -4, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 360 });
+        return;
+      }
+      verified = true; box.classList.add("ok");
+      setMsg('<svg class="i s16"><use href="#check"/></svg>Code accepted', "ok");
+      if (!TT.reduced()) ins.forEach((c, k) => c.animate([{ transform: "none" }, { transform: "translateY(-5px)" }, { transform: "none" }], { duration: 280, delay: k * 40, easing: "cubic-bezier(.3,.7,.4,1)" }));
+      renderFelt(true); renderJoin();
+      if (st.gate) {
+        card.classList.remove("gated");
+        if (!TT.reduced()) $("identity").animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.16,1,.3,1)" });
+        $("foot").textContent = NOACCOUNT;
+      }
+      setTimeout(() => (st.name ? $("join") : $("name")).focus(), 300);
+    }, 600);
+  });
+
+  /* ---------- Join: the seat-drop. Your face is thrown from the card to your seat, then the room opens. ---------- */
+  $("identity").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (joining) return;
+    if (!verified) { (ins.find(i => !i.value) || ins[0]).focus(); setMsg("Enter the join code first.", "err"); return; }
+    const nm = $("name");
+    if (!nm.value.trim()) { nm.setAttribute("aria-invalid", "true"); $("name-err").hidden = false; nm.focus(); return; }
+    nm.removeAttribute("aria-invalid"); $("name-err").hidden = true;
+    try { localStorage.setItem("parley:last-name", nm.value.trim()); } catch {}
+    joining = true;
+    $("join-label").textContent = "Joining…";
+    const seat = $("your-seat"), src = $("preview").firstElementChild, r = src.getBoundingClientRect();
+    const href = ROOMS[roomKey].href + (st.guest ? "&role=guest" : "");
+    const go = () => setTimeout(() => location.href = href, TT.reduced() ? 150 : 650);
+    const land = () => {
+      seat.classList.add("taken"); seat.innerHTML = faceAv(face, "", HUE, nm.value.trim());
+      TT.spring(seat, { from: 0.45, prop: "scale" });
+      $("jc-here").querySelector(".lead").textContent = "You're in";
+      go();
+    };
+    if (TT.reduced()) return land();
+    const flyer = document.createElement("div"); flyer.className = "flyer";
+    flyer.style.left = r.left + "px"; flyer.style.top = r.top + "px";
+    flyer.innerHTML = faceAv(face); document.body.append(flyer);
+    src.style.visibility = "hidden"; seat.innerHTML = "";
+    const inner = flyer.firstElementChild, dur = 640;
+    inner.animate([{ transform: "scale(1)", borderRadius: "18px" }, { transform: "scale(.62)", offset: .5 }, { transform: `scale(${32 / 120})`, borderRadius: "60px" }], { duration: dur, easing: "cubic-bezier(.45,0,.55,1)", fill: "forwards" });
+    TT.throwTo(flyer, seat, { arc: 90, spin: 16, duration: dur }).finished.then(() => { flyer.remove(); src.style.visibility = ""; land(); });
+  });
+
+  render();
+  document.addEventListener("statechange", render);
+})();
+</script>
+</body>
+</html>

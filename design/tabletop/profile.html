@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profile and preferences · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .pf-main { padding: var(--s6) var(--s8) var(--s12); display: flex; flex-direction: column; gap: var(--s6); max-width: 880px; }
+  .pf-sec { display: flex; flex-direction: column; gap: var(--s4); }
+  .ident { padding: var(--s6); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s8); align-items: start; }
+  .who { display: flex; flex-direction: column; align-items: center; gap: var(--s3); }
+  .who-row { display: flex; align-items: center; gap: var(--s3); }
+  .who .av.xxl { display: block; }
+  .ident-fields { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+  .hues { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hues label { position: relative; cursor: pointer; }
+  .hues input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .hues span { display: block; width: 32px; height: 32px; border-radius: 50%; background: hsl(var(--h) 52% 72%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+  .hues input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+  .hues input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 4px; }
+  .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: var(--s2); }
+  .faces label { position: relative; display: grid; place-items: center; padding: 6px; border-radius: 12px; cursor: pointer; }
+  .faces label:hover { background: var(--sunken); }
+  .faces input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .faces .av { width: 44px; height: 44px; transition: transform var(--dur-quick) var(--ease-out); }
+  .faces label:hover .av { transform: translateY(-2px); }
+  .faces label:has(input:checked) { background: var(--sunken); box-shadow: inset 0 0 0 2px var(--ink); }
+  .faces label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .faces .av.initials { font-size: 15px; }
+  .face-set { grid-column: 1 / -1; border: 0; padding: var(--s5) 0 0; margin: 0; border-top: 1px solid var(--line); }
+  .preview-ring { display: block; border-radius: 22px; padding: 4px; box-shadow: inset 0 0 0 3px hsl(var(--h) 52% 62%); transition: box-shadow var(--dur-move); }
+  .ro { font: 500 var(--t-body) var(--font-sans); padding: 9px 0 0; }
+
+  .prefs { overflow: hidden; }
+  .pref { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s4); padding: var(--s4) var(--s5); min-height: 64px; }
+  .pref + .pref { border-top: 1px solid var(--line); }
+  .pref .t { font: 600 var(--t-ui) var(--font-sans); display: flex; align-items: center; gap: 10px; }
+  .pref .t .i { color: var(--ink-mute); }
+  .pref .d { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); margin: 2px 0 0 30px; }
+  .pref .ctl { display: flex; align-items: center; gap: var(--s2); }
+  .seg .btn { padding: 0 12px; gap: 6px; }
+  .seg .btn .i { color: var(--ink-soft); width: 16px; height: 16px; }
+  .seg .btn[aria-pressed="true"] .i { color: var(--ink); }
+
+  body:not([data-state="oidc"]) .oidc-only { display: none !important; }
+  body[data-state="oidc"] .open-only { display: none !important; }
+
+  @media (max-width: 760px) {
+    .pf-main { padding: var(--s4) var(--s4) var(--s12); gap: var(--s5); }
+    .ident { grid-template-columns: 1fr; padding: var(--s4); gap: var(--s5); }
+    .faces { grid-template-columns: repeat(5, 1fr); }
+    .pref { padding: var(--s3) var(--s4); }
+    .pref .d { margin-left: 0; }
+  }
+</style>
+</head>
+<body data-states="open:Open mode,oidc:Sign-in mode">
+<div class="frame no-nav no-aside">
+  <nav class="rail" data-rail="you"></nav>
+
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <span aria-current="page">Profile and preferences</span>
+    </nav>
+    <span class="spacer"></span>
+  </header>
+
+  <main class="main" id="main">
+    <div class="pf-main">
+      <h1 class="sr">Profile and preferences</h1>
+
+      <section class="pf-sec" aria-labelledby="h-you">
+        <h2 id="h-you">You</h2>
+        <div class="card ident">
+          <div class="who">
+            <div class="who-row">
+              <button class="btn icon" id="prev" aria-label="Previous face" data-tip="Previous"><svg class="i"><use href="#chev-l"/></svg></button>
+              <span id="preview" class="preview-ring"></span>
+              <button class="btn icon" id="next" aria-label="Next face" data-tip="Next"><svg class="i"><use href="#chev"/></svg></button>
+            </div>
+            <button class="btn sm quiet" id="shuffle-btn"><svg class="i s16"><use href="#shuffle"/></svg>Shuffle</button>
+          </div>
+
+          <div class="ident-fields">
+            <label class="field open-only">Display name
+              <input class="input" id="dname" value="Dana Whitfield" maxlength="64">
+            </label>
+            <div class="field oidc-only">Display name
+              <div class="ro">Dana Whitfield</div>
+              <span class="hint">Set by your organization’s sign-in.</span>
+            </div>
+            <fieldset class="field" style="border:0;padding:0;margin:0">
+              <legend style="padding:0;margin-bottom:6px">Color</legend>
+              <span class="hint" style="margin-top:-2px">Marks your seat and your cards.</span>
+              <div class="hues" id="hues"></div>
+            </fieldset>
+          </div>
+          <fieldset class="face-set">
+            <legend class="sr">Face</legend>
+            <div class="faces" id="faces"></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section class="pf-sec" aria-labelledby="h-prefs" id="sounds">
+        <h2 id="h-prefs">Preferences</h2>
+        <div class="card prefs">
+          <div class="pref">
+            <div><div class="t" id="l-theme"><svg class="i"><use href="#palette"/></svg>Theme</div></div>
+            <div class="ctl"><div class="btn-group seg" role="group" aria-labelledby="l-theme" id="theme-seg">
+              <button class="btn" type="button" data-t="light" aria-pressed="false"><svg class="i"><use href="#sun"/></svg>Light</button>
+              <button class="btn" type="button" data-t="dark" aria-pressed="false"><svg class="i"><use href="#moon"/></svg>Dark</button>
+              <button class="btn" type="button" data-t="system" aria-pressed="false"><svg class="i"><use href="#monitor"/></svg>System</button>
+            </div></div>
+          </div>
+          <div class="pref">
+            <div><label class="t" for="snd"><svg class="i" id="snd-ic"><use href="#volume"/></svg>Sounds</label><div class="d">Room cues, like your turn and the reveal</div></div>
+            <div class="ctl"><button class="btn sm quiet" id="test" type="button"><svg class="i s16"><use href="#play"/></svg>Test</button><input type="checkbox" class="switch" id="snd" checked></div>
+          </div>
+          <div class="pref">
+            <div><div class="t"><svg class="i"><use href="#sparkle"/></svg>Motion</div><div class="d" id="motion-d">Follows your system setting</div></div>
+            <div class="ctl"><span class="badge" id="motion-b">Full motion</span></div>
+          </div>
+          <div class="pref oidc-only">
+            <div><div class="t"><svg class="i"><use href="#signout"/></svg>Signed in as Dana Whitfield</div><div class="d">Signs out of Parley on this browser, not your organization.</div></div>
+            <div class="ctl"><a class="btn quiet" href="landing.html?state=oidc"><svg class="i"><use href="#signout"/></svg>Sign out</a></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const FACES = ["ada","bo","cleo","noor","eli","fern","gil","hana","ines","jai","kit","lior","mira","nils","otto","pia","quinn","rafa","sana","tam","uma","vik","wren","xiu","yara","zeke","ari","bex","cai","dot"];
+  const HUES = [30, 60, 120, 170, 200, 240, 280, 340];
+  let face = "ada", hue = 30;
+  const $ = (id) => document.getElementById(id);
+  const saved = (what) => TT.toast(`${what} saved`);
+
+  const avHTML = (id, cls) => id ? `<span class="av ${cls}" style="--h:${hue}"><img src="assets/av/${id}.svg" alt=""></span>`
+                                  : `<span class="av ${cls} initials" style="--h:${hue}">DW</span>`;
+  function renderPreview(dir = 0) {
+    $("preview").style.setProperty("--h", hue);
+    $("preview").innerHTML = avHTML(face, "xxl").replace('alt=""', 'alt="Your face"');
+    if (dir && !TT.reduced()) $("preview").firstElementChild.animate([{ transform: `translateX(${dir * 22}px) rotate(${dir * 5}deg)`, opacity: .2 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.16,1,.3,1)" });
+  }
+  function renderFaces() {
+    $("faces").innerHTML = [...FACES, ""].map((id, i) =>
+      `<label><input type="radio" name="face" value="${id}" ${id === face ? "checked" : ""} aria-label="${id ? "Face " + (i + 1) : "Initials"}">${avHTML(id, "")}</label>`).join("");
+  }
+  function renderHues() {
+    $("hues").innerHTML = HUES.map(h => `<label><input type="radio" name="hue" value="${h}" ${h === hue ? "checked" : ""} aria-label="Color ${HUES.indexOf(h) + 1}"><span style="--h:${h}"></span></label>`).join("");
+  }
+  // One code path: every change saves the moment it is made.
+  function setFace(id, dir) {
+    face = id; renderPreview(dir);
+    const r = $("faces").querySelector(`input[value="${id}"]`); if (r) r.checked = true;
+    saved("Face");
+  }
+  const all = [...FACES, ""];
+  $("prev").onclick = () => setFace(all[(all.indexOf(face) - 1 + all.length) % all.length], -1);
+  $("next").onclick = () => setFace(all[(all.indexOf(face) + 1) % all.length], 1);
+  $("shuffle-btn").onclick = () => { let n; do { n = FACES[(Math.random() * FACES.length) | 0]; } while (n === face); setFace(n, 1); TT.spring($("preview"), { from: .18 }); };
+  $("faces").addEventListener("change", (e) => { const id = e.target.value; const d = all.indexOf(id) > all.indexOf(face) ? 1 : -1; setFace(id, d); });
+  $("hues").addEventListener("change", (e) => { hue = +e.target.value; renderPreview(); renderFaces(); TT.spring($("preview"), { from: .1 }); saved("Color"); });
+  $("dname").addEventListener("change", (e) => { if (e.target.value.trim()) saved("Name"); else { e.target.value = "Dana Whitfield"; } });
+
+  /* Theme: light / dark / system. The shared runtime stores the preference and follows the OS when it is "system". */
+  const seg = $("theme-seg");
+  const syncTheme = () => seg.querySelectorAll("[data-t]").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === (document.documentElement.dataset.themePref || "light")));
+  seg.addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; TT.setTheme(b.dataset.t); saved("Theme"); });
+  document.addEventListener("themechange", syncTheme);
+  syncTheme();
+
+  /* Sounds: one setting */
+  $("snd").addEventListener("change", (e) => {
+    $("snd-ic").firstElementChild.setAttribute("href", e.target.checked ? "#volume" : "#volume-off");
+    $("test").disabled = !e.target.checked;
+    TT.toast(e.target.checked ? "Sounds on" : "Sounds off", e.target.checked ? "volume" : "volume-off");
+  });
+  $("test").onclick = () => { TT.spring($("test").querySelector(".i"), { from: .4 }); TT.toast("Playing: your turn", "volume"); };
+
+  /* Motion follows the system */
+  const rm = matchMedia("(prefers-reduced-motion: reduce)");
+  const motion = () => { $("motion-b").textContent = rm.matches ? "Reduced" : "Full motion"; $("motion-d").textContent = rm.matches ? "Your system asks for less motion, so cards appear instead of flying" : "Follows your system setting"; };
+  rm.addEventListener("change", motion); motion();
+
+  renderPreview(); renderFaces(); renderHues();
+})();
+</script>
+</body>
+</html>

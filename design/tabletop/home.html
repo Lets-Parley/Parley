@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaces · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .home-main { padding: var(--s6) var(--s8) var(--s12); display: flex; flex-direction: column; gap: var(--s5); max-width: 1120px; }
+  .page-head { display: flex; align-items: center; gap: var(--s3); }
+  .page-head h1 { margin-right: auto; }
+  .tabs button { all: unset; cursor: pointer; padding: 10px 0; color: var(--ink-soft); font: 600 var(--t-ui) var(--font-sans); border-bottom: 2px solid transparent; display: inline-flex; gap: 6px; align-items: center; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); }
+  .tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .tabs .count { font: 600 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  .section-head { display: flex; align-items: baseline; gap: var(--s3); margin-top: var(--s2); }
+
+  /* Shared row: tile, name block, status, people, action */
+  .rows { overflow: hidden; }
+  .row { display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); text-decoration: none; color: inherit; min-height: 68px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  a.row:hover, .row:has(a:hover) { background: color-mix(in oklab, var(--sunken) 50%, transparent); }
+  .tile { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; background: var(--felt); color: var(--felt-ink); box-shadow: inset 0 0 0 3px var(--felt-deep); }
+  .tile .i { width: 22px; height: 22px; }
+  .tile.ink { background: var(--card-back); color: var(--felt-ink); box-shadow: inset 0 0 0 2px var(--signal); }
+  .row .n { font: 700 16px/20px var(--font-display); letter-spacing: -0.01em; display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .row .n .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .now { display: flex; align-items: center; gap: 8px; font: 600 var(--t-small) var(--font-sans); color: var(--ink-soft); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .now .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--go); flex: none; }
+  .row .now.idle { color: var(--ink-mute); font-weight: 500; }
+  .row .ppl { display: flex; align-items: center; gap: 8px; }
+
+  /* Live now: neutral rows; the felt is only the room's chip. The status line wraps; the space name ellipsizes. */
+  .live-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; min-height: 76px; }
+  .live-row .t { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .live-row .t b { font: 700 17px/22px var(--font-display); letter-spacing: -0.015em; white-space: nowrap; flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+  .live-row .t .sp { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .live-row .m { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .live-row .m strong { color: var(--ink); font-weight: 600; }
+  .live-row .m .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--go); flex: none; }
+  .live-row .stack .speaking { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--signal); z-index: 1; }
+
+  .toolbar { display: flex; gap: var(--s3); align-items: center; }
+  .toolbar .search { width: 280px; }
+
+  /* Empty: first visit after sign-in */
+  .empty-home { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); }
+  .empty-home .card { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; }
+  .empty-home p { color: var(--ink-soft); }
+  .empty-felt { padding: var(--s6) var(--s4); display: flex; flex-direction: column; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+  .empty-felt .chairs { display: flex; align-items: center; gap: var(--s4); }
+  .empty-felt h2 { color: var(--felt-ink); }
+  .empty-felt .chair { width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .28); }
+  .code-cells input { width: 44px; height: 52px; font-size: 22px; }
+  .code-cells .gap { width: 4px; }
+  .code-cells.ok input { border-color: var(--go); background: color-mix(in oklab, var(--go) 14%, var(--surface)); }
+  .msg { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); display: flex; gap: 6px; align-items: center; min-height: 18px; }
+  .msg.ok { color: var(--go); font-weight: 600; }
+
+  [data-tab] { display: none; }
+  body[data-state="yours"] [data-tab="yours"], body[data-state="create"] [data-tab="yours"],
+  body[data-state="browse"] [data-tab="browse"], body[data-state="empty"] [data-tab="empty"] { display: flex; }
+  body[data-state="empty"] .tabs { display: none; }
+
+  @media (max-width: 760px) {
+    .home-main { padding: var(--s4) var(--s4) var(--s12); gap: var(--s4); }
+    .page-head .btn .label { display: none; }
+    .row { grid-template-columns: 40px minmax(0, 1fr) auto; gap: var(--s3); padding: var(--s3); }
+    .row .now-col, .row .ppl { display: none; }
+    .row .sub-phone { display: inline; }
+    .live-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
+    .live-row .stack { display: none; }
+    .live-row .t { flex-direction: column; gap: 0; align-items: flex-start; }
+    .live-row .t b { max-width: 100%; }
+    .live-row .t .sp { max-width: 100%; }
+    .tile { width: 40px; height: 40px; }
+    .toolbar .search { width: 100%; }
+    .empty-home { grid-template-columns: 1fr; }
+    .row .n .badge { display: none; }
+  }
+  .sub-phone { display: none; }
+</style>
+</head>
+<body data-states="yours:Your spaces,browse:Browse,create:Start a space,empty:No spaces yet">
+<div class="frame no-nav no-aside">
+  <nav class="rail" data-rail="spaces"></nav>
+
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep">/</span>
+      <span aria-current="page">Spaces</span>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn icon hide-phone" data-theme-toggle data-theme-icon aria-label="Switch theme" data-tip="Theme"><svg class="i"><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="main" id="main">
+    <div class="home-main">
+      <div class="page-head">
+        <h1>Spaces</h1>
+        <button class="btn piece" data-dialog="create-space" aria-label="Start a space"><svg class="i"><use href="#plus"/></svg><span class="label">Start a space</span></button>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Spaces">
+        <button role="tab" id="tab-yours" data-go="yours" aria-controls="panel-yours" aria-selected="true">Your spaces <span class="count">3</span></button>
+        <button role="tab" id="tab-browse" data-go="browse" aria-controls="panel-browse" aria-selected="false">Browse <span class="count">7</span></button>
+      </div>
+
+      <!-- Your spaces -->
+      <section data-tab="yours" id="panel-yours" role="tabpanel" aria-labelledby="tab-yours" style="flex-direction:column;gap:var(--s5)">
+        <div class="section-head"><h2>Live now</h2></div>
+        <div class="card rows">
+          <a class="row live-row" href="standup.html?state=round">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="t"><b>Daily standup</b><span class="sp">Platform Team</span></div><div class="m"><span class="dot"></span><span><strong>Priya</strong> is speaking</span><span>· 4 of 6 done</span></div></div>
+            <span class="stack"><span class="av md speaking" style="--h:120"><img src="assets/av/kit.svg" alt="Priya, speaking"></span><span class="av md" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av md" style="--h:60"><img src="assets/av/zeke.svg" alt="Tomas"></span><span class="av md" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span></span>
+            <span class="btn signal">Join<svg class="i"><use href="#arrow-r"/></svg></span>
+          </a>
+          <a class="row live-row" href="poker.html?state=voting">
+            <span class="tile ink"><svg class="i"><use href="#k-poker"/></svg></span>
+            <div style="min-width:0"><div class="t"><b>Sprint 34 planning</b><span class="sp">Platform Team</span></div><div class="m"><span class="dot"></span><span>Voting on <strong>PLAT-412</strong></span><span>· 3 of 5 cards down</span></div></div>
+            <span class="stack"><span class="av md" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av md" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span><span class="av md" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span><span class="av md" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span></span>
+            <span class="btn signal">Join<svg class="i"><use href="#arrow-r"/></svg></span>
+          </a>
+          <a class="row live-row" href="standup.html?state=gathering">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="t"><b>Mobile standup</b><span class="sp">Mobile Squad</span></div><div class="m"><span class="dot"></span><span>Gathering</span><span>· 2 here</span></div></div>
+            <span class="stack"><span class="av md" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span><span class="av md" style="--h:170"><img src="assets/av/wren.svg" alt="Sam"></span></span>
+            <span class="btn signal">Join<svg class="i"><use href="#arrow-r"/></svg></span>
+          </a>
+        </div>
+
+        <div class="section-head"><h2>Your spaces</h2></div>
+        <div class="card rows">
+          <a class="row" href="space.html">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Platform Team</span><span class="badge">Owner</span></div><div class="sub">6 members<span class="sub-phone"> · 2 rooms live</span></div></div>
+            <div class="now now-col"><span class="dot"></span>Daily standup and Sprint 34 planning live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="av sm" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av sm" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span><span class="more">+3</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" href="space.html?space=mobile-squad">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Mobile Squad</span></div><div class="sub">4 members<span class="sub-phone"> · 1 room live</span></div></div>
+            <div class="now now-col"><span class="dot"></span>Mobile standup live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span><span class="av sm" style="--h:170"><img src="assets/av/wren.svg" alt="Sam"></span><span class="av sm" style="--h:60"><img src="assets/av/zeke.svg" alt="Tomas"></span><span class="more">+1</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" href="space.html?space=data-infra">
+            <span class="tile ink"><svg class="i"><use href="#k-poker"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Data Infra</span></div><div class="sub">5 members<span class="sub-phone"> · last room Nov 28</span></div></div>
+            <div class="now now-col idle">Last room: Sprint 11 planning · Nov 28</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span><span class="av sm" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="more">+3</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Browse: the org directory. Every row opens its own space; a protected one opens its join card. -->
+      <section data-tab="browse" id="panel-browse" role="tabpanel" aria-labelledby="tab-browse" style="flex-direction:column;gap:var(--s4)">
+        <div class="toolbar">
+          <div class="search"><svg class="i s16"><use href="#search"/></svg><input class="input" id="dir-filter" placeholder="Filter by name" aria-label="Filter spaces by name" style="height:36px"></div>
+          <span class="mute hide-phone">Listed spaces in Default</span>
+        </div>
+        <div class="card rows" id="dir">
+          <a class="row" data-name="platform team" href="space.html">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Platform Team</span><span class="badge go">Owner</span></div><div class="sub">6 members</div></div>
+            <div class="now now-col"><span class="dot"></span>2 rooms live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="av sm" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="av sm" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span><span class="more">+3</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="mobile squad" href="space.html?space=mobile-squad">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Mobile Squad</span><span class="badge go">Member</span></div><div class="sub">4 members</div></div>
+            <div class="now now-col"><span class="dot"></span>1 room live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span><span class="av sm" style="--h:170"><img src="assets/av/wren.svg" alt="Sam"></span><span class="more">+2</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="data infra" href="space.html?space=data-infra">
+            <span class="tile ink"><svg class="i"><use href="#k-poker"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Data Infra</span><span class="badge go">Member</span></div><div class="sub">5 members</div></div>
+            <div class="now now-col idle">Nothing live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span><span class="av sm" style="--h:30"><img src="assets/av/ada.svg" alt="Dana"></span><span class="more">+3</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="design systems" href="space.html?space=design-systems">
+            <span class="tile ink"><svg class="i"><use href="#k-poker"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Design Systems</span></div><div class="sub">8 members</div></div>
+            <div class="now now-col"><span class="dot"></span>1 room live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:340"><img src="assets/av/mira.svg" alt="Nina"></span><span class="av sm" style="--h:120"><img src="assets/av/kit.svg" alt="Priya"></span><span class="more">+6</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="security guild" href="join.html?state=code&amp;space=Security%20Guild">
+            <span class="tile ink"><svg class="i"><use href="#k-retro"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Security Guild</span><span class="badge outline"><svg class="i s16"><use href="#lock"/></svg>Join code</span></div><div class="sub">5 members</div></div>
+            <div class="now now-col idle">Nothing live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:60"><img src="assets/av/zeke.svg" alt="Tomas"></span><span class="more">+4</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#lock"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="support rotation" href="space.html?space=support-rotation">
+            <span class="tile"><svg class="i"><use href="#k-standup"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Support Rotation</span></div><div class="sub">3 members</div></div>
+            <div class="now now-col idle">Nothing live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:200"><img src="assets/av/bo.svg" alt="Ben"></span><span class="more">+2</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#door"/></svg>Open</span>
+          </a>
+          <a class="row" data-name="payments" href="join.html?state=code&amp;space=Payments">
+            <span class="tile ink"><svg class="i"><use href="#k-poker"/></svg></span>
+            <div style="min-width:0"><div class="n"><span class="nm">Payments</span><span class="badge outline"><svg class="i s16"><use href="#lock"/></svg>Join code</span></div><div class="sub">7 members</div></div>
+            <div class="now now-col idle">Nothing live</div>
+            <span class="ppl"><span class="stack"><span class="av sm" style="--h:280"><img src="assets/av/otto.svg" alt="Marcus"></span><span class="more">+6</span></span></span>
+            <span class="btn sm quiet"><svg class="i s16"><use href="#lock"/></svg>Open</span>
+          </a>
+        </div>
+        <p class="empty" id="no-match" hidden style="padding:var(--s6)">No space called “<span id="q"></span>”</p>
+      </section>
+
+      <!-- No spaces yet -->
+      <section data-tab="empty" style="flex-direction:column;gap:var(--s4)">
+        <div class="felt slim empty-felt">
+          <div class="chairs" aria-hidden="true"><span class="chair"></span><span class="chair"></span>
+          <span class="av lg" style="--h:30;box-shadow:0 0 0 3px var(--felt-deep),0 4px 0 rgb(0 0 0/.22)"><img src="assets/av/ada.svg" alt=""></span>
+          <span class="chair"></span><span class="chair"></span></div>
+          <h2>No spaces yet</h2>
+        </div>
+        <div class="empty-home">
+          <form class="card" id="code-form" autocomplete="off" onsubmit="event.preventDefault()">
+            <h2 id="code-label">Have a join code?</h2>
+            <div class="code-cells" id="cells" data-code-input role="group" aria-labelledby="code-label">
+              <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><span class="gap" aria-hidden="true"></span><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+            </div>
+            <p class="msg" id="code-msg" role="status">Or paste the invite link.</p>
+          </form>
+          <div class="card">
+            <h2>Start your own</h2>
+            <p>Name it, then share the invite link with your team.</p>
+            <button class="btn piece" data-dialog="create-space"><svg class="i"><use href="#plus"/></svg>Start a space</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- Start a space: inline dialog, no page jump -->
+<dialog class="dialog" id="create-space">
+  <form method="dialog" id="cs-form">
+    <div class="dialog-head"><h2>Start a space</h2><button class="btn icon" type="button" data-close aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+    <div class="dialog-body">
+      <label class="field">Name<input class="input" id="cs-name" placeholder="e.g. Platform Team" maxlength="64" autofocus></label>
+      <label class="field">Organization<select class="select"><option>Default</option><option>Platform Guild</option></select></label>
+      <p class="mute" style="font-weight:500">It comes with an invite link and a join code to share.</p>
+    </div>
+    <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn piece" id="cs-go" type="submit">Create and open<svg class="i"><use href="#arrow-r"/></svg></button></div>
+  </form>
+</dialog>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  /* Tabs mirror the prototype state, so ?state=browse deep-links the tab */
+  const tabs = [...document.querySelectorAll("[data-go]")];
+  const syncTabs = () => {
+    const s = document.body.dataset.state, cur = s === "create" ? "yours" : s;
+    tabs.forEach(t => { const on = t.dataset.go === cur; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; });
+    if (s === "create") { const d = document.getElementById("create-space"); if (!d.open) d.showModal(); }
+  };
+  const setState = (s) => {
+    document.body.dataset.state = s;
+    document.querySelectorAll(".proto-bar [data-state-set]").forEach(b => b.setAttribute("aria-pressed", b.dataset.stateSet === s));
+    const u = new URL(location); u.searchParams.set("state", s); history.replaceState(null, "", u);
+    syncTabs();
+  };
+  tabs.forEach(t => t.addEventListener("click", () => setState(t.dataset.go)));
+  document.querySelector(".tabs").addEventListener("keydown", (e) => {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const i = tabs.indexOf(document.activeElement);
+    const n = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[n].focus(); tabs[n].click();
+  });
+  document.addEventListener("statechange", syncTabs);
+  syncTabs();
+
+  /* Directory filter */
+  const f = document.getElementById("dir-filter");
+  f.addEventListener("input", () => {
+    const q = f.value.trim().toLowerCase(); let shown = 0;
+    document.querySelectorAll("#dir .row").forEach(r => { const on = r.dataset.name.includes(q); r.hidden = !on; shown += on; });
+    document.getElementById("dir").hidden = !shown; document.getElementById("no-match").hidden = !!shown; document.getElementById("q").textContent = f.value.trim();
+  });
+
+  /* Create dialog */
+  const dlg = document.getElementById("create-space");
+  document.getElementById("cs-form").addEventListener("submit", (e) => {
+    const n = document.getElementById("cs-name");
+    e.preventDefault();
+    if (!n.value.trim()) { n.setAttribute("aria-invalid", "true"); n.focus(); return; }
+    location.href = "space.html";
+  });
+  dlg.addEventListener("close", () => { if (document.body.dataset.state === "create") setState("yours"); });
+
+  /* Join code (empty state): shared cells */
+  const box = document.getElementById("cells"), msg = document.getElementById("code-msg");
+  box.addEventListener("codecomplete", () => {
+    box.querySelectorAll("input").forEach(i => i.disabled = true);
+    msg.innerHTML = "Checking…";
+    setTimeout(() => {
+      box.classList.add("ok"); msg.className = "msg ok";
+      msg.innerHTML = '<svg class="i s16"><use href="#check"/></svg>Platform Team. Taking you in…';
+      setTimeout(() => location.href = "join.html?state=invite", 800);
+    }, 500);
+  });
+})();
+</script>
+</body>
+</html>

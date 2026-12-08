@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint 33 retro · Platform Team · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  .frame > .main { display: flex; flex-direction: column; }
+  .room { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s8) var(--s6); }
+  .room-head { display: flex; align-items: center; gap: var(--s3); min-height: 44px; }
+  .room-head .sub { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); margin-top: 2px; }
+  .room-head .k { width: 36px; height: 36px; flex: none; }
+  .acts { display: flex; align-items: center; gap: var(--s2); }
+  .tap { min-height: 44px; min-width: 44px; }
+  .lane-seg { display: none; }
+  .plug { text-decoration: none; }
+  .plug:hover { color: var(--ink); }
+
+  /* Stage bar: four real stages, 44px targets */
+  .stagebar { display: flex; align-items: center; gap: var(--s3); }
+  .steps { display: flex; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 0; }
+  .steps li { display: flex; align-items: center; gap: 4px; }
+  .steps li + li::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: var(--line); }
+  .steps li.past + li::before, .steps li.past::before { background: var(--go); }
+  .step { height: 44px; padding: 0 14px 0 8px; border: 0; border-radius: var(--r-control); background: none; display: inline-flex; align-items: center; gap: 8px; font: 600 var(--t-ui) var(--font-sans); color: var(--ink-soft); }
+  .step:hover { background: var(--sunken); color: var(--ink); }
+  .step .n { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: var(--sunken); font: 700 13px var(--font-display); color: var(--ink-soft); }
+  .past .step .n { background: color-mix(in oklab, var(--go) 16%, transparent); color: var(--go); }
+  .step[aria-current="step"] { background: var(--action); color: var(--action-ink); box-shadow: var(--edge-piece); }
+  .step[aria-current="step"] .n { background: var(--action-ink); color: var(--action); }
+  span.step:hover { background: none; color: var(--ink-soft); }
+  span.step[aria-current="step"]:hover { background: var(--action); color: var(--action-ink); }
+  .here { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+
+  /* The board: the felt, three lanes, each its own scroll region */
+  .board { flex: 1; min-height: 380px; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); padding: 14px; }
+  .lane { min-height: 0; display: flex; flex-direction: column; padding: 0 6px; }
+  .lane + .lane { box-shadow: -1px 0 0 rgb(255 255 255 / .1); }
+  .lane-head { display: flex; align-items: center; gap: var(--s2); padding: 6px 8px 6px 10px; min-height: 52px; }
+  .lane-head h2 { font-size: 1.0625rem; display: flex; align-items: center; gap: var(--s2); }
+  .lane-head .count { font: 600 var(--t-small) var(--font-sans); color: var(--felt-ink-soft); margin-right: auto; }
+  .on-felt .lane-head .btn.tap[aria-pressed="true"] { background: var(--felt-ink); color: var(--felt-deep); }
+  .lane-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 16px; scrollbar-color: rgb(255 255 255 / .28) transparent; }
+  .lane-empty { color: var(--felt-ink-soft); font: 500 var(--t-ui) var(--font-sans); padding: var(--s4) var(--s2); text-align: center; }
+  .lane-foot { padding: 8px; }
+  .composer { display: flex; gap: 6px; align-items: flex-end; background: var(--felt-deep); border-radius: var(--r-card); padding: 6px; }
+  .composer textarea { flex: 1; min-height: 44px; height: 44px; max-height: 120px; resize: none; border: 0; border-radius: var(--r-control); background: var(--card-face); color: var(--card-ink); padding: 12px 10px; font: 500 14px/20px var(--font-sans); caret-color: #7A5200; }
+  .composer textarea::placeholder { color: #636B7B; }
+  .composer textarea:focus-visible { outline: 2px solid var(--signal); outline-offset: 0; }
+  .on-felt .composer .btn.add { background: var(--felt-ink); color: var(--felt-deep); box-shadow: 0 2px 0 rgb(0 0 0 / .3); }
+  .on-felt .composer .btn.add:hover { background: #fff; }
+
+  /* Notes are cards on the table. Tokens re-scoped so controls sit right on cream in both themes. */
+  .note {
+    --ink: #14171F; --ink-soft: #474F5E; --ink-mute: #636B7B; --sunken: #ECE7D9; --line: #DDD7C6; --surface: #FFFDF8; --go: #14594B; --stop: #B8301F; --line-strong: #767E8D;
+    position: relative; flex: none; background: var(--card-face); color: var(--ink); border-radius: 10px; padding: 14px 14px 8px;
+    box-shadow: 0 2px 0 rgb(0 0 0 / .26), 0 5px 12px rgb(0 0 0 / .16); rotate: var(--tilt, 0deg);
+  }
+  .note .tx { font: 500 var(--t-body) var(--font-sans); text-wrap: pretty; outline: none; border-radius: 4px; }
+  .note .tx[contenteditable="true"] { box-shadow: 0 0 0 2px var(--signal); padding: 2px 4px; margin: -2px -4px; }
+  .note .edited { font: 500 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  .note .foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-height: 36px; }
+  .by { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-small) var(--font-sans); color: var(--ink-soft); perspective: 200px; }
+  .by .anon { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--sunken); color: var(--ink-mute); }
+  .on-felt .note .btn:not(.signal):not(.piece) { color: var(--ink-soft); }
+  .on-felt .note .btn:not(.signal):not(.piece):hover { color: var(--ink); background: var(--sunken); }
+  .on-felt .note .btn.sel[aria-pressed="true"] { background: var(--ink); color: #FFFDF8; }
+  .on-felt .note .btn.sel[aria-pressed="true"]:hover { background: var(--ink); color: #FFFDF8; }
+  .note.picked { box-shadow: 0 0 0 3px var(--felt-ink), 0 5px 0 rgb(0 0 0 / .26), 0 10px 18px rgb(0 0 0 / .2); translate: 0 -3px; }
+  .note.flash { animation: flash 1.2s var(--ease-out); }
+  @keyframes flash { 0%, 40% { box-shadow: 0 0 0 4px var(--signal), 0 5px 12px rgb(0 0 0 / .16); } }
+  .net { position: absolute; top: -10px; right: 12px; min-width: 34px; height: 24px; padding: 0 7px; border-radius: 7px; display: grid; place-items: center; font: 800 14px/1 var(--font-display); background: var(--ink); color: #FFFDF8; box-shadow: 0 2px 0 rgb(0 0 0 / .3); }
+  .net.neg { background: var(--stop); } .net.zero { background: #5B6372; }
+  /* One encoding each: pips are the tally (filled = up, ring = down), the chip is the net. */
+  .votes { display: flex; align-items: center; gap: 6px; margin: 4px -6px 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  .vt { width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--r-control); background: none; color: var(--ink-soft); display: grid; place-items: center; transition: background-color var(--dur-quick), transform var(--dur-quick) var(--ease-out); }
+  .vt:hover { background: var(--sunken); color: var(--ink); }
+  .vt:active { transform: translateY(2px); }
+  .vt.up[aria-pressed="true"] { background: var(--go); color: #fff; box-shadow: 0 2px 0 rgb(0 0 0 / .28); }
+  .vt.down[aria-pressed="true"] { background: var(--stop); color: #fff; box-shadow: 0 2px 0 rgb(0 0 0 / .28); }
+  .pips { flex: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-width: 0; }
+  .pips span { display: flex; gap: 4px; } .pips .us { justify-content: flex-end; }
+  .pips i { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+  .pips .u { background: var(--go); } .pips .d { background: none; box-shadow: inset 0 0 0 2.5px var(--stop); }
+  .pips .mid { width: 2px; height: 16px; border-radius: 2px; background: var(--line-strong); margin: 0 5px; flex: none; }
+  .pips .nil { font: 500 var(--t-micro) var(--font-sans); color: var(--ink-mute); }
+  /* Stickers land like a stamp */
+  .stickers { position: absolute; top: -13px; left: 10px; display: flex; gap: 2px; }
+  .sticker { --c: #F0B429; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #14171F; box-shadow: 0 0 0 2px #FFFDF8, 0 2px 4px rgb(0 0 0 / .3); rotate: var(--r, -8deg); }
+  .sticker .i { width: 16px; height: 16px; stroke-width: 2; }
+  .book { display: flex; gap: 4px; padding: 4px 6px 8px; }
+  .book button { all: unset; cursor: pointer; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
+  .book button:hover .sticker { transform: scale(1.12); } .book button:focus-visible { outline: 2px solid var(--focus); }
+  /* Groups */
+  .group { flex: none; background: rgb(0 0 0 / .2); border-radius: 14px; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+  .group-head { display: flex; align-items: center; gap: var(--s2); padding: 6px 4px 0 6px; font: 600 var(--t-ui) var(--font-sans); }
+  .group-head .count { font: 600 var(--t-micro) var(--font-sans); color: var(--felt-ink-soft); margin-right: auto; }
+  .group-head .sum { height: 24px; padding: 0 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; background: var(--felt-ink); color: var(--felt-deep); font: 800 13px/1 var(--font-display); }
+  .group-head .sum small { font: 600 12px/1 var(--font-sans); }
+  .selbar { position: absolute; left: 50%; bottom: 84px; translate: -50% 0; z-index: 6; display: flex; align-items: center; gap: var(--s2); padding: 8px 8px 8px 14px; border-radius: var(--r-card); background: var(--raised); color: var(--ink); box-shadow: var(--shadow-float); font: 600 var(--t-ui) var(--font-sans); white-space: nowrap; }
+  .selbar .input { height: 36px; width: 180px; font-size: 14px; }
+  .on-felt .selbar .btn:not(.signal):not(.piece) { color: var(--ink); }
+  .on-felt .selbar .btn:not(.signal):not(.piece):hover { background: var(--sunken); }
+
+  /* Actions */
+  .aside h2 { font-size: 1rem; line-height: 1.5rem; }
+  .act { padding: var(--s3); display: flex; flex-direction: column; gap: 6px; }
+  .act .t { font: 500 var(--t-ui) var(--font-sans); }
+  .act .meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 0 -6px -4px; }
+  .owner { height: 36px; padding: 0 8px 0 4px; border: 0; background: none; border-radius: var(--r-control); display: inline-flex; align-items: center; gap: 8px; font: 600 var(--t-small) var(--font-sans); color: var(--ink); }
+  .owner:hover { background: var(--sunken); }
+  .owner.none { color: var(--ink-mute); }
+  .owner .nobody { width: 24px; height: 24px; border-radius: 50%; border: 2px dashed var(--line-strong); }
+  .src { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 30px; padding: 0 8px; border-radius: 6px; background: var(--sunken); color: var(--ink-soft); text-decoration: none; font: 500 var(--t-micro) var(--font-sans); }
+  .src span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src:hover { color: var(--ink); }
+  .act-form { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); background: var(--sunken); border-radius: var(--r-card); }
+  .act-form .input { height: 38px; font-size: 14px; }
+  .faces { display: flex; gap: 2px; flex-wrap: wrap; margin: -2px -4px; }
+  .faces button { all: unset; cursor: pointer; padding: 4px; border-radius: 50%; display: grid; }
+  .faces button:hover .av { box-shadow: 0 0 0 2px var(--line-strong); }
+  .faces button[aria-pressed="true"] .av { box-shadow: 0 0 0 2px var(--sunken), 0 0 0 4px var(--ink); }
+  .faces button:focus-visible { outline: 2px solid var(--focus); }
+  .who-pick { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .who-pick label { display: flex; flex-direction: column; align-items: center; gap: 4px; font: 600 var(--t-micro) var(--font-sans); cursor: pointer; min-width: 52px; }
+  .who-pick input { position: absolute; opacity: 0; }
+  .who-pick input:checked + .av { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+  .who-pick input:focus-visible + .av { outline: 2px solid var(--focus); outline-offset: 6px; }
+  .confirm-pop { width: 300px; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+  .confirm-pop p { font: 400 var(--t-small) var(--font-sans); color: var(--ink-soft); }
+  .timer-btn .digits { font: 600 13px var(--font-mono); }
+  .timer-btn.up { color: var(--stop); }
+  span.timer-btn { cursor: default; }
+  .timer-pop { width: 252px; padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
+  .timer-pop .row { display: flex; gap: 6px; }
+  .timer-pop .row .btn { flex: 1; }
+
+  @media (max-width: 1180px) and (min-width: 761px) {
+    .here .mute { display: none; }
+    .step { padding: 0 10px 0 6px; }
+  }
+  @media (max-width: 760px) {
+    /* Phone frame: a room bar (name, timer, pane switch) under the top bar; stage actions sit above the tab bar. */
+    .subbar { gap: 6px; }
+    .subbar .ttl { font-size: 1rem; }
+    .subbar .btn-group .btn { min-height: 36px; height: 36px; padding: 0 8px; gap: 5px; }
+    .subbar .timer-btn { min-height: 36px; height: 36px; padding: 0 8px; gap: 6px; }
+    .subbar .timer-btn .i { display: none; }
+    .top .timer-btn, .crumbs [aria-current="page"] { display: none; }
+    .crumbs .back { max-width: none; }
+    .room { padding: var(--s3) var(--s3) 72px; gap: var(--s2); }
+    body:not([data-role="owner"]) .room { padding-bottom: var(--s3); }
+    .room-head { display: block; min-height: 0; }
+    .room-head .k, .room-head > div:first-of-type, .here { display: none; }
+    .acts { position: fixed; z-index: 20; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); padding: var(--s2) var(--s3); background: var(--surface); box-shadow: inset 0 1px 0 var(--line); }
+    .acts .btn { flex: 1; padding: 0 8px; }
+    .acts #next { flex: 1.6; }
+    .lane-seg { display: inline-flex; width: 100%; } .lane-seg .btn { flex: 1; height: 40px; padding: 0 6px; }
+    .steps { width: 100%; gap: 2px; } .steps li { flex: 1; } .steps li + li::before { display: none; }
+    .step { width: 100%; justify-content: center; padding: 0 4px; gap: 6px; font-size: 13px; }
+    .step .n { width: 22px; height: 22px; }
+    .board { grid-template-columns: 1fr; padding: 10px; min-height: 0; }
+    .lane { display: none; padding: 0; } .lane.show { display: flex; }
+    .lane + .lane { box-shadow: none; }
+    .selbar { left: 10px; right: 10px; translate: none; bottom: 78px; flex-wrap: wrap; white-space: normal; }
+    .selbar .input { flex: 1; width: auto; }
+  }
+</style>
+</head>
+<body data-states="write:Write,group:Group,vote:Vote,decide:Decide" data-roles>
+
+<div class="frame has-subbar no-nav">
+  <nav class="rail" data-rail="spaces"></nav>
+
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <button class="org-switch hide-phone" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button>
+      <span class="sep hide-phone">/</span>
+      <a href="space.html">Platform Team</a>
+      <span class="sep hide-phone">/</span>
+      <span aria-current="page">Sprint 33 retro</span>
+    </nav>
+    <span class="live hide-phone">Live</span>
+    <span class="spacer"></span>
+    <span id="timer-top"><button class="btn quiet timer-btn" id="timer-btn" data-menu="timer-pop" aria-label="Timer controls"><svg class="i"><use href="#clock"/></svg><span class="digits" id="timer-digits">Timer</span></button></span>
+    <div data-room-tools data-kind="retro" data-room="Sprint 33 retro"></div>
+  </header>
+
+  <div class="subbar">
+    <span class="ttl">Sprint 33 retro</span>
+    <span id="timer-sub"></span>
+    <div class="btn-group pane-seg" role="group" aria-label="Show">
+      <button class="btn" data-pane="main" aria-pressed="true"><svg class="i s16"><use href="#k-retro"/></svg>Board</button>
+      <button class="btn" data-pane="aside" aria-pressed="false"><svg class="i s16"><use href="#check"/></svg>Actions</button>
+    </div>
+  </div>
+
+  <main class="main" id="main">
+    <div class="room">
+      <div class="room-head">
+        <svg class="i k"><use href="#k-retro"/></svg>
+        <div style="min-width:0;margin-right:auto">
+          <h1>Sprint 33 retro</h1>
+          <div class="sub"><span id="hint"></span> · <a class="plug soft" href="catalog.html">Retrospective 0.2.0</a></div>
+        </div>
+        <div class="acts" data-hide="guest member">
+          <button class="btn" id="authors" data-menu="reveal-pop"><svg class="i"><use href="#eye"/></svg><span id="authors-label"></span></button>
+          <button class="btn" id="back"><svg class="i"><use href="#arrow-l"/></svg>Back</button>
+          <button class="btn piece" id="next"><span id="next-label"></span><svg class="i"><use href="#arrow-r"/></svg></button>
+        </div>
+      </div>
+
+      <div class="stagebar">
+        <ol class="steps" id="steps" aria-label="Stage"></ol>
+        <div class="here"><span class="stack" id="here"></span><span class="mute">6 here</span></div>
+      </div>
+
+      <div class="btn-group lane-seg" role="tablist" aria-label="Lane" id="lane-seg"></div>
+
+      <section class="felt board on-felt" id="board" aria-label="Board"></section>
+    </div>
+  </main>
+
+  <aside class="aside" aria-label="Actions" id="aside"></aside>
+</div>
+
+<div class="menu confirm-pop" id="reveal-pop" hidden role="dialog" aria-label="Authors"></div>
+<div class="menu timer-pop" id="timer-pop" hidden role="dialog" aria-label="Timer"></div>
+<div class="menu" id="note-menu" hidden role="menu" aria-label="Note options"></div>
+<div class="menu" id="owner-pop" hidden role="dialog" aria-label="Owner" style="min-width:0;width:232px;padding:var(--s3)"></div>
+<div class="sr" role="status" id="announce"></div>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const { av, icon, CAST } = TT;
+  const phone = () => matchMedia("(max-width:760px)").matches;
+  const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  /* ---------- The plugin's real structure ---------- */
+  const STEPS = ["Write", "Group", "Vote", "Decide"], KEYS = ["write", "group", "vote", "decide"];
+  const HINTS = ["Anonymous until authors are revealed", "Select notes, then group them", "One vote per note; press again to undo", "Name a change and its owner"];
+  const FAC = TT.role === "owner";
+  const board = $("#board");
+  const tell = (msg) => { const el = $("#announce"); el.textContent = ""; requestAnimationFrame(() => { el.textContent = msg; }); };
+  const LANES = [
+    { id: "went-well", title: "Went well", ic: "smile", prompt: "What went well?", empty: "No wins written down yet." },
+    { id: "to-improve", title: "To improve", ic: "flag", prompt: "What slowed us down?", empty: "Nothing flagged yet." },
+    { id: "puzzles", title: "Puzzles", ic: "puzzle", prompt: "What are we unsure about?", empty: "No open questions yet." },
+  ];
+  const STICKERS = { "me-too": ["Me too", "plus", "#8FA8FF"], thanks: ["Thank you", "heart", "#F7A9A0"], idea: ["Great idea", "sparkle", "#F0B429"], "quick-win": ["Quick win", "flag", "#5FC9A8"], chat: ["Needs a chat", "chat", "#C9B8F5"], blocker: ["Blocker", "alert", "#F0796A"], laugh: ["Made me laugh", "smile", "#FFD66B"] };
+  const N = (id, lane, text, by, up, down, st = []) => ({ id, lane, text, by, up, down, st, mine: by === "dana" });
+  let notes = [
+    N(1, "went-well", "The deck importer shipped without a rollback.", "ben", 4, 0),
+    N(2, "went-well", "Pairing on the webhook retries saved us two days.", "nina", 3, 0, ["thanks"]),
+    N(3, "went-well", "Guest links made the vendor demo painless.", "priya", 2, 1),
+    N(4, "went-well", "Standups stayed under ten minutes all sprint.", "dana", 5, 0),
+    N(5, "went-well", "The rollback runbook existed before we needed it.", "marcus", 3, 0),
+    N(6, "to-improve", "Staging database access took four days to grant.", "tomas", 5, 0, ["blocker", "me-too"]),
+    N(7, "to-improve", "Reviews sat for over a day more than once.", "marcus", 4, 1),
+    N(8, "to-improve", "Too many stories were split in the middle of the sprint.", "priya", 3, 2),
+    N(9, "to-improve", "A flaky plugin sandbox test blocked two merges.", "ben", 4, 0),
+    N(10, "to-improve", "We estimated the vault work before we understood it.", "dana", 2, 2),
+    N(11, "to-improve", "Security review requests go out too late.", "nina", 3, 0),
+    N(12, "puzzles", "Do we need a second reviewer for migrations?", "marcus", 2, 2, ["chat"]),
+    N(13, "puzzles", "Who owns the staging environment?", "tomas", 4, 0),
+    N(14, "puzzles", "Should retros be every sprint or every other?", "ben", 1, 3),
+  ];
+  let groups = [], actions = [], seeded = false, nextId = 15;
+  let stage = 0, revealed = false, sorted = {}, selected = new Set(), mine = {}, laneShown = "went-well", pendingSrc = null, formOpen = false;
+  const timer = { left: 252, running: true, set: true };
+  const note = (id) => notes.find(n => n.id === +id);
+  const net = (n) => n.up - n.down;
+  const short = (s, k = 34) => s.length > k ? s.slice(0, k - 1).trimEnd() + "…" : s;
+  const groupOf = (id) => groups.find(g => g.ids.includes(id));
+
+  /* ---------- Rendering ---------- */
+  const stickerHTML = (k, i = 0) => `<span class="sticker" style="--c:${STICKERS[k][2]};--r:${[-9, 7, -4, 10][i % 4]}deg" title="${STICKERS[k][0]}">${icon(STICKERS[k][1])}</span>`;
+  const byHTML = (n) => n.mine ? `${av("dana", "xs")}You` : revealed ? `${av(n.by, "xs")}${CAST[n.by].short}` : `<span class="anon">${icon("user", "s16")}</span>Anonymous`;
+  const pipsHTML = (n) => n.up + n.down === 0 ? `<span class="nil" style="grid-column:1/-1;justify-content:center">No votes yet</span>` : `<span class="us">${"<i class='u'></i>".repeat(n.up)}</span><b class="mid"></b><span class="ds">${"<i class='d'></i>".repeat(n.down)}</span>`;
+  const votesHTML = (n) => `<div class="votes" role="group" aria-label="Votes: ${n.up} up, ${n.down} down">
+      <button class="vt up" data-vote="up" aria-pressed="${mine[n.id] === "up"}" aria-label="Vote up" data-tip="${n.up} up">${icon("thumb-up")}</button>
+      <span class="pips" aria-hidden="true">${pipsHTML(n)}</span>
+      <button class="vt down" data-vote="down" aria-pressed="${mine[n.id] === "down"}" aria-label="Vote down" data-tip="${n.down} down">${icon("thumb-down")}</button></div>`;
+  const signed = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}`;
+  const netHTML = (n) => { const v = net(n); return `<span class="net ${v < 0 ? "neg" : v === 0 ? "zero" : ""}" title="Ups less downs"><span class="sr">Net </span>${signed(v)}</span>`; };
+  const noteHTML = (n) => `<article class="note ${selected.has(n.id) ? "picked" : ""}" data-id="${n.id}" style="--tilt:${((n.id * 37) % 5 - 2) * 0.35}deg">
+      ${n.st.length ? `<span class="stickers">${n.st.map(stickerHTML).join("")}</span>` : ""}${stage >= 2 ? netHTML(n) : ""}
+      <p class="tx">${esc(n.text)}</p>${n.edited ? `<span class="edited" title="This note was edited after it was written">edited</span>` : ""}
+      <div class="foot"><span class="by">${byHTML(n)}</span><span class="spacer"></span>
+        ${stage === 1 ? `<button class="btn sm sel tap" data-select aria-pressed="${selected.has(n.id)}">${icon("check", "s16")}Select</button>` : ""}
+        <button class="btn sm icon tap" data-menu="note-menu" data-note="${n.id}" aria-label="Note options">${icon("more")}</button></div>
+      ${stage >= 2 ? votesHTML(n) : ""}</article>`;
+  function laneItems(l) {
+    const seen = new Set(), items = [];
+    notes.filter(n => n.lane === l.id).forEach(n => {
+      const g = groupOf(n.id);
+      if (!g) return items.push({ notes: [n], score: net(n) });
+      if (seen.has(g.id)) return; seen.add(g.id);
+      const ns = g.ids.map(note).filter(Boolean);
+      items.push({ g, notes: ns, score: ns.reduce((t, x) => t + net(x), 0) });   // a group ranks by the sum of its notes
+    });
+    if (sorted[l.id]) items.sort((a, b) => b.score - a.score).forEach(it => it.notes.sort((a, b) => net(b) - net(a)));
+    return items;
+  }
+  function laneHTML(l) {
+    const items = laneItems(l), count = notes.filter(n => n.lane === l.id).length;
+    const list = items.map(it => it.g
+      ? `<div class="group" data-g="${it.g.id}"><div class="group-head">${icon("stack", "s16")}<span>${esc(it.g.title)}</span><span class="count">${it.notes.length} notes</span>${stage >= 2 ? `<span class="sum" title="Sum of the notes in this group">${signed(it.score)} <small>total</small></span>` : ""}</div>${it.notes.map(noteHTML).join("")}</div>`
+      : noteHTML(it.notes[0])).join("") || `<p class="lane-empty">${l.empty}</p>`;
+    const sortBtn = stage >= 2 ? `<button class="btn sm tap" data-sort="${l.id}" aria-pressed="${!!sorted[l.id]}" data-tip="${sorted[l.id] ? "Showing top rated first" : "Sort by rating"}">${icon("sort", "s16")}Top rated</button>` : "";
+    const foot = stage <= 1
+      ? `<form class="composer" data-lane="${l.id}"><textarea rows="1" maxlength="500" aria-label="${l.prompt}" placeholder="${l.prompt}"></textarea><button class="btn add icon tap" aria-label="Add note">${icon("plus")}</button></form>`
+      : `<button class="btn block tap" data-reopen="${l.id}">${icon("plus")}Add a note</button>`;
+    return `<div class="lane ${l.id === laneShown ? "show" : ""}" data-lane="${l.id}" id="lane-${l.id}"><div class="lane-head"><h2>${icon(l.ic)}${l.title}</h2><span class="count">${count}</span>${sortBtn}</div>
+      <div class="lane-list" tabindex="0" aria-label="${l.title} notes">${list}</div><div class="lane-foot">${foot}</div></div>`;
+  }
+  function renderBoard(scrollKeep = true) {
+    const tops = scrollKeep ? $$(".lane-list").map(e => e.scrollTop) : [];
+    const two = [...selected], sameOk = two.length >= 2;
+    $("#board").innerHTML = LANES.map(laneHTML).join("") + (stage === 1 && selected.size
+      ? `<form class="selbar" id="selbar"><span>${selected.size} selected</span><input class="input" id="group-title" aria-label="Group name" placeholder="Group name" maxlength="80"><button class="btn piece" ${sameOk ? "" : "disabled"}>${icon("stack")}Group</button><button type="button" class="btn" id="sel-clear">${icon("x")}Clear</button></form>` : "");
+    $$(".lane-list").forEach((e, i) => e.scrollTop = tops[i] || 0);
+    $("#lane-seg").innerHTML = LANES.map(l => `<button class="btn" role="tab" id="tab-${l.id}" data-lane-tab="${l.id}" aria-controls="lane-${l.id}" aria-selected="${l.id === laneShown}" tabindex="${l.id === laneShown ? 0 : -1}">${l.title} · ${notes.filter(n => n.lane === l.id).length}</button>`).join("");
+  }
+  function renderChrome() {
+    // Only the facilitator moves the stage; everyone else sees where the room is.
+    $("#steps").innerHTML = STEPS.map((s, i) => `<li class="${i < stage ? "past" : ""}"><${FAC ? `button data-stage="${i}"` : "span"} class="step" ${i === stage ? 'aria-current="step"' : ""}><span class="n">${i < stage ? icon("check", "s16") : i + 1}</span>${s}</${FAC ? "button" : "span"}></li>`).join("");
+    $("#hint").textContent = HINTS[stage];
+    $("#back").hidden = stage === 0; $("#back").setAttribute("aria-label", stage ? "Back to " + STEPS[stage - 1] : "Back");
+    $("#next").hidden = stage === 3; $("#next-label").textContent = stage < 3 ? "Move to " + STEPS[stage + 1] : "";
+    $("#authors-label").innerHTML = `${revealed ? "Hide" : "Reveal"}<span class="hide-phone"> authors</span>`;
+    $("#authors").setAttribute("aria-label", revealed ? "Hide authors" : "Reveal authors");
+    $("#authors use").setAttribute("href", revealed ? "#eye-off" : "#eye");
+    $("#reveal-pop").innerHTML = revealed
+      ? `<h2 style="font-size:16px">Authors are visible</h2><button class="btn quiet" data-reveal="0">${icon("eye-off")}Hide authors</button>`
+      : `<h2 style="font-size:16px">Show everyone who wrote each note?</h2><p>Hiding them later does not unsee them.</p><div style="display:flex;gap:var(--s2)"><button class="btn piece" data-reveal="1">${icon("eye")}Reveal</button><button class="btn" data-reveal="x">Not yet</button></div>`;
+  }
+  const ownerHTML = (a) => { const id = Object.keys(CAST).find(k => CAST[k].name === a.owner || CAST[k].short === a.owner);
+    return a.owner ? `<button class="owner" data-menu="owner-pop" data-act="${a.id}" aria-label="Owner: ${esc(a.owner)}. Change owner">${id ? av(id, "xs") : `<span class="av xs initials" style="--h:210;font-size:12px">${esc(a.owner[0].toUpperCase())}</span>`}${esc(a.owner)}</button>`
+      : `<button class="owner none" data-menu="owner-pop" data-act="${a.id}"><span class="nobody"></span>Unassigned</button>`; };
+  const srcHTML = (s) => { const g = s.g && groups.find(x => x.id === s.g), n = s.n && note(s.n); if (!g && !n) return "";
+    return `<a class="src" href="#" data-src="${g ? "g:" + g.id : n.id}" aria-label="From ${g ? "group" : "note"}: ${esc(g ? g.title : n.text)}. Go to it.">${icon(g ? "stack" : "k-retro", "s16")}<span>${esc(g ? "Group: " + g.title : short(n.text))}</span></a>`; };
+  function renderAside() {
+    const open = stage === 3 || formOpen;
+    $("#aside").innerHTML = `<div class="aside-head"><h2>What we will do about it</h2><span class="mute">${actions.length || ""}</span></div>
+      ${actions.length ? actions.map(a => `<div class="card act" data-act-row="${a.id}"><span class="t">${esc(a.text)}</span><div class="meta">${ownerHTML(a)}<span class="spacer"></span><button class="btn sm icon tap" data-del="${a.id}" aria-label="Delete action" data-tip="Delete">${icon("trash", "s16")}</button></div>${a.src ? srcHTML(a.src) : ""}</div>`).join("")
+        : `<p class="soft" style="font-size:14px">Nothing decided yet.</p>`}
+      ${open ? `<form class="act-form" id="act-form">
+          ${pendingSrc ? `<div style="display:flex;align-items:center;gap:6px">${srcHTML(pendingSrc)}<button type="button" class="btn sm icon" id="src-clear" aria-label="Remove source">${icon("x", "s16")}</button></div>` : ""}
+          <label class="field">Action<input class="input" id="act-text" maxlength="200" placeholder="One change we will make"></label>
+          <label class="field">Owner (optional)<input class="input" id="act-owner" maxlength="64" placeholder="Nobody yet"></label>
+          <div class="faces" role="group" aria-label="Pick someone in the room">${["dana", "ben", "priya", "marcus", "nina", "tomas"].map(id => `<button type="button" data-face="${id}" aria-label="${CAST[id].name}" aria-pressed="false">${av(id, "sm")}</button>`).join("")}</div>
+          <button class="btn piece">${icon("plus")}Add action</button></form>`
+        : `<button class="btn quiet tap" id="act-reopen" style="justify-content:flex-start">${icon("plus")}Add an action</button>`}
+      ${actions.length ? `<button class="btn tap" data-copy="${esc(actions.map(a => `- ${a.text}${a.owner ? " (" + a.owner + ")" : ""}`).join("\n"))}" data-copy-toast="${actions.length} action${actions.length > 1 ? "s" : ""} copied" style="justify-content:flex-start">${icon("copy")}Copy actions</button>` : ""}`;
+  }
+  const render = () => { renderChrome(); renderBoard(); renderAside(); };
+
+  /* ---------- Motion local to the board. Cards slide under friction, fly on a parabola, or leave past an edge; nothing fades in place. ---------- */
+  // Friction slide to rest from an offset: constant deceleration, so time grows with the square root of the distance.
+  function slideIn(el, dx, dy, mu = 3200) {
+    const d = Math.hypot(dx, dy);
+    if (TT.reduced() || !el?.animate || d < 2) return Promise.resolve();
+    return el.animate([{ transform: `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)` }, { transform: "none" }], { duration: Math.sqrt(2 * d / mu) * 1000, easing: "cubic-bezier(.3333,.6667,.6667,1)" }).finished;
+  }
+  // Slide out to the left past the edge of its scroll region, still moving when the edge clips it.
+  function slideOff(el, { mu = 1500, exit = 480 } = {}) {
+    if (TT.reduced() || !el?.animate) return Promise.resolve();
+    const clip = el.closest(".lane-list, .aside").getBoundingClientRect(), dist = el.getBoundingClientRect().right - clip.left + 12;
+    const v0 = Math.sqrt(exit * exit + 2 * mu * dist), T = (v0 - exit) / mu, K = 16, kf = [];
+    for (let i = 0; i <= K; i++) { const t = (i / K) * T, x = v0 * t - 0.5 * mu * t * t; kf.push({ transform: `translateX(${(-x).toFixed(1)}px) rotate(${(-x * 0.008).toFixed(2)}deg)` }); }
+    return el.animate(kf, { duration: T * 1000, easing: "linear", fill: "forwards" }).finished;
+  }
+  // FLIP: every card that moved slides from where it was. A note inside a moved group rides with its group.
+  function flip(mutate, sel = ".note, .group") {
+    const key = (e) => e.dataset.id || "g" + e.dataset.g;
+    const before = new Map($$(sel, board).map(e => [key(e), e.getBoundingClientRect()]));
+    mutate();
+    if (TT.reduced()) return;
+    const moved = new Map();
+    $$(sel, board).forEach(e => { const b = before.get(key(e)), a = e.getBoundingClientRect(); if (b && b.width && a.width) moved.set(e, [b.left - a.left, b.top - a.top]); });
+    moved.forEach(([dx, dy], e) => { const g = e.matches(".note") && moved.get(e.closest(".group")); if (g) { dx -= g[0]; dy -= g[1]; } slideIn(e, dx, dy); });
+  }
+  // A new note flies from where it was written: constant horizontal speed, constant gravity, one spin. It squashes where it lands.
+  function flyFrom(el, from) {
+    if (TT.reduced()) return;
+    const to = el.getBoundingClientRect(), dx = from.left - to.left, dy = from.top - to.top, d = Math.hypot(dx, dy), arc = Math.min(90, 30 + d * 0.12), K = 20, kf = [];
+    for (let i = 0; i <= K; i++) { const u = i / K, r = 1 - u; kf.push({ transform: `translate(${(dx * r).toFixed(1)}px,${(dy * r - 4 * arc * u * r).toFixed(1)}px) rotate(${(-9 * r).toFixed(2)}deg)` }); }
+    el.animate(kf, { duration: 300 + d * 0.5, easing: "linear" }).finished.then(() => TT.squash(el, { amount: .08 })).catch(() => {});
+  }
+
+  /* ---------- Actions on the board ---------- */
+  let menuNote = null, ownerAct = null;
+  // Capture phase: fill shared popovers before the shell positions them.
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest('[data-menu="note-menu"]');
+    if (t) {
+      menuNote = note(t.dataset.note); const g = groupOf(menuNote.id), n = menuNote;
+      $("#note-menu").innerHTML = `<div class="menu-label">Add a sticker</div><div class="book">${Object.entries(STICKERS).map(([k, [name]]) => `<button role="menuitem" data-stamp="${k}" aria-label="${name}" title="${name}">${stickerHTML(k, 2)}</button>`).join("")}</div><hr>
+        <button role="menuitem" data-nm="action">${icon("plus")}Start an action</button>
+        ${stage !== 1 && FAC ? `<button role="menuitem" data-nm="select">${icon("stack")}Select to group</button>` : ""}
+        ${g ? `<button role="menuitem" data-nm="ungroup">${icon("arrow-l")}Out of “${esc(g.title)}”</button>` : ""}
+        ${n.mine ? `<button role="menuitem" data-nm="edit">${icon("pencil")}Edit note</button>` : ""}
+        ${n.mine || FAC ? `<hr><button role="menuitem" class="danger" data-nm="delete">${icon("trash")}Delete note</button>` : ""}`;
+    }
+    const o = e.target.closest('[data-menu="owner-pop"]');
+    if (o) {
+      ownerAct = actions.find(a => a.id === +o.dataset.act);
+      $("#owner-pop").innerHTML = `<label class="field">Owner<input class="input" id="owner-name" maxlength="64" placeholder="Nobody yet" value="${esc(ownerAct.owner || "")}" style="height:36px;font-size:14px"></label>
+        <div class="faces" style="margin:8px -4px 8px">${["dana", "ben", "priya", "marcus", "nina", "tomas"].map(id => `<button type="button" data-own="${id}" aria-label="${CAST[id].name}">${av(id, "sm")}</button>`).join("")}</div>
+        <div style="display:flex;gap:6px"><button class="btn piece sm" data-own-save style="display:inline-flex;width:auto">${icon("check", "s16")}Save</button><button class="btn sm" data-own="" style="display:inline-flex;width:auto">${icon("x", "s16")}Unassign</button></div>`;
+    }
+  }, true);
+  const closeMenus = () => TT.closeMenu(true);
+
+  function setStage(i) { $(`.proto-bar [data-state-set="${KEYS[i]}"]`).click(); }
+  function vote(n, way, btn) {
+    const prev = mine[n.id];
+    if (prev) n[prev] -= 1;
+    if (prev === way) delete mine[n.id]; else { mine[n.id] = way; n[way] += 1; }
+    const el = btn.closest(".note"), hadPips = el.querySelectorAll(`.pips .${way[0]}`).length;
+    el.querySelector(".votes").outerHTML = votesHTML(n); el.querySelector(".net").outerHTML = netHTML(n);
+    el.querySelector(`[data-vote="${way}"]`).focus();
+    // The new pip is stamped onto the card and the net chip takes the hit; nothing else on the card moves.
+    const pips = $$(`.pips .${way[0]}`, el);
+    if (pips.length > hadPips) TT.stamp(way === "up" ? pips.at(-1) : pips[0]);
+    TT.squash(el.querySelector(".net"), { amount: .22 });
+    if (sorted[n.lane]) { flip(() => renderBoard()); $(`.note[data-id="${n.id}"] [data-vote="${way}"]`).focus({ preventScroll: true }); }
+  }
+  function stampSticker(n, k) {
+    if (n.st.filter(Boolean).length >= 12) return TT.toast("A note holds twelve stickers", "info");
+    n.st.push(k);
+    const el = $(`.note[data-id="${n.id}"]`); let box = $(".stickers", el);
+    if (!box) { el.insertAdjacentHTML("afterbegin", `<span class="stickers"></span>`); box = $(".stickers", el); }
+    box.insertAdjacentHTML("beforeend", stickerHTML(k, n.st.length - 1));
+    const s = box.lastElementChild;
+    TT.stamp(s, { neighbors: [el, ...$$(".note", el.closest(".lane-list")).filter(x => x !== el)] });
+  }
+  function groupSelected(title) {
+    const ids = [...selected].sort((a, b) => notes.findIndex(n => n.id === a) - notes.findIndex(n => n.id === b));
+    const first = $(`.note[data-id="${ids[0]}"]`), lane = note(ids[0]).lane;
+    const fr = first.getBoundingClientRect();
+    const throws = ids.slice(1).map((id) => { const el = $(`.note[data-id="${id}"]`), r = el.getBoundingClientRect(), d = Math.hypot(r.left - fr.left, r.top - fr.top); el.style.zIndex = 5; return TT.throwTo(el, first, { arc: Math.min(80, 24 + d * 0.1), spin: 8, duration: Math.round(320 + d * 0.5), land: false }).finished; });
+    Promise.all(throws).then(() => {
+      groups.forEach(g => g.ids = g.ids.filter(id => !selected.has(id))); groups = groups.filter(g => g.ids.length > 1);
+      const g = { id: "u" + nextId++, title: title || "New group", ids };
+      ids.forEach(id => note(id).lane = lane);
+      // keep the group where its first note was
+      const at = notes.findIndex(n => n.id === ids[0]), rest = notes.filter(n => !ids.includes(n.id)), before = notes.slice(0, at).filter(n => !ids.includes(n.id)).length;
+      notes = [...rest.slice(0, before), ...ids.map(note), ...rest.slice(before)];
+      groups.push(g); selected.clear(); laneShown = lane; renderBoard();
+      const ge = $(`.group[data-g="${g.id}"]`); ge.scrollIntoView({ block: "nearest" });
+      TT.squash(ge, { amount: .05 }); $("[data-select]", ge)?.focus({ preventScroll: true });
+      TT.toast(`Grouped ${ids.length} notes`, "stack");
+    });
+  }
+  function addAction(text, owner) {
+    const a = { id: nextId++, text, owner, src: pendingSrc }; actions.push(a); pendingSrc = null; renderAside();
+    const row = $(`[data-act-row="${a.id}"]`); row.scrollIntoView({ block: "nearest" });
+    slideIn(row, 0, 40);
+    $("#act-text")?.focus();
+  }
+  function startAction(src) {
+    pendingSrc = src; formOpen = true; renderAside();
+    if (phone()) $('[data-pane="aside"]').click();
+    $("#act-text").focus();
+  }
+
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    const st = t.closest("[data-stage]"); if (st) return setStage(+st.dataset.stage);
+    if (t.closest("#next")) return setStage(stage + 1);
+    if (t.closest("#back")) return setStage(stage - 1);
+    const v = t.closest("[data-vote]"); if (v) return vote(note(v.closest(".note").dataset.id), v.dataset.vote, v);
+    // Re-rendered controls take focus back by key, so sorting, switching lane or selecting never drops the keyboard.
+    const so = t.closest("[data-sort]"); if (so) { sorted[so.dataset.sort] = !sorted[so.dataset.sort]; flip(() => renderBoard()); return $(`[data-sort="${so.dataset.sort}"]`).focus(); }
+    const tab = t.closest("[data-lane-tab]"); if (tab) return showLane(tab.dataset.laneTab);
+    const sel = t.closest("[data-select]"); if (sel) { const id = +sel.closest(".note").dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); const had = !!$("#selbar"), title = $("#group-title")?.value; renderBoard(); if ($("#group-title") && title) $("#group-title").value = title; if (!had && $("#selbar")) slideIn($("#selbar"), 0, 60); return $(`.note[data-id="${id}"] [data-select]`).focus({ preventScroll: true }); }
+    if (t.closest("#sel-clear")) { selected.clear(); renderBoard(); return $(".lane.show [data-select], .lane [data-select]")?.focus({ preventScroll: true }); }
+    const ro = t.closest("[data-reopen]"); if (ro) { ro.outerHTML = `<form class="composer" data-lane="${ro.dataset.reopen}"><textarea rows="1" maxlength="500" aria-label="${LANES.find(l => l.id === ro.dataset.reopen).prompt}" placeholder="${LANES.find(l => l.id === ro.dataset.reopen).prompt}"></textarea><button class="btn add icon tap" aria-label="Add note">${icon("plus")}</button></form>`; return $(`.composer[data-lane="${ro.dataset.reopen}"] textarea`).focus(); }
+    const rv = t.closest("[data-reveal]"); if (rv) { closeMenus(); if (rv.dataset.reveal === "x") return; revealed = rv.dataset.reveal === "1"; renderChrome();
+      // Each author chip turns over; the turn spreads out from the Reveal button, so nearer cards go first. It settles on a spring.
+      const o = $("#authors").getBoundingClientRect(), f = TT.springFrames(300, 15, 1, 44);
+      $$("#board .note").forEach((el) => { const n = note(el.dataset.id), by = $(".by", el); if (n.mine) return; if (TT.reduced()) return by.innerHTML = byHTML(n);
+        const r = el.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - o.left, r.top - o.top);
+        by.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, delay: d * 0.42, fill: "forwards", easing: "cubic-bezier(.55,0,1,.45)" }).finished.then(a => { by.innerHTML = byHTML(n); a.cancel(); by.animate(f.map(x => ({ transform: `rotateX(${(-90 * x).toFixed(1)}deg)` })), { duration: f.length * 16.7, easing: "linear" }); }); });
+      tell(revealed ? "Authors revealed" : "Authors hidden");
+      return TT.toast(revealed ? "Authors revealed to everyone" : "Notes are anonymous again", revealed ? "eye" : "eye-off"); }
+    const sk = t.closest("[data-stamp]"); if (sk) { stampSticker(menuNote, sk.dataset.stamp); return $(`.note[data-id="${menuNote.id}"] [data-menu]`)?.focus({ preventScroll: true }); }
+    const nm = t.closest("[data-nm]"); if (nm) { closeMenus(); const n = menuNote, k = nm.dataset.nm;
+      if (k === "action") return startAction(groupOf(n.id) ? { g: groupOf(n.id).id } : { n: n.id });
+      if (k === "select") { if (stage !== 1) setStage(1); selected.add(n.id); renderBoard(); return $(`.note[data-id="${n.id}"] [data-select]`).focus({ preventScroll: true }); }
+      if (k === "ungroup") { const g = groupOf(n.id); g.ids = g.ids.filter(i => i !== n.id); groups = groups.filter(x => x.ids.length > 1); flip(() => renderBoard()); return $(`.note[data-id="${n.id}"] [data-menu]`).focus({ preventScroll: true }); }
+      if (k === "edit") { const tx = $(`.note[data-id="${n.id}"] .tx`); tx.contentEditable = "true"; tx.focus(); getSelection().selectAllChildren(tx); getSelection().collapseToEnd(); tx.addEventListener("blur", () => { tx.contentEditable = "false"; const nv = tx.textContent.trim(); if (nv && nv !== n.text) { n.text = nv; n.edited = true; renderBoard(); renderAside(); } else tx.textContent = n.text; }, { once: true }); tx.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); tx.blur(); } }); return; }
+      if (k === "delete") { const el = $(`.note[data-id="${n.id}"]`), lane = n.lane, done = () => { notes = notes.filter(x => x !== n); groups.forEach(g => g.ids = g.ids.filter(i => i !== n.id)); groups = groups.filter(g => g.ids.length > 1); selected.delete(n.id); flip(() => renderBoard()); renderAside(); TT.toast("Note deleted", "trash"); $(`#lane-${lane} .lane-list`).focus({ preventScroll: true }); };
+        return slideOff(el).then(done); }   // the card leaves past the lane's edge; the rest close the gap
+    }
+    const src = t.closest("[data-src]"); if (src) { e.preventDefault(); const k = src.dataset.src, g = k.startsWith("g:") && groups.find(x => x.id === k.slice(2)), n = g ? note(g.ids[0]) : note(k); if (!n) return;
+      laneShown = n.lane; if (phone()) $('[data-pane="main"]').click(); renderBoard();
+      const targets = g ? $$(`.group[data-g="${g.id}"] .note`) : [$(`.note[data-id="${n.id}"]`)]; targets[0].scrollIntoView({ block: "center", behavior: TT.reduced() ? "auto" : "smooth" }); targets.forEach(x => { x.classList.add("flash"); TT.squash(x, { amount: .05 }); }); targets[0].querySelector("[data-menu]").focus({ preventScroll: true }); return; }
+    if (t.closest("#src-clear")) { pendingSrc = null; return renderAside(); }
+    if (t.closest("#act-reopen")) { formOpen = true; renderAside(); return $("#act-text").focus(); }
+    const fc = t.closest("[data-face]"); if (fc) { const inp = $("#act-owner"), on = inp.value === CAST[fc.dataset.face].name; inp.value = on ? "" : CAST[fc.dataset.face].name; $$("[data-face]").forEach(b => b.setAttribute("aria-pressed", b === fc && !on)); if (!on) TT.spring(fc, { from: .25 }); return; }
+    const del = t.closest("[data-del]"); if (del) { const row = del.closest(".act"), done = () => { actions = actions.filter(a => a.id !== +del.dataset.del); renderAside(); TT.toast("Action deleted", "trash"); ($("#act-text") || $("#act-reopen")).focus(); }; return slideOff(row).then(done); }
+    const own = t.closest("[data-own]"); if (own) { TT.closeMenu(); ownerAct.owner = own.dataset.own ? CAST[own.dataset.own].name : ""; renderAside(); const ob = $(`[data-act-row="${ownerAct.id}"] .owner`); ob.focus(); return TT.spring(ob, { from: .2 }); }
+    if (t.closest("[data-own-save]")) { ownerAct.owner = $("#owner-name").value.trim(); TT.closeMenu(); renderAside(); return $(`[data-act-row="${ownerAct.id}"] .owner`).focus(); }
+    const tm = t.closest("[data-timer]"); if (tm) { const op = tm.dataset.timer;
+      if (op === "pause") timer.running = false; else if (op === "resume") timer.running = true; else if (op === "add") timer.left += 60; else if (op === "clear") { timer.set = false; timer.running = false; }
+      else { const m = op === "custom" ? Math.max(1, Math.min(60, +$("#timer-min").value || 5)) : +op; timer.left = m * 60; timer.set = true; timer.running = true; closeMenus(); return drawTimer(); }
+      drawTimer(); return $("#timer-pop button").focus(); }
+  });
+  document.addEventListener("submit", (e) => {
+    e.preventDefault(); const f = e.target;
+    if (f.matches(".composer")) { const ta = $("textarea", f), text = ta.value.trim(); if (!text) return ta.focus();
+      const n = N(nextId++, f.dataset.lane, text, "dana", 0, 0); notes.push(n); const from = ta.getBoundingClientRect(); ta.value = "";
+      renderBoard(); const el = $(`.note[data-id="${n.id}"]`); el.scrollIntoView({ block: "nearest" }); flyFrom(el, from); $(`.composer[data-lane="${n.lane}"] textarea`)?.focus(); }
+    if (f.id === "selbar") { if (selected.size >= 2) groupSelected($("#group-title").value.trim()); }
+    if (f.id === "act-form") { const tx = $("#act-text").value.trim(); if (!tx) return $("#act-text").focus(); addAction(tx, $("#act-owner").value.trim()); }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.matches(".composer textarea")) { e.preventDefault(); e.target.form.requestSubmit(); } });
+
+  /* ---------- Lane tabs (phone): one tab pattern, arrows move, the shown lane is the tab stop ---------- */
+  function showLane(id) { laneShown = id; renderBoard(false); $(`#tab-${id}`).focus(); }
+  $("#lane-seg").addEventListener("keydown", (e) => {
+    const i = LANES.findIndex(l => l.id === laneShown), k = e.key;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) return;
+    e.preventDefault();
+    showLane(LANES[k === "Home" ? 0 : k === "End" ? LANES.length - 1 : (i + (k === "ArrowRight" ? 1 : -1) + LANES.length) % LANES.length].id);
+  });
+
+  /* ---------- Timer: the facilitator sets it; everyone sees it ---------- */
+  const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if (!FAC) $("#timer-btn").outerHTML = `<span class="btn quiet timer-btn" id="timer-btn" role="timer" aria-live="off">${icon("clock")}<span class="digits" id="timer-digits"></span></span>`;
+  const seatTimer = () => (phone() ? $("#timer-sub") : $("#timer-top")).append($("#timer-btn"));
+  matchMedia("(max-width:760px)").addEventListener("change", seatTimer); seatTimer();
+  function drawTimer() {
+    const up = timer.set && timer.left <= 0, btn = $("#timer-btn");
+    $("#timer-digits").textContent = !timer.set ? "Timer" : up ? "Time's up" : (timer.running ? "" : "Paused ") + clock(timer.left);
+    btn.classList.toggle("up", up); btn.hidden = !FAC && !timer.set;
+    if (!FAC) return;
+    btn.setAttribute("aria-label", timer.set ? "Timer controls" : "Set a timer");
+    const mid = `style="justify-content:center"`;
+    $("#timer-pop").innerHTML = timer.set
+      ? `<div class="menu-label" style="padding:2px 2px 4px">${STEPS[stage]} timer</div><div class="row">${timer.running ? `<button class="btn quiet" data-timer="pause" ${mid}>${icon("pause", "s16")}Pause</button>` : `<button class="btn piece" data-timer="resume" ${mid}>${icon("play", "s16")}Resume</button>`}<button class="btn quiet" data-timer="add" ${mid}>${icon("plus", "s16")}1 min</button></div><button class="btn" data-timer="clear">${icon("x")}Clear timer</button>`
+      : `<div class="menu-label" style="padding:2px 2px 4px">Start a timer for ${STEPS[stage]}</div><div class="row">${[1, 3, 5, 10].map(m => `<button class="btn quiet sm" data-timer="${m}" aria-label="${m} minute${m > 1 ? "s" : ""}" style="justify-content:center;padding:0">${m} min</button>`).join("")}</div>
+         <div class="row" style="align-items:flex-end"><label class="field" style="flex:1">Minutes<input class="input" id="timer-min" type="number" min="1" max="60" value="5" style="height:36px"></label><button class="btn piece" data-timer="custom" style="flex:none;justify-content:center">${icon("play", "s16")}Start</button></div>`;
+  }
+  setInterval(() => { if (timer.set && timer.running && timer.left > 0) { timer.left -= 1; $("#timer-digits").textContent = timer.left <= 0 ? "Time's up" : clock(timer.left); $("#timer-btn").classList.toggle("up", timer.left <= 0); if (timer.left <= 0) { drawTimer(); TT.toast("Time's up", "clock"); } } }, 1000);
+
+  /* ---------- Stages ---------- */
+  function enter(key) {
+    stage = Math.max(0, KEYS.indexOf(key)); selected.clear(); formOpen = false; pendingSrc = null;
+    const want = stage === 0 ? [] : stage === 1 ? [["g1", "Review latency", [7, 11]]] : [["g1", "Review latency", [7, 11]], ["g2", "Estimation", [8, 10]]];
+    groups = groups.filter(g => g.id[0] === "u" && stage > 0);
+    want.forEach(([id, title, ids]) => { ids = ids.filter(i => note(i) && !groupOf(i)); if (ids.length > 1) groups.push({ id, title, ids }); });
+    revealed = stage === 3; sorted = stage === 3 ? { "went-well": true, "to-improve": true, puzzles: true } : {};
+    if (stage === 3 && !seeded) { seeded = true; actions.push(
+      { id: nextId++, text: "Grant staging database access through the team role, not per person", owner: "Tomas Herrera", src: { n: 6 } },
+      { id: nextId++, text: "Ask for the security review when the story is dealt, not at deploy", owner: "Priya Raman", src: { g: "g1" } },
+      { id: nextId++, text: "Try a second reviewer on migrations for one sprint", owner: "", src: { n: 12 } }); }
+    Object.assign(timer, [{ left: 252, running: true, set: true }, { left: 160, running: true, set: true }, { left: 65, running: true, set: true }, { left: 0, running: false, set: false }][stage]);
+    $(".frame").dataset.pane = "main"; $$(".pane-seg [data-pane]").forEach(b => b.setAttribute("aria-pressed", b.dataset.pane === "main"));
+    // Cards that changed place between stages slide from where they were; nothing is re-dealt.
+    const was = document.activeElement, inSteps = !!was?.closest?.("#steps"), wasNav = was?.id === "next" || was?.id === "back";
+    flip(() => { renderChrome(); renderBoard(false); }); renderAside(); drawTimer();
+    if (inSteps) $('.step[aria-current="step"]').focus();
+    else if (wasNav && was.hidden) $(was.id === "next" ? "#back" : "#next").focus();
+    if (entered) tell(`Stage ${stage + 1} of 4: ${STEPS[stage]}`);
+    entered = true;
+  }
+  let entered = false;
+
+  /* ---------- Room toolbar (shared): export, hand off, end ---------- */
+  function handoff() {
+    const d = document.createElement("dialog"); d.className = "dialog"; d.style.width = "min(440px, calc(100vw - 32px))"; d.setAttribute("aria-labelledby", "handoff-title");
+    d.innerHTML = `<form method="dialog"><div class="dialog-head"><h2 id="handoff-title">Hand off the room</h2><button class="btn icon" value="no" aria-label="Close">${icon("x")}</button></div>
+      <div class="dialog-body"><div class="who-pick" role="radiogroup" aria-label="New facilitator">${["ben", "priya", "marcus", "tomas", "nina"].map((id, i) => `<label><input type="radio" name="ho" value="${id}" ${i ? "" : "checked"}>${av(id, "lg")}${CAST[id].short}</label>`).join("")}</div></div>
+      <div class="dialog-foot"><button class="btn" value="no">Cancel</button><button class="btn piece" value="yes">${icon("baton")}Hand off</button></div></form>`;
+    document.body.append(d);
+    d.addEventListener("close", () => { if (d.returnValue === "yes") TT.toast(`${CAST[$("input:checked", d).value].short} runs the room now`, "baton"); d.remove(); });
+    d.showModal(); $("input:checked", d).focus();
+  }
+  document.addEventListener("roomaction", async (e) => {
+    const a = e.detail.action;
+    if (a === "csv") { e.preventDefault(); TT.toast("sprint-33-retro.csv downloaded", "download"); }
+    if (a === "handoff") { e.preventDefault(); handoff(); }
+    if (a === "end") {
+      e.preventDefault();
+      if (await TT.confirm({ title: "End this room?", body: '<p class="soft">Notes and votes stop. Members can still read the board.</p>', action: "End room", icon: "flag" })) location.href = "space.html";
+    }
+  });
+  $("#here").innerHTML = ["dana", "ben", "priya", "marcus", "nina", "tomas"].map(id => av(id, "sm")).join("");
+  document.addEventListener("statechange", (e) => enter(e.detail));
+  enter(document.body.dataset.state);
+})();
+</script>
+</body>
+</html>

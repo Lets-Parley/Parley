@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  /* A link guest has no rail: the expired-link page drops it */
+  .frame.guest, .frame.guest.no-nav.no-aside { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+  .frame.guest > .rail, .frame.guest > .tabbar { display: none; }
+  .top .logo { display: none; margin: 0 var(--s2) 0 0; width: 34px; height: 34px; border-radius: 9px; }
+  .top .logo svg { width: 22px; height: 22px; }
+  .frame.guest .top .logo { display: grid; }
+
+  .dead { min-height: 100%; display: grid; place-items: center; padding: var(--s10) var(--s6) var(--s12); }
+  .dead-in { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s4); max-width: 460px; }
+  .dead-in h1 { font: 700 var(--t-title) var(--font-display); letter-spacing: -0.02em; }
+  .dead-in h1:focus { outline: none; }
+  .dead-in .why { color: var(--ink-soft); font: 400 16px/24px var(--font-sans); text-wrap: pretty; }
+  .dead-in .acts { display: flex; gap: var(--s2); flex-wrap: wrap; justify-content: center; margin-top: var(--s2); }
+  .art { height: 132px; display: grid; place-items: center; margin-bottom: var(--s2); }
+
+  /* Not found: an empty place at the table */
+  .art-empty { width: 196px; height: 120px; display: grid; place-items: center; }
+  .art-empty .pcard { --w: 54px; }
+  /* No access: a card back, locked */
+  .art-lock { position: relative; }
+  .art-lock .pcard { --w: 78px; transform: rotate(-4deg); }
+  .art-lock .lockchip { position: absolute; right: -14px; bottom: -8px; width: 40px; height: 40px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-float); display: grid; place-items: center; color: var(--ink); }
+  /* Expired link: a card turned over, gone pale */
+  .art-expired .pcard { --w: 78px; transform: rotate(8deg); filter: grayscale(1); opacity: .55; }
+  /* Failed: not a door, a broken line. Warm, and it moves. */
+  .art-failed { width: 116px; height: 116px; border-radius: 28px; background: var(--signal-wash); display: grid; place-items: center; color: var(--signal-ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--signal) 40%, transparent); }
+  .art-failed .i { width: 48px; height: 48px; stroke-width: 1.6; }
+  .ref-line { font: 500 var(--t-code) var(--font-mono); color: var(--ink-mute); display: inline-flex; gap: 8px; align-items: center; }
+  .auto { font: 500 var(--t-small) var(--font-sans); color: var(--ink-mute); display: inline-flex; gap: 8px; align-items: center; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .codebox { margin-top: var(--s2); padding: var(--s4) var(--s5); display: flex; flex-direction: column; gap: var(--s2); align-items: center; width: 100%; }
+  .codebox h2 { font-size: 16px; }
+  .code-cells input { width: 44px; height: 52px; font-size: 22px; }
+  .code-cells .gap { width: 4px; }
+  .code-cells.ok input { border-color: var(--go); background: color-mix(in oklab, var(--go) 14%, var(--surface)); }
+  .msg { font: 500 var(--t-small) var(--font-sans); color: var(--ink-soft); min-height: 18px; }
+  .msg.ok { color: var(--go); font-weight: 600; }
+
+  /* Reconnecting, as it appears inside a room */
+  .room { display: flex; flex-direction: column; min-height: 100%; }
+  .conn-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s5); background: var(--signal-wash); color: var(--ink); font: 600 var(--t-ui) var(--font-sans); box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--signal) 45%, transparent); }
+  .conn-bar .i { color: var(--signal-ink); }
+  .conn-bar .soft { font-weight: 500; }
+  .room-body { flex: 1; padding: var(--s6) var(--s8); display: flex; flex-direction: column; gap: var(--s4); }
+  .room-head { display: flex; align-items: center; gap: var(--s3); }
+  .room-head h1 { font-size: 22px; line-height: 28px; margin-right: auto; }
+  .table-frozen { height: min(440px, 62vh); display: grid; place-items: center; transition: filter var(--dur-move); }
+  .table-frozen.stale { filter: saturate(.45) brightness(.92); }
+  .table-frozen .ring { position: relative; width: min(640px, 86%); height: 72%; }
+  .table-frozen .seat { position: absolute; transform: translate(-50%, -50%); }
+  .table-frozen .seat .av { width: 56px; height: 56px; }
+  .table-frozen .cards { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 8px; }
+  .table-frozen .cards .pcard { --w: 46px; }
+  .top .live { white-space: nowrap; }
+  .top .live.ok-state { color: var(--go); }
+
+  @media (max-width: 760px) {
+    .dead { padding: var(--s8) var(--s4) var(--s12); }
+    .room-body { padding: var(--s4); }
+    .conn-bar { padding: 10px var(--s4); flex-wrap: wrap; }
+    .table-frozen { height: 360px; }
+    .table-frozen .ring { width: 84%; height: 74%; }
+    .table-frozen .seat .av { width: 40px; height: 40px; }
+    .table-frozen .cards .pcard { --w: 30px; }
+  }
+</style>
+</head>
+<body data-states="notfound:Not found,denied:No access,expired:Expired link,offline:Reconnecting,failed:Couldn't load">
+<div class="frame no-nav no-aside" id="frame">
+  <nav class="rail" data-rail="spaces"></nav>
+
+  <header class="top">
+    <a class="logo" href="landing.html" aria-label="Parley home"><svg class="i"><use href="#mark"/></svg></a>
+    <nav class="crumbs" aria-label="Breadcrumb" id="crumbs"></nav>
+    <span class="live reconnecting" id="conn" data-show="offline" role="status">Reconnecting</span>
+    <span class="spacer"></span>
+    <div data-room-tools data-kind="poker" data-room="Sprint 34 planning" data-show="offline"></div>
+    <button class="btn icon hide-phone" data-theme-toggle data-theme-icon data-show="notfound denied expired failed" aria-label="Switch theme" data-tip="Theme"><svg class="i"><use href="#moon"/></svg></button>
+  </header>
+
+  <main class="main" id="main">
+    <!-- Not found: an address that matches no page -->
+    <section class="dead" data-show="notfound">
+      <div class="dead-in">
+        <div class="art"><div class="felt slim art-empty"><span class="pcard slot"></span></div></div>
+        <h1 tabindex="-1">Nothing at this address</h1>
+        <p class="why">The page may have moved, or the link is missing a part.</p>
+        <div class="acts"><a class="btn piece" href="home.html"><svg class="i"><use href="#spaces"/></svg>Go to your spaces</a></div>
+      </div>
+    </section>
+
+    <!-- No access. Deliberately the same answer for "no such space" and "not yours":
+         a foreign slug is a 404 on the server, so the page must not confirm the space exists. -->
+    <section class="dead" data-show="denied">
+      <div class="dead-in">
+        <div class="art"><div class="art-lock"><span class="pcard"></span><span class="lockchip"><svg class="i"><use href="#lock"/></svg></span></div></div>
+        <h1 tabindex="-1">No space here you can open</h1>
+        <p class="why">It doesn’t exist, or nobody has invited you yet. A join code or an invite link gets you in.</p>
+        <form class="card codebox" id="code-form" autocomplete="off" onsubmit="event.preventDefault()">
+          <h2 id="code-label">Have a join code?</h2>
+          <div class="code-cells" id="cells" data-code-input role="group" aria-labelledby="code-label">
+            <input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><span class="gap" aria-hidden="true"></span><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false"><input autocapitalize="characters" spellcheck="false">
+          </div>
+          <p class="msg" id="code-msg" role="status">Or paste the invite link.</p>
+        </form>
+        <div class="acts"><a class="btn" href="home.html"><svg class="i"><use href="#spaces"/></svg>Go to your spaces</a></div>
+      </div>
+    </section>
+
+    <!-- Expired signed link. Expired, revoked, used up and wrong are one answer on the wire. -->
+    <section class="dead" data-show="expired">
+      <div class="dead-in">
+        <div class="art"><div class="art-expired"><span class="pcard"></span></div></div>
+        <h1 tabindex="-1">This link no longer works</h1>
+        <p class="why">Ask whoever shared it for a new one. Guest links stop working when they expire, are revoked or run out of uses.</p>
+      </div>
+    </section>
+
+    <!-- Couldn't load: a failure, not a door. Says so, keeps the address, retries. -->
+    <section class="dead" data-show="failed">
+      <div class="dead-in">
+        <div class="art"><div class="art-failed"><svg class="i" id="fail-ic"><use href="#wifi"/></svg></div></div>
+        <h1 tabindex="-1">Couldn’t load Platform Team</h1>
+        <p class="why">The server didn’t answer. This is a connection problem, not your access: nothing about your membership changed.</p>
+        <div class="acts">
+          <button class="btn piece" id="retry"><svg class="i"><use href="#refresh"/></svg>Try again</button>
+          <a class="btn" href="home.html"><svg class="i"><use href="#spaces"/></svg>Go to your spaces</a>
+        </div>
+        <span class="auto" id="auto" role="status">Trying again in 10s</span>
+        <span class="ref-line"><span class="mute">Request</span><span>7f3a9c21</span><button class="btn sm icon" data-copy="7f3a9c21" data-copy-toast="Request ID copied" aria-label="Copy request ID" data-tip="Copy request ID"><svg class="i s16"><use href="#copy"/></svg></button></span>
+      </div>
+    </section>
+
+    <!-- Reconnecting, inside a room -->
+    <section class="room" data-show="offline">
+      <div class="conn-bar" role="status" id="conn-bar"><svg class="i"><use href="#wifi"/></svg><span id="conn-text">Connection lost. Trying again in <span id="cd">4</span>s</span><span class="soft hide-phone">The table is paused where you left it.</span><span class="spacer"></span><button class="btn sm quiet" id="reconnect"><svg class="i s16"><use href="#refresh"/></svg>Retry now</button></div>
+      <div class="room-body">
+        <div class="room-head"><h1><span class="ref">PLAT-412</span> Retry failed webhook deliveries</h1><button class="btn signal" disabled><svg class="i"><use href="#eye"/></svg>Reveal</button></div>
+        <div class="felt table-frozen stale" id="table">
+          <div class="ring">
+            <div class="seat" style="left:18%;top:12%">
+              <span class="av" style="--h:30"><img src="assets/av/ada.svg" alt=""></span><span class="name">Dana</span>
+            </div>
+            <div class="seat" style="left:50%;top:2%"><span class="av" style="--h:200"><img src="assets/av/bo.svg" alt=""></span><span class="name">Ben</span></div>
+            <div class="seat" style="left:82%;top:12%"><span class="av" style="--h:120"><img src="assets/av/kit.svg" alt=""></span><span class="name">Priya</span></div>
+            <div class="seat" style="left:92%;top:82%"><span class="av" style="--h:280"><img src="assets/av/otto.svg" alt=""></span><span class="name">Marcus</span></div>
+            <div class="seat" style="left:8%;top:82%"><span class="av" style="--h:340"><img src="assets/av/mira.svg" alt=""></span><span class="name">Nina</span></div>
+            <div class="cards"><span class="pcard"></span><span class="pcard"></span><span class="pcard"></span><span class="pcard slot"></span><span class="pcard slot"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="js/proto.js"></script>
+<script>
+(() => {
+  const frame = document.getElementById("frame"), crumbs = document.getElementById("crumbs");
+  const ORG = '<button class="org-switch" data-menu="org-menu">Default <svg class="i s16"><use href="#chev-d"/></svg></button><span class="sep">/</span>';
+  const C = {
+    notfound: ORG + '<a href="home.html">Spaces</a><span class="sep">/</span><span aria-current="page">Not found</span>',
+    denied:   ORG + '<a href="home.html">Spaces</a><span class="sep">/</span><span aria-current="page">No access</span>',
+    expired:  '<span aria-current="page">Guest link</span>',
+    failed:   ORG + '<a href="home.html">Spaces</a><span class="sep">/</span><span aria-current="page">Platform Team</span>',
+    offline:  ORG + '<a href="space.html">Platform Team</a><span class="sep">/</span><span aria-current="page">Sprint 34 planning</span>',
+  };
+  const TITLES = { notfound: "Nothing at this address", denied: "No space here you can open", expired: "This link no longer works", failed: "Couldn’t load Platform Team", offline: "Sprint 34 planning" };
+  let timers = [];
+  const stopTimers = () => { timers.forEach(clearInterval); timers = []; };
+
+  function render() {
+    const s = document.body.dataset.state;
+    stopTimers();
+    document.querySelectorAll("[data-show]").forEach(el => el.hidden = !el.dataset.show.split(" ").includes(s));
+    crumbs.innerHTML = C[s];
+    // Crumbs are rendered per state, after the shared runtime ran: mirror its phone back crumb and menu wiring.
+    const back = crumbs.querySelector('a:has(+ .sep + [aria-current="page"])');
+    if (back) { back.classList.add("back"); back.insertAdjacentHTML("afterbegin", `<span class="back-ic">${TT.icon("chev-l", "s16")}</span>`); }
+    crumbs.querySelectorAll("[data-menu]").forEach(t => { t.setAttribute("aria-haspopup", "menu"); t.setAttribute("aria-expanded", "false"); });
+    frame.classList.toggle("guest", s === "expired");
+    document.title = TITLES[s] + " · Parley";
+    const h = document.querySelector(`[data-show="${s}"] h1`); h?.focus({ preventScroll: true });
+    if (s === "failed") failedLoop();
+    if (s === "offline") offlineLoop();
+  }
+
+  /* Couldn't load: auto-retry countdown, plus a manual retry that visibly tries */
+  function failedLoop() {
+    let n = 10; const auto = document.getElementById("auto");
+    auto.textContent = `Trying again in ${n}s`;
+    timers.push(setInterval(() => { n--; if (n <= 0) { attempt(); n = 10; } else auto.textContent = `Trying again in ${n}s`; }, 1000));
+  }
+  function attempt() {
+    const auto = document.getElementById("auto"), btn = document.getElementById("retry");
+    auto.innerHTML = '<span class="spin"></span>Trying…'; btn.disabled = true;
+    setTimeout(() => { btn.disabled = false; auto.textContent = "Still no answer. Trying again in 10s"; TT.spring(document.querySelector(".art-failed"), { from: .08 }); }, 900);
+  }
+  document.getElementById("retry").addEventListener("click", attempt);
+
+  /* Reconnecting in a room: countdown, attempt, then the room comes back */
+  function offlineLoop() {
+    const conn = document.getElementById("conn"), bar = document.getElementById("conn-bar"), txt = document.getElementById("conn-text"), table = document.getElementById("table");
+    conn.className = "live reconnecting"; conn.textContent = "Reconnecting"; bar.hidden = false; table.classList.add("stale");
+    let n = 4;
+    txt.innerHTML = `Connection lost. Trying again in <span id="cd">${n}</span>s`;
+    timers.push(setInterval(() => {
+      n--;
+      if (n > 0) { txt.innerHTML = `Connection lost. Trying again in <span id="cd">${n}</span>s`; return; }
+      if (n === 0) { txt.innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>Reconnecting…'; return; }
+      n = 4; txt.innerHTML = `Still offline. Trying again in <span id="cd">${n}</span>s`;
+    }, 1000));
+  }
+  document.getElementById("reconnect").addEventListener("click", () => {
+    stopTimers();
+    const conn = document.getElementById("conn"), bar = document.getElementById("conn-bar"), table = document.getElementById("table");
+    document.getElementById("conn-text").innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>Reconnecting…';
+    setTimeout(() => {
+      bar.hidden = true; table.classList.remove("stale");
+      conn.className = "live ok-state"; conn.textContent = "Live";
+      TT.toast("Back online", "wifi");
+      table.querySelectorAll(".seat .av").forEach((a, i) => TT.spring(a, { from: .12 }));
+    }, 900);
+  });
+
+  /* No access: a join code is the one way forward (shared cells) */
+  const cells = document.getElementById("cells"), msg = document.getElementById("code-msg");
+  cells.addEventListener("codecomplete", () => {
+    cells.querySelectorAll("input").forEach(i => i.disabled = true);
+    msg.textContent = "Checking…";
+    setTimeout(() => { cells.classList.add("ok"); msg.className = "msg ok"; msg.textContent = "Platform Team. Taking you in…"; setTimeout(() => location.href = "join.html?state=invite", 800); }, 500);
+  });
+
+  render();
+  document.addEventListener("statechange", render);
+})();
+</script>
+</body>
+</html>

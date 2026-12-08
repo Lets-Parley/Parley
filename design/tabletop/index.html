@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabletop prototype · Parley</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<style>
+  body { overflow: auto; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: var(--s12) var(--s6) 120px; display: flex; flex-direction: column; gap: var(--s8); }
+  .hero { display: flex; gap: var(--s6); align-items: center; }
+  .hero .logo { width: 64px; height: 64px; border-radius: 16px; margin: 0; }
+  .hero .logo svg { width: 40px; height: 40px; }
+  .hero h1 { font: 700 var(--t-display) var(--font-display); letter-spacing: -0.03em; }
+  .hero p { color: var(--ink-soft); max-width: 60ch; margin-top: 6px; }
+  .group h2 { margin-bottom: var(--s3); }
+  .views { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
+  .view { padding: var(--s4); display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--ink); transition: box-shadow var(--dur-quick); }
+  .view:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .view .t { display: flex; align-items: center; gap: 8px; font: 700 16px var(--font-display); }
+  .view .states { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .view .states a { font: 600 12px var(--font-sans); color: var(--ink-soft); background: var(--sunken); padding: 3px 7px; border-radius: 6px; text-decoration: none; }
+  .view .states a:hover { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <span class="logo"><svg class="i"><use href="#mark"/></svg></span>
+    <div><h1>Tabletop</h1><p>A clickable prototype of every Parley view. Use the bar at the bottom of any view to switch states and theme. Resize below 760px for the phone layout. Demo people and data are synthetic.</p></div>
+  </div>
+
+  <section class="group"><h2>Getting in</h2><div class="views">
+    <a class="card view" href="landing.html"><span class="t"><svg class="i"><use href="#door"/></svg>Landing</span><span class="soft">A stranger arrives; join code entry.</span></a>
+    <a class="card view" href="join.html"><span class="t"><svg class="i"><use href="#user"/></svg>Join card</span><span class="soft">One step from link to a seat, with your face.</span><span class="states"><a href="join.html?state=invite">Invite link</a><a href="join.html?state=code">Protected space</a><a href="join.html?state=guest">Guest link</a><a href="join.html?state=stranger">Room link, not a member</a><a href="join.html?state=returning">Returning</a></span></a>
+    <a class="card view" href="home.html"><span class="t"><svg class="i"><use href="#spaces"/></svg>Home</span><span class="soft">Your spaces and today's rooms; browse the org.</span></a>
+    <a class="card view" href="profile.html"><span class="t"><svg class="i"><use href="#user"/></svg>Profile and preferences</span><span class="soft">Avatar, name, theme, sounds.</span></a>
+    <a class="card view" href="errors.html"><span class="t"><svg class="i"><use href="#alert"/></svg>Dead ends and failures</span><span class="soft">Not found, no access, expired link, offline.</span></a>
+  </div></section>
+
+  <section class="group"><h2>A space</h2><div class="views">
+    <a class="card view" href="space.html"><span class="t"><svg class="i"><use href="#spaces"/></svg>Space</span><span class="soft">Live rooms, logbook, rhythm, kudos.</span></a>
+    <a class="card view" href="space-settings.html"><span class="t"><svg class="i"><use href="#sliders"/></svg>Space settings</span><span class="soft">Access, members, decks, guest links, danger zone.</span></a>
+  </div></section>
+
+  <section class="group"><h2>Rooms</h2><div class="views">
+    <a class="card view" href="poker.html"><span class="t"><svg class="i"><use href="#k-poker"/></svg>Poker</span><span class="soft">Deal, throw a card, reveal, agree.</span><span class="states"><a href="poker.html?state=idle">Idle</a><a href="poker.html?state=voting">Voting</a><a href="poker.html?state=revealed">Revealed</a><a href="poker.html?state=consensus">Consensus</a><a href="poker.html?state=ended">Ended</a></span></a>
+    <a class="card view" href="standup.html"><span class="t"><svg class="i"><use href="#k-standup"/></svg>Standup</span><span class="soft">Updates, the round, the baton pass, wrap-up.</span><span class="states"><a href="standup.html?state=gathering">Gathering</a><a href="standup.html?state=round">Round</a><a href="standup.html?state=wrap">Wrap-up</a></span></a>
+    <a class="card view" href="retro.html"><span class="t"><svg class="i"><use href="#k-retro"/></svg>Retro (plugin)</span><span class="soft">The flagship plugin, in the same world.</span></a>
+    <a class="card view" href="present.html"><span class="t"><svg class="i"><use href="#present"/></svg>Present</span><span class="soft">The room on a shared screen.</span></a>
+  </div></section>
+
+  <section class="group"><h2>Org</h2><div class="views">
+    <a class="card view" href="catalog.html"><span class="t"><svg class="i"><use href="#catalog"/></svg>Catalog</span><span class="soft">Plugins and themes anyone can browse.</span></a>
+    <a class="card view" href="admin-spaces.html"><span class="t"><svg class="i"><use href="#admin"/></svg>Admin</span><span class="soft">Spaces, members, plugins, audit log.</span><span class="states"><a href="admin-spaces.html">Spaces</a><a href="admin-members.html">Members</a><a href="admin-plugins.html">Plugins</a><a href="admin-audit.html">Audit log</a></span></a>
+  </div></section>
+</div>
+<script src="js/proto.js"></script>
+</body>
+</html>
