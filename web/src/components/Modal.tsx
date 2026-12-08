@@ -117,6 +117,7 @@ export function Modal({
         }
       }}
       aria-labelledby={titleId}
+      data-modal={opaque ? "opaque" : ""}
       className={
         "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +

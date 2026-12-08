@@ -1,0 +1,19 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// Unmigrated pages must render unchanged: every component rule in
+// tabletop.css needs a Tabletop ancestor (or self) in each of its selectors.
+// The computed-style half of the proof is in Modal.stories.tsx.
+describe("tabletop.css component rules", () => {
+  it("scope every selector to [data-world=\"tabletop\"]", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const selectors = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)]
+      .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/))
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith("from") && !s.startsWith("to"));
+    expect(selectors.length).toBeGreaterThan(20);
+    const unscoped = selectors.filter((s) => !s.includes('[data-world="tabletop"]'));
+    expect(unscoped).toEqual([]);
+  });
+});

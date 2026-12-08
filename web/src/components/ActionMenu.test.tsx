@@ -166,3 +166,53 @@ describe("ActionMenu on the popover API", () => {
     await expectNoViolations(container);
   });
 });
+
+describe("ActionMenu as a menu button", () => {
+  function renderCommands() {
+    return renderApp(
+      <ActionMenu label="Room options" trigger="⋯" triggerClassName="" menu>
+        {(close) => (
+          <>
+            <button type="button" className={menuItem} onClick={close}>Hand off</button>
+            <button type="button" className={menuItem} disabled>Calm</button>
+            <button type="button" className={menuItem} onClick={close}>End room</button>
+          </>
+        )}
+      </ActionMenu>,
+    );
+  }
+  const item = (name: string) => screen.getByRole("menuitem", { name });
+
+  it("exposes menu roles and moves with arrows, Home and End, skipping disabled items", async () => {
+    renderCommands();
+    const t = screen.getByRole("button", { name: "Room options" });
+    expect(t.getAttribute("aria-haspopup")).toBe("menu");
+    await userEvent.click(t);
+    expect(screen.getByRole("menu", { name: "Room options" })).toBeTruthy();
+    expect(document.activeElement).toBe(item("Hand off"));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item("End room"));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item("Hand off"));
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(item("End room"));
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement).toBe(item("Hand off"));
+  });
+
+  it("returns focus to the trigger on Escape", async () => {
+    renderCommands();
+    const t = screen.getByRole("button", { name: "Room options" });
+    await userEvent.click(t);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(t);
+  });
+
+  it("stays a disclosure without the flag", async () => {
+    renderMenu();
+    await userEvent.click(trigger());
+    expect(trigger().getAttribute("aria-haspopup")).toBeNull();
+    expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+});
