@@ -580,13 +580,15 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// facilitator's name on the roster is the cheapest impersonation in
 		// the product.
 		r.With(rejectLinkPrincipal).Post("/me", a.handlePostMe)
-		// Open to a link guest: the only identity route that is. It hands
+		// Open to a link guest: the only identity read that is. It hands
 		// back what the guest already has — its own name, avatar and bound
 		// room — so a browser with no local storage can recover instead of
-		// being stranded in the name gate. Writing identity stays shut.
+		// being stranded in the name gate. Name and settings writes stay
+		// shut; the avatar (PATCH /me/avatar below) is the one exception.
 		r.Get("/me", a.handleGetMe)
-		// Open to a link guest too, and the only write on its identity that
-		// is: it spends the credential rather than reshaping it. A guest on a
+		// Open to a link guest too, and beside the avatar the only write on
+		// its identity that is: it spends the credential rather than
+		// reshaping it. A guest on a
 		// borrowed browser otherwise has no way to stop the cookie outliving
 		// the visit. It deletes the caller's own session_tokens row and
 		// nothing else — votes, standup entries and CSV attribution survive
