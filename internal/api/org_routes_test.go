@@ -400,7 +400,10 @@ var routeScoping = map[string]string{
 	// mints the identity an org prefix would require. Session ids are
 	// globally-unique uuids and Spaces.IsMemberOrLinkGuest is the
 	// authorization that replaces org scoping here.
-	"POST /api/links/redeem":                               "anonymous-exempt",
+	"POST /api/links/redeem": "anonymous-exempt",
+	// The join-code lookup names no org or slug: the code alone is the
+	// capability, as with an invite link.
+	"POST /api/join-codes/lookup":                          "non-slug",
 	"GET /api/sessions/{id}/":                              "anonymous-exempt",
 	"GET /api/sessions/{id}/plugins/panels":                "anonymous-exempt",
 	"DELETE /api/sessions/{id}/":                           "anonymous-exempt",

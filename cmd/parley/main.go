@@ -95,6 +95,9 @@ type config struct {
 	// MetricsEnabled mounts an unauthenticated Prometheus exposition at
 	// /metrics. Off by default.
 	MetricsEnabled bool
+	// JoinCodeLookup serves POST /api/join-codes/lookup (JOIN_CODE_LOOKUP,
+	// default on).
+	JoinCodeLookup bool
 	// EmbedProviders are the meeting clients Parley may run inside. Empty,
 	// the default, means the embedded session does not exist.
 	EmbedProviders []api.EmbedProvider
@@ -312,6 +315,12 @@ func loadConfig() (config, error) {
 		return cfg, fmt.Errorf("METRICS_ENABLED %q is not a boolean — use true or false", os.Getenv("METRICS_ENABLED"))
 	}
 	cfg.MetricsEnabled = metricsEnabled
+
+	joinCodeLookup, err := strconv.ParseBool(envOr("JOIN_CODE_LOOKUP", "true"))
+	if err != nil {
+		return cfg, fmt.Errorf("JOIN_CODE_LOOKUP %q is not a boolean — use true or false", os.Getenv("JOIN_CODE_LOOKUP"))
+	}
+	cfg.JoinCodeLookup = joinCodeLookup
 
 	switch mode := strings.ToLower(envOr("AUTH_MODE", api.ModeOpen)); mode {
 	case api.ModeOpen:
@@ -563,10 +572,11 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		PluginBundles: bundles,
 		// The host runs on every boot; the administration surface reads the
 		// store and the host's health from these two.
-		Plugins:        plugins,
-		PluginHost:     pluginHost,
-		MetricsEnabled: cfg.MetricsEnabled,
-		EmbedProviders: cfg.EmbedProviders,
+		Plugins:               plugins,
+		PluginHost:            pluginHost,
+		MetricsEnabled:        cfg.MetricsEnabled,
+		DisableJoinCodeLookup: !cfg.JoinCodeLookup,
+		EmbedProviders:        cfg.EmbedProviders,
 		// Scheduled async standups open from this ticker. Every replica runs
 		// it; the slot's primary key keeps a slot from opening twice.
 		StandupScheduleInterval: standupScheduleInterval,

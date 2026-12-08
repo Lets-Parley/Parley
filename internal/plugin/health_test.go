@@ -29,7 +29,7 @@ func seedSession(t *testing.T, pool *pgxpool.Pool, kind string) string {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
-		`insert into spaces (org_id, slug, name, passcode) values ($1, $2, $2, 'seedpass')
+		`insert into spaces (org_id, slug, name, passcode) values ($1, $2, $2, left(md5($2), 8))
 		 returning id`, orgID, "space-"+suffix).Scan(&spaceID); err != nil {
 		t.Fatal(err)
 	}

@@ -73,6 +73,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// another identity bound to whichever room that token names, never a
 	// wider one. With no token in the body it is simply a bad request.
 	"POST /api/links/redeem": {status: http.StatusBadRequest},
+	// The join-code lookup: the code is the capability, as with the invite
+	// handle it mints, so a link guest reaches the handler. A miss is 404;
+	// TestJoinCodeLookupAllowsALinkGuest covers a hit.
+	"POST /api/join-codes/lookup": {status: http.StatusNotFound, body: `{"code":"ZZZZZZZZ"}`},
 
 	// Identity. A link guest may read its own — that is how a browser with no
 	// local storage finds its way back into the room — but may not reshape it:

@@ -19,6 +19,7 @@ type metrics struct {
 	listenerReconnects prometheus.Counter
 	passcodeThrottled  prometheus.Counter
 	identityThrottled  prometheus.Counter
+	lookupThrottled    prometheus.Counter
 }
 
 func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
@@ -37,12 +38,17 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 			Name: "parley_identity_throttled_total",
 			Help: "Times open-mode identity creation or link redemption was refused by the hourly identity quota.",
 		}),
+		lookupThrottled: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_join_code_lookup_throttled_total",
+			Help: "Times a join-code lookup was refused because the caller's hourly budget was spent.",
+		}),
 	}
 	reg.MustRegister(
 		collectors.NewGoCollector(),
 		m.listenerReconnects,
 		m.passcodeThrottled,
 		m.identityThrottled,
+		m.lookupThrottled,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "parley_ws_connections",
 			Help: "WebSocket connections currently held by this process.",
@@ -206,4 +212,11 @@ func (c *poolCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.maxLifetimeDestroysTotal, prometheus.CounterValue, float64(stat.MaxLifetimeDestroyCount()))
 	ch <- prometheus.MustNewConstMetric(c.maxIdleDestroysTotal, prometheus.CounterValue, float64(stat.MaxIdleDestroyCount()))
 	ch <- prometheus.MustNewConstMetric(c.emptyAcquireWaitSeconds, prometheus.CounterValue, stat.EmptyAcquireWaitTime().Seconds())
+}
+
+func (m *metrics) incJoinCodeLookupThrottled() {
+	if m == nil {
+		return
+	}
+	m.lookupThrottled.Inc()
 }

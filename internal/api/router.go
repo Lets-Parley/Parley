@@ -69,7 +69,10 @@ type app struct {
 	oidc     *auth.Provider
 	// passcodeAttempts throttles room-code guessing at the join door.
 	passcodeAttempts *attemptLimiter
-	limits           Limits
+	// lookupAttempts throttles the join-code lookup on its own, smaller budget.
+	lookupAttempts    *attemptLimiter
+	joinCodeLookupOff bool
+	limits            Limits
 	// instanceID names this replica so it can ignore the echo of its own
 	// notifications; listenerUp is what /readyz reads to decide whether this
 	// replica can still hear the others.
@@ -152,6 +155,9 @@ type Options struct {
 	// MetricsEnabled mounts an unauthenticated Prometheus exposition at
 	// /metrics. Off by default: the route does not exist unless this is set.
 	MetricsEnabled bool
+	// DisableJoinCodeLookup turns POST /api/join-codes/lookup into a 404 for
+	// every code (JOIN_CODE_LOOKUP=false). Invite links keep working.
+	DisableJoinCodeLookup bool
 	// EmbedProviders are the meeting clients Parley may run inside
 	// (EMBED_PROVIDERS). Empty turns the embedded session off entirely.
 	EmbedProviders []EmbedProvider
@@ -295,12 +301,16 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		version:        cmp.Or(opts.Version, "dev"),
 
 		passcodeAttempts: newAttemptLimiter(pool),
-		limits:           opts.Limits.withDefaults(),
-		instanceID:       newInstanceID(),
-		plugins:          opts.Plugins,
-		pluginHost:       opts.PluginHost,
-		now:              opts.Now,
-		embedProviders:   opts.EmbedProviders,
+		lookupAttempts: &attemptLimiter{
+			pool: pool, limit: lookupAttemptLimit, window: lookupAttemptWindow, now: time.Now,
+		},
+		joinCodeLookupOff: opts.DisableJoinCodeLookup,
+		limits:            opts.Limits.withDefaults(),
+		instanceID:        newInstanceID(),
+		plugins:           opts.Plugins,
+		pluginHost:        opts.PluginHost,
+		now:               opts.Now,
+		embedProviders:    opts.EmbedProviders,
 	}
 	a.bundles = opts.PluginBundles
 	if a.bundles == nil && opts.PluginDir != "" {
@@ -433,6 +443,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	if opts.MetricsEnabled {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
+		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
 	}
 
 	root := chi.NewRouter()
@@ -573,6 +584,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// one /api route that neither requires an identity nor rejects a link
 		// one. Everything it mints is scoped to a single room.
 		r.Post("/links/redeem", a.handleRedeemLink)
+		// The landing page's join-code box. Anonymous by purpose, and open to
+		// a link guest for the same reason the invite handle it mints is: the
+		// code, not the caller, is the capability. Embedded sessions are
+		// refused by the allow-list — a side panel never navigates out.
+		r.Post("/join-codes/lookup", a.handleJoinCodeLookup)
 
 		// The identity routes sit outside RequireUser — they are where an
 		// identity comes from — so link guests are turned away here

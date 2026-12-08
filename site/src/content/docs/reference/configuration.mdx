@@ -134,6 +134,15 @@ by path, so the rule admits those pods to port 8080 as a whole. See
 [Observability](/operations/observability/).
 </EnvVar>
 
+<EnvVar name="JOIN_CODE_LOOKUP" default="true" fatal>
+Whether `POST /api/join-codes/lookup` resolves a join code typed on the
+landing page. Must parse as a boolean; anything else stops the process. Off,
+every lookup answers the same 404 as an unknown code; invite links and the
+space door keep working. Turn it off on an instance exposed to the internet
+behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
+[Authorization](/security/authorization/#join-code-lookup).
+</EnvVar>
+
 <EnvVar name="EMBED_PROVIDERS" default="(empty)" fatal>
 Comma-separated meeting clients Parley may run inside. The only one today is
 `meet` (Google Meet). Empty turns the embedded session off: every `/embed/*`

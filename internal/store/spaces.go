@@ -22,6 +22,9 @@ var (
 	ErrBadRole       = errors.New("unknown role")
 	ErrLastOwner     = errors.New("the last owner cannot be demoted or removed")
 	ErrBadVisibility = errors.New("unknown visibility")
+	// ErrPasscodeTaken: another space already holds this join code. The
+	// caller draws a fresh one; a code must name one space instance-wide.
+	ErrPasscodeTaken = errors.New("passcode taken")
 	slugStrip        = regexp.MustCompile(`[^a-z0-9]+`)
 	slugTrim         = regexp.MustCompile(`^-+|-+$`)
 )
@@ -114,6 +117,9 @@ func (s *Spaces) Create(ctx context.Context, orgID, name, slug, passcode, creato
 		"insert into spaces (org_id, slug, name, passcode, creator_id, visibility) values ($1, $2, $3, $4, $5, $6) returning id, slug, name, passcode",
 		orgID, slug, name, passcode, creatorID, visibility,
 	).Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Passcode)
+	if isPasscodeTaken(err) {
+		return Space{}, ErrPasscodeTaken
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return Space{}, ErrSlugTaken
@@ -199,9 +205,34 @@ func (s *Spaces) OrgSlugsForMemberSpaceSlug(ctx context.Context, userID, slug st
 }
 
 // SetPasscode replaces the passcode, or clears it to open the space.
+// It reports ErrPasscodeTaken when another space holds the code.
 func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) error {
 	_, err := s.Pool.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode)
+	if isPasscodeTaken(err) {
+		return ErrPasscodeTaken
+	}
 	return err
+}
+
+func isPasscodeTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "spaces_passcode_unique"
+}
+
+// ByPasscode resolves a join code to its space and the space's org slug, for
+// the landing lookup. An open space has an empty code, which never matches.
+func (s *Spaces) ByPasscode(ctx context.Context, passcode string) (Space, string, error) {
+	var sp Space
+	var orgSlug string
+	err := s.Pool.QueryRow(ctx, `
+		select sp.id, sp.slug, sp.name, sp.passcode, sp.visibility, o.slug
+		from spaces sp join orgs o on o.id = sp.org_id
+		where sp.passcode = $1 and sp.passcode <> ''`, passcode,
+	).Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Passcode, &sp.Visibility, &orgSlug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Space{}, "", ErrNoSpace
+	}
+	return sp, orgSlug, err
 }
 
 func (s *Spaces) Join(ctx context.Context, spaceID, userID string) error {

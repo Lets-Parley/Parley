@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -373,6 +373,56 @@ those tokens and closes the sockets immediately. Neither deletes the guest: thei
 votes and updates stay in the meeting they took part in, and so does their name.
 A revoked or expired link takes away the seat, not the attribution — a CSV
 exported afterwards still carries the guest by name.
+
+## Join-code lookup
+
+The **join code** is the space's passcode under its user-facing name; there
+is no second secret. Codes are unique across the instance (a unique partial
+index on `spaces.passcode`; migration 0062 reissued any duplicate held by a
+newer space and wrote one `space.passcode.rotate` row per reissue to
+`org_audit_log`). New and rotated codes are 8 characters, about 152 billion
+combinations. Existing 6-character codes still open their own space's door
+until they are rotated.
+
+`POST /api/join-codes/lookup` takes `{"code": "..."}` and returns the space's
+`org`, `space` slug and `path`, plus the same five-minute, single-use invite
+handle the invite route mints. Nothing else about the space is returned, and
+entry then goes through the normal join route.
+
+- The code travels in the JSON body, never in the URL, and is never logged.
+- Only 8-character codes resolve. An unknown, removed or 6-character code, an
+  open space, a malformed body and a switched-off lookup all answer the same
+  404 bytes, so the endpoint does not reveal whether a code exists.
+- The throttle is 20 lookups per client per hour, kept in Postgres so every
+  replica spends from one budget, on its own key, separate from the door's 8
+  per minute per space. It is charged before anything is read and refunded on
+  a hit, so a 429 says nothing about the code. Refusals count in
+  `parley_join_code_lookup_throttled_total`.
+- Anonymous callers and signed-link guests may call it: holding the code is
+  the capability, exactly as with an invite link, so org tenancy does not
+  apply. Embedded (meeting-client) sessions are refused.
+- `JOIN_CODE_LOOKUP=false` turns the lookup off. Invite links and the door keep
+  working.
+
+### Residual risk: distributed guessing
+
+The door gives one guess against one space; the lookup gives one guess against
+every protected space at once. With N protected spaces, a guess hits with
+probability N divided by the code space.
+
+| Setup | Guesses per hit | One client at the limit |
+| --- | --- | --- |
+| Door, one 6-character space, 8 per minute | 244M | about 58 years |
+| Lookup, 6 characters, N = 1,000, 8 per minute | 244k | about 21 days |
+| Lookup, 8 characters, N = 1,000, 20 per hour | 152M | over 800 years |
+
+A botnet of B addresses divides every time by B. Behind a reverse proxy with
+`TRUST_PROXY_HEADERS=false` (the default), every client shares the proxy's
+address, so one abuser can spend the lookup budget for everyone, a denial of
+service on the landing box, though not on the per-space door. Set
+[`TRUST_PROXY_HEADERS`](/reference/configuration/) correctly behind a proxy,
+or turn the lookup off on an instance exposed to the internet where that is
+not possible.
 
 ## Spectators
 

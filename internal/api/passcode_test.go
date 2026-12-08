@@ -85,7 +85,8 @@ func TestAttemptLimiterWindow(t *testing.T) {
 	}
 
 	// The window slides: age both callers past it and the spent budget refills.
-	aged := passcodeAttemptWindow + time.Second
+	// Past the sweep age, the longest window any limiter sharing the table uses.
+	aged := attemptSweepAge + time.Second
 	backdateAttempts(t, l, "addr|space", aged)
 	backdateAttempts(t, l, "other|space", aged)
 	if !l.take(ctx, "addr|space") {
