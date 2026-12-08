@@ -18,3 +18,11 @@ Avatar portraits — web/src/assets/avatars/*.svg
 
   Of DiceBear's 55 styles, 14 are CC BY 4.0 and several others carry bespoke
   terms; only CC0 1.0 styles may be committed here.
+
+--------------------------------------------------------------------------
+
+Geist and Geist Mono — @fontsource-variable/geist, @fontsource-variable/geist-mono
+
+  "Geist" and "Geist Mono" (https://github.com/vercel/geist-font), copyright
+  The Geist Project Authors, licensed under the "SIL Open Font License 1.1"
+  (https://openfontlicense.org). Self-hosted from the npm packages above.

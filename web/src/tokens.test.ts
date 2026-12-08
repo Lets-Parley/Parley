@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { THEME_TOKENS } from "./lib/theme";
 
 // jsdom does not compute CSS custom properties, so this test reads the
 // stylesheet source directly and asserts on its text instead of on
@@ -269,5 +270,112 @@ describe("card wobble keyframes", () => {
     expect(props).toContain("opacity");
     expect(props).toContain("background-color");
     expect(props).not.toMatch(/transform|translate|rotate|scale|all/);
+  });
+});
+
+/* --- Tabletop scope ---------------------------------------------------------
+ * The redesign ships opt-in: `--tt-*` tokens exist only under
+ * `[data-world="tabletop"]`, so an unmigrated page keeps every Maritime value.
+ */
+describe("tabletop scope", () => {
+  const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+  const ttLight = extractBlock(tt, '[data-world="tabletop"] {');
+  const ttDarkAttr = extractBlock(tt, ':root[data-theme="dark"] [data-world="tabletop"]');
+  const ttDarkMedia = extractBlock(
+    extractBlock(tt, "@media (prefers-color-scheme: dark)"),
+    ':root:not([data-theme="light"]) [data-world="tabletop"]',
+  );
+
+  // All sixteen Maritime theme tokens, hand-copied: [token, light, dark].
+  const MARITIME: [string, string, string][] = [
+    ["felt", "#E9E7E1", "#0E1726"], ["felt-deep", "#DBD8D0", "#0A101B"],
+    ["surface", "#F7F6F2", "#162032"], ["surface-hi", "#FFFFFF", "#1E2B3F"],
+    ["ink", "#12202F", "#E9E7E1"], ["ink-soft", "#46596B", "#A3B1C0"],
+    ["ink-faint", "#4F5D6A", "#8494A4"], ["line", "#C7C4BA", "#2A3648"],
+    ["line-strong", "#77746D", "#6D7A8A"], ["accent", "#1D4E6E", "#5FA8D3"],
+    ["accent-ink", "#F4F8FB", "#08131F"], ["accent-soft", "#D6E4EE", "#1C3247"],
+    ["brass", "#725411", "#D9AE54"], ["settled", "#5B3A63", "#C89BD1"],
+    ["go", "#266454", "#5FBFA6"], ["stop", "#AD2F23", "#EC786A"],
+  ];
+
+  it("pins every Maritime theme token", () => {
+    expect(MARITIME.map(([t]) => t)).toEqual([...THEME_TOKENS]);
+  });
+
+  it.each(MARITIME)("leaves --color-%s unchanged in light and both dark paths", (token, light, dark) => {
+    expect(tokenValue(rootBlock, `--color-${token}`)).toBe(light);
+    expect(tokenValue(darkAttrBlock, `--color-${token}`)).toBe(dark);
+    expect(tokenValue(darkMediaBlock, `--color-${token}`)).toBe(dark);
+  });
+
+  it("declares every tabletop token only inside the scope", () => {
+    expect(css).not.toMatch(/--tt-[a-z0-9-]+\s*:/);
+    const outside = tt.replace(/\[data-world="tabletop"\][^{]*\{[^}]*\}/g, "");
+    expect(outside).not.toMatch(/--tt-[a-z0-9-]+\s*:/);
+    expect(css).toContain('@import "./tabletop.css";');
+  });
+
+  it("resolves the tabletop values in light and in both dark paths", () => {
+    expect(tokenValue(ttLight, "--tt-felt")).toBe("#14594B");
+    expect(tokenValue(ttLight, "--tt-signal")).toBe("#F0B429");
+    expect(tokenValue(ttLight, "--tt-focus")).toBe("#14171F");
+    for (const dark of [ttDarkAttr, ttDarkMedia]) {
+      expect(tokenValue(dark, "--tt-ground")).toBe("#101216");
+      expect(tokenValue(dark, "--tt-go")).toBe("#5FC9A8");
+      expect(tokenValue(dark, "--tt-focus")).toBe("#F0B429");
+    }
+    expect(ttDarkAttr).toBe(ttDarkMedia.replace(/\n {2}/g, "\n").replace(/ {2}$/, ""));
+  });
+
+  // Every pair the Tabletop UI draws as text, at the level its role needs.
+  const TEXT_PAIRS: [string, string, number][] = [
+    ...["--tt-ink", "--tt-ink-soft", "--tt-ink-mute"].flatMap((fg) =>
+      ["--tt-ground", "--tt-surface", "--tt-raised", "--tt-sunken"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ...["--tt-felt-ink", "--tt-felt-ink-soft"].flatMap((fg) =>
+      ["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ...["--tt-signal-text", "--tt-stop", "--tt-link"].flatMap((fg) =>
+      ["--tt-ground", "--tt-surface", "--tt-raised", "--tt-sunken"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ["--tt-signal-text", "--tt-signal-wash", 4.5],
+    ["--tt-signal-on", "--tt-signal", 4.5],
+    ["--tt-signal-on", "--tt-signal-hi", 4.5],
+    ["--tt-go", "--tt-surface", 4.5],
+    ["--tt-action-ink", "--tt-action", 4.5],
+    ["--tt-go-ink", "--tt-go", 4.5],
+    ["--tt-stop", "--tt-stop-wash", 4.5],
+    ["--tt-stop-solid-ink", "--tt-stop-solid", 4.5],
+    ["--tt-card-ink", "--tt-card-face", 4.5],
+    ["--tt-dim-ink", "--tt-dim-bg", 4.5],
+    ["--tt-line-strong", "--tt-surface", 3],
+    ["--tt-focus", "--tt-ground", 3],
+    ["--tt-focus", "--tt-surface", 3],
+    ["--tt-focus", "--tt-focus-halo", 3],
+    ["--tt-focus-felt", "--tt-felt-deep", 3],
+    ["--tt-focus-felt", "--tt-felt", 3],
+    ["--tt-focus-felt", "--tt-felt-hi", 3],
+  ];
+  const value = (dark: string | null, token: string) =>
+    dark !== null && new RegExp(`${token}\\s*:`).test(dark) ? tokenValue(dark, token) : tokenValue(ttLight, token);
+
+  for (const [name, dark] of [["light", null], ["dark", ttDarkAttr]] as const) {
+    it.each(TEXT_PAIRS)(`${name}: %s on %s clears %s:1`, (fg, bg, min) => {
+      expect(contrastRatio(value(dark, fg), value(dark, bg))).toBeGreaterThanOrEqual(min);
+    });
+  }
+
+  // The Foundations story lists tokens by hand; every color and radius the
+  // scope declares has to appear there, so the front page cannot drift.
+  it("shows every declared color and radius token in the Foundations story", () => {
+    const story = readFileSync(path.resolve(__dirname, "./components/Foundations.stories.tsx"), "utf-8");
+    const declared = [...ttLight.matchAll(/--tt-([a-z0-9-]+)\s*:\s*#[0-9A-Fa-f]{6}/g), ...ttLight.matchAll(/--tt-(r-[a-z-]+)\s*:/g)].map((m) => m[1]);
+    expect(declared.length).toBeGreaterThan(40);
+    // Only the COLORS and RADII lists count: a name that appears elsewhere in
+    // the file (a text sample's background, say) is not on the page as a swatch.
+    const listed = (name: string) => story.match(new RegExp(`const ${name}[^=]*= \\[([\\s\\S]*?)\\];`))?.[1] ?? "";
+    const lists = listed("COLORS") + listed("RADII");
+    expect(lists.length).toBeGreaterThan(0);
+    expect(declared.filter((name) => !lists.includes(`"${name}"`))).toEqual([]);
   });
 });

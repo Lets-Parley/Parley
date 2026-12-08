@@ -155,6 +155,16 @@ test. Story files are excluded from `tsconfig.app.json` and typechecked by
 the Dockerfile copies tsconfigs by name, so a referenced new file breaks the
 image build (TS6053).
 
+### Tabletop tokens
+
+The Tabletop redesign is opt-in per page: put `data-world="tabletop"` on the
+page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
+`--tt-*` declarations outside that scope or change Maritime `--color-*` values
+for a Tabletop need; `tokens.test.ts` enforces both and gates every Tabletop
+text pair at AA. The phone breakpoint is a literal `max-width: 760px`, since
+a custom property cannot sit in a media query. See DESIGN.md, "Adopting the
+Tabletop scope".
+
 ### Memoization
 
 Memoize when a measurement shows it is needed. Leave existing memoization in

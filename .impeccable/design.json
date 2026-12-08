@@ -1,0 +1,328 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T18:57:06.008917Z",
+  "title": "Design System: Parley (Tabletop)",
+  "extensions": {
+    "colorMeta": {
+      "ink": {
+        "role": "primary",
+        "displayName": "Graphite Ink",
+        "canonical": "#14171F",
+        "tonalRamp": [
+          "#14171F",
+          "#2A2F3A",
+          "#474F5E",
+          "#5B6372",
+          "#767E8D",
+          "#A5ABB7",
+          "#D3D7DE",
+          "#F3F4F6"
+        ]
+      },
+      "felt": {
+        "role": "primary",
+        "displayName": "Table Felt Green",
+        "canonical": "#14594B",
+        "tonalRamp": [
+          "#0A2A24",
+          "#0E4339",
+          "#14594B",
+          "#1D6E5D",
+          "#3E8D7B",
+          "#7DB5A6",
+          "#BBD8CF",
+          "#F2F7F4"
+        ]
+      },
+      "marigold": {
+        "role": "secondary",
+        "displayName": "Marigold",
+        "canonical": "#F0B429",
+        "tonalRamp": [
+          "#3A2A00",
+          "#5A4000",
+          "#7A5200",
+          "#B07F10",
+          "#F0B429",
+          "#F4C24E",
+          "#F9DC97",
+          "#FDF3DA"
+        ]
+      },
+      "stop": {
+        "role": "tertiary",
+        "displayName": "Stop Red",
+        "canonical": "#B8301F",
+        "tonalRamp": [
+          "#3A0F09",
+          "#701D12",
+          "#B8301F",
+          "#C2412F",
+          "#F0796A",
+          "#F6A59B",
+          "#FBE9E6",
+          "#FDF4F2"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "#F3F4F6",
+        "tonalRamp": [
+          "#101216",
+          "#1A1D23",
+          "#20242B",
+          "#2B303A",
+          "#767E8D",
+          "#D3D7DE",
+          "#E6E8EC",
+          "#F3F4F6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing and largest moments. Geist, owner-pinned."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h1 page titles."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "h2, dialog and card heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text, Instrument Sans."
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "Buttons, nav rows, table cells."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "12px floor: badges, table heads, rail labels."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Join codes, refs, timers only, Geist Mono."
+      }
+    },
+    "shadows": [
+      {
+        "name": "hairline",
+        "value": "inset 0 0 0 1px #D3D7DE",
+        "purpose": "Card edge at rest."
+      },
+      {
+        "name": "float",
+        "value": "0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08)",
+        "purpose": "Menus, popovers, dialogs."
+      },
+      {
+        "name": "felt-rail",
+        "value": "inset 0 0 0 10px #0E4339, inset 0 0 0 11px rgb(0 0 0 / .25), inset 0 18px 40px rgb(0 0 0 / .22)",
+        "purpose": "The table's rail and inner depth."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "UI state changes and entrances."
+      },
+      {
+        "name": "dur-quick",
+        "value": "140ms",
+        "purpose": "Hover and press."
+      },
+      {
+        "name": "dur-move",
+        "value": "320ms",
+        "purpose": "Panels and switches."
+      },
+      {
+        "name": "throw",
+        "value": "projectile, 620ms, 120px arc, linear time, constant gravity",
+        "purpose": "Card to seat; target squashes on landing."
+      },
+      {
+        "name": "spring",
+        "value": "damped, stiffness 520-700, damping 18-20, sampled keyframes",
+        "purpose": "Squash and icon pops."
+      },
+      {
+        "name": "flip",
+        "value": "perspective 500px, 170ms in, 300ms out",
+        "purpose": "Card reveal; resolves a promise for sequencing."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "max-width 760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Piece Button",
+      "kind": "button",
+      "refersTo": "button-piece",
+      "description": "Primary action, ink fill.",
+      "html": "<button class=\"ds-btn ds-piece\">Reveal</button>",
+      "css": ".ds-btn{height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Instrument Sans',system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;cursor:pointer}.ds-piece{background:var(--action,#14171F);color:var(--action-ink,#fff)}.ds-piece:hover{background:#2A2F3A}.ds-piece:active{transform:translateY(2px)}.ds-btn:focus-visible{outline:2px solid #14171F;outline-offset:2px}"
+    },
+    {
+      "name": "Signal Button",
+      "kind": "button",
+      "refersTo": "button-signal",
+      "description": "Join and your-turn actions.",
+      "html": "<button class=\"ds-btn ds-signal\">Join</button>",
+      "css": ".ds-btn{height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Instrument Sans',system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;cursor:pointer}.ds-signal{background:#F0B429;color:#14171F}.ds-signal:hover{background:#F4C24E}.ds-signal:active{transform:translateY(2px)}.ds-btn:focus-visible{outline:2px solid #14171F;outline-offset:2px}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary action.",
+      "html": "<button class=\"ds-btn ds-quiet\">Details</button>",
+      "css": ".ds-btn{height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Instrument Sans',system-ui,sans-serif;cursor:pointer}.ds-quiet{background:#E6E8EC;color:#14171F}.ds-quiet:hover{background:#D3D7DE}.ds-btn:focus-visible{outline:2px solid #14171F;outline-offset:2px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "40px field with label above.",
+      "html": "<label class=\"ds-field\">Room name<input class=\"ds-input\" value=\"Sprint 34 planning\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font:600 13px/18px 'Instrument Sans',system-ui,sans-serif;color:#14171F}.ds-input{height:40px;border-radius:8px;border:1px solid #767E8D;background:#fff;padding:0 12px;font:500 15px 'Instrument Sans',system-ui,sans-serif;color:#14171F}.ds-input:focus-visible{outline:2px solid #14171F;border-color:#14171F}"
+    },
+    {
+      "name": "Join Code Cells",
+      "kind": "input",
+      "refersTo": "code-cell",
+      "description": "Six mono cells; accepts paste of a code or link.",
+      "html": "<div class=\"ds-cells\"><input value=\"K\"><input value=\"7\"><input><input><input><input></div>",
+      "css": ".ds-cells{display:flex;gap:6px}.ds-cells input{width:42px;height:50px;border-radius:8px;border:1px solid #767E8D;background:#fff;text-align:center;font:600 22px 'Geist Mono',ui-monospace,monospace;text-transform:uppercase;padding:0}.ds-cells input:focus-visible{outline:2px solid #14171F}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Hairline surface, no shadow.",
+      "html": "<div class=\"ds-card\"><h2>Space rhythm</h2><p>80, 80, 70, 90, 100</p></div>",
+      "css": ".ds-card{background:#fff;border-radius:12px;box-shadow:inset 0 0 0 1px #D3D7DE;padding:20px;color:#14171F;font:400 15px/22px 'Instrument Sans',system-ui,sans-serif}.ds-card h2{margin:0 0 6px;font:700 19px/24px Geist,system-ui,sans-serif;letter-spacing:-.01em}.ds-card p{margin:0}"
+    },
+    {
+      "name": "Badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Neutral status chip; signal variant for facilitator.",
+      "html": "<span class=\"ds-badge\">Consensus</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:#E6E8EC;color:#474F5E;font:600 12px/16px 'Instrument Sans',system-ui,sans-serif}"
+    },
+    {
+      "name": "Playing Cards",
+      "kind": "custom",
+      "refersTo": "playing-card-back",
+      "description": "Navy back with marigold frame; cream face with Geist numeral.",
+      "html": "<div style=\"display:flex;gap:10px;background:#14594B;padding:16px;border-radius:20px\"><div class=\"ds-pc ds-back\"></div><div class=\"ds-pc ds-face\">5</div></div>",
+      "css": ".ds-pc{width:46px;aspect-ratio:46/64;border-radius:8px;display:grid;place-items:center;box-shadow:0 6px 14px rgb(0 0 0/.18)}.ds-back{background:#1B2440;box-shadow:inset 0 0 0 2px #F0B429,0 6px 14px rgb(0 0 0/.18)}.ds-back::after{content:'';width:36%;aspect-ratio:1;background:#F0B429;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}.ds-face{background:#FFFDF8;color:#14171F;font:800 23px/1 Geist,system-ui,sans-serif;letter-spacing:-.03em}"
+    },
+    {
+      "name": "Seat",
+      "kind": "custom",
+      "refersTo": "felt",
+      "description": "Avatar, name, state on felt; marigold puck marks the facilitator.",
+      "html": "<div class=\"ds-felt\"><div class=\"ds-seat\"><span class=\"ds-av\"><i class=\"ds-puck\">F</i></span><b>Priya</b><small>Voted</small></div></div>",
+      "css": ".ds-felt{background:radial-gradient(120% 90% at 50% 38%,#1D6E5D,#14594B 55%,#0E4339);border-radius:28px;padding:24px;display:inline-block;color:#F2F7F4;font-family:'Instrument Sans',system-ui,sans-serif}.ds-seat{display:flex;flex-direction:column;align-items:center;gap:6px}.ds-av{position:relative;width:56px;height:56px;border-radius:50%;background:hsl(200 52% 72%);box-shadow:0 0 0 3px #0E4339}.ds-puck{position:absolute;right:-6px;top:-4px;width:22px;height:22px;border-radius:50%;background:#F0B429;color:#14171F;display:grid;place-items:center;font:800 12px Geist,sans-serif;font-style:normal}.ds-seat b{font:600 13px/16px sans-serif}.ds-seat small{font:500 12px/14px sans-serif;color:#E3F0EA}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Table in a Quiet Room",
+    "overview": "Parley is a physical table for a team ritual. The chrome is quiet cool paper and graphite; one surface is saturated, the deep green felt, where faces, a fanned hand, thrown cards and stamped results live. Marigold is the only warm signal and means you, now, or the facilitator. Motion is whimsical but physical and never fades out mid-air.",
+    "keyCharacteristics": [
+      "Cool neutral chrome, one felt surface, marigold as the single warm signal.",
+      "Geist display and card numerals; Instrument Sans UI; Geist Mono for codes only.",
+      "Hairline card edges; shadow only for floating layers.",
+      "8px controls, 12px cards, 28px table; circles only for people.",
+      "Icon plus label on every non-universal button.",
+      "Light, dark, and system themes; reduced motion honored."
+    ],
+    "rules": [
+      {
+        "name": "The Marigold Means Me Rule",
+        "body": "Marigold marks you, now, your turn, the facilitator, the card frame, primary Join, and focus on felt. Current-location markers are ink or neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Small Marigold On Felt Rule",
+        "body": "Marigold is never small text on felt; use Felt Ink text plus a marigold dot or ring.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Surface Rule",
+        "body": "Felt is the only saturated surface; no felt row bands.",
+        "section": "colors"
+      },
+      {
+        "name": "The Measured Contrast Rule",
+        "body": "AA in both themes including hover, disabled, felt, and chips.",
+        "section": "colors"
+      },
+      {
+        "name": "The 12px Floor Rule",
+        "body": "No text under 12px anywhere.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Eyebrow Rule",
+        "body": "No small label stacked above a heading; ticket refs sit inline before the title.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is For Machines Rule",
+        "body": "Geist Mono for codes, refs, and timers only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Until Floating Rule",
+        "body": "Surfaces are hairline-flat at rest; only floating layers cast a shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Round Is For People Rule",
+        "body": "Pills and circles are for avatars, presence, and the puck, never buttons or chips.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Real Physics Rule",
+        "body": "Motion is simulated, not eased: no freeze-and-fade, no uniform timing; things land, settle, or leave the region.",
+        "section": "components"
+      },
+      {
+        "name": "The Click Alternative Rule",
+        "body": "Every drag or throw has a click alternative; hidden things are inert; replaced focused controls re-focus.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do use the tokens in design/tabletop/css/tokens.css as the single source; no per-page values.",
+      "Do put felt on exactly one surface per view and keep chrome neutral.",
+      "Do label every action with icon plus short text; reserve Join for rooms, Open for spaces, Invite for sharing.",
+      "Do keep a polite live region for turn changes, once each; timer ticks stay silent.",
+      "Do keep the same series and numbers across views that show the same data.",
+      "Do keep avatars, one-step joining, and physical motion intact when changing any view."
+    ],
+    "donts": [
+      "Don't use marigold for current location, or as small text on felt.",
+      "Don't write eyebrows, mono small-caps labels, or counts as captions.",
+      "Don't use pill buttons, felt row bands, nested cards, or decorative minis posing as data.",
+      "Don't fade, freeze, or time uniformly any motion that represents a physical thing.",
+      "Don't drop below 12px text or below AA contrast in either theme.",
+      "Don't treat prototype cast, plugin, or theme data as product truth, and don't build the landing code lookup without its rate limit or let it resolve open spaces."
+    ]
+  }
+}

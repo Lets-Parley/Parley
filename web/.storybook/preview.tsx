@@ -5,6 +5,8 @@ import "@fontsource/instrument-sans/700.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
+import "@fontsource-variable/geist/index.css";
+import "@fontsource-variable/geist-mono/index.css";
 import "../src/tokens.css";
 
 // tokens.css keys the palette off <html data-theme>, so the toolbar sets that.
