@@ -203,10 +203,10 @@
 /* Reduced motion: clamp, do not cancel, so animationend/transitionend still
    fire. `html.reduce` is the hook's mirror of the same OS setting. */
 @media (prefers-reduced-motion: reduce) {
-  [data-world="tabletop"] *, [data-world="tabletop"] *::before, [data-world="tabletop"] *::after {
+  [data-world="tabletop"], [data-world="tabletop"] *, [data-world="tabletop"] *::before, [data-world="tabletop"] *::after {
     animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
   }
 }
-html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
+html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
   animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
 }

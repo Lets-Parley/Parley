@@ -371,6 +371,11 @@ describe("tabletop scope", () => {
     const story = readFileSync(path.resolve(__dirname, "./components/Foundations.stories.tsx"), "utf-8");
     const declared = [...ttLight.matchAll(/--tt-([a-z0-9-]+)\s*:\s*#[0-9A-Fa-f]{6}/g), ...ttLight.matchAll(/--tt-(r-[a-z-]+)\s*:/g)].map((m) => m[1]);
     expect(declared.length).toBeGreaterThan(40);
-    expect(declared.filter((name) => !story.includes(`"${name}"`))).toEqual([]);
+    // Only the COLORS and RADII lists count: a name that appears elsewhere in
+    // the file (a text sample's background, say) is not on the page as a swatch.
+    const listed = (name: string) => story.match(new RegExp(`const ${name}[^=]*= \\[([\\s\\S]*?)\\];`))?.[1] ?? "";
+    const lists = listed("COLORS") + listed("RADII");
+    expect(lists.length).toBeGreaterThan(0);
+    expect(declared.filter((name) => !lists.includes(`"${name}"`))).toEqual([]);
   });
 });

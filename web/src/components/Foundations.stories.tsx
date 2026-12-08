@@ -157,15 +157,15 @@ function Shadows() {
 function Felt() {
   return (
     <div style={{ display: "grid", gap: "var(--tt-s3)", maxWidth: 560 }}>
-      <div style={{ background: "var(--tt-felt-bg)", boxShadow: "var(--tt-felt-rail)", borderRadius: "var(--tt-r-table)", color: "var(--tt-felt-ink)", padding: "var(--tt-s10)", display: "flex", gap: "var(--tt-s8)", alignItems: "center" }}>
+      <div style={{ background: "var(--tt-felt-bg)", boxShadow: "var(--tt-felt-rail)", borderRadius: "var(--tt-r-table)", color: "var(--tt-felt-ink)", padding: "var(--tt-s10)", display: "flex", flexWrap: "wrap", gap: "var(--tt-s8)", alignItems: "center" }}>
         <div role="img" aria-label="Face-down card" style={{ width: 46, aspectRatio: "46 / 64", borderRadius: 46 * 0.17, background: "var(--tt-card-back)", boxShadow: "inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play)", display: "grid", placeItems: "center" }}>
           <span style={{ width: "36%", aspectRatio: "1", background: "var(--tt-signal)", clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" }} />
         </div>
         <div style={{ display: "grid", gap: "var(--tt-s1)" }}>
-          <span style={{ font: "600 var(--tt-t-small) var(--tt-font-sans)" }}>Priya voted</span>
-          <span style={{ font: "500 var(--tt-t-micro) var(--tt-font-sans)", color: "var(--tt-felt-ink-soft)" }}>Waiting on two</span>
+          <span style={{ font: "600 var(--tt-t-small) var(--tt-font-sans)", whiteSpace: "nowrap" }}>Priya voted</span>
+          <span style={{ font: "500 var(--tt-t-micro) var(--tt-font-sans)", color: "var(--tt-felt-ink-soft)", whiteSpace: "nowrap" }}>Waiting on two</span>
         </div>
-        <button type="button" style={{ marginLeft: "auto", height: 36, padding: "0 14px", border: 0, borderRadius: "var(--tt-r-control)", background: "transparent", color: "var(--tt-felt-ink)", font: "600 var(--tt-t-ui) var(--tt-font-sans)", boxShadow: "var(--tt-focus-ring-felt)" }}>
+        <button type="button" style={{ marginLeft: "auto", height: 36, padding: "0 14px", border: 0, borderRadius: "var(--tt-r-control)", background: "transparent", color: "var(--tt-felt-ink)", font: "600 var(--tt-t-ui) var(--tt-font-sans)", boxShadow: "var(--tt-focus-ring-felt)", whiteSpace: "nowrap" }}>
           Focused on felt
         </button>
       </div>

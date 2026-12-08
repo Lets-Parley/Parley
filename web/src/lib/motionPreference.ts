@@ -5,6 +5,8 @@ const CALM_KEY = "parley:calm";
 const listeners = new Set<() => void>();
 // Set only when storage refused a write, so calm still holds for this session.
 let sessionCalm: boolean | null = null;
+// Mounted hooks holding `<html class="reduce">`; the last one out removes it.
+let mirrors = 0;
 
 function readCalm(): boolean {
   if (sessionCalm !== null) return sessionCalm;
@@ -45,7 +47,11 @@ export function useMotionPreference(): { reduced: boolean; calm: boolean; setCal
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const toggle = useSyncExternalStore(subscribe, readCalm, () => false);
   useEffect(() => {
+    mirrors++;
     document.documentElement.classList.toggle("reduce", reduced);
+    return () => {
+      if (--mirrors === 0) document.documentElement.classList.remove("reduce");
+    };
   }, [reduced]);
   return { reduced, calm: reduced || toggle, setCalm };
 }

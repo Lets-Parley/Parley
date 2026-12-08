@@ -87,4 +87,14 @@ describe("useMotionPreference", () => {
     expect(result.current.reduced).toBe(false);
     expect(document.documentElement.classList.contains("reduce")).toBe(false);
   });
+
+  it("drops the html.reduce mirror when the last hook unmounts", () => {
+    stubReducedMotion(true);
+    const first = renderHook(() => useMotionPreference());
+    const second = renderHook(() => useMotionPreference());
+    first.unmount();
+    expect(document.documentElement.classList.contains("reduce")).toBe(true);
+    second.unmount();
+    expect(document.documentElement.classList.contains("reduce")).toBe(false);
+  });
 });
