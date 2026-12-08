@@ -27,6 +27,15 @@ area.
 
 Accepted work, likely to be picked up after current priorities.
 
+### Tabletop redesign
+
+Rebuild every app page on a felt-table look that reads from a shared screen:
+seats, physical cards and join codes.
+
+- Status: Backlog
+- Tracking: [#1061](https://github.com/lets-parley/parley/issues/1061) (design system),
+  [#1062](https://github.com/lets-parley/parley/issues/1062) (views)
+
 ### Security evidence and operator trust
 
 Use a small [security program](site/src/content/docs/security/program.mdx)
