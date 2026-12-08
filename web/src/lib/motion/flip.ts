@@ -1,3 +1,8 @@
+import { springDurationMs, springEasing, type SpringTuning } from "../fanMotion";
+import { motionReduced, type MotionOptions } from "./impact";
+
+const FLIP_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
+
 /**
  * FLIP: the row re-lays-out first, then the seats that moved are animated
  * from where they used to be to where they now are.
@@ -59,5 +64,33 @@ export function releaseFlip(
     el.style.setProperty("--flip-dx", `${dx.toFixed(2)}px`);
     el.style.setProperty("--flip-dy", `${dy.toFixed(2)}px`);
     el.style.animation = `seat-flip-release ${Math.round(durationMs)}ms var(--ease-settle) both`;
+  }
+}
+
+/**
+ * FLIP one element through a layout change: measure, run `mutate`, measure
+ * again, then spring it from where it was to where it now is. Resolves when it
+ * settles. Under `reduced` it lands in place with a 1ms animation.
+ */
+export async function flip(
+  el: HTMLElement,
+  mutate: () => void,
+  { reduced = motionReduced(), spring = FLIP_SPRING }: MotionOptions & { spring?: SpringTuning } = {},
+): Promise<void> {
+  const first = el.getBoundingClientRect();
+  mutate();
+  const last = el.getBoundingClientRect();
+  const dx = first.left - last.left;
+  const dy = first.top - last.top;
+  const anim = reduced
+    ? el.animate([{ transform: "none" }], { duration: 1 })
+    : el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+        duration: springDurationMs(spring),
+        easing: springEasing(spring),
+      });
+  try {
+    await anim.finished;
+  } catch {
+    // Cancelled by a newer layout change.
   }
 }
