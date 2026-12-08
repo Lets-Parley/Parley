@@ -1,5 +1,5 @@
 import { springDurationMs, springEasing, type SpringTuning } from "../fanMotion";
-import { motionReduced, squash, type MotionOptions } from "./impact";
+import { cancelMotion, motionReduced, squash, track, type MotionOptions, type MotionStatus } from "./impact";
 
 const FLIP_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
 
@@ -69,30 +69,28 @@ export function releaseFlip(
 
 /**
  * FLIP one element through a layout change: measure, run `mutate`, measure
- * again, then spring it from where it was to where it now is. Resolves when it
- * settles. Under `reduced` it lands in place with a 1ms animation.
+ * again, then spring it from where it was to where it now is. A call during a
+ * running move starts from the element's current on-screen position. Leaves
+ * no animation behind. Under `reduced` it lands in place with a 1ms animation.
  */
 export async function flipLayout(
   el: HTMLElement,
   mutate: () => void,
   { reduced = motionReduced(), spring = FLIP_SPRING }: MotionOptions & { spring?: SpringTuning } = {},
-): Promise<void> {
-  const first = el.getBoundingClientRect();
+): Promise<MotionStatus> {
+  const first = el.getBoundingClientRect(); // on screen, mid-move included
+  cancelMotion(el);
   mutate();
-  const last = el.getBoundingClientRect();
+  const last = el.getBoundingClientRect(); // layout, no helper transform left
   const dx = first.left - last.left;
   const dy = first.top - last.top;
-  const anim = reduced
-    ? el.animate([{ transform: "none" }], { duration: 1 })
-    : el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+  const run = reduced
+    ? track(el, [{ transform: "none" }], { duration: 1 })
+    : track(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
         duration: springDurationMs(spring),
         easing: springEasing(spring),
       });
-  try {
-    await anim.finished;
-  } catch {
-    // Cancelled by a newer layout change.
-  }
+  return run ? run.status : "finished";
 }
 
 const CARD_IN = "perspective(500px) rotateY(0) translateZ(0)";
@@ -101,28 +99,36 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
 
 /**
  * Card flip (face-down to face-up) in perspective, lifting off the felt: 170ms
- * in, `swap` the face edge-on, 300ms out, then a small landing squash.
- * Resolves when settled. Under `reduced`, swaps behind a 1ms animation.
+ * in, `swap` the face edge-on, 300ms out, then a small landing squash
+ * (proto.js `TT.flip`). Resolves when settled. Cancelled before edge-on, it
+ * does not swap; the call that cancelled it owns the face. Keep `swap`
+ * idempotent: a flip cancelled after edge-on has already swapped. Under
+ * `reduced`, swaps behind a 1ms animation.
  */
 export async function flip(
   el: Element,
   { swap, delay = 0, reduced = motionReduced() }: MotionOptions & { swap: () => void; delay?: number },
-): Promise<void> {
-  try {
-    if (reduced) {
-      await el.animate([{ transform: "none" }], { duration: 1, delay }).finished;
-      swap();
-      return;
-    }
-    await el.animate([{ transform: CARD_IN }, { transform: CARD_EDGE }], {
-      duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
-    }).finished;
-    swap();
-    await el.animate([{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
-      duration: 300, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards",
-    }).finished;
-    await squash(el, { amount: 0.06, reduced });
-  } catch {
-    // Cancelled by a newer flip.
+): Promise<MotionStatus> {
+  cancelMotion(el);
+  if (reduced) {
+    const run = track(el, [{ transform: "none" }], { duration: 1, delay });
+    const status = run ? await run.status : "finished";
+    if (status === "finished") swap();
+    return status;
   }
+  const turnIn = track(el, [{ transform: CARD_IN }, { transform: CARD_EDGE }], {
+    duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
+  });
+  if (!turnIn) {
+    swap();
+    return "finished";
+  }
+  if ((await turnIn.status) === "cancelled") return "cancelled";
+  swap();
+  const turnOut = track(el, [{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
+    duration: 300, easing: "cubic-bezier(.16,1,.3,1)",
+  });
+  turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
+  if ((await turnOut!.status) === "cancelled") return "cancelled";
+  return squash(el, { amount: 0.06, reduced });
 }

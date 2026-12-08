@@ -1,28 +1,63 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { springDurationMs, springEasing } from "../fanMotion";
 import { flip, flipLayout } from "./flip";
 import { squash, throwTo } from "./impact";
 
-// jsdom has no WAAPI: stub Element.animate with an animation that finishes at once.
-type Call = { el: Element; frames: Keyframe[]; opts: KeyframeAnimationOptions };
-function stubAnimate() {
-  const calls: Call[] = [];
-  const animate = vi.fn(function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
-    calls.push({ el: this, frames, opts });
-    return { finished: Promise.resolve() } as unknown as Animation;
-  });
-  Element.prototype.animate = animate as unknown as Element["animate"];
-  return calls;
-}
+/*
+ * jsdom has no WAAPI. The stub's animations finish on the next microtask
+ * unless `hold` is set; `cancel()` rejects `finished` like a real one.
+ */
+type Fake = { el: Element; frames: Keyframe[]; opts: KeyframeAnimationOptions; state: "running" | "finished" | "cancelled"; cancel: () => void; finish: () => void };
+let calls: Fake[] = [];
+let hold = false;
+const original = Element.prototype.animate;
+
+beforeEach(() => {
+  calls = [];
+  hold = false;
+  vi.spyOn(Math, "random").mockReturnValue(0.5); // prototype start spin (0.5*6-3) = 0deg
+  Element.prototype.animate = function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const finished = new Promise<void>((res, rej) => ((resolve = res), (reject = rej)));
+    const fake: Fake = {
+      el: this, frames, opts: opts ?? {}, state: "running",
+      cancel: () => {
+        if (fake.state !== "running") return;
+        fake.state = "cancelled";
+        reject(new DOMException("aborted", "AbortError"));
+      },
+      finish: () => {
+        if (fake.state !== "running") return;
+        fake.state = "finished";
+        resolve();
+      },
+    };
+    calls.push(fake);
+    if (!hold) queueMicrotask(fake.finish);
+    return { finished, cancel: fake.cancel } as unknown as Animation;
+  } as Element["animate"];
+});
+
+afterEach(() => {
+  Element.prototype.animate = original;
+  vi.restoreAllMocks();
+});
 
 function at(el: Element, left: number, top: number, size = 20) {
   el.getBoundingClientRect = () => ({ left, top, width: size, height: size }) as DOMRect;
 }
+const running = () => calls.filter((c) => c.state === "running");
+const flush = () => new Promise((r) => setTimeout(r, 0));
 
-const original = Element.prototype.animate;
-afterEach(() => {
-  Element.prototype.animate = original;
-});
+function pair(tx = 100, ty = 0) {
+  const el = document.createElement("div");
+  const target = document.createElement("div");
+  at(el, 0, 0);
+  at(target, tx, ty);
+  document.body.append(el, target);
+  return { el, target };
+}
 
 describe("springEasing", () => {
   it("samples the spring by hand: four 1/240s Euler substeps reach 0.0985 at the first frame", () => {
@@ -38,62 +73,109 @@ describe("springEasing", () => {
 });
 
 describe("throwTo", () => {
-  it("flies a true projectile: 120px apex at the midpoint, flight time from gravity, then squashes the target", async () => {
-    const calls = stubAnimate();
-    const el = document.createElement("div");
-    const target = document.createElement("div");
-    at(el, 0, 0);
-    at(target, 100, 0);
-    await throwTo(el, target, { reduced: false });
+  it("flies the prototype arc: 120px over the chord at the midpoint, 620ms, then squashes the target", async () => {
+    const { el, target } = pair();
+    expect(await throwTo(el, target, { reduced: false })).toBe("finished");
     const [flight, landing] = calls;
-    // vy = -sqrt(2*2600*120) = -789.94 px/s; T = 2*789.94/2600 = 0.60765 s
-    expect(flight.opts.duration).toBeCloseTo(607.65, 1);
-    expect(flight.frames[15].transform).toBe("translate(50.00px, -120.00px) rotate(18.00deg)");
-    expect(flight.frames[30].transform).toBe("translate(100.00px, 0.00px) rotate(36.00deg)");
+    expect(flight.opts.duration).toBe(620);
+    // u=.5: y = 0*.5 - 4*120*.25 = -120; rotate = 0 + 36*.5
+    expect(flight.frames[15]).toMatchObject({ translate: "50px -120px", rotate: "18deg" });
+    expect(flight.frames[30]).toMatchObject({ translate: "100px 0px", rotate: "36deg" });
     expect(landing.el).toBe(target);
   });
 
-  it("under reduced, goes straight to the target in 1ms and still resolves", async () => {
-    const calls = stubAnimate();
-    const el = document.createElement("div");
-    const target = document.createElement("div");
-    at(el, 0, 0);
-    at(target, 100, 40);
-    await throwTo(el, target, { reduced: true });
+  it("leaves the landing in el.style, no animation running, z-order restored", async () => {
+    const { el, target } = pair(100, 40);
+    el.style.transform = "translateX(30px)";
+    await throwTo(el, target, { reduced: false });
+    expect([el.style.translate, el.style.rotate, el.style.zIndex, el.style.position]).toEqual(["100px 40px", "36deg", "", ""]);
+    expect(el.style.transform).toBe("translateX(30px)");
+    expect(running()).toHaveLength(0);
+  });
+
+  it("raises the thrown element above the target during the flight", async () => {
+    hold = true;
+    const { el, target } = pair();
+    void throwTo(el, target, { reduced: false });
+    expect([el.style.position, el.style.zIndex]).toEqual(["relative", "10"]);
+    calls[0].finish();
+    await flush();
+    calls[1].finish();
+    await flush();
+    expect(el.style.zIndex).toBe("");
+  });
+
+  it("under reduced, ends in the same state as the full throw, rotation included", async () => {
+    const { el, target } = pair(100, 40);
+    expect(await throwTo(el, target, { reduced: true })).toBe("finished");
     expect(calls).toHaveLength(1);
-    expect(calls[0].frames).toEqual([{ transform: "translate(100px, 40px)" }]);
-    expect(calls[0].opts).toMatchObject({ duration: 1, fill: "forwards" });
+    expect(calls[0].opts.duration).toBe(1);
+    expect([el.style.translate, el.style.rotate]).toEqual(["100px 40px", "36deg"]);
+  });
+
+  it("cancelled mid-flight: resolves cancelled, no squash, no committed landing", async () => {
+    hold = true;
+    const { el, target } = pair();
+    const result = throwTo(el, target, { reduced: false });
+    calls[0].cancel();
+    expect(await result).toBe("cancelled");
+    expect(calls.some((c) => c.el === target)).toBe(false);
+    expect([el.style.translate, el.style.zIndex]).toEqual(["", ""]);
+  });
+
+  it("a second throw cancels the first, and only the second lands", async () => {
+    hold = true;
+    const { el, target } = pair();
+    const first = throwTo(el, target, { reduced: false });
+    void throwTo(el, target, { reduced: false });
+    expect(await first).toBe("cancelled");
+    expect(calls[0].state).toBe("cancelled");
+    expect(calls[1].state).toBe("running");
+  });
+
+  it("without WAAPI, jumps to the landing and resolves", async () => {
+    const { el, target } = pair(100, 40);
+    Object.defineProperty(el, "animate", { value: undefined });
+    expect(await throwTo(el, target, { reduced: false })).toBe("finished");
+    expect(el.style.translate).toBe("100px 40px");
   });
 });
 
 describe("squash", () => {
   it("starts at full compression and ends at rest", async () => {
-    const calls = stubAnimate();
     await squash(document.createElement("div"), { reduced: false, amount: 0.1 });
     const { frames } = calls[0];
     expect(frames[0].transform).toBe("scale(1.06, 0.9)");
     expect(frames.at(-1)!.transform).toBe("scale(1, 1)");
+    expect(calls[0].opts.fill).toBeUndefined();
   });
 
   it("under reduced, resolves through a 1ms animation", async () => {
-    const calls = stubAnimate();
-    await squash(document.createElement("div"), { reduced: true });
+    expect(await squash(document.createElement("div"), { reduced: true })).toBe("finished");
     expect(calls[0].opts).toEqual({ duration: 1 });
   });
 });
 
 describe("flipLayout", () => {
-  it("inverts the layout change and springs back to none", async () => {
-    const calls = stubAnimate();
+  it("inverts the layout change and springs back to none, leaving no fill", async () => {
     const el = document.createElement("div");
     at(el, 10, 10);
-    await flipLayout(el, () => at(el, 110, 40), { reduced: false });
+    expect(await flipLayout(el, () => at(el, 110, 40), { reduced: false })).toBe("finished");
     expect(calls[0].frames).toEqual([{ transform: "translate(-100px, -30px)" }, { transform: "none" }]);
     expect(String(calls[0].opts.easing)).toMatch(/^linear\(0, /);
+    expect(calls[0].opts.fill).toBeUndefined();
+  });
+
+  it("a new move cancels the running one", async () => {
+    hold = true;
+    const el = document.createElement("div");
+    at(el, 0, 0);
+    const first = flipLayout(el, () => at(el, 50, 0), { reduced: false });
+    void flipLayout(el, () => at(el, 0, 0), { reduced: false });
+    expect(await first).toBe("cancelled");
   });
 
   it("under reduced, still runs the mutation and resolves in 1ms", async () => {
-    const calls = stubAnimate();
     const el = document.createElement("div");
     const mutate = vi.fn();
     at(el, 0, 0);
@@ -105,11 +187,10 @@ describe("flipLayout", () => {
 
 describe("flip (card)", () => {
   it("turns edge-on in 170ms, swaps the face, turns back in 300ms, then squashes 0.06", async () => {
-    const calls = stubAnimate();
     const el = document.createElement("div");
     const order: string[] = [];
     const swap = vi.fn(() => order.push(`swap after ${calls.length}`));
-    await flip(el, { swap, delay: 40, reduced: false });
+    expect(await flip(el, { swap, delay: 40, reduced: false })).toBe("finished");
     expect(calls[0].frames).toEqual([
       { transform: "perspective(500px) rotateY(0) translateZ(0)" },
       { transform: "perspective(500px) rotateY(90deg) translateZ(14px)" },
@@ -122,10 +203,40 @@ describe("flip (card)", () => {
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");
   });
 
-  it("under reduced, swaps behind one 1ms animation and resolves", async () => {
-    const calls = stubAnimate();
+  it("leaves nothing filled after it settles", async () => {
+    await flip(document.createElement("div"), { swap: () => {}, reduced: false });
+    expect(calls[1].opts.fill).toBeUndefined();
+    expect(running()).toHaveLength(0);
+  });
+
+  it("cancelled before edge-on: resolves cancelled without swapping", async () => {
+    hold = true;
     const swap = vi.fn();
-    await flip(document.createElement("div"), { swap, reduced: true });
+    const result = flip(document.createElement("div"), { swap, reduced: false });
+    calls[0].cancel();
+    expect(await result).toBe("cancelled");
+    expect(swap).not.toHaveBeenCalled();
+  });
+
+  it("two flips on one card: the first is cancelled, the face swaps once", async () => {
+    hold = true;
+    const el = document.createElement("div");
+    const swap = vi.fn();
+    const first = flip(el, { swap, reduced: false });
+    const second = flip(el, { swap, reduced: false });
+    expect(await first).toBe("cancelled");
+    calls[1].finish();
+    await flush();
+    calls[2].finish();
+    await flush();
+    calls[3].finish();
+    expect(await second).toBe("finished");
+    expect(swap).toHaveBeenCalledOnce();
+  });
+
+  it("under reduced, swaps behind one 1ms animation and resolves", async () => {
+    const swap = vi.fn();
+    expect(await flip(document.createElement("div"), { swap, reduced: true })).toBe("finished");
     expect(swap).toHaveBeenCalledOnce();
     expect(calls).toHaveLength(1);
     expect(calls[0].opts).toEqual({ duration: 1, delay: 0 });

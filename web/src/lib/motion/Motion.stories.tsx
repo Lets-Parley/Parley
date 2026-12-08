@@ -9,8 +9,8 @@ import { squash, throwTo } from "./impact";
 const label: CSSProperties = { font: "600 var(--tt-t-small) var(--tt-font-sans)", color: "var(--tt-ink)" };
 const note: CSSProperties = { font: "400 var(--tt-t-small) var(--tt-font-sans)", color: "var(--tt-ink-soft)", margin: 0 };
 const felt: CSSProperties = {
-  position: "relative", height: 220, background: "var(--tt-felt-bg)", boxShadow: "var(--tt-felt-rail)",
-  borderRadius: "var(--tt-r-table)", padding: "var(--tt-s10)", display: "flex", alignItems: "center", overflow: "hidden",
+  position: "relative", height: 320, background: "var(--tt-felt-bg)", boxShadow: "var(--tt-felt-rail)",
+  borderRadius: "var(--tt-r-table)", padding: "var(--tt-s10)", display: "flex", alignItems: "flex-end", overflow: "hidden",
 };
 const button: CSSProperties = {
   justifySelf: "start", height: 36, padding: "0 14px", border: 0, borderRadius: "var(--tt-r-control)",
@@ -33,7 +33,7 @@ function Card({ cardRef, face = false }: { cardRef?: Ref<HTMLDivElement>; face?:
 function Seat({ seatRef }: { seatRef: Ref<HTMLDivElement> }) {
   return (
     <div ref={seatRef} role="img" aria-label="Priya's seat" style={{
-      width: 56, height: 56, flex: "none", borderRadius: "var(--tt-r-round)", background: "var(--tt-signal)",
+      width: 88, height: 88, flex: "none", borderRadius: "var(--tt-r-round)", background: "var(--tt-signal)",
       boxShadow: "var(--tt-seat-ring)", color: "var(--tt-signal-on)", display: "grid", placeItems: "center",
       font: "700 var(--tt-t-ui) var(--tt-font-sans)",
     }}>PS</div>
@@ -61,6 +61,7 @@ function Throw({ reduced }: { reduced: boolean }) {
   const seat = useRef<HTMLDivElement>(null);
   const replay = () => {
     reset(card.current, seat.current);
+    if (card.current) Object.assign(card.current.style, { translate: "", rotate: "" });
     if (card.current && seat.current) void throwTo(card.current, seat.current, { reduced });
   };
   return (
@@ -131,7 +132,10 @@ function CardFlipDemo({ reduced }: { reduced: boolean }) {
 
 const meta = {
   title: "Motion/Tabletop helpers",
-  parameters: { layout: "fullscreen" },
+  parameters: {
+    layout: "fullscreen",
+    docs: { description: { component: "Every story pins `reduced` explicitly: the full-motion stories pass `reduced: false` and play even when the OS asks for reduced motion; the Reduced stories pass `reduced: true`. In product, pass `useMotionPreference().reduced`." } },
+  },
   decorators: [
     (Story) => (
       <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
