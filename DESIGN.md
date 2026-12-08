@@ -331,8 +331,28 @@ The Tabletop tokens ship opt-in so unmigrated pages render exactly as before.
 
 - `web/src/tabletop.css` (imported once from `tokens.css`) declares every token with a `--tt-` prefix, only under `[data-world="tabletop"]`. A page opts in by putting `data-world="tabletop"` on its root element; nothing outside that subtree sees a `--tt-*` value.
 - Light/dark rides the existing `<html data-theme>` switch: pinned `dark`, or the system preferring dark while `light` is not pinned. The theme preference (light | dark | system) stays in `useTheme()` (`web/src/lib/ui.tsx`, key `parley:theme`).
-- Reduced motion: `useMotionPreference()` (`web/src/lib/motionPreference.ts`) returns `reduced` when the OS asks or the in-app calm toggle (`parley:calm`) is on.
+- Motion: `useMotionPreference()` (`web/src/lib/motionPreference.ts`) returns `reduced` (the OS asks for reduced motion; gate view-level animation on it) and `calm` (`reduced` or the in-app calm toggle, `parley:calm`; gate celebrations on it). The toggle persists where storage allows and holds for the session where it does not. The hook mirrors `reduced` onto `<html class="reduce">`, and `tabletop.css` clamps animation and transition durations to 1ms inside the scope under either signal.
 - Fonts: Geist and Geist Mono are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (OFL-1.1) as `"Geist Variable"` / `"Geist Mono Variable"`; `@font-face` downloads only when a scoped element uses them.
 - Offline/spectator chips use `--tt-dim-bg` + `--tt-dim-ink` (4.5:1 in both themes) instead of opacity.
-- Focus: `--tt-focus-ring` is two-tone (halo + ring); on felt use `--tt-focus-felt` (marigold). Dark `felt-hi` is #1E715F, one step darker than the prototype's #1F7562, so the marigold ring clears 3:1 on it.
+- Focus: `--tt-focus-ring` is two-tone (halo + ring); on felt use `--tt-focus-ring-felt` (felt-deep halo, marigold `--tt-focus-felt` ring). Composite tokens (focus rings, felt rail, seat ring, felt gradient) resolve at the scope root: overriding `--tt-focus` or `--tt-focus-halo` inside a component does not re-theme them. Dark `felt-hi` is #1E715F, one step darker than the prototype's #1F7562, so the marigold ring clears 3:1 on it.
+- Signal: `--tt-signal-text` is marigold as text on chrome (#7A5200 light, marigold in dark); `--tt-signal-on` (#14171F, both themes) is text on a marigold fill; `--tt-signal-hi` (#F4C24E) is the fill on hover. Every other `-ink` token means text on its own fill.
+- Ported from the prototype for later phases: frame (`--tt-rail-w` 64, `--tt-top-h` 56, `--tt-top-h-phone` 52, `--tt-nav-w` 248, `--tt-aside-w` 340), avatars (`--tt-av-xs` to `--tt-av-2xl`), tap targets (`--tt-tap` 44, `--tt-tap-sm` 36), dialog (`--tt-scrim`, `--tt-dialog-max` 520px), stacking (`--tt-z-aside-head` 1, `-nav` 30, `-tooltip` 40, `-menu` 50, `-toast` 90), table (`--tt-felt-bg`, `--tt-felt-rail`, `--tt-felt-rail-slim`, `--tt-seat-ring`), off-scale radii (`--tt-r-menu-row` 7, `--tt-r-tooltip` 6, `--tt-r-toast` 10), and tracking (`--tt-track-display` -0.03em, `-title` -0.02em, `-heading` -0.01em, `--tt-track-code` 0.12em).
+- The phone breakpoint is `max-width: 760px`. A custom property cannot appear in a media query, so write 760px literally.
+
+Maritime → Tabletop mapping. The names overlap but the meanings do not: Maritime `felt` is the page ground, not the green table.
+
+| Maritime | Tabletop |
+| --- | --- |
+| `--color-felt` (page ground) | `--tt-ground` |
+| `--color-felt-deep` | `--tt-sunken` |
+| `--color-surface` | `--tt-surface` |
+| `--color-surface-hi` | `--tt-raised` |
+| `--color-ink` / `-ink-soft` / `-ink-faint` | `--tt-ink` / `--tt-ink-soft` / `--tt-ink-mute` |
+| `--color-line` / `-line-strong` | `--tt-line` / `--tt-line-strong` |
+| `--color-accent` | `--tt-action` (fills), `--tt-link` (inline links) |
+| `--color-brass` (facilitator) | `--tt-signal`, `--tt-signal-text` |
+| `--color-go` / `--color-stop` | `--tt-go` / `--tt-stop` |
+| `--color-card-back` | `--tt-card-back` |
+| (none) | `--tt-felt`, `--tt-felt-hi`, `--tt-felt-deep`: the green table only |
+
 - The Beacon theme pack (`web/src/themes/beacon.theme.json`) keeps targeting the sixteen Maritime `--color-*` tokens; it does not theme the Tabletop scope.

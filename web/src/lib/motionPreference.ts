@@ -1,10 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useMediaQuery } from "./ui";
 
 const CALM_KEY = "parley:calm";
 const listeners = new Set<() => void>();
+// Set only when storage refused a write, so calm still holds for this session.
+let sessionCalm: boolean | null = null;
 
 function readCalm(): boolean {
+  if (sessionCalm !== null) return sessionCalm;
   try {
     return localStorage.getItem(CALM_KEY) === "1";
   } catch {
@@ -17,8 +20,9 @@ export function setCalm(on: boolean): void {
   try {
     if (on) localStorage.setItem(CALM_KEY, "1");
     else localStorage.removeItem(CALM_KEY);
+    sessionCalm = null;
   } catch {
-    // Private mode: calm holds for this session only.
+    sessionCalm = on;
   }
   for (const l of listeners) l();
 }
@@ -32,9 +36,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** One answer to "should this move?": reduced when the OS asks or the user chose calm. */
+/**
+ * `reduced`: the OS asks for reduced motion. Gate view-level animation on it.
+ * `calm`: reduced, or the in-app calm toggle. Gate celebrations on it.
+ * Mirrors `reduced` onto `<html class="reduce">` for CSS and non-React code.
+ */
 export function useMotionPreference(): { reduced: boolean; calm: boolean; setCalm: (on: boolean) => void } {
-  const os = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const calm = useSyncExternalStore(subscribe, readCalm, () => false);
-  return { reduced: os || calm, calm, setCalm };
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const toggle = useSyncExternalStore(subscribe, readCalm, () => false);
+  useEffect(() => {
+    document.documentElement.classList.toggle("reduce", reduced);
+  }, [reduced]);
+  return { reduced, calm: reduced || toggle, setCalm };
 }

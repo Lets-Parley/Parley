@@ -29,7 +29,9 @@
   --tt-action: #14171F;
   --tt-action-ink: #FFFFFF;
   --tt-signal: #F0B429;
-  --tt-signal-ink: #7A5200;
+  --tt-signal-text: #7A5200; /* marigold as text on chrome */
+  --tt-signal-on: #14171F; /* text on a marigold fill, both themes */
+  --tt-signal-hi: #F4C24E; /* marigold fill on hover */
   --tt-signal-wash: #FDF3DA;
   --tt-go: #14594B;
   --tt-go-ink: #F2F7F4;
@@ -51,7 +53,11 @@
   --tt-focus: #14171F;
   --tt-focus-halo: #FFFFFF;
   --tt-focus-felt: #F0B429; /* marigold ring on the table, both themes */
+  /* Composites resolve here, at the scope root: overriding --tt-focus or
+     --tt-focus-halo inside a component does not re-theme them. On felt, use
+     --tt-focus-ring-felt. */
   --tt-focus-ring: 0 0 0 2px var(--tt-focus-halo), 0 0 0 4px var(--tt-focus);
+  --tt-focus-ring-felt: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-focus-felt);
 
   /* Type */
   --tt-font-display: "Geist Variable", "Instrument Sans", system-ui, sans-serif;
@@ -65,6 +71,10 @@
   --tt-t-small: 0.8125rem/1.125rem;
   --tt-t-micro: 0.75rem/1rem; /* the floor */
   --tt-t-code: 0.8125rem/1.125rem;
+  --tt-track-display: -0.03em;
+  --tt-track-title: -0.02em;
+  --tt-track-heading: -0.01em;
+  --tt-track-code: 0.12em; /* join-code input */
 
   /* Shape */
   --tt-r-control: 8px;
@@ -72,6 +82,9 @@
   --tt-r-dialog: 16px;
   --tt-r-table: 28px;
   --tt-r-round: 999px;
+  --tt-r-menu-row: 7px;
+  --tt-r-tooltip: 6px;
+  --tt-r-toast: 10px;
 
   /* Elevation: hairline for cards, shadow for floating things, edge for pieces */
   --tt-edge-card: inset 0 0 0 1px var(--tt-line);
@@ -79,9 +92,37 @@
   --tt-shadow-float: 0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08);
   --tt-shadow-card-play: 0 3px 0 rgb(0 0 0 / 0.28), 0 6px 14px rgb(0 0 0 / 0.18);
 
+  /* The table: radial lift, inner rail ring, inner top shadow */
+  --tt-felt-bg: radial-gradient(120% 90% at 50% 38%, var(--tt-felt-hi) 0%, var(--tt-felt) 55%, var(--tt-felt-deep) 100%);
+  --tt-felt-rail: inset 0 0 0 10px var(--tt-felt-deep), inset 0 0 0 11px rgb(0 0 0 / 0.25), inset 0 18px 40px rgb(0 0 0 / 0.22);
+  --tt-felt-rail-slim: inset 0 0 0 6px var(--tt-felt-deep), inset 0 0 0 7px rgb(0 0 0 / 0.22), inset 0 12px 28px rgb(0 0 0 / 0.2);
+  --tt-seat-ring: 0 0 0 3px var(--tt-felt-deep), 0 4px 0 rgb(0 0 0 / 0.22);
+
   /* Space (4px base) */
   --tt-s1: 4px; --tt-s2: 8px; --tt-s3: 12px; --tt-s4: 16px; --tt-s5: 20px;
   --tt-s6: 24px; --tt-s8: 32px; --tt-s10: 40px; --tt-s12: 48px;
+
+  /* Avatars */
+  --tt-av-xs: 24px; --tt-av-sm: 32px; --tt-av-md: 40px; --tt-av-lg: 56px; --tt-av-xl: 72px; --tt-av-2xl: 120px;
+
+  /* Frame. The phone breakpoint is max-width 760px; a custom property cannot
+     sit in a media query, so it is written literally there. */
+  --tt-rail-w: 64px;
+  --tt-top-h: 56px;
+  --tt-top-h-phone: 52px;
+  --tt-nav-w: 248px;
+  --tt-aside-w: 340px;
+  --tt-tap: 44px;
+  --tt-tap-sm: 36px;
+  --tt-dialog-max: 520px;
+  --tt-scrim: rgb(10 12 16 / 0.45);
+
+  /* Stacking */
+  --tt-z-aside-head: 1;
+  --tt-z-nav: 30;
+  --tt-z-tooltip: 40;
+  --tt-z-menu: 50;
+  --tt-z-toast: 90;
 
   /* Motion */
   --tt-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -109,7 +150,7 @@
     --tt-felt-deep: #0F463A;
     --tt-action: #F1F2F4;
     --tt-action-ink: #101216;
-    --tt-signal-ink: #F0B429;
+    --tt-signal-text: #F0B429;
     --tt-signal-wash: #2E2614;
     --tt-go: #5FC9A8;
     --tt-go-ink: #0B1512;
@@ -142,7 +183,7 @@
   --tt-felt-deep: #0F463A;
   --tt-action: #F1F2F4;
   --tt-action-ink: #101216;
-  --tt-signal-ink: #F0B429;
+  --tt-signal-text: #F0B429;
   --tt-signal-wash: #2E2614;
   --tt-go: #5FC9A8;
   --tt-go-ink: #0B1512;
@@ -157,4 +198,15 @@
   --tt-focus-halo: #101216;
   --tt-edge-piece: 0 2px 0 rgb(0 0 0 / 0.55);
   --tt-shadow-float: 0 14px 36px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+}
+
+/* Reduced motion: clamp, do not cancel, so animationend/transitionend still
+   fire. `html.reduce` is the hook's mirror of the same OS setting. */
+@media (prefers-reduced-motion: reduce) {
+  [data-world="tabletop"] *, [data-world="tabletop"] *::before, [data-world="tabletop"] *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+  }
+}
+html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
+  animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
 }

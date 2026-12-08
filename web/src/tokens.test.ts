@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { THEME_TOKENS } from "./lib/theme";
 
 // jsdom does not compute CSS custom properties, so this test reads the
 // stylesheet source directly and asserts on its text instead of on
@@ -285,14 +286,26 @@ describe("tabletop scope", () => {
     ':root:not([data-theme="light"]) [data-world="tabletop"]',
   );
 
-  it("leaves the unmigrated palette exactly as it was, in both themes", () => {
-    const light = { "--color-felt": "#E9E7E1", "--color-surface": "#F7F6F2", "--color-ink": "#12202F", "--color-accent": "#1D4E6E", "--color-go": "#266454", "--color-stop": "#AD2F23" };
-    const dark = { "--color-felt": "#0E1726", "--color-surface": "#162032", "--color-ink": "#E9E7E1", "--color-accent": "#5FA8D3", "--color-go": "#5FBFA6", "--color-stop": "#EC786A" };
-    for (const [token, value] of Object.entries(light)) expect(tokenValue(rootBlock, token)).toBe(value);
-    for (const [token, value] of Object.entries(dark)) {
-      expect(tokenValue(darkAttrBlock, token)).toBe(value);
-      expect(tokenValue(darkMediaBlock, token)).toBe(value);
-    }
+  // All sixteen Maritime theme tokens, hand-copied: [token, light, dark].
+  const MARITIME: [string, string, string][] = [
+    ["felt", "#E9E7E1", "#0E1726"], ["felt-deep", "#DBD8D0", "#0A101B"],
+    ["surface", "#F7F6F2", "#162032"], ["surface-hi", "#FFFFFF", "#1E2B3F"],
+    ["ink", "#12202F", "#E9E7E1"], ["ink-soft", "#46596B", "#A3B1C0"],
+    ["ink-faint", "#4F5D6A", "#8494A4"], ["line", "#C7C4BA", "#2A3648"],
+    ["line-strong", "#77746D", "#6D7A8A"], ["accent", "#1D4E6E", "#5FA8D3"],
+    ["accent-ink", "#F4F8FB", "#08131F"], ["accent-soft", "#D6E4EE", "#1C3247"],
+    ["brass", "#725411", "#D9AE54"], ["settled", "#5B3A63", "#C89BD1"],
+    ["go", "#266454", "#5FBFA6"], ["stop", "#AD2F23", "#EC786A"],
+  ];
+
+  it("pins every Maritime theme token", () => {
+    expect(MARITIME.map(([t]) => t)).toEqual([...THEME_TOKENS]);
+  });
+
+  it.each(MARITIME)("leaves --color-%s unchanged in light and both dark paths", (token, light, dark) => {
+    expect(tokenValue(rootBlock, `--color-${token}`)).toBe(light);
+    expect(tokenValue(darkAttrBlock, `--color-${token}`)).toBe(dark);
+    expect(tokenValue(darkMediaBlock, `--color-${token}`)).toBe(dark);
   });
 
   it("declares every tabletop token only inside the scope", () => {
@@ -322,18 +335,24 @@ describe("tabletop scope", () => {
     ...["--tt-felt-ink", "--tt-felt-ink-soft"].flatMap((fg) =>
       ["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
     ),
-    ["--tt-signal-ink", "--tt-surface", 4.5],
-    ["--tt-signal-ink", "--tt-signal-wash", 4.5],
+    ...["--tt-signal-text", "--tt-stop", "--tt-link"].flatMap((fg) =>
+      ["--tt-ground", "--tt-surface", "--tt-raised", "--tt-sunken"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ["--tt-signal-text", "--tt-signal-wash", 4.5],
+    ["--tt-signal-on", "--tt-signal", 4.5],
+    ["--tt-signal-on", "--tt-signal-hi", 4.5],
+    ["--tt-go", "--tt-surface", 4.5],
     ["--tt-action-ink", "--tt-action", 4.5],
     ["--tt-go-ink", "--tt-go", 4.5],
-    ["--tt-stop", "--tt-surface", 4.5],
     ["--tt-stop", "--tt-stop-wash", 4.5],
     ["--tt-stop-solid-ink", "--tt-stop-solid", 4.5],
-    ["--tt-link", "--tt-surface", 4.5],
     ["--tt-card-ink", "--tt-card-face", 4.5],
     ["--tt-dim-ink", "--tt-dim-bg", 4.5],
     ["--tt-line-strong", "--tt-surface", 3],
     ["--tt-focus", "--tt-ground", 3],
+    ["--tt-focus", "--tt-surface", 3],
+    ["--tt-focus", "--tt-focus-halo", 3],
+    ["--tt-focus-felt", "--tt-felt-deep", 3],
     ["--tt-focus-felt", "--tt-felt", 3],
     ["--tt-focus-felt", "--tt-felt-hi", 3],
   ];
@@ -345,4 +364,13 @@ describe("tabletop scope", () => {
       expect(contrastRatio(value(dark, fg), value(dark, bg))).toBeGreaterThanOrEqual(min);
     });
   }
+
+  // The Foundations story lists tokens by hand; every color and radius the
+  // scope declares has to appear there, so the front page cannot drift.
+  it("shows every declared color and radius token in the Foundations story", () => {
+    const story = readFileSync(path.resolve(__dirname, "./components/Foundations.stories.tsx"), "utf-8");
+    const declared = [...ttLight.matchAll(/--tt-([a-z0-9-]+)\s*:\s*#[0-9A-Fa-f]{6}/g), ...ttLight.matchAll(/--tt-(r-[a-z-]+)\s*:/g)].map((m) => m[1]);
+    expect(declared.length).toBeGreaterThan(40);
+    expect(declared.filter((name) => !story.includes(`"${name}"`))).toEqual([]);
+  });
 });
