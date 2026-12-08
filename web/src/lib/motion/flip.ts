@@ -1,5 +1,5 @@
 import { springDurationMs, springEasing, type SpringTuning } from "../fanMotion";
-import { motionReduced, type MotionOptions } from "./impact";
+import { motionReduced, squash, type MotionOptions } from "./impact";
 
 const FLIP_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
 
@@ -72,7 +72,7 @@ export function releaseFlip(
  * again, then spring it from where it was to where it now is. Resolves when it
  * settles. Under `reduced` it lands in place with a 1ms animation.
  */
-export async function flip(
+export async function flipLayout(
   el: HTMLElement,
   mutate: () => void,
   { reduced = motionReduced(), spring = FLIP_SPRING }: MotionOptions & { spring?: SpringTuning } = {},
@@ -92,5 +92,37 @@ export async function flip(
     await anim.finished;
   } catch {
     // Cancelled by a newer layout change.
+  }
+}
+
+const CARD_IN = "perspective(500px) rotateY(0) translateZ(0)";
+const CARD_EDGE = "perspective(500px) rotateY(90deg) translateZ(14px)";
+const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
+
+/**
+ * Card flip (face-down to face-up) in perspective, lifting off the felt: 170ms
+ * in, `swap` the face edge-on, 300ms out, then a small landing squash.
+ * Resolves when settled. Under `reduced`, swaps behind a 1ms animation.
+ */
+export async function flip(
+  el: Element,
+  { swap, delay = 0, reduced = motionReduced() }: MotionOptions & { swap: () => void; delay?: number },
+): Promise<void> {
+  try {
+    if (reduced) {
+      await el.animate([{ transform: "none" }], { duration: 1, delay }).finished;
+      swap();
+      return;
+    }
+    await el.animate([{ transform: CARD_IN }, { transform: CARD_EDGE }], {
+      duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
+    }).finished;
+    swap();
+    await el.animate([{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
+      duration: 300, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards",
+    }).finished;
+    await squash(el, { amount: 0.06, reduced });
+  } catch {
+    // Cancelled by a newer flip.
   }
 }

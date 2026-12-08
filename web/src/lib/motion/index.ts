@@ -14,7 +14,7 @@ export {
   swingBoot,
 } from "./physics";
 export type { BootSwing, Bounds, Frame, Size, Vec } from "./physics";
-export { flip, flipDeltas, releaseFlip } from "./flip";
+export { flip, flipDeltas, flipLayout, releaseFlip } from "./flip";
 export { SQUASH_SPRING, THROW_RISE_PX, motionReduced, squash, throwTo } from "./impact";
 export type { MotionOptions } from "./impact";
 export type { Box } from "./flip";

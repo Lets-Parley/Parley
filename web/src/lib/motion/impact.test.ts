@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { springDurationMs, springEasing } from "../fanMotion";
-import { flip } from "./flip";
+import { flip, flipLayout } from "./flip";
 import { squash, throwTo } from "./impact";
 
 // jsdom has no WAAPI: stub Element.animate with an animation that finishes at once.
@@ -82,12 +82,12 @@ describe("squash", () => {
   });
 });
 
-describe("flip", () => {
+describe("flipLayout", () => {
   it("inverts the layout change and springs back to none", async () => {
     const calls = stubAnimate();
     const el = document.createElement("div");
     at(el, 10, 10);
-    await flip(el, () => at(el, 110, 40), { reduced: false });
+    await flipLayout(el, () => at(el, 110, 40), { reduced: false });
     expect(calls[0].frames).toEqual([{ transform: "translate(-100px, -30px)" }, { transform: "none" }]);
     expect(String(calls[0].opts.easing)).toMatch(/^linear\(0, /);
   });
@@ -97,8 +97,37 @@ describe("flip", () => {
     const el = document.createElement("div");
     const mutate = vi.fn();
     at(el, 0, 0);
-    await flip(el, mutate, { reduced: true });
+    await flipLayout(el, mutate, { reduced: true });
     expect(mutate).toHaveBeenCalledOnce();
     expect(calls[0].opts).toEqual({ duration: 1 });
+  });
+});
+
+describe("flip (card)", () => {
+  it("turns edge-on in 170ms, swaps the face, turns back in 300ms, then squashes 0.06", async () => {
+    const calls = stubAnimate();
+    const el = document.createElement("div");
+    const order: string[] = [];
+    const swap = vi.fn(() => order.push(`swap after ${calls.length}`));
+    await flip(el, { swap, delay: 40, reduced: false });
+    expect(calls[0].frames).toEqual([
+      { transform: "perspective(500px) rotateY(0) translateZ(0)" },
+      { transform: "perspective(500px) rotateY(90deg) translateZ(14px)" },
+    ]);
+    expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(.55,0,1,.45)" });
+    expect(order).toEqual(["swap after 1"]);
+    expect(calls[1].frames[0]).toEqual({ transform: "perspective(500px) rotateY(-90deg) translateZ(14px)" });
+    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(.16,1,.3,1)" });
+    // squash 0.06: scale(1 + 0.06*0.6, 1 - 0.06) at full compression
+    expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");
+  });
+
+  it("under reduced, swaps behind one 1ms animation and resolves", async () => {
+    const calls = stubAnimate();
+    const swap = vi.fn();
+    await flip(document.createElement("div"), { swap, reduced: true });
+    expect(swap).toHaveBeenCalledOnce();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].opts).toEqual({ duration: 1, delay: 0 });
   });
 });

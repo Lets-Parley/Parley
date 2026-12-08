@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef, type CSSProperties, type ReactNode, type Ref } from "react";
-import { flip } from "./flip";
+import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { flip, flipLayout } from "./flip";
 import { squash, throwTo } from "./impact";
 
 // The Tabletop motion helpers on real felt. Each story pins `reduced` so the
@@ -96,16 +96,35 @@ function Flip({ reduced }: { reduced: boolean }) {
     if (!el || !row) return;
     reset(el);
     // The layout change must be synchronous for FLIP to measure it.
-    void flip(el, () => {
+    void flipLayout(el, () => {
       row.style.justifyContent = row.style.justifyContent === "flex-end" ? "flex-start" : "flex-end";
     }, { reduced });
   };
   return (
-    <Demo title="flip (FLIP)" reduced={reduced} onReplay={replay}
+    <Demo title="flipLayout (FLIP)" reduced={reduced} onReplay={replay}
       text={reduced ? "Jumps to the other side of the felt." : "Re-lays out, then springs from the old slot to the new one."}>
       <div style={{ display: "flex", justifyContent: "flex-start", width: "100%" }}>
         <Card cardRef={card} face />
       </div>
+    </Demo>
+  );
+}
+
+function CardFlipDemo({ reduced }: { reduced: boolean }) {
+  const card = useRef<HTMLDivElement>(null);
+  const [face, setFace] = useState(false);
+  const replay = () => {
+    reset(card.current);
+    setFace(false);
+    // Let the face-down card paint before it turns.
+    requestAnimationFrame(() => {
+      if (card.current) void flip(card.current, { swap: () => setFace(true), reduced });
+    });
+  };
+  return (
+    <Demo title="flip (card)" reduced={reduced} onReplay={replay}
+      text={reduced ? "The face appears in place; no turn." : "Turns edge-on in perspective, swaps to the face, turns back, and settles with a small squash."}>
+      <div style={{ margin: "0 auto" }}><Card cardRef={card} face={face} /></div>
     </Demo>
   );
 }
@@ -137,3 +156,7 @@ export const FlipLayout: Story = { render: () => <Flip reduced={false} /> };
 export const FlipLayoutDark: Story = { ...FlipLayout, ...dark };
 export const FlipReduced: Story = { render: () => <Flip reduced /> };
 export const FlipReducedDark: Story = { ...FlipReduced, ...dark };
+export const CardFlip: Story = { render: () => <CardFlipDemo reduced={false} /> };
+export const CardFlipDark: Story = { ...CardFlip, ...dark };
+export const CardFlipReduced: Story = { render: () => <CardFlipDemo reduced /> };
+export const CardFlipReducedDark: Story = { ...CardFlipReduced, ...dark };
