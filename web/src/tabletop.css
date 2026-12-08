@@ -1,0 +1,160 @@
+/* Tabletop tokens — opt-in. See DESIGN.md "Adopting the Tabletop scope".
+
+   Every token is prefixed `--tt-` and declared only under
+   `[data-world="tabletop"]`, so an unmigrated page (no attribute) sees none of
+   them and keeps the Maritime tokens in tokens.css untouched. Light/dark follows
+   the same `<html data-theme>` switch as the rest of the app: pinned dark, or
+   the system asking for dark while light is not pinned. */
+
+[data-world="tabletop"] {
+  /* Chrome: cool neutral */
+  --tt-ground: #F3F4F6;
+  --tt-surface: #FFFFFF;
+  --tt-raised: #FFFFFF;
+  --tt-sunken: #E6E8EC;
+  --tt-line: #D3D7DE;
+  --tt-line-strong: #767E8D;
+  --tt-ink: #14171F;
+  --tt-ink-soft: #474F5E;
+  --tt-ink-mute: #5B6372;
+
+  /* The table: the only saturated surface */
+  --tt-felt: #14594B;
+  --tt-felt-hi: #1D6E5D;
+  --tt-felt-deep: #0E4339;
+  --tt-felt-ink: #F2F7F4;
+  --tt-felt-ink-soft: #E3F0EA;
+
+  /* Signals. Marigold means "me / now" only; never small marigold text on felt. */
+  --tt-action: #14171F;
+  --tt-action-ink: #FFFFFF;
+  --tt-signal: #F0B429;
+  --tt-signal-ink: #7A5200;
+  --tt-signal-wash: #FDF3DA;
+  --tt-go: #14594B;
+  --tt-go-ink: #F2F7F4;
+  --tt-stop: #B8301F;
+  --tt-stop-wash: #FBE9E6;
+  --tt-stop-solid: #B8301F;
+  --tt-stop-solid-ink: #FFFFFF;
+  --tt-link: #2B50C8;
+  --tt-card-back: #1B2440;
+  --tt-card-face: #FFFDF8;
+  --tt-card-ink: #14171F;
+
+  /* Offline / spectator: a quiet disc that still reads. Replaces opacity
+     dimming, which took Avatar initials to 2.94:1 (#1064). */
+  --tt-dim-bg: #E6E8EC;
+  --tt-dim-ink: #5B6372;
+
+  /* Focus: two-tone, so it reads on chrome and on felt alike. */
+  --tt-focus: #14171F;
+  --tt-focus-halo: #FFFFFF;
+  --tt-focus-felt: #F0B429; /* marigold ring on the table, both themes */
+  --tt-focus-ring: 0 0 0 2px var(--tt-focus-halo), 0 0 0 4px var(--tt-focus);
+
+  /* Type */
+  --tt-font-display: "Geist Variable", "Instrument Sans", system-ui, sans-serif;
+  --tt-font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tt-font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --tt-t-display: 2.5rem/2.75rem;
+  --tt-t-title: 1.625rem/1.875rem;
+  --tt-t-heading: 1.1875rem/1.5rem;
+  --tt-t-body: 0.9375rem/1.375rem;
+  --tt-t-ui: 0.875rem/1.25rem;
+  --tt-t-small: 0.8125rem/1.125rem;
+  --tt-t-micro: 0.75rem/1rem; /* the floor */
+  --tt-t-code: 0.8125rem/1.125rem;
+
+  /* Shape */
+  --tt-r-control: 8px;
+  --tt-r-card: 12px;
+  --tt-r-dialog: 16px;
+  --tt-r-table: 28px;
+  --tt-r-round: 999px;
+
+  /* Elevation: hairline for cards, shadow for floating things, edge for pieces */
+  --tt-edge-card: inset 0 0 0 1px var(--tt-line);
+  --tt-edge-piece: 0 2px 0 rgb(20 23 31 / 0.28);
+  --tt-shadow-float: 0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08);
+  --tt-shadow-card-play: 0 3px 0 rgb(0 0 0 / 0.28), 0 6px 14px rgb(0 0 0 / 0.18);
+
+  /* Space (4px base) */
+  --tt-s1: 4px; --tt-s2: 8px; --tt-s3: 12px; --tt-s4: 16px; --tt-s5: 20px;
+  --tt-s6: 24px; --tt-s8: 32px; --tt-s10: 40px; --tt-s12: 48px;
+
+  /* Motion */
+  --tt-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --tt-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --tt-dur-quick: 140ms;
+  --tt-dur-move: 320ms;
+
+  color: var(--tt-ink);
+  font-family: var(--tt-font-sans);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) [data-world="tabletop"] {
+    --tt-ground: #101216;
+    --tt-surface: #1A1D23;
+    --tt-raised: #20242B;
+    --tt-sunken: #0A0B0E;
+    --tt-line: #2B303A;
+    --tt-line-strong: #737C8C;
+    --tt-ink: #F1F2F4;
+    --tt-ink-soft: #B5BBC7;
+    --tt-ink-mute: #8D95A4;
+    --tt-felt: #17604F;
+    --tt-felt-hi: #1E715F; /* prototype #1F7562 took the marigold ring to 2.98:1 */
+    --tt-felt-deep: #0F463A;
+    --tt-action: #F1F2F4;
+    --tt-action-ink: #101216;
+    --tt-signal-ink: #F0B429;
+    --tt-signal-wash: #2E2614;
+    --tt-go: #5FC9A8;
+    --tt-go-ink: #0B1512;
+    --tt-stop: #F0796A;
+    --tt-stop-wash: #2E1714;
+    --tt-stop-solid: #C2412F;
+    --tt-link: #8FA8FF;
+    --tt-card-face: #F6F3EA;
+    --tt-dim-bg: #20242B;
+    --tt-dim-ink: #8D95A4;
+    --tt-focus: #F0B429;
+    --tt-focus-halo: #101216;
+    --tt-edge-piece: 0 2px 0 rgb(0 0 0 / 0.55);
+    --tt-shadow-float: 0 14px 36px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+  }
+}
+
+:root[data-theme="dark"] [data-world="tabletop"] {
+  --tt-ground: #101216;
+  --tt-surface: #1A1D23;
+  --tt-raised: #20242B;
+  --tt-sunken: #0A0B0E;
+  --tt-line: #2B303A;
+  --tt-line-strong: #737C8C;
+  --tt-ink: #F1F2F4;
+  --tt-ink-soft: #B5BBC7;
+  --tt-ink-mute: #8D95A4;
+  --tt-felt: #17604F;
+  --tt-felt-hi: #1E715F; /* prototype #1F7562 took the marigold ring to 2.98:1 */
+  --tt-felt-deep: #0F463A;
+  --tt-action: #F1F2F4;
+  --tt-action-ink: #101216;
+  --tt-signal-ink: #F0B429;
+  --tt-signal-wash: #2E2614;
+  --tt-go: #5FC9A8;
+  --tt-go-ink: #0B1512;
+  --tt-stop: #F0796A;
+  --tt-stop-wash: #2E1714;
+  --tt-stop-solid: #C2412F;
+  --tt-link: #8FA8FF;
+  --tt-card-face: #F6F3EA;
+  --tt-dim-bg: #20242B;
+  --tt-dim-ink: #8D95A4;
+  --tt-focus: #F0B429;
+  --tt-focus-halo: #101216;
+  --tt-edge-piece: 0 2px 0 rgb(0 0 0 / 0.55);
+  --tt-shadow-float: 0 14px 36px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+}

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./fan.css" layer(components);
+@import "./tabletop.css";
 
 /* Parley design tokens — "Maritime ink".
    A parley is a talk under a flag of truce between two ships: chart paper and

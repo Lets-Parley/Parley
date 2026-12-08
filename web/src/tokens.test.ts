@@ -271,3 +271,78 @@ describe("card wobble keyframes", () => {
     expect(props).not.toMatch(/transform|translate|rotate|scale|all/);
   });
 });
+
+/* --- Tabletop scope ---------------------------------------------------------
+ * The redesign ships opt-in: `--tt-*` tokens exist only under
+ * `[data-world="tabletop"]`, so an unmigrated page keeps every Maritime value.
+ */
+describe("tabletop scope", () => {
+  const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+  const ttLight = extractBlock(tt, '[data-world="tabletop"] {');
+  const ttDarkAttr = extractBlock(tt, ':root[data-theme="dark"] [data-world="tabletop"]');
+  const ttDarkMedia = extractBlock(
+    extractBlock(tt, "@media (prefers-color-scheme: dark)"),
+    ':root:not([data-theme="light"]) [data-world="tabletop"]',
+  );
+
+  it("leaves the unmigrated palette exactly as it was, in both themes", () => {
+    const light = { "--color-felt": "#E9E7E1", "--color-surface": "#F7F6F2", "--color-ink": "#12202F", "--color-accent": "#1D4E6E", "--color-go": "#266454", "--color-stop": "#AD2F23" };
+    const dark = { "--color-felt": "#0E1726", "--color-surface": "#162032", "--color-ink": "#E9E7E1", "--color-accent": "#5FA8D3", "--color-go": "#5FBFA6", "--color-stop": "#EC786A" };
+    for (const [token, value] of Object.entries(light)) expect(tokenValue(rootBlock, token)).toBe(value);
+    for (const [token, value] of Object.entries(dark)) {
+      expect(tokenValue(darkAttrBlock, token)).toBe(value);
+      expect(tokenValue(darkMediaBlock, token)).toBe(value);
+    }
+  });
+
+  it("declares every tabletop token only inside the scope", () => {
+    expect(css).not.toMatch(/--tt-[a-z0-9-]+\s*:/);
+    const outside = tt.replace(/\[data-world="tabletop"\][^{]*\{[^}]*\}/g, "");
+    expect(outside).not.toMatch(/--tt-[a-z0-9-]+\s*:/);
+    expect(css).toContain('@import "./tabletop.css";');
+  });
+
+  it("resolves the tabletop values in light and in both dark paths", () => {
+    expect(tokenValue(ttLight, "--tt-felt")).toBe("#14594B");
+    expect(tokenValue(ttLight, "--tt-signal")).toBe("#F0B429");
+    expect(tokenValue(ttLight, "--tt-focus")).toBe("#14171F");
+    for (const dark of [ttDarkAttr, ttDarkMedia]) {
+      expect(tokenValue(dark, "--tt-ground")).toBe("#101216");
+      expect(tokenValue(dark, "--tt-go")).toBe("#5FC9A8");
+      expect(tokenValue(dark, "--tt-focus")).toBe("#F0B429");
+    }
+    expect(ttDarkAttr).toBe(ttDarkMedia.replace(/\n {2}/g, "\n").replace(/ {2}$/, ""));
+  });
+
+  // Every pair the Tabletop UI draws as text, at the level its role needs.
+  const TEXT_PAIRS: [string, string, number][] = [
+    ...["--tt-ink", "--tt-ink-soft", "--tt-ink-mute"].flatMap((fg) =>
+      ["--tt-ground", "--tt-surface", "--tt-raised", "--tt-sunken"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ...["--tt-felt-ink", "--tt-felt-ink-soft"].flatMap((fg) =>
+      ["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"].map((bg) => [fg, bg, 4.5] as [string, string, number]),
+    ),
+    ["--tt-signal-ink", "--tt-surface", 4.5],
+    ["--tt-signal-ink", "--tt-signal-wash", 4.5],
+    ["--tt-action-ink", "--tt-action", 4.5],
+    ["--tt-go-ink", "--tt-go", 4.5],
+    ["--tt-stop", "--tt-surface", 4.5],
+    ["--tt-stop", "--tt-stop-wash", 4.5],
+    ["--tt-stop-solid-ink", "--tt-stop-solid", 4.5],
+    ["--tt-link", "--tt-surface", 4.5],
+    ["--tt-card-ink", "--tt-card-face", 4.5],
+    ["--tt-dim-ink", "--tt-dim-bg", 4.5],
+    ["--tt-line-strong", "--tt-surface", 3],
+    ["--tt-focus", "--tt-ground", 3],
+    ["--tt-focus-felt", "--tt-felt", 3],
+    ["--tt-focus-felt", "--tt-felt-hi", 3],
+  ];
+  const value = (dark: string | null, token: string) =>
+    dark !== null && new RegExp(`${token}\\s*:`).test(dark) ? tokenValue(dark, token) : tokenValue(ttLight, token);
+
+  for (const [name, dark] of [["light", null], ["dark", ttDarkAttr]] as const) {
+    it.each(TEXT_PAIRS)(`${name}: %s on %s clears %s:1`, (fg, bg, min) => {
+      expect(contrastRatio(value(dark, fg), value(dark, bg))).toBeGreaterThanOrEqual(min);
+    });
+  }
+});
