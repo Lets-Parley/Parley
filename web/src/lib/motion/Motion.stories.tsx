@@ -30,13 +30,13 @@ function Card({ cardRef, face = false }: { cardRef?: Ref<HTMLDivElement>; face?:
   );
 }
 
-function Seat({ seatRef }: { seatRef: Ref<HTMLDivElement> }) {
+function Seat({ seatRef, initials = "PS", name = "Priya" }: { seatRef: Ref<HTMLDivElement>; initials?: string; name?: string }) {
   return (
-    <div ref={seatRef} role="img" aria-label="Priya's seat" style={{
+    <div ref={seatRef} role="img" aria-label={`${name}'s seat`} style={{
       width: 88, height: 88, flex: "none", borderRadius: "var(--tt-r-round)", background: "var(--tt-signal)",
       boxShadow: "var(--tt-seat-ring)", color: "var(--tt-signal-on)", display: "grid", placeItems: "center",
       font: "700 var(--tt-t-ui) var(--tt-font-sans)",
-    }}>PS</div>
+    }}>{initials}</div>
   );
 }
 
@@ -72,6 +72,37 @@ function Throw({ reduced }: { reduced: boolean }) {
         <Seat seatRef={seat} />
       </div>
     </Demo>
+  );
+}
+
+function ThrowRetargetDemo() {
+  const card = useRef<HTMLDivElement>(null);
+  const left = useRef<HTMLDivElement>(null);
+  const right = useRef<HTMLDivElement>(null);
+  const throwAt = (seat: HTMLDivElement | null) => {
+    if (card.current && seat) void throwTo(card.current, seat, { reduced: false });
+  };
+  const home = () => {
+    reset(card.current, left.current, right.current);
+    if (card.current) Object.assign(card.current.style, { translate: "", rotate: "" });
+  };
+  return (
+    <div style={{ display: "grid", gap: "var(--tt-s3)", maxWidth: 560 }}>
+      <span style={label}>throwTo retarget · full motion</span>
+      <p style={note}>Throw at one seat, then click the other while the card is in the air: it turns from where it is, at its current angle.</p>
+      <div style={felt}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", width: "100%" }}>
+          <Seat seatRef={left} initials="SK" name="Sam" />
+          <Card cardRef={card} />
+          <Seat seatRef={right} />
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: "var(--tt-s2)" }}>
+        <button type="button" style={button} onClick={() => throwAt(left.current)}>Throw to Sam</button>
+        <button type="button" style={button} onClick={() => throwAt(right.current)}>Throw to Priya</button>
+        <button type="button" style={button} onClick={home}>Reset</button>
+      </div>
+    </div>
   );
 }
 
@@ -152,6 +183,8 @@ export const ThrowTo: Story = { render: () => <Throw reduced={false} /> };
 export const ThrowToDark: Story = { ...ThrowTo, ...dark };
 export const ThrowToReduced: Story = { render: () => <Throw reduced /> };
 export const ThrowToReducedDark: Story = { ...ThrowToReduced, ...dark };
+export const ThrowRetarget: Story = { render: () => <ThrowRetargetDemo /> };
+export const ThrowRetargetDark: Story = { ...ThrowRetarget, ...dark };
 export const SquashOnImpact: Story = { render: () => <Squash reduced={false} /> };
 export const SquashOnImpactDark: Story = { ...SquashOnImpact, ...dark };
 export const SquashReduced: Story = { render: () => <Squash reduced /> };

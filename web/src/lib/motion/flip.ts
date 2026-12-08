@@ -79,16 +79,17 @@ export async function flipLayout(
   { reduced = motionReduced(), spring = FLIP_SPRING }: MotionOptions & { spring?: SpringTuning } = {},
 ): Promise<MotionStatus> {
   const first = el.getBoundingClientRect(); // on screen, mid-move included
-  cancelMotion(el);
+  cancelMotion(el, "layout");
   mutate();
   const last = el.getBoundingClientRect(); // layout, no helper transform left
   const dx = first.left - last.left;
   const dy = first.top - last.top;
   const run = reduced
-    ? track(el, [{ transform: "none" }], { duration: 1 })
-    : track(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+    ? track(el, "layout", [{ transform: "none" }], { duration: 1 })
+    : track(el, "layout", [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
         duration: springDurationMs(spring),
         easing: springEasing(spring),
+        composite: "add", // on top of the element's own transform
       });
   return run ? run.status : "finished";
 }
@@ -109,15 +110,16 @@ export async function flip(
   el: Element,
   { swap, delay = 0, reduced = motionReduced() }: MotionOptions & { swap: () => void; delay?: number },
 ): Promise<MotionStatus> {
-  cancelMotion(el);
+  cancelMotion(el, "flip");
   if (reduced) {
-    const run = track(el, [{ transform: "none" }], { duration: 1, delay });
+    const run = track(el, "flip", [{ transform: "none" }], { duration: 1, delay });
     const status = run ? await run.status : "finished";
     if (status === "finished") swap();
     return status;
   }
-  const turnIn = track(el, [{ transform: CARD_IN }, { transform: CARD_EDGE }], {
-    duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
+  // composite "add": the turn rides on top of the card's own transform.
+  const turnIn = track(el, "flip", [{ transform: CARD_IN }, { transform: CARD_EDGE }], {
+    duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards", composite: "add",
   });
   if (!turnIn) {
     swap();
@@ -125,8 +127,8 @@ export async function flip(
   }
   if ((await turnIn.status) === "cancelled") return "cancelled";
   swap();
-  const turnOut = track(el, [{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
-    duration: 300, easing: "cubic-bezier(.16,1,.3,1)",
+  const turnOut = track(el, "flip", [{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
+    duration: 300, easing: "cubic-bezier(.16,1,.3,1)", composite: "add",
   });
   turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
   if ((await turnOut!.status) === "cancelled") return "cancelled";

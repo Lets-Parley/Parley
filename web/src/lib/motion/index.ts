@@ -16,7 +16,7 @@ export {
 export type { BootSwing, Bounds, Frame, Size, Vec } from "./physics";
 export { flip, flipDeltas, flipLayout, releaseFlip } from "./flip";
 export { SQUASH_SPRING, THROW_ARC_PX, THROW_MS, cancelMotion, motionReduced, squash, throwTo } from "./impact";
-export type { MotionOptions, MotionStatus } from "./impact";
+export type { MotionKind, MotionOptions, MotionStatus } from "./impact";
 export type { Box } from "./flip";
 export {
   CARD_DEAL_MS,

@@ -133,6 +133,56 @@ describe("throwTo", () => {
     expect(calls[1].state).toBe("running");
   });
 
+  it("overlapping throws keep the lift through the second flight and restore the original after it", async () => {
+    hold = true;
+    const { el, target } = pair();
+    const first = throwTo(el, target, { reduced: false });
+    const second = throwTo(el, target, { reduced: false });
+    expect(await first).toBe("cancelled");
+    await flush();
+    expect([el.style.position, el.style.zIndex]).toEqual(["relative", "10"]);
+    calls[1].finish();
+    await flush();
+    calls[2].finish();
+    expect(await second).toBe("finished");
+    expect([el.style.position, el.style.zIndex]).toEqual(["", ""]);
+  });
+
+  it("a retarget during the landing squash still ends with the original z-order", async () => {
+    hold = true;
+    const { el, target } = pair();
+    const first = throwTo(el, target, { reduced: false });
+    calls[0].finish();
+    await flush(); // first is now in its squash phase
+    const second = throwTo(el, target, { reduced: false });
+    calls[1].finish();
+    expect(await first).toBe("finished");
+    expect(el.style.zIndex).toBe("10");
+    calls[2].finish();
+    await flush();
+    calls[3].finish();
+    expect(await second).toBe("finished");
+    expect([el.style.position, el.style.zIndex]).toEqual(["", ""]);
+  });
+
+  it("landing on a target does not cancel the target's own layout move", async () => {
+    hold = true;
+    const { el, target } = pair();
+    void flipLayout(target, () => {}, { reduced: false });
+    void throwTo(el, target, { reduced: false });
+    calls[1].finish();
+    await flush();
+    expect(calls[2].el).toBe(target); // the squash started
+    expect(calls[0].state).toBe("running");
+  });
+
+  it("a retarget starts from the on-screen angle instead of a new random spin", async () => {
+    const { el, target } = pair();
+    el.style.rotate = "20deg";
+    await throwTo(el, target, { reduced: false });
+    expect(calls[0].frames[0]).toMatchObject({ rotate: "20deg" });
+  });
+
   it("without WAAPI, jumps to the landing and resolves", async () => {
     const { el, target } = pair(100, 40);
     Object.defineProperty(el, "animate", { value: undefined });
@@ -164,6 +214,7 @@ describe("flipLayout", () => {
     expect(calls[0].frames).toEqual([{ transform: "translate(-100px, -30px)" }, { transform: "none" }]);
     expect(String(calls[0].opts.easing)).toMatch(/^linear\(0, /);
     expect(calls[0].opts.fill).toBeUndefined();
+    expect(calls[0].opts.composite).toBe("add");
   });
 
   it("a new move cancels the running one", async () => {
@@ -198,7 +249,8 @@ describe("flip (card)", () => {
     expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(.55,0,1,.45)" });
     expect(order).toEqual(["swap after 1"]);
     expect(calls[1].frames[0]).toEqual({ transform: "perspective(500px) rotateY(-90deg) translateZ(14px)" });
-    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(.16,1,.3,1)" });
+    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(.16,1,.3,1)", composite: "add" });
+    expect(calls[0].opts.composite).toBe("add");
     // squash 0.06: scale(1 + 0.06*0.6, 1 - 0.06) at full compression
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");
   });

@@ -33,19 +33,22 @@ export function motionReduced(): boolean {
   return !!html?.classList.contains("reduce") || prefersReducedMotion();
 }
 
-const running = new WeakMap<Element, Set<Animation>>();
+export type MotionKind = "throw" | "squash" | "flip" | "layout";
+const running = new WeakMap<Element, Map<MotionKind, Set<Animation>>>();
 
-/** Cancel the helper animations running on `el`; their helpers resolve "cancelled". */
-export function cancelMotion(el: Element): void {
-  for (const a of [...(running.get(el) ?? [])]) a.cancel();
+/** Cancel helper animations on `el` (of one kind, or all); their helpers resolve "cancelled". */
+export function cancelMotion(el: Element, kind?: MotionKind): void {
+  for (const [k, set] of running.get(el) ?? []) if (!kind || k === kind) for (const a of [...set]) a.cancel();
 }
 
-/** Start a tracked animation; `null` where WAAPI is missing. */
-export function track(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): { anim: Animation; status: Promise<MotionStatus> } | null {
+/** Start a tracked animation of one kind; `null` where WAAPI is missing. */
+export function track(el: Element, kind: MotionKind, frames: Keyframe[], opts: KeyframeAnimationOptions): { anim: Animation; status: Promise<MotionStatus> } | null {
   if (typeof el.animate !== "function") return null;
   const anim = el.animate(frames, opts);
-  let set = running.get(el);
-  if (!set) running.set(el, (set = new Set()));
+  let kinds = running.get(el);
+  if (!kinds) running.set(el, (kinds = new Map()));
+  let set = kinds.get(kind);
+  if (!set) kinds.set(kind, (set = new Set()));
   set.add(anim);
   const status = anim.finished.then(
     () => "finished" as const,
@@ -55,9 +58,30 @@ export function track(el: Element, frames: Keyframe[], opts: KeyframeAnimationOp
   return { anim, status };
 }
 
+/** The z-lift during a throw: the original is saved by the first owner, restored only by the latest. */
+const lifts = new WeakMap<HTMLElement, { position: string; zIndex: string; token: number }>();
+
+function raise(el: HTMLElement): () => void {
+  let lift = lifts.get(el);
+  if (!lift) {
+    lift = { position: el.style.position, zIndex: el.style.zIndex, token: 0 };
+    lifts.set(el, lift);
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    el.style.zIndex = THROW_Z;
+  }
+  const token = ++lift.token;
+  return () => {
+    const now = lifts.get(el);
+    if (now?.token !== token) return;
+    el.style.position = now.position;
+    el.style.zIndex = now.zIndex;
+    lifts.delete(el);
+  };
+}
+
 /** Compress along the hit axis, then rebound on a damped spring to rest. */
 export async function squash(el: Element, { amount = 0.14, reduced = motionReduced() }: MotionOptions & { amount?: number } = {}): Promise<MotionStatus> {
-  cancelMotion(el);
+  cancelMotion(el, "squash");
   // springSamples runs 0 -> 1, so 1 - x is the displacement from rest.
   const frames = reduced
     ? [{ transform: "none" }]
@@ -65,7 +89,7 @@ export async function squash(el: Element, { amount = 0.14, reduced = motionReduc
         const x = 1 - p;
         return { transform: `scale(${1 + amount * 0.6 * x}, ${1 - amount * x})`, transformOrigin: "50% 100%" };
       });
-  const run = track(el, frames, reduced ? { duration: 1 } : { duration: springDurationMs(SQUASH_SPRING), easing: "linear", composite: "add" });
+  const run = track(el, "squash", frames, reduced ? { duration: 1 } : { duration: springDurationMs(SQUASH_SPRING), easing: "linear", composite: "add" });
   return run ? run.status : "finished";
 }
 
@@ -78,8 +102,10 @@ function center(r: DOMRect) {
  * y(u) = dy*u - 4*arc*u*(1-u) has a constant second derivative (gravity), with
  * one angular velocity. The target squashes on landing.
  *
- * End state: `el.style.translate` / `el.style.rotate` hold the landing offset,
- * which composes with (never replaces) the element's own `transform`. A throw
+ * Ownership: throwTo owns `el.style.translate` and `el.style.rotate`. It
+ * starts from where the element is on screen (position and angle), and on
+ * landing leaves the offset and angle there; they compose with, never
+ * replace, the element's own `transform`. Clear them to send it home. A throw
  * started mid-flight retargets from where the element is.
  */
 export async function throwTo(
@@ -88,7 +114,8 @@ export async function throwTo(
   { arc = THROW_ARC_PX, reduced = motionReduced(), land = true }: MotionOptions & { arc?: number; land?: boolean } = {},
 ): Promise<MotionStatus> {
   const from = center(el.getBoundingClientRect());
-  cancelMotion(el);
+  const angle = parseFloat(getComputedStyle(el).rotate);
+  cancelMotion(el, "throw");
   el.style.translate = "";
   el.style.rotate = "";
   const home = center(el.getBoundingClientRect());
@@ -98,20 +125,17 @@ export async function throwTo(
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dir = dx < 0 ? -1 : 1;
-  const rot0 = (Math.random() * 6 - 3) * dir;
+  const rot0 = Number.isFinite(angle) ? angle : (Math.random() * 6 - 3) * dir;
   const spin = THROW_SPIN_DEG * dir;
   const at = (u: number) => ({
     translate: `${+(sx + dx * u).toFixed(2)}px ${+(sy + dy * u - 4 * arc * u * (1 - u)).toFixed(2)}px`,
     rotate: `${+(rot0 + spin * u).toFixed(2)}deg`,
   });
   const end = at(1);
-  const lift = { position: el.style.position, zIndex: el.style.zIndex };
-  if (getComputedStyle(el).position === "static") el.style.position = "relative";
-  el.style.zIndex = THROW_Z;
-  const restore = () => Object.assign(el.style, lift);
+  const restore = raise(el);
 
   const frames = reduced ? [end] : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), offset: i / THROW_SAMPLES }));
-  const run = track(el, frames, { duration: reduced ? 1 : THROW_MS, easing: "linear", fill: "forwards" });
+  const run = track(el, "throw", frames, { duration: reduced ? 1 : THROW_MS, easing: "linear", fill: "forwards" });
   const status = run ? await run.status : "finished";
   if (status === "cancelled") {
     restore();
