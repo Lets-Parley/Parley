@@ -246,6 +246,8 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"CONNECT /api/sessions/{id}/actions/{action}": {status: http.StatusMethodNotAllowed},
 	"OPTIONS /api/sessions/{id}/actions/{action}": {status: http.StatusMethodNotAllowed},
 	"TRACE /api/sessions/{id}/actions/{action}":   {status: http.StatusMethodNotAllowed},
+	// A seat emote is participation: shown, never stored.
+	"POST /api/sessions/{id}/emote": {status: http.StatusNoContent, body: `{"emote":"party"}`},
 
 	// …and everything else inside it, each shut explicitly. Spectating is a
 	// member flag with no row for a guest to write, so it is refused rather

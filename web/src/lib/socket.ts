@@ -15,6 +15,10 @@ const CLOSE_POLICY_VIOLATION = 1008;
 // 123 bytes a control frame can hold.
 const CLOSE_REMOVED_FROM_SESSION = 4001;
 
+/** The fixed seat-emote set; the server refuses anything else. */
+export const SEAT_EMOTES = ["thumbs-up", "party", "laugh", "thinking", "heart"] as const;
+export type SeatEmote = (typeof SEAT_EMOTES)[number];
+
 type Options = {
   sessionId: string;
   onState: (state: unknown) => void;
@@ -23,6 +27,8 @@ type Options = {
    * envelope says who is present, never who just stopped being.
    */
   onKick?: (userId: string) => void;
+  /** Somebody in the room showed an emote over their seat. An event, not stored. */
+  onEmote?: (userId: string, emote: SeatEmote) => void;
   /** `reason` is set only for a terminal close that carries one. */
   onStatus: (status: ConnectionStatus, reason?: string) => void;
 };
@@ -34,7 +40,7 @@ const STALE_AFTER_MS = 10_000;
 // Connects to /ws and keeps reconnecting with jittered capped exponential
 // backoff — a naive fixed-interval loop would synchronize every client in the
 // room into a reconnect stampede after a deploy.
-export function connectSession({ sessionId, onState, onKick, onStatus }: Options): () => void {
+export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }: Options): () => void {
   let ws: WebSocket | null = null;
   let attempts = 0;
   let closed = false;
@@ -69,6 +75,14 @@ export function connectSession({ sessionId, onState, onKick, onStatus }: Options
       const kick = (frame as { kick?: { userId?: unknown } } | null)?.kick;
       if (kick) {
         if (typeof kick.userId === "string" && kick.userId) onKick?.(kick.userId);
+        return;
+      }
+      const emote = (frame as { emote?: { userId?: unknown; emote?: unknown } } | null)?.emote;
+      if (emote) {
+        const name = emote.emote as SeatEmote;
+        if (typeof emote.userId === "string" && emote.userId && SEAT_EMOTES.includes(name)) {
+          onEmote?.(emote.userId, name);
+        }
         return;
       }
       onState(frame);

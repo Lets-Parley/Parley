@@ -69,7 +69,9 @@ type app struct {
 	oidc     *auth.Provider
 	// passcodeAttempts throttles room-code guessing at the join door.
 	passcodeAttempts *attemptLimiter
-	limits           Limits
+	// emotes spaces out seat emotes; per pod, see emoteLimiter.
+	emotes emoteLimiter
+	limits Limits
 	// instanceID names this replica so it can ignore the echo of its own
 	// notifications; listenerUp is what /readyz reads to decide whether this
 	// replica can still hear the others.
@@ -844,6 +846,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// one — the toggle has no row to write. Refused rather than
 			// silently accepted, so nobody builds on an answer that lied.
 			r.With(rejectEnded, rejectLinkPrincipal).Post("/spectator", a.handleSetSpectator)
+			// A seat emote is a participate action: open to link guests and
+			// embedded sessions, never stored, rate limited per person.
+			r.With(rejectEnded).Post("/emote", a.handleEmote)
 			// Signed links. Any member may see how many links a room has and
 			// how often they have been used; only the facilitator may mint or
 			// revoke one, and only while the room is still open.

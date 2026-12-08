@@ -34,18 +34,20 @@ class FakeSocket {
 function connect() {
   const onState = vi.fn();
   const onKick = vi.fn();
+  const onEmote = vi.fn();
   const statuses: ConnectionStatus[] = [];
   const reasons: (string | undefined)[] = [];
   const stop = connectSession({
     sessionId: "sess 1",
     onState,
     onKick,
+    onEmote,
     onStatus: (s, reason) => {
       statuses.push(s);
       reasons.push(reason);
     },
   });
-  return { onState, onKick, statuses, reasons, stop };
+  return { onState, onKick, onEmote, statuses, reasons, stop };
 }
 
 beforeEach(() => {
@@ -237,6 +239,22 @@ describe("a room removal", () => {
     expect(onKick).toHaveBeenCalledWith("u7");
     // An event is not a snapshot: letting it through would overwrite the
     // envelope the whole room is rendered from.
+    expect(onState).not.toHaveBeenCalled();
+  });
+
+  it("hands a seat emote to onEmote and never to onState", () => {
+    const { onState, onEmote } = connect();
+    sockets[0].open();
+    sockets[0].send(JSON.stringify({ emote: { userId: "u7", emote: "party" } }));
+    expect(onEmote).toHaveBeenCalledWith("u7", "party");
+    expect(onState).not.toHaveBeenCalled();
+  });
+
+  it("drops an emote outside the fixed set", () => {
+    const { onState, onEmote } = connect();
+    sockets[0].open();
+    sockets[0].send(JSON.stringify({ emote: { userId: "u7", emote: "skull" } }));
+    expect(onEmote).not.toHaveBeenCalled();
     expect(onState).not.toHaveBeenCalled();
   });
 
