@@ -307,7 +307,7 @@ the name, so it cannot be used to wear somebody else's identity on the roster,
 and never another user's row. An expired or revoked link resolves as nobody, so
 the write answers `401`.
 
-`DELETE /api/me` is the second exception, and the only **write** on the guest's
+`DELETE /api/me` is another exception, and the only **write** on the guest's
 credential: it spends the credential rather than reshaping it. A guest link
 is aimed at somebody outside the team, often on a borrowed or shared machine,
 and the `HttpOnly` cookie carries no `Max-Age`: it lasts the browsing session,
