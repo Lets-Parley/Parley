@@ -36,8 +36,9 @@ const emoteInterval = time.Second
 // that ceiling is accepted. Move it to Postgres (like attemptLimiter) if it
 // ever matters.
 type emoteLimiter struct {
-	mu   sync.Mutex
-	last map[string]time.Time
+	mu        sync.Mutex
+	last      map[string]time.Time
+	nextSweep time.Time
 }
 
 func (l *emoteLimiter) allow(key string, now time.Time) bool {
@@ -49,8 +50,9 @@ func (l *emoteLimiter) allow(key string, now time.Time) bool {
 	if t, ok := l.last[key]; ok && now.Sub(t) < emoteInterval {
 		return false
 	}
-	// A full sweep once the map is large; cheap at this size.
-	if len(l.last) > 10_000 {
+	// A sweep once the map is large, at most once per interval.
+	if len(l.last) > 10_000 && !now.Before(l.nextSweep) {
+		l.nextSweep = now.Add(emoteInterval)
 		for k, t := range l.last {
 			if now.Sub(t) >= emoteInterval {
 				delete(l.last, k)
