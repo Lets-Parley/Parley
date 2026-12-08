@@ -146,10 +146,14 @@ separate work.
 Storybook (`@storybook/react-vite`) is the component library, adopted for the
 Tabletop redesign. A new reusable component in `web/src/components/` ships with
 a colocated `*.stories.tsx`. Stories have a light/dark theme toolbar and run as
-a11y tests in CI (`npm run test:stories`, `build-storybook`). Story files are
-excluded from `tsconfig.app.json` and typechecked by `tsconfig.stories.json`,
-which must stay out of the `tsconfig.json` references: the Dockerfile copies
-tsconfigs by name, so a referenced new file breaks the image build (TS6053).
+a11y tests in CI (`npm run test:stories`, `build-storybook`); give each
+component a `Dark` story (`globals: { theme: "dark" }`) so dark contrast is
+gated too. Under TypeScript 7 the Controls panel and Docs args table show no
+props (Storybook docgen needs the TS 6 compiler API); stories still render and
+test. Story files are excluded from `tsconfig.app.json` and typechecked by
+`tsconfig.stories.json`, which must stay out of the `tsconfig.json` references:
+the Dockerfile copies tsconfigs by name, so a referenced new file breaks the
+image build (TS6053).
 
 ### Memoization
 

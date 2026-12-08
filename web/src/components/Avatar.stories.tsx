@@ -6,4 +6,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+export const Dark: Story = { globals: { theme: "dark" } };
 export const Facilitator: Story = { args: { facilitator: true, size: "lg" } };
