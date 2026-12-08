@@ -64,7 +64,7 @@ reject them. Their own protection is the `state` value in the sign-in cookie.
   { method: "GET", path: "/api/auth", auth: "public", purpose: "Report which auth mode this instance runs — open or oidc. The frontend uses it to pick a sign-in path." },
   { method: "GET", path: "/api/me", auth: "session", purpose: "Current identity: id, name, avatar hue, chosen avatar icon, and notificationSounds. A link guest always receives notificationSounds: false; it also receives linkSessionId and linkExpiresAt." },
   { method: "POST", path: "/api/me", auth: "public", purpose: "Create or rename an anonymous identity, rotating the session token. Refused with 403 in oidc mode. A rename whose cookie was already rotated away answers 401 {error: session ended} — the same as GET /api/me for a cookie that no longer resolves — rather than 500 or a new identity. It leaves the cookie alone: the concurrent rename that won has already set a fresh one on the same browser." },
-  { method: "PATCH", path: "/api/me/avatar", auth: "session", purpose: "Set the caller's chosen avatar. Permitted in both auth modes." },
+  { method: "PATCH", path: "/api/me/avatar", auth: "session", purpose: "Set the caller's chosen avatar. Permitted in both auth modes. Open to a link guest, writing only the guest's own avatar." },
   { method: "PATCH", path: "/api/me/settings", auth: "session", purpose: "Set notificationSounds for the caller without rotating the session token. Ordinary open-mode and OIDC users only; signed-link guests receive 403." },
   { method: "DELETE", path: "/api/me", auth: "session", purpose: "Sign out. Deletes the caller's own token row, synchronously closes its WebSockets with code 1008, and clears the cookie. Open to a link guest — it is how a guest leaves the room and stops the cookie outliving the visit." },
   { method: "GET", path: "/api/me/ics", auth: "session", purpose: "Whether the caller has a personal standup calendar, as {active} and, when active, remindMinutes. Never the token or the URL. A link guest gets 403." },
@@ -336,7 +336,7 @@ existence is never disclosed.
 ]} />
 
 This is the only `/api` route open to a caller with no identity that is not
-`POST /api/me`, and the only one a link guest may call.
+`POST /api/me`.
 
 It carries no org prefix, and neither does anything under `/api/sessions/{id}`
 or the `/session/{id}` and `/link` pages that reach them. That is deliberate and
@@ -357,7 +357,8 @@ nothing but participate access to the one room the link names:
 facilitator-only — voting in poker, and in a standup, writing an update and
 holding a place in the round. `start`, `next` and `skip` stay facilitator-only,
 so a guest takes a turn but never runs the round. Every other route answers
-401, 403 or 404 — the identity routes, the space view, the CSV export, the
+401, 403 or 404 — the identity routes other than `GET` and `DELETE /api/me`
+and `PATCH /api/me/avatar`, the space view, the CSV export, the
 facilitator controls, and the link routes themselves. A link grants no space
 membership and no sight of any other room.
 

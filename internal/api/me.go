@@ -142,6 +142,9 @@ func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 // the caller's session cookie and race their other tabs — refuses everything
 // with 403 under OIDC before it reads the body, and creates a user when there
 // is no principal instead of answering 401.
+//
+// Link guests reach this handler (see the router). Never decode or write a
+// field beyond the avatar icon here: anything more widens what a guest can do.
 func (a *app) handlePatchMeAvatar(w http.ResponseWriter, r *http.Request) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {

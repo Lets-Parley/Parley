@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -282,14 +282,15 @@ expires (24 hours) or the facilitator revokes it. Send it the way you would send
 a room code.
 
 A link guest may read the one room the link names, take part in it, read their
-own identity, and end their own session — and may do nothing else. Every other route refuses them,
-including routes that are open to anonymous callers: the identity **writes**
+own identity, pick their own avatar, and end their own session — and may do
+nothing else. Every other route refuses them, including routes that are open to
+anonymous callers: the other identity **writes**
 (the initial redemption name is not checked, so the roster marks every guest
 seat regardless), the space view, the CSV export of the room they are in,
 the facilitator controls, and the
 link routes.
 
-`GET /api/me` is the single exception, and it is a read. A guest's browser
+`GET /api/me` is the one read exception. A guest's browser
 caches their name and hue in `sessionStorage`, which dies with the tab while the
 `HttpOnly` cookie does not — so a fresh tab, a private window, a cleared site or
 a second device has none of that cache with the cookie still live, and such a
@@ -300,8 +301,14 @@ out. It
 carries no space, no slug, no other member and no other session, the same line
 the room envelope's redaction draws.
 
-`DELETE /api/me` is the second exception, and the only **write** on identity a
-guest may make: it spends the credential rather than reshaping it. A guest link
+`PATCH /api/me/avatar` is open too: a guest may pick its own avatar.
+It writes the avatar column of the guest's own `users` row and nothing else — not
+the name, so it cannot be used to wear somebody else's identity on the roster,
+and never another user's row. An expired or revoked link resolves as nobody, so
+the write answers `401`.
+
+`DELETE /api/me` is another exception, and the only **write** on the guest's
+credential: it spends the credential rather than reshaping it. A guest link
 is aimed at somebody outside the team, often on a borrowed or shared machine,
 and the `HttpOnly` cookie carries no `Max-Age`: it lasts the browsing session,
 not the rest of the link's 24 hours. That is shorter than it used to be, and
@@ -343,8 +350,8 @@ state carries neither the away list nor the list of who the standup is
 waiting on: both are drawn from the space's membership, so its **Not yet**
 is limited to the people it can already see.
 
-A guest chooses their own display name, and renaming is the only thing refused
-afterwards, so nothing prevents one redeeming as a name a member already
+A guest chooses their own display name and cannot rename afterwards (the avatar
+is the one identity field still writable), so nothing prevents one redeeming as a name a member already
 carries. Every roster entry therefore carries a `guest` flag set from how the
 seat was obtained — a space membership, or a signed link — and the clients draw
 it beside the name. The flag survives the guest's own redaction, so a guest
