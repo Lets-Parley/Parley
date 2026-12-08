@@ -141,6 +141,16 @@ helpers in `web/src/lib/`, and design tokens in `web/src/tokens.css`. Use the
 existing tokens and match the surrounding code. Moving to feature folders is
 separate work.
 
+### Storybook
+
+Storybook (`@storybook/react-vite`) is the component library, adopted for the
+Tabletop redesign. A new reusable component in `web/src/components/` ships with
+a colocated `*.stories.tsx`. Stories have a light/dark theme toolbar and run as
+a11y tests in CI (`npm run test:stories`, `build-storybook`). Story files are
+excluded from `tsconfig.app.json` and typechecked by `tsconfig.stories.json`,
+which must stay out of the `tsconfig.json` references: the Dockerfile copies
+tsconfigs by name, so a referenced new file breaks the image build (TS6053).
+
 ### Memoization
 
 Memoize when a measurement shows it is needed. Leave existing memoization in
@@ -314,7 +324,7 @@ Incident history, route catalogs, lock identifiers, the operator configuration
 reference, the assurance register, generated consent wording, release and
 screenshot procedure, and the full CI job inventory already have owners.
 
-Adopting Storybook, a design-system package, React Compiler, a second Go
+Adopting a design-system package, React Compiler, a second Go
 module, a route-chunk strategy, new dependency automation, or a permanent
 analyzer ban would each be its own decision. This standard does not make those
 decisions.
