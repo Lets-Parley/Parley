@@ -257,7 +257,7 @@ func (a *app) listenOnce(ctx context.Context) error {
 
 	// Both channels on the one dedicated connection: a second parked connection
 	// would double the idle backends for no gain.
-	for _, channel := range []string{notifyChannel, revokeChannel, memberRevokeChannel, participantRemoveChannel, pluginChannel} {
+	for _, channel := range []string{notifyChannel, revokeChannel, memberRevokeChannel, participantRemoveChannel, pluginChannel, emoteChannel} {
 		if _, err := conn.Exec(ctx, "listen "+channel); err != nil {
 			return err
 		}
@@ -311,6 +311,13 @@ func (a *app) listenOnce(ctx context.Context) error {
 				continue
 			}
 			a.hub.DisconnectSpaceMember(spaceID, userID)
+		case emoteChannel:
+			parts := strings.Fields(rest)
+			if len(parts) != 3 || !seatEmotes[parts[2]] {
+				slog.Warn("ignoring malformed emote notification")
+				continue
+			}
+			a.broadcastEmote(parts[0], parts[1], parts[2])
 		case participantRemoveChannel:
 			sessionID, rest, ok := strings.Cut(rest, " ")
 			if !ok {
