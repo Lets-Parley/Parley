@@ -92,11 +92,23 @@
   --tt-shadow-float: 0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08);
   --tt-shadow-card-play: 0 3px 0 rgb(0 0 0 / 0.28), 0 6px 14px rgb(0 0 0 / 0.18);
 
-  /* The table: radial lift, inner rail ring, inner top shadow */
-  --tt-felt-bg: radial-gradient(120% 90% at 50% 38%, var(--tt-felt-hi) 0%, var(--tt-felt) 55%, var(--tt-felt-deep) 100%);
-  --tt-felt-rail: inset 0 0 0 10px var(--tt-felt-deep), inset 0 0 0 11px rgb(0 0 0 / 0.25), inset 0 18px 40px rgb(0 0 0 / 0.22);
-  --tt-felt-rail-slim: inset 0 0 0 6px var(--tt-felt-deep), inset 0 0 0 7px rgb(0 0 0 / 0.22), inset 0 12px 28px rgb(0 0 0 / 0.2);
+  /* The table: cloth nap (authored SVG noise, black only, ~7% alpha), a vignette,
+     a light pool capped in px so wide tables darken toward their ends, the felt.
+     The pool's cap lives in background-size: Chromium drops min() mixing % and
+     px inside a gradient size. Radii are min(62%, 780px) x min(78%, 460px); a
+     64.3% y-position centers it at 42% (drifting to ~46% once the cap binds).
+     Longhands, never the shorthand: a rejected layer still leaves solid felt.
+     The rail: lit lip, shadowed underside, cloth tucked under the rail. */
+  --tt-felt-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNjAnIGhlaWdodD0nMTYwJz48ZmlsdGVyIGlkPSduJz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nLjg1IC42JyBudW1PY3RhdmVzPSczJyBzdGl0Y2hUaWxlcz0nc3RpdGNoJy8+PGZlQ29sb3JNYXRyaXggdmFsdWVzPScwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAuMjggMCAwIDAgLS4wNycvPjwvZmlsdGVyPjxyZWN0IHdpZHRoPScxNjAnIGhlaWdodD0nMTYwJyBmaWx0ZXI9J3VybCgjbiknLz48L3N2Zz4="),
+    radial-gradient(farthest-corner at 50% 42%, transparent 52%, rgb(0 0 0 / 0.22) 100%),
+    radial-gradient(closest-side, var(--tt-felt-hi), transparent);
+  --tt-felt-size: 160px 160px, auto, min(124%, 1560px) min(156%, 920px);
+  --tt-felt-position: 0 0, 0 0, 50% 64.3%;
+  --tt-felt-repeat: repeat, no-repeat, no-repeat;
+  --tt-felt-rail: inset 0 1.5px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.30), inset 0 0 0 10px var(--tt-felt-deep), inset 0 0 2px 11px rgb(0 0 0 / 0.32), inset 0 22px 30px -8px rgb(0 0 0 / 0.30);
+  --tt-felt-rail-slim: inset 0 1.5px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.30), inset 0 0 0 6px var(--tt-felt-deep), inset 0 0 2px 7px rgb(0 0 0 / 0.32), inset 0 14px 22px -6px rgb(0 0 0 / 0.30);
   --tt-seat-ring: 0 0 0 3px var(--tt-felt-deep), 0 4px 0 rgb(0 0 0 / 0.22);
+  --tt-seat-ring-me: 0 0 0 3px var(--tt-felt-deep), 0 0 0 5px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22);
 
   /* Space (4px base) */
   --tt-s1: 4px; --tt-s2: 8px; --tt-s3: 12px; --tt-s4: 16px; --tt-s5: 20px;
@@ -145,9 +157,9 @@
     --tt-ink: #F1F2F4;
     --tt-ink-soft: #B5BBC7;
     --tt-ink-mute: #8D95A4;
-    --tt-felt: #17604F;
-    --tt-felt-hi: #1E715F; /* prototype #1F7562 took the marigold ring to 2.98:1 */
-    --tt-felt-deep: #0F463A;
+    --tt-felt: #12503F; /* darker than the light felt, so it never glows */
+    --tt-felt-hi: #19604F;
+    --tt-felt-deep: #0B362D;
     --tt-action: #F1F2F4;
     --tt-action-ink: #101216;
     --tt-signal-text: #F0B429;
@@ -178,9 +190,9 @@
   --tt-ink: #F1F2F4;
   --tt-ink-soft: #B5BBC7;
   --tt-ink-mute: #8D95A4;
-  --tt-felt: #17604F;
-  --tt-felt-hi: #1E715F; /* prototype #1F7562 took the marigold ring to 2.98:1 */
-  --tt-felt-deep: #0F463A;
+  --tt-felt: #12503F; /* darker than the light felt, so it never glows */
+  --tt-felt-hi: #19604F;
+  --tt-felt-deep: #0B362D;
   --tt-action: #F1F2F4;
   --tt-action-ink: #101216;
   --tt-signal-text: #F0B429;
@@ -342,10 +354,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* The table surface. */
 [data-world="tabletop"] [data-felt] {
   position: relative; color: var(--tt-felt-ink); border-radius: var(--tt-r-table);
-  background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
+  background-color: var(--tt-felt); background-image: var(--tt-felt-image); background-size: var(--tt-felt-size);
+  background-position: var(--tt-felt-position); background-repeat: var(--tt-felt-repeat); box-shadow: var(--tt-felt-rail);
 }
 [data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
 [data-world="tabletop"] [data-felt="flat"] { border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+}
 
 /* Playing cards: back (marigold frame), face, empty slot. */
 [data-world="tabletop"] [data-pcard] {
@@ -367,7 +383,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Seats: the avatar sits in the felt with a rail ring; marigold rings you. */
 [data-world="tabletop"] [data-seat] { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--tt-felt-ink); }
 [data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
-[data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] [data-emote] {
@@ -460,6 +476,52 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-wide-only { display: none; }
   [data-world="tabletop"] .tt-btn-icon { width: var(--tt-tap); }
   [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
+}
+
+/* Poker room (PokerRoom.tsx): the existing table sits on the felt. Its
+   Maritime text and lines read in felt ink; its own field color gives way to
+   the felt; card faces keep card ink. Your thrown card is a fixed copy of the
+   hand card, and your seat's real card hides while one is in the air. */
+/* The room's panels (story header, queue) draw on Tabletop's surface. */
+[data-world="tabletop"]:has(> [data-fan-scope]) { --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface); }
+[data-world="tabletop"] [data-felt] {
+  --color-ink-soft: var(--tt-felt-ink);
+  --color-ink-faint: var(--tt-felt-ink-soft);
+  --color-line: rgb(255 255 255 / 0.6);
+  padding: 8px 12px 16px;
+}
+[data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
+[data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
+[data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
+[data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
+/* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
+[data-world="tabletop"] [data-seat-slot][data-throwing]::before {
+  content: ""; position: absolute; inset: 0 0 4px; border: 2px dashed var(--color-line); border-radius: var(--radius-chip);
+  animation: fade-out 240ms ease-in both;
+}
+[data-world="tabletop"] [data-flyer=""] {
+  display: grid; place-items: center; border: 0; border-radius: var(--radius-chip);
+  background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play);
+  font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em;
+}
+[data-world="tabletop"] [data-flyer] svg { width: 56%; height: auto; }
+[data-world="tabletop"] [data-flyer] [data-maritime-only] { display: none; }
+[data-world="tabletop"] [data-result-line] { color: var(--tt-ink); font-family: var(--tt-font-sans); }
+/* Seats in the poker table fill their column; a long name ellipsizes on its
+   own line (no ancestor of the emote clips). The waiting count takes the
+   prototype's felt count: felt ink is 5.0:1 or better on the lightest felt in
+   both themes. */
+[data-world="tabletop"] [data-seat-user] > [data-seat] { width: 100%; }
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-user] [data-seat-state] { min-height: 14px; }
+[data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
+/* Phones (prototype poker.html, narrow stage): three seats a row, each a
+   full column, so whole names fit and wrap rather than ellipsize. */
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+  [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] { width: auto; min-width: 0; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] [data-seat-name] { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; line-height: 15px; }
 }
 
 /* App shell (#1066): rail, top bar with breadcrumb, space nav, phone tab bar
@@ -584,6 +646,73 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-tabbar] > [aria-current="page"] { color: var(--tt-ink); }
   [data-world="tabletop"] [data-guest-banner] { margin: var(--tt-s3) var(--tt-s3) 0; }
 }
+/* Review round 1: the self dot (prototype .seat.you .name::after) beside a
+   name that ellipsizes on its own; the remove control only on hover or focus,
+   as a card-face chip (ink on card face clears 3:1 on felt); card backs in the
+   slot and in the air drawn alike so the handoff is seamless; the result in
+   ink, its histogram wrapping instead of clipping at 390. */
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { display: inline-flex; align-items: center; gap: 6px; }
+[data-world="tabletop"] [data-seat-name-text] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-dot] { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tt-signal); }
+[data-world="tabletop"] [data-seat-remove] { opacity: 0; transition: opacity var(--tt-dur-quick); }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { opacity: 1; }
+}
+[data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
+[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); }
+[data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
+[data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; box-shadow: none; }
+[data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
+[data-world="tabletop"] [data-seat-slot] .bg-card-back,
+[data-world="tabletop"] [data-flyer="back"] {
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
+[data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
+/* Review round 2: on a phone the room tools hold the header's top-right
+   corner, so they never wrap onto a row of their own when the round's actions
+   grow at the reveal. The remove control: hidden and inert at rest; shown on
+   hover (fine pointers), keyboard focus, or a tap on the seat (touch), as a
+   flat chip with a hairline. */
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+}
+[data-world="tabletop"] [data-seat-remove] { pointer-events: none; }
+[data-world="tabletop"] [data-seat-user]:focus-within [data-seat-remove] { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { pointer-events: auto; }
+}
+[data-world="tabletop"] [data-seat-remove]:not(:focus-visible) > span { box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18); }
+[data-world="tabletop"] [data-seat-user]:focus { outline: 0; box-shadow: none; }
+/* Presence at lg (prototype poker.html .table): the felt fills the space
+   above the hand dock, the seats sit on an ellipse with you at the bottom
+   (Table sets --seat-a), each card beside its avatar on the side facing the
+   center (Table sets data-seat-side), and the count sits in the middle.
+   The y radius keeps half a slot plus the rail clear of the rim. Below
+   880px tall (a 1280x800 laptop) the field would be under 300px, too
+   cramped for six seats, so shorter screens and anything below lg keep
+   the wrapped ranks. */
+@media (min-width: 1024px) and (min-height: 880px) {
+  [data-world="tabletop"] [data-felt] { padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(360px, calc(100vh - 525px), 640px); padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
+  [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] {
+    position: absolute; translate: -50% -50%;
+    left: calc(50% + cos(var(--seat-a)) * (50% - 72px));
+    top: calc(50% + sin(var(--seat-a)) * (50% - 66px));
+  }
+  [data-world="tabletop"] [data-felt] [data-seat-user] { width: max-content; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
+  [data-world="tabletop"] [data-felt] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
+  [data-world="tabletop"] [data-felt] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; }
+  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
+  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
+  [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
+}
+/* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
+[data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
 
 /* Home (OrgDirectory.tsx) and the profile dialog (#1074). The home page has
    no space, so it carries its own top bar instead of the AppShell frame. */
@@ -735,14 +864,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    container so the deal can start from Carrie's end at any width. */
 [data-world="tabletop"] [data-demo] {
   position: relative; z-index: 1; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
-  color: var(--tt-felt-ink); border-radius: var(--tt-r-table); background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
 }
 [data-world="tabletop"] [data-dseat] {
   position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); translate: -50% -50%; z-index: 2;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
-[data-world="tabletop"] [data-dseat] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
-[data-world="tabletop"] [data-dseat][data-you] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 0 0 5px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-dseat] [data-avatar-disc] { box-shadow: var(--tt-seat-ring) !important; }
+[data-world="tabletop"] [data-dseat][data-you] [data-avatar-disc] { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-dname] { font: 600 13px/16px var(--tt-font-sans); color: var(--tt-felt-ink); white-space: nowrap; }
 [data-world="tabletop"] [data-dslot] { position: absolute; top: 23px; translate: 0 -50%; width: 32px; --w: 32px; }
 [data-world="tabletop"] [data-dseat="r"] [data-dslot] { left: calc(100% + 10px); }
@@ -1074,3 +1202,108 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-live-grid] [data-live-title] { padding-right: 40px; }
 [data-world="tabletop"] [data-logbook-sub] > span { white-space: nowrap; }
+
+/* ======================================================================
+   Catalog and org admin (#1081): admin-*.html and catalog.html.
+   Markup is built for Tabletop (tt-* classes); nothing here remaps the
+   Maritime tokens. AdminFrame reuses the home frame.
+   ====================================================================== */
+[data-world="tabletop"][data-admin] [data-home-main] { max-width: calc(1160px + 2 * var(--tt-s8)); gap: var(--tt-s5); }
+[data-world="tabletop"][data-admin][data-page="catalog"] [data-home-main] { max-width: calc(1240px + 2 * var(--tt-s8)); }
+[data-world="tabletop"] [data-admin-head] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
+[data-world="tabletop"] [data-admin-head] h1 { margin-right: auto; font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: var(--tt-track-title); }
+[data-world="tabletop"] .tt-tabs { display: flex; flex-wrap: wrap; gap: var(--tt-s5); box-shadow: inset 0 -1px 0 var(--tt-line); }
+[data-world="tabletop"] .tt-tabs a { display: inline-flex; align-items: center; min-height: 44px; color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); text-decoration: none; border-bottom: 2px solid transparent; }
+[data-world="tabletop"] .tt-tabs a:hover { color: var(--tt-ink); }
+[data-world="tabletop"] .tt-tabs a[aria-current="page"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
+[data-world="tabletop"] .tt-toolbar { display: flex; flex-wrap: wrap; gap: var(--tt-s3); align-items: flex-end; }
+[data-world="tabletop"] .tt-toolbar .tt-sp { flex: 1; }
+[data-world="tabletop"] .tt-field { display: flex; flex-direction: column; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); }
+[data-world="tabletop"] .tt-toolbar .tt-field { font-size: var(--tt-t-micro); color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-field .tt-hint { font-weight: 400; color: var(--tt-ink-soft); }
+[data-world="tabletop"] :is(.tt-input, .tt-select) {
+  box-sizing: border-box; height: 36px; min-width: 150px; padding: 0 12px; border: 1px solid var(--tt-line-strong); border-radius: var(--tt-r-control);
+  background: var(--tt-raised); color: var(--tt-ink); font: 500 var(--tt-t-ui) var(--tt-font-sans);
+}
+[data-world="tabletop"] .tt-input::placeholder { color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-search { position: relative; display: flex; }
+[data-world="tabletop"] .tt-search > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--tt-ink-mute); pointer-events: none; }
+[data-world="tabletop"] .tt-search .tt-input { padding-left: 36px; min-width: 240px; }
+[data-world="tabletop"] .tt-card { background: var(--tt-surface); border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] .tt-card.tt-pad { padding: var(--tt-s5); }
+[data-world="tabletop"] .tt-tcard { overflow: hidden; }
+[data-world="tabletop"] .tt-table { width: 100%; border-collapse: collapse; font: 400 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
+[data-world="tabletop"] .tt-table th { height: 44px; padding: 0 14px; text-align: left; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); border-bottom: 1px solid var(--tt-line); white-space: nowrap; }
+[data-world="tabletop"] .tt-table th button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+[data-world="tabletop"] .tt-table th button:hover, [data-world="tabletop"] .tt-table th:is([aria-sort="ascending"], [aria-sort="descending"]) { color: var(--tt-ink); }
+[data-world="tabletop"] .tt-table th svg { opacity: .45; }
+[data-world="tabletop"] .tt-table th:is([aria-sort="ascending"], [aria-sort="descending"]) svg { opacity: 1; }
+[data-world="tabletop"] .tt-table th[aria-sort="descending"] svg { transform: scaleY(-1); }
+[data-world="tabletop"] .tt-table td { padding: 12px 14px; border-bottom: 1px solid var(--tt-line); vertical-align: middle; }
+[data-world="tabletop"] .tt-table tbody tr:last-child td { border-bottom: 0; }
+[data-world="tabletop"] .tt-table tbody tr:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
+[data-world="tabletop"] .tt-table tr[data-dim] td { color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-table tr[aria-current="true"] td { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-table :is(th, td).tt-num { text-align: right; font-variant-numeric: tabular-nums; }
+[data-world="tabletop"] .tt-table :is(th, td).tt-act { width: 56px; text-align: right; }
+[data-world="tabletop"] .tt-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+[data-world="tabletop"] .tt-who > div { min-width: 0; }
+[data-world="tabletop"] .tt-nm { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
+[data-world="tabletop"] button.tt-nm { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+[data-world="tabletop"] button.tt-nm:hover { text-decoration: underline; }
+[data-world="tabletop"] .tt-sub { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-mono { font-family: var(--tt-font-mono); font-size: 12px; }
+[data-world="tabletop"] .tt-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+[data-world="tabletop"] .tt-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); background: var(--tt-sunken); color: var(--tt-ink-soft); white-space: nowrap; }
+[data-world="tabletop"] .tt-badge-go { background: color-mix(in oklab, var(--tt-go) 16%, transparent); color: var(--tt-go); }
+[data-world="tabletop"] .tt-badge-stop { background: var(--tt-stop-wash); color: var(--tt-stop); }
+[data-world="tabletop"] .tt-foot-row { display: flex; align-items: center; gap: var(--tt-s3); padding: var(--tt-s3) var(--tt-s4); border-top: 1px solid var(--tt-line); font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-empty { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s3); padding: var(--tt-s10) var(--tt-s6); text-align: center; color: var(--tt-ink-soft); }
+[data-world="tabletop"] .tt-empty h2 { color: var(--tt-ink); font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); }
+[data-world="tabletop"] .tt-note { display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] .tt-alert { color: var(--tt-stop); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] .tt-switch { appearance: none; position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 22px; background: var(--tt-line-strong); cursor: pointer; }
+[data-world="tabletop"] .tt-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--tt-dur-move) var(--tt-ease-out); }
+[data-world="tabletop"] .tt-switch:checked { background: var(--tt-felt); }
+[data-world="tabletop"] .tt-switch:checked::after { transform: translateX(14px); }
+/* Catalog grid: fills any width, so 2560 carries more cards, not gutters. */
+[data-world="tabletop"] .tt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--tt-s4); }
+[data-world="tabletop"] .tt-plug { display: flex; flex-direction: column; gap: var(--tt-s2); padding: var(--tt-s4) var(--tt-s5) var(--tt-s5); }
+[data-world="tabletop"] .tt-plug h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); overflow-wrap: anywhere; }
+[data-world="tabletop"] .tt-plug-head { display: flex; align-items: center; gap: 12px; }
+[data-world="tabletop"] .tt-art { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--tt-sunken); color: var(--tt-ink); }
+[data-world="tabletop"] .tt-plug-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); margin-top: auto; padding-top: var(--tt-s3); }
+[data-world="tabletop"] .tt-sel-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tt-s3); }
+[data-world="tabletop"] .tt-drop { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); padding: var(--tt-s6) var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-sunken); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); text-align: center; }
+[data-world="tabletop"] .tt-drop[data-drag="over"], [data-world="tabletop"] .tt-drop[data-drag="many"] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
+[data-world="tabletop"] .tt-drop input[type="file"] { max-width: 100%; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] .tt-drop input[type="file"]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--tt-r-control); padding: 6px 12px; background: var(--tt-surface); color: var(--tt-ink); box-shadow: var(--tt-edge-card); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+/* Consent: two labeled lists, nothing in the error color. */
+[data-world="tabletop"] .tt-grants { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
+[data-world="tabletop"] .tt-grants li { padding: 8px 10px; border-radius: var(--tt-r-control); }
+[data-world="tabletop"] .tt-grants[data-new] li { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-grants[data-drop] li { color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-grants .tt-g-name { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
+[data-world="tabletop"] .tt-grants .tt-g-desc { font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] .tt-grants .tt-g-cap { display: block; margin-top: 2px; font: 500 12px var(--tt-font-mono); color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-gh { margin-top: var(--tt-s3); font: 700 14px var(--tt-font-display); color: var(--tt-ink); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] .tt-hide-sm { display: none !important; }
+  [data-world="tabletop"] .tt-toolbar > :is(.tt-field, .tt-search) { flex: 1 1 calc(50% - 6px); }
+  [data-world="tabletop"] .tt-toolbar > .tt-search { flex-basis: 100%; }
+  [data-world="tabletop"] .tt-toolbar :is(.tt-input, .tt-select) { width: 100%; min-width: 0; }
+  [data-world="tabletop"] .tt-toolbar .tt-sp { display: none; }
+  [data-world="tabletop"] .tt-table td { padding: 12px 10px; }
+  [data-world="tabletop"] .tt-table th { padding: 0 10px; }
+  [data-world="tabletop"] .tt-table th button { min-height: 44px; }
+  [data-world="tabletop"] .tt-grid { grid-template-columns: minmax(0, 1fr); }
+  [data-world="tabletop"] .tt-sel-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 761px) { [data-world="tabletop"] .tt-only-sm { display: none; } }
+[data-world="tabletop"] .tt-h2 { font: 700 18px var(--tt-font-display); color: var(--tt-ink); }
+@media (min-width: 761px) {
+  [data-world="tabletop"] .tt-table [data-row-open] { min-height: 0; min-width: 0; }
+}
+[data-world="tabletop"] .tt-gh { display: flex; align-items: center; gap: 6px; }
+[data-world="tabletop"] .tt-grants[data-new] li { box-shadow: inset 3px 0 0 var(--tt-ink); }
+[data-world="tabletop"] .tt-grants[data-kept] .tt-g-name, [data-world="tabletop"] .tt-grants[data-kept] .tt-g-desc { color: var(--tt-ink-soft); font-weight: 500; }

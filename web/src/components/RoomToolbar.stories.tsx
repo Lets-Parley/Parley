@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { RoomToolbar } from "./RoomToolbar";
+import { MenuSwitch, RoomToolbar } from "./RoomToolbar";
+import { menuItem } from "./ActionMenu";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
@@ -156,5 +157,28 @@ export const PhoneInteraction: Story = {
     await expect(page.getByRole("menuitem", { name: "Present" })).toHaveFocus();
     await expect(page.getByRole("menuitemcheckbox", { name: "Sounds" })).toBeVisible();
     await rest(body);
+  },
+};
+
+/** Beside another menu: a visible label, a room setting listed with Calm, no Sounds (the shell owns them), no export for a guest. */
+export const LabeledWithSettingInteraction: Story = {
+  args: {
+    soundOn: undefined,
+    canExport: false,
+    menuLabel: "Room",
+    settings: (
+      <button type="button" role="menuitemcheckbox" aria-checked={false} className={menuItem}>
+        Table antics
+        <MenuSwitch />
+      </button>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: "Sounds" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Room options" }));
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(page.getByRole("menuitemcheckbox", { name: "Table antics" })).toBeVisible();
+    await expect(page.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
   },
 };

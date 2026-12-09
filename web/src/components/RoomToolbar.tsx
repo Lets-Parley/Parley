@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useMotionPreference } from "../lib/motionPreference";
 import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
 import { buttonPrimary, buttonQuiet } from "./Modal";
@@ -24,7 +25,8 @@ const Icon = ({ d, filled = false }: { d: string; filled?: boolean }) => (
   </svg>
 );
 /** A trailing on/off switch drawn from the row's aria-checked. */
-const Switch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+export const MenuSwitch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+const Switch = MenuSwitch;
 
 const ghost = buttonQuiet + " tt-btn-ghost";
 
@@ -46,15 +48,25 @@ export function RoomToolbar({
   onInvite,
   onToggleTheme,
   isDark = false,
+  canExport = true,
+  menuLabel,
+  settings,
 }: {
   kind: RoomKind;
   presentHref: string;
-  soundOn: boolean;
+  /** Absent: this viewer has no sound setting, and the Sounds tools are hidden. */
+  soundOn?: boolean;
   canManage: boolean;
   onAction: (action: RoomAction) => void;
   onInvite?: () => void;
   onToggleTheme?: () => void;
   isDark?: boolean;
+  /** False for a viewer the server refuses the export, such as a link guest. */
+  canExport?: boolean;
+  /** Visible text on the options trigger, when another menu sits beside it. */
+  menuLabel?: string;
+  /** More on/off rows for the room, listed with Calm celebrations. */
+  settings?: ReactNode;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
   const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
@@ -74,15 +86,21 @@ export function RoomToolbar({
           <span>Present</span>
         </a>
       )}
-      <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label="Sounds" data-tip="Sounds" aria-pressed={soundOn} onClick={() => onAction("sound")}>
+      {soundOn !== undefined && <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label="Sounds" data-tip="Sounds" aria-pressed={soundOn} onClick={() => onAction("sound")}>
         <Icon d={soundOn ? paths.volume : paths.mute} />
-      </button>
+      </button>}
       {onToggleTheme && (
         <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={onToggleTheme}>
           <Icon d={isDark ? paths.sun : paths.moon} />
         </button>
       )}
-      <ActionMenu label="Room options" triggerTip="Room options" trigger={<Icon d={paths.more} filled />} triggerClassName={ghost + " tt-btn-icon"} menu>
+      <ActionMenu
+        label="Room options"
+        triggerTip={menuLabel ? undefined : "Room options"}
+        trigger={menuLabel ? <><span>{menuLabel}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
+        triggerClassName={ghost + (menuLabel ? "" : " tt-btn-icon")}
+        menu
+      >
         {(close) => (
           <>
             {canPresent && (
@@ -91,15 +109,20 @@ export function RoomToolbar({
                 Present
               </a>
             )}
-            <button type="button" className={menuItem} onClick={() => (close(), onAction("csv"))}>
-              <Icon d={paths.download} />
-              Export CSV
-            </button>
-            <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={soundOn} onClick={() => onAction("sound")}>
-              <Icon d={soundOn ? paths.volume : paths.mute} />
-              Sounds
-              <Switch />
-            </button>
+            {canExport && (
+              <button type="button" className={menuItem} onClick={() => (close(), onAction("csv"))}>
+                <Icon d={paths.download} />
+                Export CSV
+              </button>
+            )}
+            {soundOn !== undefined && (
+              <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={soundOn} onClick={() => onAction("sound")}>
+                <Icon d={soundOn ? paths.volume : paths.mute} />
+                Sounds
+                <Switch />
+              </button>
+            )}
+            {settings}
             <button
               type="button"
               role="menuitemcheckbox"

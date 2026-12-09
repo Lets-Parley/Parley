@@ -177,3 +177,13 @@ export type PluginSettings = {
   values: Record<string, string | number | boolean>;
   secrets: Record<string, { set: boolean; undecryptable: boolean }>;
 };
+
+/**
+ * What to say after a move: a 202 comes back with the upgrade pending, and
+ * then it has not happened yet — it is waiting on what it would gain.
+ */
+export function outcome(view: InstalledPlugin | undefined, done: string): string {
+  const added = view?.pending?.added ?? [];
+  if (!view?.pending) return done;
+  return `Waiting for approval: ${added.map((g) => (g.scope ? `${g.capability} ${g.scope}` : g.capability)).join(", ") || "the new version"}`;
+}

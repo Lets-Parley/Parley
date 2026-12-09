@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
@@ -66,6 +66,20 @@ function render() {
   return renderApp(routed, { route: "/o/acme/admin/plugins" });
 }
 
+/** A version chip, opening the Install picker first when it is closed. */
+async function chip(name: RegExp | string) {
+  const found = screen.queryByRole("button", { name });
+  if (found) return found;
+  await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+  return screen.findByRole("button", { name });
+}
+
+/** Opens every installed plugin's detail row. */
+async function manage() {
+  for (const b of await screen.findAllByRole("button", { name: /^Manage / }))
+    if (b.getAttribute("aria-expanded") !== "true") await userEvent.click(b);
+}
+
 
 beforeEach(() => {
   calls.length = 0;
@@ -101,7 +115,7 @@ describe("plugin registry recovery", () => {
       await screen.findByRole("alert");
       failing = false;
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(await screen.findByText("Nothing is installed.")).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "Nothing is installed" })).toBeTruthy();
     } finally {
       vi.mocked(api).mockImplementation(original);
     }
@@ -112,7 +126,7 @@ describe("the consent conversation", () => {
   it("names what a capability permits in consequence and expands the wildcard in full", async () => {
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
 
     // The sentence, not the identifier.
     expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
@@ -130,7 +144,7 @@ describe("the consent conversation", () => {
       limits: "Only actions that viewer may take.",
     }];
     render();
-    await userEvent.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await userEvent.click(await chip(/^reporter 1\.0\.0,/));
 
     const consequence = await screen.findByText("Room actions are performed as the person viewing the panel.");
     expect(consequence.tagName).toBe("STRONG");
@@ -140,7 +154,7 @@ describe("the consent conversation", () => {
   it("cannot install a plugin without an explicit grant decision", async () => {
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
 
     const button = await screen.findByRole("button", { name: "Install reporter 1.0.0" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -168,9 +182,9 @@ describe("the consent conversation", () => {
     };
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
 
-    expect(await screen.findByText("This plugin asks for no capabilities at all.")).toBeTruthy();
+    expect((await screen.findByText(/asks for no capabilities at all/)).textContent).toBe("In acme, it asks for no capabilities at all.");
     expect(screen.getByText(/Provides:\s*Retrospective/)).toBeTruthy();
   });
 });
@@ -202,6 +216,7 @@ describe("an upgrade asking for wider capabilities", () => {
 
   it("renders as a diff and says the plugin keeps running on the old grants", async () => {
     render();
+    await manage();
     expect(await screen.findByText(/Version 2\.0\.0 is waiting for you/)).toBeTruthy();
     expect(screen.getByText(/It would gain:/)).toBeTruthy();
     expect(
@@ -211,6 +226,7 @@ describe("an upgrade asking for wider capabilities", () => {
 
   it("never makes approval the default action", async () => {
     render();
+    await manage();
     const user = userEvent.setup();
     const approve = await screen.findByRole("button", { name: /approve the upgrade/i });
     const keep = screen.getByRole("button", { name: /dismiss for now/i });
@@ -233,6 +249,7 @@ describe("an upgrade asking for wider capabilities", () => {
 
   it("dismisses the upgrade details for this visit without claiming to reject it", async () => {
     render();
+    await manage();
     await userEvent.click(await screen.findByRole("button", { name: "Dismiss for now" }));
     expect(screen.queryByRole("button", { name: "Approve the upgrade" })).toBeNull();
     expect(screen.getByText(/Version 2.0.0 still awaits approval/)).toBeTruthy();
@@ -264,6 +281,7 @@ describe("health", () => {
       ],
     };
     render();
+    await manage();
     const card = (await screen.findByRole("heading", { name: /reporter/i })).closest("article")!;
     expect(within(card).getByText("Degraded")).toBeTruthy();
     expect(within(card).getByText(/failed repeatedly/)).toBeTruthy();
@@ -287,6 +305,7 @@ describe("health", () => {
       ],
     };
     render();
+    await manage();
     const card = (await screen.findByRole("heading", { name: /jira-sync/i })).closest("article")!;
     expect(within(card).queryByText("Running")).toBeNull();
     expect(within(card).queryByText("Disabled")).toBeNull();
@@ -314,6 +333,7 @@ describe("health", () => {
       mockImplementationOnce: (f: unknown) => void;
     };
     render();
+    await manage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /uninstall…/i }));
     // The irreversibility is stated before the second click, not after it.
@@ -335,6 +355,40 @@ describe("health", () => {
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
   });
 
+  it("disables and re-enables at the install's own enabled route", async () => {
+    const one = (enabled: boolean) => ({
+      id: "p9", name: "retro", version: "1.0.0", enabled, grants: [], provides: [], health: { state: "healthy" as const, reason: "" },
+    });
+    registry = { hostRunning: true, secretsAvailable: true, installs: [one(true)] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: "Disable" }));
+    await waitFor(() => expect(calls.filter(([m]) => m === "POST")).toEqual([["POST", "/api/orgs/acme/admin/plugins/p9/enabled", { enabled: false }]]));
+  });
+
+  it("re-enables a disabled install with enabled true", async () => {
+    registry = { hostRunning: true, secretsAvailable: true, installs: [{
+      id: "p9", name: "retro", version: "1.0.0", enabled: false, grants: [], provides: [], health: { state: "disabled", reason: "" },
+    }] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: "Re-enable" }));
+    await waitFor(() => expect(calls.filter(([m]) => m === "POST")).toEqual([["POST", "/api/orgs/acme/admin/plugins/p9/enabled", { enabled: true }]]));
+  });
+
+  it("uninstalls with one DELETE to the install itself", async () => {
+    registry = { hostRunning: true, secretsAvailable: true, installs: [{
+      id: "p9", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [], health: { state: "healthy", reason: "" },
+    }] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: /uninstall…/i }));
+    const confirm = screen.getByRole("button", { name: /uninstall for good/i }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.filter(([m]) => m === "DELETE")).toEqual([["DELETE", "/api/orgs/acme/admin/plugins/p9", undefined]]));
+  });
+
   it("lets an armed uninstall be cancelled", async () => {
     registry = {
       hostRunning: true,
@@ -344,6 +398,7 @@ describe("health", () => {
       ],
     };
     render();
+    await manage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /uninstall…/i }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -358,10 +413,14 @@ describe("health", () => {
     });
     registry = { hostRunning: true, secretsAvailable: true, installs: [mk("small", true, 3), mk("large", false, 4)] };
     render();
+    await manage();
     const small = (await screen.findByRole("heading", { name: /small/ })).closest("article") as HTMLElement;
     const large = screen.getByRole("heading", { name: /large/ }).closest("article") as HTMLElement;
-    expect(within(small).getByText("Enabled")).toBeTruthy();
+    // One status each: health when on, Disabled when off.
+    expect(within(small).getByText("Running")).toBeTruthy();
+    expect(within(small).queryByText("Enabled")).toBeNull();
     expect(within(large).getByText("Disabled")).toBeTruthy();
+    expect(within(large).queryByText("Running")).toBeNull();
     expect(small.querySelector("details")?.open).toBe(true);
     expect(large.querySelector("details")?.open).toBe(false);
   });
@@ -379,10 +438,35 @@ describe("health", () => {
       ],
     };
     render();
+    await manage();
     const approve = await screen.findByRole("button", { name: "Approve the upgrade" });
     const box = screen.getByRole("checkbox", { name: /I grant the additional capabilities/ });
     expect(approve.parentElement).toBe(box.closest("[data-approval]"));
     expect(approve.parentElement?.className).toContain("flex-col");
+  });
+
+  it("unticks the approval when the pending upgrade asks for more", async () => {
+    const pending = (added: typeof fetchGrant[]) => ({
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [
+        {
+          id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [],
+          health: { state: "healthy" as const, reason: "" },
+          pending: { version: "1.1.0", grants: added, added, removed: [] },
+        },
+      ],
+    });
+    registry = pending([fetchGrant]);
+    const { queryClient } = render();
+    await manage();
+    const box = () => screen.getByRole("checkbox", { name: /I grant the additional capabilities/ }) as HTMLInputElement;
+    await userEvent.click(await screen.findByRole("checkbox", { name: /I grant the additional capabilities/ }));
+    expect(box().checked).toBe(true);
+    registry = pending([fetchGrant, logGrant]);
+    await queryClient.refetchQueries({ queryKey: ["plugins", "acme"] });
+    await screen.findByText(/Can write lines into this server's log/);
+    expect(box().checked).toBe(false);
   });
 });
 
@@ -493,6 +577,8 @@ describe("a payload shaped like the real API response", () => {
     }`) as PluginRegistry;
 
     render();
+
+    await manage();
     // Before the fix this throws inside render: "Cannot read properties of
     // null (reading 'length')" on install.provides.length, white-screening
     // the whole page rather than showing this one card.
@@ -513,7 +599,7 @@ describe("a payload shaped like the real API response", () => {
 
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
 
     // Before the fix this throws on preview.added.length while rendering the
     // upgrade branch of the consent screen.
@@ -525,11 +611,11 @@ describe("a payload shaped like the real API response", () => {
 
 describe("a viewer the server has refused", () => {
   it("does not render the install controls when the register comes back 403", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
-      mockImplementationOnce: (f: unknown) => void;
-    };
-    api.mockImplementationOnce(async () => {
-      throw new ApiError(403, "only an org admin can do that");
+    const original = vi.mocked(api).getMockImplementation()!;
+    onTestFinished(() => void vi.mocked(api).mockImplementation(original));
+    vi.mocked(api).mockImplementation(async (m: string, p: string, b?: unknown) => {
+      if (p === "/api/orgs/acme/admin/plugins") throw new ApiError(403, "only an org admin can do that");
+      return original(m, p, b);
     });
 
     render();
@@ -544,11 +630,11 @@ describe("a viewer the server has refused", () => {
   });
 
   it("still offers a retry when the register fails for any other reason", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
-      mockImplementationOnce: (f: unknown) => void;
-    };
-    api.mockImplementationOnce(async () => {
-      throw new ApiError(500, "boom");
+    const original = vi.mocked(api).getMockImplementation()!;
+    onTestFinished(() => void vi.mocked(api).mockImplementation(original));
+    vi.mocked(api).mockImplementation(async (m: string, p: string, b?: unknown) => {
+      if (p === "/api/orgs/acme/admin/plugins") throw new ApiError(500, "boom");
+      return original(m, p, b);
     });
 
     render();
@@ -576,6 +662,7 @@ it("has no accessibility violations", async () => {
     ],
   };
   const { container } = render();
+  await manage();
   await screen.findByRole("heading", { name: /reporter/i });
   await expectNoViolations(container);
 });
@@ -584,7 +671,7 @@ describe("installing by digest", () => {
   it("installs a catalog version by its digest and key id", async () => {
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
     expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
     expect(calls.find(([m, p]) => m === "POST" && p.endsWith("/preview"))?.[2]).toEqual({ digest: "d1", key_id: "k1" });
     await user.click(screen.getByRole("checkbox", { name: /I grant it/i }));
@@ -610,6 +697,7 @@ describe("installing by digest", () => {
       },
     ];
     const { container } = render();
+    await manage();
     const user = userEvent.setup();
     expect(await screen.findByText(/Not in catalog/)).toBeTruthy();
     expect(screen.getByText(/d2abcdef0123/)).toBeTruthy();
@@ -647,6 +735,7 @@ describe("installing by digest", () => {
     });
     try {
       render();
+      await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect((await screen.findByRole("alert")).textContent).toContain("could not load the catalog");
     } finally {
       api.mockImplementation(original);
@@ -665,6 +754,7 @@ describe("installing by digest", () => {
     );
     try {
       render();
+      await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect(await screen.findByText("Reading the catalog…")).toBeTruthy();
     } finally {
       api.mockImplementation(original);
@@ -690,8 +780,9 @@ describe("installing by digest", () => {
     try {
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
-      await user.click(screen.getByRole("button", { name: /^reporter 2\.0\.0,/ }));
+      await user.click(await chip(/^reporter 1\.0\.0,/));
+      await user.click((await screen.findAllByRole("button", { name: "Close" })).at(-1)!);
+      await user.click(await chip(/^reporter 2\.0\.0,/));
       expect(await screen.findByRole("heading", { name: /reporter 2\.0\.0/ })).toBeTruthy();
       answerOld(preview);
       await new Promise((r) => setTimeout(r, 0));
@@ -713,6 +804,7 @@ describe("installing by digest", () => {
       },
     ];
     render();
+    await manage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Upgrade to 0.1.1" }));
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
@@ -723,6 +815,7 @@ describe("installing by digest", () => {
   it("points an empty catalog at the page where bundles are added", async () => {
     catalog.plugins = [];
     render();
+    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
     const link = await screen.findByRole("link", { name: "plugin catalog" });
     expect(link.getAttribute("href")).toBe("/catalog");
     expect(document.body.textContent).not.toMatch(/default-org|bundles/);
@@ -731,8 +824,18 @@ describe("installing by digest", () => {
   it("preselects the version a catalog link names", async () => {
     renderApp(routed, { route: "/o/acme/admin/plugins?install=d1/k1" });
     expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^reporter 1\.0\.0,/ }).getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByRole("checkbox", { name: /I grant it/i }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("spends a catalog link on close, so the consent does not reopen by itself", async () => {
+    const { queryClient } = renderApp(routed, { route: "/o/acme/admin/plugins?install=d1/k1" });
+    expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
+    // A catalog refetch must not resurrect the linked version.
+    await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   describe("the chooser's direction and toggle", () => {
@@ -756,8 +859,8 @@ describe("installing by digest", () => {
       preview = { ...preview, name: "reporter", version: "0.1.0", upgrade: true, grants: [], added: [], widens: false };
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 0\.1\.0,/ }));
-      expect(await screen.findByText(/reporter 0\.1\.0 — a rollback/)).toBeTruthy();
+      await user.click(await chip(/^reporter 0\.1\.0,/));
+      expect(await screen.findByRole("dialog", { name: "Roll reporter back to 0.1.0?" })).toBeTruthy();
       await user.click(screen.getByRole("checkbox", { name: /I grant it/i }));
       await user.click(screen.getByRole("button", { name: "Roll back to reporter 0.1.0" }));
       expect(calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback")?.[2]).toEqual({
@@ -771,8 +874,8 @@ describe("installing by digest", () => {
       preview = { ...preview, name: "reporter", version: "0.2.0", upgrade: true, grants: [], added: [], widens: false };
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 0\.2\.0,/ }));
-      expect(await screen.findByText(/reporter 0\.2\.0 — an upgrade/)).toBeTruthy();
+      await user.click(await chip(/^reporter 0\.2\.0,/));
+      expect(await screen.findByRole("dialog", { name: "Upgrade reporter to 0.2.0?" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Upgrade to reporter 0.2.0" })).toBeTruthy();
     });
 
@@ -781,27 +884,26 @@ describe("installing by digest", () => {
       preview = { ...preview, name: "reporter", version: "0.1.1", upgrade: true, grants: [], added: [], widens: false };
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 0\.1\.1,/ }));
+      await user.click(await chip(/^reporter 0\.1\.1,/));
       expect(await screen.findByText(/already running/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^(Install|Upgrade to|Roll back to) reporter/ })).toBeNull();
     });
 
-    it("deselects on a second press, by mouse or keyboard, and draws no divider when nothing is chosen", async () => {
+    it("closes the picker on a pick and returns to nothing chosen on Not now", async () => {
       const { container } = render();
       const user = userEvent.setup();
-      const chip = await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ });
       expect(container.querySelector("[data-consent]")).toBeNull();
-      await user.click(chip);
+      await user.click(await chip(/^reporter 1\.0\.0,/));
+      expect(screen.queryByRole("dialog", { name: "Install from the catalog" })).toBeNull();
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-      await user.click(chip);
-      expect(chip.getAttribute("aria-pressed")).toBe("false");
+      // The consent is modal, so the way out is Not now.
+      await user.click(screen.getByRole("button", { name: "Not now" }));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
       expect(container.querySelector("[data-consent]")).toBeNull();
-      chip.focus();
+      // Picking again by keyboard reopens it.
+      (await chip(/^reporter 1\.0\.0,/)).focus();
       await user.keyboard(" ");
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-      await user.keyboard("{Enter}");
-      expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
     });
 
     it("holds four plugins of several versions each", async () => {
@@ -812,22 +914,22 @@ describe("installing by digest", () => {
         })),
       }));
       const { container } = render();
-      expect(await screen.findByRole("button", { name: /^gamma 1\.4\.0,/ })).toBeTruthy();
+      expect(await chip(/^gamma 1\.4\.0,/)).toBeTruthy();
       expect(screen.getAllByRole("button", { name: /^(alpha|beta|gamma|delta) 1\.\d\.0,/ })).toHaveLength(3 + 4 + 5 + 3);
       for (const group of container.querySelectorAll("[data-versions]")) expect(group.className).toContain("flex-wrap");
       await expectNoViolations(container);
     });
   });
 
-  it("opens the consent directly under the plugin that was chosen", async () => {
+  it("opens the consent as a dialog for the version chosen, with focus on Not now", async () => {
     catalog.plugins.push({ name: "other", versions: [{ version: "3.0.0", digest: "o3", key_id: "k1", grants: [] }] });
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
-    await screen.findByText(/Can send anything it holds/);
-    const group = screen.getByRole("group", { name: "reporter" });
-    expect(group.querySelector("[data-consent]")).not.toBeNull();
-    expect(screen.getByRole("group", { name: "other" }).querySelector("[data-consent]")).toBeNull();
+    await user.click(await chip(/^reporter 1\.0\.0,/));
+    const dialog = await screen.findByRole("dialog", { name: "Install reporter 1.0.0?" });
+    expect(within(dialog).getByText(/Can send anything it holds/)).toBeTruthy();
+    // Approving is never the default.
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Not now" }));
   });
 
   it("puts a refused install's error beside its action, not above the title", async () => {
@@ -843,13 +945,13 @@ describe("installing by digest", () => {
     try {
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+      await user.click(await chip(/^reporter 1\.0\.0,/));
       await user.click(await screen.findByRole("checkbox", { name: /I grant it/i }));
       const action = screen.getByRole("button", { name: "Install reporter 1.0.0" });
       await user.click(action);
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe("the server said no");
-      const title = screen.getByRole("heading", { name: /reporter 1\.0\.0/ });
+      const title = screen.getByRole("heading", { name: "Install reporter 1.0.0?" });
       expect(title.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(action.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
@@ -866,8 +968,8 @@ describe("installing by digest", () => {
     ];
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "reporter 1.0.0, running, signed by key k1" }));
-    expect(await screen.findByText("Showing what reporter 1.0.0 may do, below.")).toBeTruthy();
+    await user.click(await chip("reporter 1.0.0, running, signed by key k1"));
+    expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
   it("offers a re-pin for the running version from another bundle, and for an unpinned install", async () => {
@@ -880,7 +982,7 @@ describe("installing by digest", () => {
     preview = { ...preview, upgrade: true, grants: [], added: [], widens: false };
     render();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    await user.click(await chip(/^reporter 1\.0\.0,/));
     await user.click(await screen.findByRole("checkbox", { name: /I grant it/i }));
     await user.click(screen.getByRole("button", { name: "Re-pin to this bundle" }));
     expect(calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback")?.[2]).toEqual({
@@ -903,7 +1005,7 @@ describe("installing by digest", () => {
     try {
       render();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+      await user.click(await chip(/^reporter 1\.0\.0,/));
       await user.click(await screen.findByRole("checkbox", { name: /I grant it/i }));
       await user.click(screen.getByRole("button", { name: "Install reporter 1.0.0" }));
       expect(await screen.findByText("Waiting for approval: fetch *.example.com")).toBeTruthy();
@@ -951,6 +1053,7 @@ describe("plugin settings", () => {
 
   async function open() {
     render();
+    await manage();
     const user = userEvent.setup();
     await user.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
@@ -961,6 +1064,7 @@ describe("plugin settings", () => {
     let latest = settings;
     settingsReply = () => latest;
     const { queryClient } = render();
+    await manage();
     await userEvent.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
 
@@ -982,6 +1086,7 @@ describe("plugin settings", () => {
       return latest;
     };
     const { queryClient } = render();
+    await manage();
     await userEvent.click(await screen.findByText("Settings"));
     await userEvent.clear(await screen.findByLabelText("Channel"));
     await userEvent.type(screen.getByLabelText("Channel"), "#draft");
@@ -1050,6 +1155,7 @@ describe("plugin settings", () => {
 
   it("reads nothing until the panel is opened", async () => {
     render();
+    await manage();
     await screen.findByText("Settings");
     expect(calls.some(([, p]) => p.endsWith("/settings"))).toBe(false);
   });
@@ -1093,15 +1199,41 @@ describe("plugin settings", () => {
   });
 });
 
+describe("the upgrade consent", () => {
+  it("lists every grant once and flags only the new ones, in a word", async () => {
+    registry.installs = [
+      {
+        id: "p1", name: "reporter", version: "0.9.0", enabled: true, grants: [logGrant], provides: [],
+        health: { state: "healthy", reason: "" }, bundle: { digest: "old", key_id: "k1" }, inCatalog: true, history: [],
+      },
+    ];
+    preview = { ...preview, upgrade: true, grants: [logGrant, fetchGrant], added: [fetchGrant], removed: [], widens: true };
+    render();
+    await manage();
+    await userEvent.click(await chip(/^reporter 1\.0\.0,/));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade reporter to 1.0.0?" });
+    // Two labeled lists: what is new, then what was already granted, each grant once.
+    const list = (h: string) => within(dialog).getByRole("heading", { name: new RegExp(`^${h}`) }).nextElementSibling as HTMLElement;
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list("New in 1\\.0\\.0")).getByText(/Can send anything it holds/)).toBeTruthy();
+    expect(within(list("New in 1\\.0\\.0")).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list("Already granted")).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list("Already granted")).getByText(/Can write lines into this server's log/)).toBeTruthy();
+    expect(within(dialog).getByText("Until you accept, acme keeps running 0.9.0.")).toBeTruthy();
+  });
+});
+
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
-    await screen.findByRole("heading", { name: "Plugins and themes", level: 2 });
+    await screen.findByRole("heading", { name: "Theme packs", level: 2 });
     // The same hub header as the other admin tabs.
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Org admin");
-    // The theme file picker reads as one of the page's pill buttons.
-    expect(screen.getByLabelText(/Theme pack file/).className).toContain("file:rounded-full");
-    expect(screen.getByRole("link", { name: "Parley" }).getAttribute("href")).toBe("/");
-    expect(screen.getByRole("link", { name: /Back to acme/ }).getAttribute("href")).toBe("/o/acme");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
+    // The theme file input sits in the same drop surface as the bundle upload.
+    expect(screen.getByLabelText(/Theme pack file/).closest(".tt-drop")).not.toBeNull();
+    expect((screen.getByLabelText(/Theme pack file/) as HTMLInputElement).accept).toBe("application/json,.json");
+    expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Spaces" }).getAttribute("href")).toBe("/o/acme");
+    expect(screen.getByRole("link", { name: "Back to Admin" }).getAttribute("href")).toBe("/o/acme/admin/spaces");
   });
 });

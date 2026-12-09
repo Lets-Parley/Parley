@@ -39,12 +39,6 @@ const PATHS = {
   shuffle: <path d="M4 6h2.5c3 0 4 8 7 8H16M4 14h2.5c1.2 0 2-1.2 2.7-2.6M11 8.5c.7-1.4 1.5-2.5 2.5-2.5H16M14 4l2 2-2 2M14 12l2 2-2 2" />,
   link: <path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" />,
   replay: <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3h-3" />,
-  search: (
-    <>
-      <circle cx="9" cy="9" r="4.75" />
-      <path d="m12.5 12.5 3.5 3.5" />
-    </>
-  ),
   more: (
     <>
       <circle cx="5" cy="10" r="1" fill="currentColor" />
@@ -130,6 +124,28 @@ const PATHS = {
     <>
       <path d="M11 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H11" />
       <path d="M14 13l3-3-3-3M8.5 10H17" />
+    </>
+  ),
+  download: <path d="M10 4v8M6.5 8.5 10 12l3.5-3.5M4.5 15.5h11" />,
+  upload: <path d="M10 13V5M6.5 8.5 10 5l3.5 3.5M4.5 15.5h11" />,
+  refresh: (
+    <>
+      <path d="M15.5 8A6 6 0 0 0 4.6 7M4.5 12a6 6 0 0 0 10.9 1" />
+      <path d="M15.5 4v4h-4M4.5 16v-4h4" />
+    </>
+  ),
+  sort: <path d="M7 4v12M4 7l3-3 3 3M13 16V4M10 13l3 3 3-3" />,
+  search: (
+    <>
+      <circle cx="9" cy="9" r="4.75" />
+      <path d="m12.5 12.5 3.5 3.5" />
+    </>
+  ),
+  x: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
+  info: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 9.5v4M10 6.8v.1" />
     </>
   ),
 } satisfies Record<string, ReactNode>;

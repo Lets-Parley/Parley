@@ -1,6 +1,8 @@
 import type { Results } from "../lib/api";
+import type { ResultStats } from "../lib/tally";
 import { faceOf } from "./Table";
-import { resultStampsAt } from "../lib/motion";
+import { useEffect, useState } from "react";
+import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
 
 function round(n: number): string {
   return (Math.round(n * 10) / 10).toString();
@@ -121,15 +123,32 @@ export function spreadOf(results: Results, deck: string[]) {
   return { low, high, steps: steps > 0 ? steps : undefined };
 }
 
-export function ResultsPanel({ results, deck, still = false }: { results: Results; deck: string[]; still?: boolean }) {
-  const hero = heroOf(results, deck);
+/**
+ * `stats` (the room's own count, from resultStats) replaces the hero's median,
+ * spread and sub line: the big card is the most-voted card, then the labeled
+ * Most / Median / Mean / Min / Max, or one headline when there is nothing to
+ * weigh, and a quiet line for what the math left out. Screen readers get the
+ * one sentence instead of the pieces.
+ */
+export function ResultsPanel({ results, deck, still = false, stats, seats }: { results: Results; deck: string[]; still?: boolean; stats?: ResultStats; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
+  const hero = stats ? { ...heroOf(results, deck), label: "", value: stats.card ?? "—" } : heroOf(results, deck);
   const spread = spreadOf(results, deck);
   const max = Math.max(...results.histogram.map((r) => r.count), 1);
   // The closing beat of the reveal, not a fifth effect racing the other four:
   // the number lands once every card is face-up. The cards that turn over are
   // exactly the ones counted here, so the histogram total is the seat count
   // the beat sheet needs.
-  const stampAt = resultStampsAt(results.histogram.reduce((n, r) => n + r.count, 0));
+  const seatCount = seats ?? results.histogram.reduce((n, r) => n + r.count, 0);
+  const stampAt = resultStampsAt(seatCount);
+  // The panel would spoil the reveal: it stays hidden (its space held, so
+  // nothing shifts) until the last seat's face has landed, then rises in.
+  const landAt = flipEndsAt(seatCount);
+  const [shown, setShown] = useState(() => still || motionReduced());
+  useEffect(() => {
+    if (shown) return;
+    const id = setTimeout(() => setShown(true), landAt);
+    return () => clearTimeout(id);
+  }, [shown, landAt]);
 
   return (
     // The ground follows the field to DAY so a bright table is not immediately
@@ -142,12 +161,19 @@ export function ResultsPanel({ results, deck, still = false }: { results: Result
     // but decoration you cannot see is not decoration, it is a gap.
     <section
       className="flex flex-wrap items-center justify-center gap-8 rounded-panel border border-line px-6 py-7 shadow-rest sm:gap-10 sm:px-8"
-      style={{ background: "var(--cue-day)" }}
+      data-results-shown={shown || undefined}
+      style={{
+        background: "var(--cue-day)",
+        visibility: shown ? undefined : "hidden",
+        animation: shown && !still ? "speaker-in 320ms var(--ease-settle) both" : undefined,
+      }}
     >
       <div>
-        <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-          {hero.label}
-        </div>
+        {hero.label && (
+          <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            {hero.label}
+          </div>
+        )}
         <div
           className="font-mono leading-none text-ink"
           style={{
@@ -157,12 +183,36 @@ export function ResultsPanel({ results, deck, still = false }: { results: Result
         >
           {hero.value}
         </div>
-        {spread && (
-          <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
-            {spreadText(spread)}
-          </div>
+        {stats ? (
+          <>
+            <p className="sr-only">{stats.sentence}</p>
+            <div aria-hidden="true" data-result-stats className="mt-1">
+              {stats.headline ? (
+                <div className="text-xl font-bold text-ink">{stats.headline}</div>
+              ) : (
+                <dl className="grid grid-cols-6 gap-x-5 gap-y-2 sm:flex sm:flex-wrap">
+                  {/* On a phone: Most and Median share a row, the other three the next (2 + 3), never one alone. */}
+                  {stats.stats.map((x, i) => (
+                    <div key={x.label} className={`flex flex-col ${i < 2 ? "col-span-3" : "col-span-2"}`}>
+                      <dt className="text-[12px] font-semibold text-ink-soft">{x.label}</dt>
+                      <dd className="m-0 font-mono text-xl font-bold text-ink">{x.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {stats.note && <div className="mt-2 text-[13px] font-semibold text-ink-soft">{stats.note}</div>}
+            </div>
+          </>
+        ) : (
+          <>
+            {spread && (
+              <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
+                {spreadText(spread)}
+              </div>
+            )}
+            <div className="mt-1 text-[13px] font-semibold text-ink-soft">{hero.sub}</div>
+          </>
         )}
-        <div className="mt-1 text-[13px] font-semibold text-ink-soft">{hero.sub}</div>
         {results.consensus && (
           <div
             className="mt-2.5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-bold text-go"
