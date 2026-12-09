@@ -65,13 +65,7 @@ const LET_GO_MS = 600;
  *  globally; the row then simply disappears at the end of the same beat. */
 const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-flip)_both]";
 
-/**
- * A quiet control one step below the follow-through chips: a pill with a real hit area and no
- * border. It is only ever used outside the answer group — a bare pill sitting
- * beside the chips still reads as another answer, whatever its weight.
- */
-/* All three answers are outlined until one is chosen, so the undecided row does
-   not look like a pre-selected "Done"; green arrives on hover and focus only. */
+/** "Done" is the go-green answer, as the Tabletop prototype draws it. */
 const buttonGoOutline =
   "touch-hit inline-flex items-center gap-1.5 rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink transition hover:brightness-110 disabled:opacity-50";
 
@@ -504,13 +498,14 @@ function CommitmentRow({
           </span>
         )}
       </span>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {/* The actions trigger keeps the row's right edge while the answers wrap. */}
+      <div className="flex items-start justify-between gap-x-3">
         {answerable && (
           <span
             data-testid="answer-group"
             role={shownAnswer === null ? "group" : undefined}
             aria-label={shownAnswer === null ? "How did it go?" : undefined}
-            className="flex flex-wrap items-center gap-2 max-sm:[&>button]:px-2"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:[&>button]:px-2"
           >
             {shownAnswer === null ? (
               <>

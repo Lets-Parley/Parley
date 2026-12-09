@@ -217,8 +217,11 @@ export function useRemaining({ startedAt, seconds, serverTime, live, wrapUntil }
   startedAt: string; seconds: number; serverTime: string; live: boolean; wrapUntil?: string;
 }) {
   const [clock, setClock] = useState(() => ({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() }));
+  // A frame stamped then delivered late (or an older envelope arriving after a
+  // newer one) understates the server clock by its delay. Each sample is a
+  // lower bound, so keep the largest: the clock never runs backwards.
   if (clock.serverTime !== serverTime) {
-    setClock({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() });
+    setClock((c) => ({ serverTime, offset: Math.max(c.offset, Date.parse(serverTime) - Date.now()), now: Date.now() }));
   }
   useEffect(() => {
     if (!live) return;
@@ -348,6 +351,8 @@ export function StandupRoom({
   const [wrapping, setWrapping] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -412,7 +417,8 @@ export function StandupRoom({
   // screen-reader user hears no distinction from a member of the same name.
   const nameOf = (userId: string) => {
     const p = people.get(userId);
-    if (!p) return "Someone";
+    // A departed author has no participant row; the entry keeps their name.
+    if (!p) return safeDisplayName(st.entries.find((e) => e.userId === userId)?.name || "Someone");
     const name = safeDisplayName(p.name);
     return p.guest ? `${name} (guest)` : name;
   };
@@ -732,7 +738,8 @@ export function StandupRoom({
       await navigator.clipboard.writeText(text);
       setCopyFailed(false);
       setCopied(which);
-      setTimeout(() => setCopied(null), 2000);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(null), 2000);
     } catch {
       setCopyFailed(true);
     }
@@ -763,9 +770,17 @@ export function StandupRoom({
       document.querySelector<HTMLElement>("[data-phase-heading]")?.focus();
     }
   }, [env.phase]);
+  const isSpeaker = speakers.some((p) => p.userId === me.id);
+  const fieldsOf = (e: StandupEntry) => (e.userId === me.id && saveState !== "idle" ? { ...e, ...draft } : e);
+  const live = !isAsync && !done;
+  const gatheringPhase = live && !speaking;
+  const phone = useMediaQuery("(max-width: 760px)");
+  const showComposer = live && (gatheringPhase || isSpeaker);
+  const composerId = "standup-today";
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
-  const barShown = !isAsync && !done && isFacilitator;
+  const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
+  const barShown = !isAsync && !done && (isFacilitator || memberBar);
   useEffect(() => {
     if (!barShown) return;
     const root = document.documentElement;
@@ -794,16 +809,37 @@ export function StandupRoom({
       root.style.scrollPaddingBottom = before;
     };
   }, [barShown]);
-  const isSpeaker = speakers.some((p) => p.userId === me.id);
-  const fieldsOf = (e: StandupEntry) => (e.userId === me.id && saveState !== "idle" ? { ...e, ...draft } : e);
-  const live = !isAsync && !done;
-  const gatheringPhase = live && !speaking;
-  const phone = useMediaQuery("(max-width: 760px)");
-  const showComposer = live && (gatheringPhase || isSpeaker);
-  const composerId = "standup-today";
   const focusComposer = () => document.getElementById(composerId)?.focus();
   const personOf = (userId: string) => people.get(userId);
   const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
+
+  // The flight time of the throw the circle just started. The circle is a
+  // child, so its layout effect has run before the ones below read this.
+  const catchMs = useRef(0);
+  const onThrow = (ms: number) => {
+    catchMs.current = ms;
+  };
+  // The side queue follows the piece: it names the new speaker on the catch.
+  // Effects run after the circle's layout effect has reported the flight.
+  const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
+  // A layout effect: with no flight the change lands before paint, so no frame
+  // shows two speakers. The circle is a child, so its report is already in.
+  useLayoutEffect(() => {
+    const id = st.currentSpeakerId;
+    const ms = catchMs.current;
+    if (!ms) return setCaughtId(id);
+    const t = setTimeout(() => setCaughtId(id), ms);
+    return () => clearTimeout(t);
+  }, [st.currentSpeakerId]);
+  // Spent once this commit's layout effects (queue, card, head) have read it:
+  // picking a queue row later must not wait on an old throw.
+  useEffect(() => {
+    catchMs.current = 0;
+  });
+  const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
+  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  // Spoken means had a turn: a skipped seat ahead of the speaker did not.
+  const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);
 
   // The seats around the felt, in speaking order.
   const seatState = (e: StandupEntry, i: number): Pick<CircleSeat, "state" | "label"> => {
@@ -813,9 +849,10 @@ export function StandupRoom({
       return here ? { state: "writing", label: "Writing" } : { state: "absent", label: "Not here yet" };
     }
     if (e.skipped) return { state: "skipped", label: "Skipped" };
-    if (e.userId === st.currentSpeakerId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
-    if (i < orderIndex) return { state: "spoken", label: "Spoke" };
-    return { state: "waiting", label: nextUp?.userId === e.userId ? "Up next" : "" };
+    // The seats follow the piece, like the queue: the new speaker on the catch.
+    if (e.userId === caughtId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
+    if (i < caughtIndex) return { state: "spoken", label: "Spoke" };
+    return { state: "waiting", label: caughtNext?.userId === e.userId ? "Up next" : "" };
   };
   const circleSeats: CircleSeat[] = st.entries.flatMap((e, i) => {
     const p = personOf(e.userId);
@@ -865,28 +902,6 @@ export function StandupRoom({
 
   // One felt, one friction: every card on it slides under the same mu.
   const CARD_MU = 2400;
-  // The flight time of the throw the circle just started. The circle is a
-  // child, so its layout effect has run before the ones below read this.
-  const catchMs = useRef(0);
-  const onThrow = (ms: number) => {
-    catchMs.current = ms;
-  };
-  // The side queue follows the piece: it names the new speaker on the catch.
-  // Effects run after the circle's layout effect has reported the flight.
-  const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
-  useEffect(() => {
-    const id = st.currentSpeakerId;
-    const ms = catchMs.current;
-    // Spent: picking a queue row later must not wait on this throw.
-    catchMs.current = 0;
-    if (!ms) return setCaughtId(id);
-    const t = setTimeout(() => setCaughtId(id), ms);
-    return () => clearTimeout(t);
-  }, [st.currentSpeakerId]);
-  const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
-  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
-  // Spoken means had a turn: a skipped seat ahead of the speaker did not.
-  const caughtSpoken = st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length;
   const sideOfIn = (felt: HTMLElement, id: string) => {
     const f = felt.getBoundingClientRect();
     const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
@@ -915,15 +930,10 @@ export function StandupRoom({
     const oldEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(from)}"]`);
     const newEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(shownId)}"]`);
     if (!felt || !oldEl || !newEl || typeof oldEl.animate !== "function") return;
-    const f = felt.getBoundingClientRect();
-    const clearance = (el: HTMLElement, dir: number) => {
-      const r = el.getBoundingClientRect();
-      return (dir > 0 ? f.right - r.left : r.right - f.left) + 16;
-    };
-    // One body: the new card pushes the old one out the far side, the two a
-    // full travel apart, which is never less than a card width.
+    // Head and card share one clip box, the stage, so neither flies over the
+    // seats or without the other. Both travel past its width plus the margin.
     const inDir = sideOfIn(felt, shownId);
-    const d = Math.max(clearance(newEl, inDir), clearance(oldEl, -inDir), (headWrap.current?.clientWidth ?? 0) + 16);
+    const d = (stack.closest<HTMLElement>(".tt-su-stage")?.clientWidth ?? felt.clientWidth) + 24;
     travel.current = d;
     const xs = slideIn(d, CARD_MU);
     const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;
@@ -1064,7 +1074,7 @@ export function StandupRoom({
               </button>
             </div>
           )}
-          {gatheringPhase && !isFacilitator && showComposer && phone && (
+          {memberBar && (
             <div className="tt-su-acts" data-testid="member-bar" data-sticky-bar>
               <button type="button" className={buttonQuiet} onClick={focusComposer}>
                 <PencilIcon />
@@ -1256,7 +1266,7 @@ export function StandupRoom({
                       <span>Viewing {nameOf(pickedId)}’s update · {nameOf(current.userId)} is speaking.</span>
                       <button type="button" className={buttonQuiet} onClick={() => setPickedId(null)}><MicIcon />Follow live speaker</button>
                     </>
-                  ) : shown?.userId === me.id && canEditOwn ? (
+                  ) : (pickedId ?? caughtId) === me.id && canEditOwn ? (
                     <button type="button" className={buttonQuiet} onClick={focusComposer}><PencilIcon />Edit my update</button>
                   ) : null}
                   </div>
@@ -1342,7 +1352,7 @@ export function StandupRoom({
                   const didSpeak = spoke.includes(e);
                   return (
                     <div key={e.userId} className="tt-su-spot" data-st={didSpeak ? "spoken" : "skipped"}>
-                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : e.skipped ? "Skipped" : "No turn"} />
+                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : "Skipped"} />
                       {didSpeak && <i className="tt-su-mark"><svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></i>}
                     </div>
                   );
@@ -1588,7 +1598,7 @@ export function StandupRoom({
             </section>
           )}
           {/* A link guest has no account to be away from. */}
-          {!guest && <section className="tt-su-aside-sec"><AwayDays /></section>}
+          {!guest && !done && <section className="tt-su-aside-sec"><AwayDays /></section>}
         </aside>
       )}
 
@@ -1692,11 +1702,13 @@ function TurnClock({
   const remaining = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
   const over = live && remaining <= 0;
   useEffect(() => onOvertime(over), [over, onOvertime]);
+  // Held keeps its signed reading: a dropped socket must not erase overtime.
+  const late = remaining <= 0;
   const total = wrapUntil ? Math.max(seconds, Math.round((Date.parse(wrapUntil) - Date.parse(startedAt)) / 1000)) : seconds;
   const left = Math.max(0, remaining);
   const fmt = (s: number) => `${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(s) % 60).padStart(2, "0")}`;
   return (
-    <div className="tt-su-stage-head" data-overtime={over ? "" : undefined}>
+    <div className="tt-su-stage-head" data-overtime={late ? "" : undefined}>
       <span className="tt-su-spk">
         <svg viewBox="0 0 108 108" aria-hidden="true" style={{ visibility: clockShown ? undefined : "hidden" }}>
           <circle className="tt-su-trk" cx="54" cy="54" r="50" />
@@ -1708,15 +1720,19 @@ function TurnClock({
         <b>{safeDisplayName(person.name)}{person.guest && <span className="tt-su-guest"> · guest</span>}</b>
         <span>{sub}</span>
       </div>
-      <div className="tt-su-turn" style={{ visibility: clockShown ? undefined : "hidden" }}>
-        <div className="tt-su-digits" aria-hidden="true">{over ? `+${fmt(remaining)}` : fmt(left)}</div>
+      <div className="tt-su-turn" data-held={!live || undefined} style={{ visibility: clockShown ? undefined : "hidden" }}>
+        <div className="tt-su-digits" aria-hidden="true">{late ? `+${fmt(remaining)}` : fmt(left)}</div>
         <div className="tt-su-of" aria-hidden="true">{!live ? "reconnecting · clock held" : over ? "over time" : `of ${fmt(total)}`}</div>
-        {onWrapUp && (over || wrapUntil) && (
+        {/* The slot is always there, so crossing zero never moves the digits. */}
+        {onWrapUp && (
           <button
             type="button"
             className={buttonQuiet + " tt-su-wrap"}
+            style={over || wrapUntil ? undefined : { visibility: "hidden" }}
+            aria-hidden={over || wrapUntil ? undefined : true}
+            tabIndex={over || wrapUntil ? undefined : -1}
             aria-disabled={wrapping || !!wrapUntil}
-            onClick={() => { if (!wrapping && !wrapUntil) onWrapUp(); }}
+            onClick={() => { if (over && !wrapping && !wrapUntil) onWrapUp(); }}
           >
             {wrapUntil ? "Wrap-up used" : "Wrap up (+30s)"}
           </button>

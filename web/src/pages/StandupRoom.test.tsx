@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Cutoff, StandupRoom, Timer } from "./StandupRoom";
+import { Cutoff, StandupRoom, Timer, useRemaining } from "./StandupRoom";
 import { makePerson, pageStatus, pageStatuses, renderApp } from "../test/render";
 import { setBearer, type Envelope, type Me } from "../lib/api";
 import type { StandupEntry } from "./StandupRoom";
@@ -3374,10 +3374,16 @@ describe("StandupRoom Tabletop rebuild", () => {
       });
       expect(now()).toContain("Dana Whitfield");
       expect(pressed()).toEqual([expect.stringContaining("Dana Whitfield")]);
+      // The seats agree with the queue until the catch, and so does the edit shortcut.
+      const spot = (id: string) => document.querySelector(`[data-spot="${id}"]`)!.textContent;
+      expect(spot("dana")).toContain("Speaking");
+      expect(spot("marcus")).not.toContain("Your turn");
+      expect(screen.queryByRole("button", { name: "Edit my update" })).toBeNull();
       act(() => {
         vi.advanceTimersByTime(1);
       });
       expect(now()).toContain("Marcus Okonjo");
+      expect(spot("marcus")).toContain("Your turn");
     } finally {
       circleThrow.ms = null;
       vi.useRealTimers();
@@ -3458,5 +3464,110 @@ describe("StandupRoom gathering round 1 review", () => {
     } finally {
       window.matchMedia = real;
     }
+  });
+});
+
+describe("StandupRoom round 4 correctness", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("never shows a member the turn controls", () => {
+    // Marcus is a member; Dana facilitates and is speaking.
+    renderApp(<StandupRoom env={envelope()} me={me} />);
+    for (const name of [/^skip/i, /^next$/i, /^done$/i, /^finish/i]) expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("offers away days during a live round and drops them once it ends", () => {
+    const live = renderApp(<StandupRoom env={envelope()} me={me} />);
+    expect(screen.getAllByTestId("away-days")).toHaveLength(1);
+    live.unmount();
+    renderApp(<StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />);
+    expect(screen.queryByTestId("away-days")).toBeNull();
+  });
+
+  it("copies one blocker as 'Name: text'", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    renderApp(<StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Copy Dana Whitfield’s blocker" }));
+    expect(write).toHaveBeenCalledWith("Dana Whitfield: dana blocked");
+  });
+
+  it("names a departed author from their entry, not as Someone", () => {
+    // Priya left: no participant row, but her skipped entry still carries her name.
+    const st = filledState(null) as unknown as { entries: StandupEntry[] };
+    st.entries[2].name = "Priya Raman";
+    const env = envelope({ phase: "done", state: st as unknown as Envelope["state"] });
+    env.participants = env.participants.filter((p) => p.userId !== "priya");
+    renderApp(<StandupRoom env={env} me={me} />);
+    expect(document.body.textContent).toContain("Priya Raman");
+    expect(document.body.textContent).not.toContain("Someone");
+  });
+
+  it("keeps a held clock's overtime: +0:12 stays +0:12, faded, when the socket drops", () => {
+    // 102 seconds into a 90 second turn by the server's clock.
+    renderApp(<StandupRoom env={envelope({ serverTime: "2026-08-18T10:01:42.000Z" })} me={me} status="reconnecting" />);
+    const digits = document.querySelector(".tt-su-digits")!;
+    expect(digits.textContent).toBe("+0:12");
+    expect(digits.closest("[data-held]")).not.toBeNull();
+  });
+
+  it("ends a rapid A to B to C handover on C, and sets nothing after unmount", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    const errors = vi.spyOn(console, "error");
+    try {
+      const { rerender, unmount } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      const now = () => document.querySelector(".tt-su-queue li[aria-current]")!.textContent;
+      rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      rerender(<StandupRoom env={envelope({ state: standupState("priya") })} me={me} />);
+      // B's catch would have landed at 700ms; C's lands 700ms after its own throw.
+      act(() => {
+        vi.advanceTimersByTime(650);
+      });
+      expect(now()).toContain("Dana Whitfield");
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      expect(now()).toContain("Priya Raman");
+      rerender(<StandupRoom env={envelope({ state: standupState("dana") })} me={me} />);
+      unmount();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      circleThrow.ms = null;
+    }
+  });
+});
+
+describe("useRemaining", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("never runs backwards when a late frame carries an older server time", () => {
+    // Server and client agree at 10:00:00. The turn started 85s ago and is 90s
+    // long: 5s left. Ten seconds on it is -5. A frame stamped 10:00:02 but
+    // delivered at 10:00:10 must not pull the reading back to 3.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-18T10:00:00.000Z"));
+    let read = 0;
+    function Probe({ serverTime }: { serverTime: string }) {
+      read = useRemaining({ startedAt: "2026-08-18T09:58:35.000Z", seconds: 90, serverTime, live: true });
+      return null;
+    }
+    const { rerender } = render(<Probe serverTime="2026-08-18T10:00:00.000Z" />);
+    expect(read).toBe(5);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(read).toBe(-5);
+    rerender(<Probe serverTime="2026-08-18T10:00:02.000Z" />);
+    expect(read).toBe(-5);
   });
 });

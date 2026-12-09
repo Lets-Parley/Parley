@@ -38,7 +38,7 @@ function Posted({ at }: { at: string }) {
   // The viewer's own zone: an async room spans several.
   const time = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
-    <time dateTime={at} className="text-[12px] tabular-nums text-ink-faint">
+    <time dateTime={at} className="whitespace-nowrap text-[12px] tabular-nums text-ink-faint">
       posted {time}
     </time>
   );
