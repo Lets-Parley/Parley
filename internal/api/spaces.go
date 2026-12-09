@@ -965,13 +965,17 @@ func (a *app) orgSpaceViews(r *http.Request, spaces []store.OrgSpace) ([]orgSpac
 	for i, sess := range live {
 		open[i], kinds[i] = sess.ID, sess.Kind
 	}
+	// InSessions asks nothing for no open rooms; KindDisplays is skipped
+	// the same way, so a page with no live room costs three queries.
 	here, err := a.presence.InSessions(ctx, open)
 	if err != nil {
 		return nil, err
 	}
-	displays, err := a.sessions.KindDisplays(ctx, orgFrom(ctx).ID, kinds)
-	if err != nil {
-		return nil, err
+	displays := map[string]string{}
+	if len(kinds) > 0 {
+		if displays, err = a.sessions.KindDisplays(ctx, orgFrom(ctx).ID, kinds); err != nil {
+			return nil, err
+		}
 	}
 	members, err := a.spaces.MembersPreview(ctx, ids, memberPreviewLimit)
 	if err != nil {

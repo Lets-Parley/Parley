@@ -227,7 +227,7 @@ export type OrgSpace = {
      entry, so a space the caller has not joined names nobody and no room. */
   /** The caller's role in the space. */
   role?: "owner" | "member";
-  /** Open rooms, computed as on the space page. `status` is the room's phase. */
+  /** Up to ten open rooms, newest first, computed as on the space page. `status` is the room's phase. */
   liveSessions?: {
     id: string;
     kind: string;

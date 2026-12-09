@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -455,8 +456,15 @@ func (s *Sessions) SummariesBySpace(ctx context.Context, spaceID string) ([]Sess
 // LiveSummaries is SummariesBySpace for the open sessions of many spaces at
 // once, so the org directory pays one query for every listed space.
 func (s *Sessions) LiveSummaries(ctx context.Context, spaceIDs []string) ([]SessionSummary, error) {
-	return s.summaries(ctx, "where space_id::text = any($1) and ended_at is null", spaceIDs)
+	return s.summaries(ctx, `where id in (select id from (
+		    select id, row_number() over (partition by space_id order by created_at desc, id desc) as rn
+		    from sessions where space_id = any($1::uuid[]) and ended_at is null) x
+		where rn <= `+strconv.Itoa(LiveSessionsPerSpace)+`)`, spaceIDs)
 }
+
+// LiveSessionsPerSpace is the most open rooms LiveSummaries returns for one
+// space, newest first.
+const LiveSessionsPerSpace = 10
 
 func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]SessionSummary, error) {
 	rows, err := s.Pool.Query(ctx, `
@@ -513,8 +521,8 @@ type EndedSession struct {
 func (s *Sessions) LastEnded(ctx context.Context, spaceIDs []string) (map[string]EndedSession, error) {
 	rows, err := s.Pool.Query(ctx, `
 		select distinct on (space_id) space_id::text, title, ended_at from sessions
-		where space_id::text = any($1) and ended_at is not null
-		order by space_id, ended_at desc`, spaceIDs)
+		where space_id = any($1::uuid[]) and ended_at is not null
+		order by space_id, ended_at desc, created_at desc, id desc`, spaceIDs)
 	if err != nil {
 		return nil, fmt.Errorf("reading last sessions: %w", err)
 	}

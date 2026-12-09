@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -152,4 +155,147 @@ func TestOrgDirectoryHidesInsideFromNonMembers(t *testing.T) {
 		t.Fatalf("expected a passcode space, got %v", row)
 	}
 	assertNoInside(t, row, "non-member of a listed passcode space")
+}
+
+func names(t *testing.T, row map[string]any) []string {
+	t.Helper()
+	var out []string
+	for _, p := range row["memberPreview"].([]any) {
+		out = append(out, p.(map[string]any)["name"].(string))
+	}
+	return out
+}
+
+func liveTitles(row map[string]any) []string {
+	var out []string
+	for _, s := range row["liveSessions"].([]any) {
+		out = append(out, s.(map[string]any)["title"].(string))
+	}
+	return out
+}
+
+// Several member spaces on one page: every batched result lands on its own
+// row and no other. Also pins the preview cap and order, the live-room cap,
+// lastSession's choice, here, progress, status, role and the empty shapes.
+func TestOrgDirectoryKeepsEachSpaceToItself(t *testing.T) {
+	pool := testPool(t)
+	srv := embedServer(t, pool)
+	ctx := context.Background()
+	sfx := randomSlugSuffix(t)
+	spaceID := func(slug string) string {
+		var id string
+		if err := pool.QueryRow(ctx, "select id::text from spaces where slug = $1", slug).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fay := signup(t, srv, "Fay")
+	fayID := userIDOf(t, srv, fay)
+	a := createOpenSpace(t, srv, "Alpha "+sfx, fay)["slug"].(string)
+	c := createOpenSpace(t, srv, "Gamma "+sfx, fay)["slug"].(string)
+	d := createOpenSpace(t, srv, "Delta "+sfx, fay)["slug"].(string)
+	bob := signup(t, srv, "Bob")
+	b := createOpenSpace(t, srv, "Beta "+sfx, bob)["slug"].(string)
+	if resp := joinSpace(t, srv, b, fay); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("join b = %d", resp.StatusCode)
+	}
+	var adaID string
+	for _, n := range []string{"Ada", "Bea", "Cy", "Dee", "Eve"} {
+		ck := signup(t, srv, n)
+		if n == "Ada" {
+			adaID = userIDOf(t, srv, ck)
+		}
+		if resp := joinSpace(t, srv, a, ck); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("join a = %d", resp.StatusCode)
+		}
+	}
+	if resp, _ := createSession(t, srv, a, "poker", "A live", fay); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d", resp.StatusCode)
+	}
+	if resp, _ := createSession(t, srv, b, "poker", "B live", bob); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d", resp.StatusCode)
+	}
+	aID, bID, dID := spaceID(a), spaceID(b), spaceID(d)
+	exec(`insert into session_presence (session_id, user_id, replica_id)
+		select id, $2, 'test' from sessions where space_id = $1 and ended_at is null`, aID, adaID)
+	ended := `insert into sessions (space_id, kind, title, facilitator_id, created_at, ended_at)
+		values ($1, 'poker', $2, $3, now() - interval '1 day', now() - $4::interval)`
+	exec(ended, aID, "A older", fayID, "2 hours")
+	exec(ended, aID, "A last", fayID, "1 hour")
+	exec(ended, bID, "B last", fayID, "3 hours")
+	for i := range 11 {
+		exec(`insert into sessions (space_id, kind, title, facilitator_id, created_at)
+			values ($1, 'poker', $2, $3, now() - make_interval(mins => $4))`, dID, fmt.Sprintf("D%02d", i), fayID, i)
+	}
+
+	check := func(rows []map[string]any) {
+		t.Helper()
+		ra, rb, rc, rd := directoryRow(t, rows, a), directoryRow(t, rows, b), directoryRow(t, rows, c), directoryRow(t, rows, d)
+
+		if ra["role"] != "owner" || rb["role"] != "member" {
+			t.Errorf("roles = %v, %v, want owner, member", ra["role"], rb["role"])
+		}
+		if ra["memberCount"] != float64(6) || rb["memberCount"] != float64(2) {
+			t.Errorf("memberCount = %v, %v, want 6, 2", ra["memberCount"], rb["memberCount"])
+		}
+		if got := strings.Join(names(t, ra), ","); got != "Ada,Bea,Cy,Dee,Eve" {
+			t.Errorf("a preview = %s, want the first five by name", got)
+		}
+		if got := strings.Join(names(t, rb), ","); got != "Bob,Fay" {
+			t.Errorf("b preview = %s", got)
+		}
+		if got := strings.Join(liveTitles(ra), ","); got != "A live" {
+			t.Errorf("a live = %s", got)
+		}
+		if got := strings.Join(liveTitles(rb), ","); got != "B live" {
+			t.Errorf("b live = %s", got)
+		}
+		la := ra["liveSessions"].([]any)[0].(map[string]any)
+		lb := rb["liveSessions"].([]any)[0].(map[string]any)
+		if la["here"] != float64(1) || lb["here"] != float64(0) {
+			t.Errorf("here = %v, %v, want 1, 0", la["here"], lb["here"])
+		}
+		if pr, _ := la["progress"].(map[string]any); pr["kind"] != "poker" || la["status"] != "" {
+			t.Errorf("a live room = %v, want poker progress and empty status", la)
+		}
+		if l, _ := ra["lastSession"].(map[string]any); l["title"] != "A last" {
+			t.Errorf("a lastSession = %v, want A last", ra["lastSession"])
+		}
+		if l, _ := rb["lastSession"].(map[string]any); l["title"] != "B last" {
+			t.Errorf("b lastSession = %v, want B last", rb["lastSession"])
+		}
+		if live, ok := rc["liveSessions"].([]any); !ok || len(live) != 0 {
+			t.Errorf("empty space liveSessions = %#v, want []", rc["liveSessions"])
+		}
+		if v, ok := rc["lastSession"]; !ok || v != nil {
+			t.Errorf("empty space lastSession = %v (present %v), want null", v, ok)
+		}
+		if got := strings.Join(liveTitles(rd), ","); got != "D00,D01,D02,D03,D04,D05,D06,D07,D08,D09" {
+			t.Errorf("d live = %s, want the ten newest", got)
+		}
+	}
+	_, rows := listOrgSpaces(t, srv, fay)
+	check(rows)
+
+	// An embedded session reads the same member rows, as the space page does.
+	req, _ := http.NewRequest("GET", srv.URL+"/api/orgs/default/spaces?limit=200", nil)
+	req.Header.Set("Authorization", "Bearer "+embedToken(t, srv, fay))
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page directoryPage
+	json.NewDecoder(resp.Body).Decode(&page)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("embedded read = %d", resp.StatusCode)
+	}
+	check(page.Spaces)
 }

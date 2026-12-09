@@ -625,7 +625,7 @@ func (s *Spaces) MembersPreview(ctx context.Context, spaceIDs []string, max int)
 		           count(*) over (partition by m.space_id) as n,
 		           row_number() over (partition by m.space_id order by u.name, u.id) as rn
 		    from members m join users u on u.id = m.user_id
-		    where m.space_id::text = any($1) and u.link_id is null) x
+		    where m.space_id = any($1::uuid[]) and u.link_id is null) x
 		where rn <= $2
 		order by space_id, rn`, spaceIDs, max)
 	if err != nil {
