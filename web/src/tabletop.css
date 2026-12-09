@@ -597,7 +597,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 
 /* The demo: a small felt, five seats, the result in the middle. Sized as a
-   container so the deal can start from Dana's end at any width. */
+   container so the deal can start from Carrie's end at any width. */
 [data-world="tabletop"] [data-demo] {
   position: relative; z-index: 1; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
   color: var(--tt-felt-ink); border-radius: var(--tt-r-table); background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
@@ -622,12 +622,16 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
 [data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
 [data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
-/* Slide across the felt from Dana's end, slowing on the cloth, landing on its tilt. */
+[data-world="tabletop"] [data-dstats] { display: flex; gap: 14px; }
+[data-world="tabletop"] [data-dstats] > div { display: flex; flex-direction: column; }
+[data-world="tabletop"] [data-dstats] dt { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-dstats] dd { margin: 0; }
+/* Slide across the felt from Carrie's end, slowing on the cloth, landing on its tilt. */
 @keyframes tt-demo-deal {
   from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
   to { transform: rotate(var(--tilt)); }
 }
-/* Dana's card: the hand 5 turns edge-on (tt-hand-play), then the back turns
+/* Carrie's card: the hand 5 turns edge-on (tt-hand-play), then the back turns
    in from the edge as it lifts, and it is carried up onto the felt. */
 @keyframes tt-demo-hand-deal {
   from { transform: translate(var(--fx, 0), var(--fy, 0)) rotate(2.5deg) scale(var(--fs, 1)) perspective(500px) rotateY(90deg); }
@@ -704,7 +708,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-dstatus] { display: grid; min-height: 18px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] [data-status-step] { grid-area: 1 / 1; opacity: 0; }
-[data-world="tabletop"] [data-status-step][data-final]:only-child { opacity: 1; }
 @keyframes tt-window { from, to { opacity: 1; } }
 [data-world="tabletop"] [data-dhand] { display: flex; justify-content: center; align-items: flex-end; height: 64px; margin-top: -6px; }
 [data-world="tabletop"] [data-dhand] [data-pcard] { --w: 38px; margin: 0 -3px; rotate: var(--r); translate: 0 var(--dy, 0); }

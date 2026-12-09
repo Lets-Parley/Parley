@@ -44,7 +44,7 @@ import {
   flipStartsAt,
   resultStampsAt,
 } from "../lib/motion";
-import { resultLine, tally } from "../lib/tally";
+import { resultStats, tally } from "../lib/tally";
 import { useMotionPreference } from "../lib/motionPreference";
 
 // Deliberately sessionStorage, not localStorage: an abandoned space name should
@@ -79,7 +79,7 @@ function takePending(): string | null {
 }
 
 /**
- * One round of planning poker on a small felt, as Dana sees it: five cards
+ * One round of planning poker on a small felt, as Carrie sees it: five cards
  * slide out from her end of the table to the seats, turn over in a stagger,
  * and the result names the split. It plays once and rests on the result;
  * Pause holds it mid-move, Replay plays it again.
@@ -89,29 +89,29 @@ function takePending(): string | null {
  */
 const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
 const DEMO_SEATS = [
-  { id: "ben", name: "Ben", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
-  { id: "priya", name: "Priya", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
-  { id: "marcus", name: "Marcus", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
-  { id: "nina", name: "Nina", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
-  { id: "dana", name: "Dana", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+  { id: "kyle", name: "Kyle", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
 ] as const;
 const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
 /** The honest result of that hand, in the room's own words. */
-const DEMO_RESULT = resultLine(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK));
+const DEMO_RESULT = resultStats(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK), DEMO_DECK);
 /** Deal order around the table. */
-const DEAL_ORDER = ["ben", "nina", "dana", "priya", "marcus"];
+const DEAL_ORDER = ["kyle", "meghan", "carrie", "yolanda", "derek"];
 const DEMO_DEAL_STAGGER_MS = DEAL_STAGGER_MS * 2;
 const TURN_OFF_MS = 170;
-/** Where the cards leave from: Dana's end of the table, in felt percent. */
+/** Where the cards leave from: Carrie's end of the table, in felt percent. */
 const DEAL_FROM = { x: 50, y: 96 };
 /**
  * A card slid across cloth slows at a constant rate, so the time to stop
  * grows with the square root of the distance: t = k * sqrt(d), d in felt
- * percent. Dana's own card leaves her hand (32 away) and takes 453ms; a far corner
+ * percent. Carrie's own card leaves her hand (32 away) and takes 453ms; a far corner
  * (about 80) takes about 715.
  */
 const DEAL_K = 80;
-/** Dana's own card leaves from her hand, docked under the felt's edge. */
+/** Carrie's own card leaves from her hand, docked under the felt's edge. */
 const HAND_FROM_Y = 112;
 function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
   return Math.round(DEAL_K * Math.sqrt(Math.hypot(x - DEAL_FROM.x, y - fromY)));
@@ -119,9 +119,9 @@ function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
 /** Constant deceleration: position is quadratic in time (ease-out quad). */
 const SLIDE_EASE = "cubic-bezier(0.5, 1, 0.89, 1)";
 const DEALS = DEMO_SEATS.map((seat) => {
-  // Dana's card waits for her hand 5 to turn edge-on before it lifts.
-  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS + (seat.id === "dana" ? TURN_OFF_MS : 0);
-  const ms = seat.id === "dana" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
+  // Carrie's card waits for her hand 5 to turn edge-on before it lifts.
+  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS + (seat.id === "carrie" ? TURN_OFF_MS : 0);
+  const ms = seat.id === "carrie" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
   return { id: seat.id, start, ms, lands: start + ms };
 });
 const LANDINGS = DEALS.map((d) => d.lands).sort((a, b) => a - b);
@@ -140,14 +140,14 @@ function FeltDemo() {
     ...LANDINGS.map((_, k) => ({ text: `Voting · ${k} of 5 down`, from: k === 0 ? 0 : LANDINGS[k - 1], to: LANDINGS[k] })),
     { text: "Voting · 5 of 5 down", from: LANDINGS[LANDINGS.length - 1], to: revealAt },
   ];
-  const dana = DEALS.find((d) => d.id === "dana")!;
+  const carrie = DEALS.find((d) => d.id === "carrie")!;
   const anim = (value: string): CSSProperties | undefined => (calm ? undefined : { animation: value, animationPlayState: playState });
-  // Dana's card starts on the hand card's rect, so the 5 travels from her hand
+  // Carrie's card starts on the hand card's rect, so the 5 travels from her hand
   // into the deal instead of swapping in place.
-  const danaDeal = useRef<HTMLSpanElement>(null);
+  const carrieDeal = useRef<HTMLSpanElement>(null);
   const handFive = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    const deal = danaDeal.current;
+    const deal = carrieDeal.current;
     const five = handFive.current;
     if (!deal || !five) return;
     const slot = deal.parentElement!.getBoundingClientRect();
@@ -163,7 +163,7 @@ function FeltDemo() {
         key={run}
         data-demo=""
         role="img"
-        aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT}.`}
+        aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT.sentence}`}
         onAnimationEnd={(e) => e.animationName === "stamp-in" && setDone(true)}
       >
         {DEMO_SEATS.map((seat) => {
@@ -174,7 +174,7 @@ function FeltDemo() {
             <div
               key={seat.id}
               data-dseat={seat.side}
-              data-you={seat.id === "dana" ? "" : undefined}
+              data-you={seat.id === "carrie" ? "" : undefined}
               style={{ "--x": seat.x, "--y": seat.y, "--yp": seat.yp } as CSSProperties}
             >
               <Avatar name={seat.name} hue={seat.hue} icon={seat.icon} size="lg" decorative />
@@ -182,8 +182,8 @@ function FeltDemo() {
               <span data-dslot style={{ "--tilt": `${seat.tilt}deg` } as CSSProperties}>
                 <span
                   data-deal
-                  ref={seat.id === "dana" ? danaDeal : undefined}
-                  style={anim(`${seat.id === "dana" ? "tt-demo-hand-deal" : "tt-demo-deal"} ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}
+                  ref={seat.id === "carrie" ? carrieDeal : undefined}
+                  style={anim(`${seat.id === "carrie" ? "tt-demo-hand-deal" : "tt-demo-deal"} ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}
                 >
                   <span data-pcard="face" data-demo-face style={anim(`flip-in var(--dur-flip) linear ${turn + TURN_OFF_MS}ms both`)}>
                     {seat.vote}
@@ -198,15 +198,24 @@ function FeltDemo() {
           <p data-dstory>
             <span data-ref>PLAT-412</span> Retry failed webhook deliveries
           </p>
-          <p
+          <div
             data-dres
             style={anim(
               `stamp-in 350ms var(--ease-settle) ${flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}ms both`,
             )}
           >
-            <span data-pcard="face">5</span>
-            <span>{DEMO_RESULT}</span>
-          </p>
+            <span data-pcard="face">{DEMO_RESULT.card}</span>
+            {DEMO_RESULT.headline ?? (
+              <dl data-dstats>
+                {DEMO_RESULT.stats.map((st) => (
+                  <div key={st.label}>
+                    <dt>{st.label}</dt>
+                    <dd>{st.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
           <p data-dstatus>
             {!calm &&
               statuses.map((st, k) => (
@@ -214,13 +223,10 @@ function FeltDemo() {
                   {st.text}
                 </span>
               ))}
-            <span data-status-step data-final style={anim(`tt-window 1ms linear ${revealAt}ms forwards`)}>
-              Revealed · 5 of 5
-            </span>
           </p>
         </div>
       </div>
-      {/* Dana's hand, docked under the table like the real room; her 5 goes down with her deal. */}
+      {/* Carrie's hand, docked under the table like the real room; her 5 goes down with her deal. */}
       <div key={`hand-${run}`} data-dhand aria-hidden>
         {HAND.map((v, i) => {
           const fan = { "--r": `${(i - 2.5) * 5}deg`, "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px` } as CSSProperties;
@@ -238,7 +244,7 @@ function FeltDemo() {
                 data-pcard="face"
                 data-mine=""
                 data-played={calm ? "" : undefined}
-                style={anim(`tt-hand-play ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${dana.start - TURN_OFF_MS}ms forwards`)}
+                style={anim(`tt-hand-play ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${carrie.start - TURN_OFF_MS}ms forwards`)}
               >
                 {v}
               </span>
@@ -248,7 +254,7 @@ function FeltDemo() {
       </div>
       <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
         <TtIcon name="k-poker" size={16} />
-        <span>A planning poker round, as Dana sees it</span>
+        <span>A planning poker round, as Carrie sees it</span>
         {!calm && (
           <button
             type="button"
@@ -293,8 +299,8 @@ function LinkToSeat() {
         {arrow}
         <li data-step>
           <span className="flex items-center gap-2.5">
-            <Avatar name="Sam" hue={170} icon="wren" size="lg" decorative />
-            <span data-mini-name>Sam</span>
+            <Avatar name="Levi" hue={170} icon="wren" size="lg" decorative />
+            <span data-mini-name>Levi</span>
           </span>
           <p>You pick a face and type a name.</p>
         </li>
@@ -302,10 +308,10 @@ function LinkToSeat() {
         <li data-step>
           <Felt variant="flat" className="flex items-center gap-2.5 px-3 py-2">
             <span className="flex">
-              <Avatar name="Priya" hue={120} icon="kit" size="sm" decorative />
-              <Avatar name="Ben" hue={200} icon="bo" size="sm" decorative />
+              <Avatar name="Yolanda" hue={120} icon="kit" size="sm" decorative />
+              <Avatar name="Kyle" hue={200} icon="bo" size="sm" decorative />
               <span data-you-ring>
-                <Avatar name="Sam" hue={170} icon="wren" size="sm" decorative />
+                <Avatar name="Levi" hue={170} icon="wren" size="sm" decorative />
               </span>
             </span>
             <span data-mini-in>You’re in</span>

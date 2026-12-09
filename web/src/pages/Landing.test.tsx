@@ -1633,19 +1633,23 @@ describe("Landing, a stranger with a join code", () => {
     });
   }
 
-  it("names the demo's split honestly, on every width", async () => {
+  it("labels the demo result with median, mean, min and max", async () => {
     renderApp(<Landing />);
     // The hand is 3, 5, 5, 8, 5.
-    const line = await screen.findByText("3 on 5 · spread 3 to 8");
-    expect(line.closest("[data-dres]")?.className ?? "").not.toMatch(/hidden/);
+    // Median 5, mean (3+5+5+8+5)/5 = 5.2, min 3, max 8; no "Revealed" line.
+    const res = (await screen.findByText("Median")).closest("[data-dres]")!;
+    expect([...res.querySelectorAll("dt, dd")].map((e) => e.textContent)).toEqual(["Median", "5", "Mean", "5.2", "Min", "3", "Max", "8"]);
+    expect(res.querySelector("[data-pcard]")?.textContent).toBe("5");
+    expect(screen.queryByText(/Revealed/)).toBeNull();
+    expect(screen.getByRole("img", { name: /Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
   });
 
   it("holds every moving layer of the demo on Pause and lets them all go on Play", async () => {
     renderApp(<Landing />);
     await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
     const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-demo-wrap] [style*='animation']"));
-    // 5 deals + 5 faces + 5 backs + result + 6 voting steps + "Revealed" + Dana's hand card.
-    expect(layers.length).toBe(24);
+    // 5 deals + 5 faces + 5 backs + result + 6 voting steps + Carrie's hand card.
+    expect(layers.length).toBe(23);
     expect(layers.filter((l) => l.style.animationPlayState !== "paused")).toEqual([]);
     expect(layers.some((l) => /infinite/.test(l.style.animation))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Play" }));
@@ -1654,14 +1658,14 @@ describe("Landing, a stranger with a join code", () => {
 
   it("slides a far card for longer than a near one", async () => {
     renderApp(<Landing />);
-    await screen.findByText("Dana", { selector: "[data-dname]" });
+    await screen.findByText("Carrie", { selector: "[data-dname]" });
     const deal = (who: string) =>
       screen.getByText(who, { selector: "[data-dname]" }).closest("[data-dseat]")!.querySelector<HTMLElement>("[data-deal]")!.style.animation;
     // t = 80 * sqrt(distance in felt percent) from (50, 96):
-    // Dana's leaves her hand at (50, 112): 32 away -> 453ms. Ben at (20, 22)
+    // Carrie's leaves her hand at (50, 112): 32 away -> 453ms. Kyle at (20, 22)
     // is ~79.85 away -> 715ms.
-    expect(deal("Dana")).toMatch(/^tt-demo-hand-deal 453ms /);
-    expect(deal("Ben")).toMatch(/^tt-demo-deal 715ms /);
+    expect(deal("Carrie")).toMatch(/^tt-demo-hand-deal 453ms /);
+    expect(deal("Kyle")).toMatch(/^tt-demo-deal 715ms /);
   });
 
   it("refuses a lookup answer whose address is not slug-shaped", async () => {
@@ -1690,7 +1694,7 @@ describe("Landing, a stranger with a join code", () => {
     const hand = document.querySelector("[data-dhand]");
     await userEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Pause" })).toBe(toggle);
-    // The hand restarts with the felt, so the 5 is back in Dana's hand.
+    // The hand restarts with the felt, so the 5 is back in Carrie's hand.
     expect(document.querySelector("[data-dhand]")).not.toBe(hand);
     expect(document.querySelectorAll("[data-demo]")).toHaveLength(1);
   });
@@ -1698,7 +1702,7 @@ describe("Landing, a stranger with a join code", () => {
   it("draws the demo at rest with no control under Calm", async () => {
     localStorage.setItem("parley:calm", "1");
     renderApp(<Landing />);
-    await screen.findByText("3 on 5 · spread 3 to 8");
+    await screen.findByText("Median");
     expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
     expect(document.querySelector("[data-demo-back]")).toBeNull();
     expect(document.querySelector<HTMLElement>("[data-demo-face]")!.style.animation).toBe("");
@@ -1709,7 +1713,7 @@ describe("Landing, a stranger with a join code", () => {
     window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") || q.includes("min-width") })) as typeof window.matchMedia;
     try {
       renderApp(<Landing />);
-      await screen.findByText("3 on 5 · spread 3 to 8");
+      await screen.findByText("Median");
       expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
       expect(document.documentElement.classList.contains("reduce")).toBe(true);
     } finally {
