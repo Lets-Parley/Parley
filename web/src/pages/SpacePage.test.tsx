@@ -1294,7 +1294,7 @@ describe("SpacePage session badge", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     expect(await screen.findByText("No table here, or it isn't open to you.")).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 
   it("says the table is still loading, and offers a reload, when the first read stalls", async () => {

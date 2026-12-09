@@ -11,7 +11,7 @@ describe("tabletop.css component rules", () => {
     const selectors = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)]
       .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/))
       .map((s) => s.trim())
-      .filter((s) => s && !s.startsWith("from") && !s.startsWith("to"));
+      .filter((s) => s && !s.startsWith("from") && !s.startsWith("to") && !/^\d+%$/.test(s));
     expect(selectors.length).toBeGreaterThan(20);
     // The scope must be a real ancestor (or the element itself): a mention
     // inside :not(), as in `:not([data-world="tabletop"]) dialog`, would

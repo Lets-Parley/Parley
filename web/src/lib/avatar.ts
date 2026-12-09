@@ -16,6 +16,6 @@
  * against 46px — enough to knock a poker seat's card visibly out of line with
  * its neighbor's.
  */
-export const avatarSizes = { xs: 24, sm: 28, md: 38, lg: 46 } as const;
+export const avatarSizes = { xs: 24, sm: 28, md: 38, lg: 46, xl: 96 } as const;
 
 export type AvatarSize = keyof typeof avatarSizes;
