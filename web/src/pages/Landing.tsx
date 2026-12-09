@@ -244,9 +244,9 @@ function FeltDemo() {
 /** "From a link to a seat": the three real pieces a newcomer meets, in order. */
 function LinkToSeat() {
   const arrow = (
-    <span data-step-arrow aria-hidden className="text-ink-faint">
+    <li data-step-arrow aria-hidden className="flex text-ink-faint">
       <TtIcon name="chev" />
-    </span>
+    </li>
   );
   return (
     <section data-steps aria-labelledby="link-to-seat" className="mx-auto flex w-full max-w-[1240px] flex-col gap-4 px-4 pb-10 sm:px-6">
@@ -547,6 +547,8 @@ export function Landing() {
   // Raspberry Pi. A control that stays live and silent through it reads as
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
+  // A stranger's create is a quiet second path behind "Start a space".
+  const [createOpen, setCreateOpen] = useState(false);
   // Only a create that never reached the server is worth pressing again. When
   // navigate fails after a successful create, the latch stays shut and a retry
   // button would be inert next to an error — the list link is the way on.
@@ -733,7 +735,6 @@ export function Landing() {
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
         }
       >
-        {!settling && stranger && <FeltDemo />}
 
         {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
@@ -760,9 +761,8 @@ export function Landing() {
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
         {!settling && stranger && !guestRoomId && (
-          <p className="max-w-[68ch] text-pretty text-ink-soft">
-            <span className="sm:hidden">Planning poker and standups for your team.</span>
-            <span className="hidden sm:inline">Planning poker, daily standups and kudos for your team, at your table.</span>
+          <p className="max-w-[68ch] text-pretty text-center text-ink-soft">
+            Planning poker, daily standups and kudos for your team, at your table.
           </p>
         )}
 
@@ -890,12 +890,27 @@ export function Landing() {
                   </p>
                 )}
 
-                {!settling && (
+                {!settling && stranger && !createOpen && !name && !error && (
+                  <p data-second className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm font-semibold text-ink-soft">Setting one up?</span>
+                    <button
+                      type="button"
+                      aria-expanded={false}
+                      onClick={() => setCreateOpen(true)}
+                      className={buttonQuiet + " inline-flex items-center gap-2"}
+                    >
+                      <TtIcon name="plus" size={16} />
+                      Start a space
+                    </button>
+                  </p>
+                )}
+                {!settling && (!stranger || createOpen || !!name || !!error) && (
                   <form
                     onSubmit={submit}
+                    data-create={stranger ? "inline" : "panel"}
                     className={
-                      "flex w-full flex-col gap-3 self-center rounded-panel border border-line bg-surface p-5 shadow-rest sm:flex-row sm:flex-wrap sm:items-end " +
-                      (wide ? "" : "max-w-md")
+                      "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
+                      (stranger ? "max-w-[440px]" : "self-center rounded-panel border border-line bg-surface p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
@@ -904,6 +919,7 @@ export function Landing() {
                       </label>
                       <input
                         id={fieldId}
+                        autoFocus={createOpen}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -1201,6 +1217,9 @@ export function Landing() {
             }}
           />
         )}
+        {/* After the pitch and the join code in reading order; at width the
+            grid lifts it into the right-hand column. */}
+        {!settling && stranger && <FeltDemo />}
       </main>
 
       {!settling && stranger && !guestRoomId && <LinkToSeat />}

@@ -113,6 +113,23 @@ const listCalls = () =>
     (c) => c[1] === "/api/spaces" && c[0] === "GET",
   );
 
+/** A stranger's create sits behind "Start a space"; an account's is always open. */
+async function openCreate() {
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Start a space" }) ?? screen.queryByPlaceholderText(/Platform Team/)).not.toBeNull(),
+  );
+  const start = screen.queryByRole("button", { name: "Start a space" });
+  if (start) await userEvent.click(start);
+}
+const createField = async () => {
+  await openCreate();
+  return screen.getByPlaceholderText(/Platform Team/);
+};
+const createButton = async () => {
+  await openCreate();
+  return screen.getByRole("button", { name: "Create a space" });
+};
+
 beforeEach(() => {
   signedIn = true;
   asGuest = false;
@@ -247,7 +264,7 @@ describe("Landing, signed in with spaces", () => {
   it("opts the space-name field out of payment autofill", async () => {
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     expect(field.getAttribute("name")).toBe("space-name");
     expect(field.getAttribute("autocomplete")).toBe("off");
   });
@@ -294,7 +311,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(true),
     );
@@ -305,7 +322,7 @@ describe("Landing", () => {
   it("falls back to the create-first view when I am in no spaces", async () => {
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
     expect(screen.queryByRole("list", { name: /your spaces/i })).toBeNull();
   });
@@ -336,7 +353,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -358,7 +375,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     await userEvent.type(field, "Platform Team");
     const open = screen.getByRole("button", { name: "Create a space" });
     await userEvent.click(open);
@@ -384,7 +401,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -397,7 +414,7 @@ describe("Landing", () => {
   it("creates nothing on a plain signed-in visit with nothing pending", async () => {
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -416,7 +433,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -441,7 +458,7 @@ describe("Landing", () => {
     vi.mocked(api).mockClear();
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -460,7 +477,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -487,7 +504,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -530,7 +547,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -589,7 +606,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     const open = screen.getByRole("button", { name: "Create a space" });
@@ -619,7 +636,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     const open = screen.getByRole("button", { name: "Create a space" });
@@ -657,7 +674,7 @@ describe("Landing, a pending create raced by both paths", () => {
   async function stashViaTheForm() {
     const view = renderApp(<Landing />);
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -785,7 +802,7 @@ describe("Landing, signed out on an OIDC server", () => {
     authMode = "open";
     renderApp(<Landing />);
 
-    await screen.findByPlaceholderText(/Platform Team/);
+    await createField();
     expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
   });
 });
@@ -808,7 +825,7 @@ describe("Landing, signed in on an OIDC server", () => {
     authMode = "open";
     renderApp(<Landing />);
 
-    await screen.findByPlaceholderText(/Platform Team/);
+    await createField();
     expect(screen.queryByRole("button", { name: /sign out/i })).toBeNull();
     expect(screen.queryByText(/signed in as/i)).toBeNull();
   });
@@ -1406,7 +1423,7 @@ describe("Landing, first-run and onboarding polish", () => {
   it("previews the invite and keeps the self-hosting line in the footer", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     expect(screen.getByText("You’ll get a link and a passcode to share.")).toBeTruthy();
     expect(screen.queryByText(/no seat counts/)).toBeNull();
     expect(within(container.querySelector("footer")!).getByText(/Self-hosted/)).toBeTruthy();
@@ -1416,7 +1433,8 @@ describe("Landing, first-run and onboarding polish", () => {
     const { container } = renderApp(<Landing />);
 
     const hint = await screen.findByText(/Joining a teammate\?/);
-    const form = container.querySelector("form")!;
+    await openCreate();
+    const form = container.querySelector("form[data-create]")!;
     expect(hint.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -1424,7 +1442,7 @@ describe("Landing, first-run and onboarding polish", () => {
     renderApp(<Landing />);
 
     const invite = `${window.location.origin}/o/acme/s/platform-team#ABC123`;
-    await userEvent.type(await screen.findByPlaceholderText(/Platform Team/), invite);
+    await userEvent.type(await createField(), invite);
     await userEvent.click(screen.getByRole("button", { name: "Open that space" }));
 
     expect(navigate).toHaveBeenCalledWith("/o/acme/s/platform-team#ABC123");
@@ -1439,7 +1457,7 @@ describe("Landing, first-run and onboarding polish", () => {
     it(`refuses ${label} rather than naming a space after it`, async () => {
       renderApp(<Landing />);
 
-      await userEvent.type(await screen.findByPlaceholderText(/Platform Team/), link);
+      await userEvent.type(await createField(), link);
       await userEvent.click(screen.getByRole("button", { name: /create a space|open that space/i }));
 
       // The join-code box keeps its own empty live region; the refusal is the one with words.
@@ -1452,7 +1470,7 @@ describe("Landing, first-run and onboarding polish", () => {
   it("clears the refusal when the field changes", async () => {
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     await userEvent.type(field, "https://example.com/x");
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
     await screen.findByText(/not a Parley space link/);
@@ -1461,11 +1479,34 @@ describe("Landing, first-run and onboarding polish", () => {
     expect(screen.getAllByRole("alert").filter((a) => a.textContent)).toEqual([]);
   });
 
-  it("keeps one short product line on phones", async () => {
+  it("says the same product line at every width", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
-    expect(within(container.querySelector("main")!).getByText("Planning poker and standups for your team.").className).toContain("sm:hidden");
+    const line = await within(container.querySelector("main")!).findByText(
+      "Planning poker, daily standups and kudos for your team, at your table.",
+    );
+    expect(line.className).not.toMatch(/hidden/);
+    expect(within(container.querySelector("main")!).queryByText("Planning poker and standups for your team.")).toBeNull();
+  });
+
+  it("keeps create a quiet second path, opened in place by Start a space", async () => {
+    const { container } = renderApp(<Landing />);
+
+    const start = await screen.findByRole("button", { name: "Start a space" });
+    expect(screen.queryByPlaceholderText(/Platform Team/)).toBeNull();
+    await userEvent.click(start);
+    const field = screen.getByPlaceholderText(/Platform Team/);
+    expect(document.activeElement).toBe(field);
+    expect(container.querySelector("form[data-create]")!.className).not.toMatch(/shadow|rounded-panel/);
+  });
+
+  it("puts the pitch and the join code before the demo in reading order", async () => {
+    const { container } = renderApp(<Landing />);
+
+    const join = await screen.findByRole("heading", { name: "Have a join code?" });
+    const demo = container.querySelector("[data-demo-wrap]")!;
+    expect(join.compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   describe("returning", () => {

@@ -122,3 +122,17 @@ describe("AvatarPicker carousel motion", () => {
     }
   });
 });
+
+describe("AvatarPicker carousel strip", () => {
+  it("keeps a face in every slot through three clicks inside one slide", async () => {
+    render(<Carousel start="bo" spy={() => {}} />);
+    for (let i = 0; i < 3; i++) await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+    const strip = document.querySelector("[data-strip]")!;
+    const slots = Array.from(strip.children);
+    // 3 visible each side + 4 spares for the largest offset, each side, plus the choice.
+    expect(slots).toHaveLength(15);
+    expect(slots.filter((s) => !s.querySelector("[data-avatar-disc]"))).toEqual([]);
+    // Bo, then Cleo, Noor, Eli.
+    expect(slots[7].textContent).toBe("Eli");
+  });
+});

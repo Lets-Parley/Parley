@@ -77,6 +77,8 @@ export function AvatarPicker({
 }
 
 const STRIP_SPRING = { stiffness: 320, damping: 32 };
+/** Visible reach (3 each side) plus the slide clamp (4): 15 slots, fewer than the 31 faces, so keys never repeat. */
+const STRIP_OFFSETS = Array.from({ length: 15 }, (_, i) => i - 7);
 /** One face slot plus its gap: 44px + 6px. */
 const STRIP_STEP_PX = 50;
 
@@ -190,11 +192,12 @@ function FaceCarousel({
       <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
         <div data-strip-clip className="max-w-full shrink-0 overflow-hidden py-1">
           <div ref={strip} data-strip role="radiogroup" aria-labelledby={labelId} onKeyDown={onKey} className="flex gap-1.5">
-            {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((d) => {
+            {STRIP_OFFSETS.map((d) => {
               const id = FACES[(at + d + FACES.length) % FACES.length];
-              // The outer pair sit past the clip: they exist so a face slides
-              // in and out through the edge instead of popping.
-              if (Math.abs(d) === 4) {
+              // Past the clip: spares for the largest slide offset (4 steps)
+              // beyond the widest view (3 each side), so a face always slides
+              // through the edge instead of popping, however fast the clicks.
+              if (Math.abs(d) > 3) {
                 return (
                   <span key={id} aria-hidden data-offstage className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
                     <Avatar name={name} hue={hue} icon={id} size="sm" decorative />
