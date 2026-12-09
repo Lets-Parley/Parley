@@ -39,6 +39,7 @@ export const Maritime: Story = {};
 export const SelectionInteraction: Story = {
   decorators: [tabletop],
   play: async ({ canvasElement, args }) => {
+    await new Promise((r) => setTimeout(r, 600));
     const page = within(canvasElement);
     await expect(page.getByRole("radio", { name: "Initials" })).toBeChecked();
     await userEvent.click(page.getByRole("radio", { name: "Bo" }));

@@ -8,6 +8,18 @@ import { TableIcon } from "./TableIcon";
 
 const SPECIAL_NAMES = new Map([["coffee", "Coffee break"], ["?", "Unsure"]]);
 
+const inTabletop = (el: Element) => !!el.closest('[data-world="tabletop"]');
+/** Tabletop never prints the coffee glyph in text; it names the card. */
+const spoken = (v: string) => (v === "coffee" ? "Coffee break" : v);
+
+function useInTabletop(ref: { current: Element | null }) {
+  const [inside, setInside] = useState(false);
+  useLayoutEffect(() => {
+    if (ref.current) setInside(inTabletop(ref.current));
+  }, [ref]);
+  return inside;
+}
+
 // Your hand sits in a felt well at the bottom of the table. On a phone it
 // becomes the bottom sheet: same cards, gridded so every one is thumb-reachable.
 export function Hand({
@@ -51,10 +63,12 @@ export function Hand({
   // whenever it does not fit at full spread) the row wraps.
   const fanRef = useRef<HTMLDivElement>(null);
   const [fan, setFan] = useState<FanLayout | null>(null);
+  const tabletop = useInTabletop(fanRef);
+  const name = (v: string) => (tabletop ? spoken(v) : faceOf(v));
   useLayoutEffect(() => {
     const el = fanRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setFan(el.closest('[data-world="tabletop"]') ? fanLayout(el.clientWidth, values.length) : null);
+    const measure = () => setFan(inTabletop(el) ? fanLayout(el.clientWidth, values.length) : null);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -70,7 +84,10 @@ export function Hand({
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <h2 id={headingId} className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-faint">
-          Your hand · {deckLabel(deckName)}
+          Your hand{" "}
+          <span data-hand-deck className="normal-case">
+            · {deckLabel(deckName)}
+          </span>
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           <span
@@ -93,8 +110,8 @@ export function Hand({
                   ? "Async · hidden until reveal"
                     : "Hidden until reveal"
                   : live
-                    ? `picked ${faceOf(selected)}`
-                    : `holding ${faceOf(selected)} · reconnecting`}
+                    ? `picked ${name(selected)}`
+                    : `holding ${name(selected)} · reconnecting`}
           </span>
           {canSpectate && (
             <button
@@ -204,6 +221,7 @@ export function HandStrip({
   takeFocus?: boolean;
 }) {
   const ref = useRef<HTMLParagraphElement>(null);
+  const tabletop = useInTabletop(ref);
   useEffect(() => {
     if (takeFocus) ref.current?.focus({ preventScroll: true });
   }, [takeFocus]);
@@ -217,7 +235,7 @@ export function HandStrip({
       {spectating
         ? "Watching this round"
         : played
-          ? `You played ${faceOf(played)}`
+          ? `You played ${tabletop ? spoken(played) : faceOf(played)}`
           : "You did not vote"}{" "}
       · votes revealed
     </p>

@@ -29,13 +29,15 @@ export const Picked: Story = { args: { selected: "5" } };
 const tabletop = (width: number | string): Decorator =>
   function World(Story) {
     return (
-      <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s4)", width, boxSizing: "border-box" }}>
+      <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s4)", width, maxWidth: 1100, boxSizing: "border-box" }}>
         <Story />
       </div>
     );
   };
 
 const cardsIn = (root: HTMLElement) => within(root).getAllByRole("button").filter((b) => b.classList.contains("hand-card"));
+
+const settle = () => new Promise((r) => setTimeout(r, 600));
 
 async function endAtRest(root: HTMLElement) {
   await userEvent.keyboard("{Escape}");
@@ -62,18 +64,20 @@ function Picking(args: Parameters<typeof Hand>[0]) {
 }
 
 // Wide enough for the arc fan (13 cards need a 788px row).
-export const TabletopFan: Story = { args: { values: FIB }, decorators: [tabletop(1100)] };
+export const TabletopFan: Story = { args: { values: FIB }, decorators: [tabletop("100%")] };
 export const TabletopDark: Story = { ...TabletopFan, globals: { theme: "dark" } };
-export const TabletopPicked: Story = { args: { values: FIB, selected: "5" }, decorators: [tabletop(1100)] };
+export const TabletopPicked: Story = { args: { values: FIB, selected: "5" }, decorators: [tabletop("100%")] };
 
 // Tab moves between cards (the prototype has no arrow navigation in the hand).
 export const TabletopFanInteraction: Story = {
   args: { values: FIB },
-  decorators: [tabletop(1100)],
+  decorators: [tabletop("100%")],
   render: (args) => <Picking {...args} />,
   play: async ({ canvasElement, args }) => {
+    await settle();
     const page = within(canvasElement);
-    await expect(canvasElement.querySelector("[data-fan]")).not.toBeNull();
+    // The fan needs a 788px row; narrower viewports get the wrap.
+    if (window.innerWidth >= 900) await expect(canvasElement.querySelector("[data-fan]")).not.toBeNull();
     await userEvent.tab();
     await userEvent.tab(); // past Spectate, onto the first card
     await expect(page.getByRole("button", { name: "0" })).toHaveFocus();
@@ -116,7 +120,7 @@ export const TabletopNarrow360: Story = {
 // After the reveal the played card is an outline with its value, lowered.
 export const TabletopPlayed: Story = {
   args: { values: FIB, disabled: true, played: "8" },
-  decorators: [tabletop(1100)],
+  decorators: [tabletop("100%")],
   play: async ({ canvasElement }) => {
     const card = within(canvasElement).getByRole("button", { name: "8" });
     await expect(card).toHaveAttribute("data-played", "true");
@@ -136,6 +140,20 @@ function SelectedThenPlayed(args: Parameters<typeof Hand>[0]) {
 }
 export const TabletopSelectedToPlayed: Story = {
   args: { values: FIB },
-  decorators: [tabletop(1100)],
+  decorators: [tabletop("100%")],
   render: (args) => <SelectedThenPlayed {...args} />,
 };
+
+// Tabletop names the coffee card in text; the glyph never appears.
+export const TabletopCoffeePicked: Story = {
+  args: { values: FIB, selected: "coffee" },
+  decorators: [tabletop("100%")],
+  play: async ({ canvasElement }) => {
+    const status = canvasElement.querySelector("[data-hand-status]")!;
+    await expect(status.textContent).toBe("picked Coffee break");
+    await expect(status.textContent).not.toContain("☕");
+  },
+};
+
+export const Narrow390Picked: Story = { args: { values: FIB, selected: "5" }, decorators: [tabletop(390)] };
+export const Narrow390Played: Story = { args: { values: FIB, disabled: true, played: "8" }, decorators: [tabletop(390)] };

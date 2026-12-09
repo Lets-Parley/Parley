@@ -39,6 +39,7 @@ function Reveal() {
 export const FlipInteraction: Story = {
   render: () => <Reveal />,
   play: async ({ canvasElement }) => {
+    await new Promise((r) => setTimeout(r, 600));
     const page = within(canvasElement);
     await userEvent.click(page.getByRole("button", { name: "Reveal" }));
     await waitFor(() => expect(page.getByRole("img", { name: "card 5" }).textContent).toBe("5"), { timeout: 3000 });

@@ -7,7 +7,8 @@ import { Seat } from "./Seat";
 
 const onFelt: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}>
-    <Felt style={{ padding: 40, display: "flex", gap: 32, justifyContent: "center" }}>
+    {/* Headroom: the emote's arc peaks up to 125px above its launch. */}
+    <Felt style={{ padding: "180px 40px 40px", display: "flex", gap: 32, justifyContent: "center" }}>
       <Story />
     </Felt>
   </div>
@@ -52,6 +53,7 @@ function Emoting() {
 export const EmoteInteraction: Story = {
   render: () => <Emoting />,
   play: async ({ canvasElement }) => {
+    await new Promise((r) => setTimeout(r, 600));
     const page = within(canvasElement);
     await expect(page.queryByRole("img", { name: "Priya Raman: party" })).toBeNull();
     await userEvent.click(page.getByRole("button", { name: "Send party" }));

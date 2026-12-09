@@ -15,6 +15,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = { decorators: [tabletop] };
 export const Dark: Story = { decorators: [tabletop], globals: { theme: "dark" } };
 export const Facilitator: Story = { args: { facilitator: true, size: "lg" }, decorators: [tabletop] };
+export const FacilitatorDark: Story = { ...Facilitator, globals: { theme: "dark" } };
 export const Portrait: Story = { args: { icon: "ada", size: "lg" }, decorators: [tabletop] };
 // Outside the scope the Maritime chip is unchanged.
 export const Maritime: Story = { args: { facilitator: true, size: "lg" } };

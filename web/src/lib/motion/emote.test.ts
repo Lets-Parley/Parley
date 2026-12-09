@@ -30,4 +30,23 @@ describe("simulateEmote", () => {
     expect(f[2].y).toBeLessThan(4);
     expect(f.at(-1)).toEqual({ x: 0, y: 4, ang: 0, sc: 1 });
   });
+
+  // vx 1, vy 3.55, va 2, floor 4, worked by hand:
+  // t1: vy 4, x 1, y 4, ang 2 -> lands: vy -1.68 (x0.42), vx 0.5, va -0.8, ang 1; 1.68 >= 1.3, keeps going.
+  // t2: vy -1.23, x 1.5, y 2.77, ang 0.2.  t3..t7 rise and fall: t7 x 4, y 3.37, ang -3.8.
+  // t8: vy 1.47, x 4.5, y 4.84 -> lands: vy -0.6174, under 1.3, rests at x 4.5, y 4, upright.
+  it("pins restitution, the rest threshold, damping and drift", () => {
+    const f = simulateEmote({ vx: 1, vy: 3.55, va: 2, floor: 4 });
+    expect(f).toHaveLength(9);
+    expect(f[1].x).toBeCloseTo(1, 9);
+    expect(f[1].y).toBe(4);
+    expect(f[1].ang).toBeCloseTo(1, 9);
+    expect(f[2].x).toBeCloseTo(1.5, 9);
+    expect(f[2].y).toBeCloseTo(2.77, 9);
+    expect(f[2].ang).toBeCloseTo(0.2, 9);
+    expect(f[7].x).toBeCloseTo(4, 9);
+    expect(f[7].y).toBeCloseTo(3.37, 9);
+    expect(f[7].ang).toBeCloseTo(-3.8, 9);
+    expect(f[8]).toEqual({ x: 4.5, y: 4, ang: 0, sc: 1 });
+  });
 });

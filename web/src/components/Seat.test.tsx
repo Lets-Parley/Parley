@@ -17,12 +17,21 @@ import { simulateEmote } from "../lib/motion";
 import { Seat } from "./Seat";
 
 const sim = simulateEmote as unknown as ReturnType<typeof vi.fn>;
-const animate = vi.fn(() => ({ cancel: () => {}, finished: new Promise(() => {}) }));
+type Anim = { cancel: ReturnType<typeof vi.fn>; finish: () => void; finished: Promise<void> };
+const anims: Anim[] = [];
+const animate = vi.fn(() => {
+  let finish = () => {};
+  const finished = new Promise<void>((r) => (finish = r));
+  const a = { cancel: vi.fn(), finish, finished };
+  anims.push(a);
+  return a;
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
   sim.mockClear();
   animate.mockClear();
+  anims.length = 0;
   motion.reduced = false;
   (Element.prototype as unknown as { animate: unknown }).animate = animate;
 });
@@ -63,5 +72,31 @@ describe("Seat emote", () => {
       vi.advanceTimersByTime(1);
     });
     expect(screen.queryByRole("img", { name: "Priya: party" })).toBeNull();
+  });
+
+  // Two frames: the arrival lasts 2 * 16.7 = 33.4ms, then a 1100ms hold: the sink starts at 1133.4ms.
+  it("holds, sinks, then removes the badge", async () => {
+    render(seat({ emote: "party", id: 1 }));
+    act(() => {
+      vi.advanceTimersByTime(1132);
+    });
+    expect(animate).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(2);
+    });
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("img", { name: "Priya: party" })).not.toBeNull();
+    await act(async () => anims[1].finish());
+    expect(screen.queryByRole("img", { name: "Priya: party" })).toBeNull();
+  });
+
+  it("cancels its animations on unmount and never sinks", () => {
+    const { unmount } = render(seat({ emote: "party", id: 1 }));
+    unmount();
+    expect(anims[0].cancel).toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 });

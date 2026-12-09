@@ -3,6 +3,10 @@ import { fanLayout } from "./handFan";
 
 describe("fanLayout", () => {
   // 13 cards need 58 * 12 + 64 + 28 = 788px for the full spread.
+  it("has no fan for a single card", () => {
+    expect(fanLayout(1000, 1)).toBeNull();
+  });
+
   it("falls back to the wrap below the full spread", () => {
     expect(fanLayout(787, 13)).toBeNull();
     expect(fanLayout(720, 13)).toBeNull();
