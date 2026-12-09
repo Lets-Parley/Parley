@@ -159,7 +159,7 @@ describe("ProfileDialog selection affordance", () => {
     expect(label.querySelector("[data-pip]")).toBeNull();
 
     await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
-    expect(label.className).toContain("border-accent");
+    expect(label.className).toContain("border-ink");
     expect(label.querySelector("[data-pip]")).not.toBeNull();
 
     // The border is a selected-state marker, not a card-wide default: an
@@ -167,7 +167,7 @@ describe("ProfileDialog selection affordance", () => {
     const other = (screen.getByRole("radio", { name: "Bo" }) as HTMLElement).closest(
       "label",
     ) as HTMLElement;
-    expect(other.className).not.toContain("border-accent");
+    expect(other.className).not.toContain("border-ink");
   });
 
   it("leads the grid with a dashed None card, because no portrait is a real choice", () => {

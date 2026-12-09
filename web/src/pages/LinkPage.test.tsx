@@ -92,7 +92,9 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+    expect(screen.getByRole("radio", { name: "Ada" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
@@ -120,7 +122,9 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+    expect(screen.getByRole("radio", { name: "Ada" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
@@ -165,20 +169,14 @@ describe("LinkPage", () => {
   });
 
   // The fragment is wiped on arrival and the token then lives only in React
-  // state, so a dismissed prompt is unrecoverable — no reload can bring the
-  // token back. Escape must therefore leave the prompt standing. jsdom fires
-  // no `cancel`, so Escape is modeled the way Modal.test.tsx models it.
-  it("keeps the prompt up when Escape cancels it, since the token is unrecoverable", async () => {
+  // state, so the join card is a page with nothing to dismiss, not a dialog.
+  it("is a page, not a dismissible dialog, since the token is unrecoverable", async () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await screen.findByLabelText("Your name");
-    const dialog = screen.getByRole("dialog") as HTMLDialogElement;
-    dialog.dispatchEvent(new Event("cancel", { bubbles: false, cancelable: true }));
-
-    expect(dialog.open).toBe(true);
-    expect(screen.queryByRole("button", { name: "Take a seat" })).not.toBe(null);
-    // The fragment stays wiped regardless: dismissal must never be the reason
-    // a token lingers in the URL.
+    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(screen.getByRole("heading", { level: 1, name: "Take a seat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take a seat" })).toBeTruthy();
     expect(window.location.hash).toBe("");
   });
 
@@ -198,6 +196,6 @@ describe("LinkPage with no token", () => {
     renderApp(<LinkPage />, { route: "/link" });
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByText(/check that you copied the whole link/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 });

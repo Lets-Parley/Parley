@@ -51,3 +51,24 @@ export const SelectionInteraction: Story = {
     (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
 };
+
+// The join screen's picker: a large preview, arrows, a strip and Shuffle.
+export const Carousel: Story = { decorators: [tabletop], args: { layout: "carousel", value: "bo" } };
+export const CarouselDark: Story = { decorators: [tabletop], args: { layout: "carousel", value: "bo" }, globals: { theme: "dark" } };
+
+export const CarouselInteraction: Story = {
+  decorators: [tabletop],
+  args: { layout: "carousel", value: "", random: () => 0 },
+  play: async ({ canvasElement, args }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByRole("button", { name: "Next face" }));
+    await expect(args.onChange).toHaveBeenLastCalledWith("ada");
+    await userEvent.click(page.getByRole("button", { name: "Previous face" }));
+    await expect(args.onChange).toHaveBeenLastCalledWith("");
+    // random() = 0 lands on the face after the current one, never the same.
+    await userEvent.click(page.getByRole("button", { name: "Shuffle" }));
+    await expect(args.onChange).toHaveBeenLastCalledWith("ada");
+    await expect(page.getByRole("radio", { name: "Ada" })).toHaveAttribute("aria-checked", "true");
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+  },
+};

@@ -35,7 +35,7 @@ import { useCopy, useToast } from "../lib/ui";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink } from "../lib/invite";
+import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -102,7 +102,6 @@ function takeInviteCode(org: string, slug: string): Invite {
  * further to roughly one sign-in trip. Same shape as the pending space name on
  * the landing page, for the same reason.
  */
-const pendingInviteKey = "parley:pending-invite";
 // A sign-in round trip takes seconds. Five minutes is already generous, and it
 // is the server's own limit on the handle too — expiring it here first only
 // saves a call that would be refused anyway.
@@ -153,7 +152,7 @@ async function parkInvite(org: string, slug: string, code: string): Promise<void
   if (!code) return;
   try {
     const { handle } = await api<{ handle: string }>("POST", `${spaceApi(org, slug)}/invite`, { passcode: code });
-    sessionStorage.setItem(pendingInviteKey, JSON.stringify({ handle, org, slug, at: Date.now() }));
+    parkInviteHandle(org, slug, handle);
   } catch {
     // See takeParkedInvite: parking is a convenience, never a requirement. A
     // visitor whose handle could not be minted or stored is asked for the
