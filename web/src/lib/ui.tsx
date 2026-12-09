@@ -56,7 +56,6 @@ export function useTheme() {
     } catch {
       // Private mode: the theme just doesn't persist.
     }
-    window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: theme }));
   }, [theme]);
 
   // Every control on screen shows the one theme: a pick in the profile dialog
@@ -67,13 +66,17 @@ export function useTheme() {
     return () => window.removeEventListener(THEME_EVENT, follow);
   }, []);
 
-  const isDark =
-    theme === "dark" ||
-    (theme === "system" &&
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-color-scheme: dark)").matches);
+  // Subscribed, so "system" re-renders when the OS flips.
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const isDark = theme === "dark" || (theme === "system" && prefersDark);
 
-  return { theme, isDark, cycle: () => setTheme(NEXT[theme]), set: setTheme };
+  // Only a pick is announced. A newly mounted hook announcing what it read
+  // would reset every other control to "system" when storage throws.
+  const set = (next: Theme) => {
+    setTheme(next);
+    if (next !== theme) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: next }));
+  };
+  return { theme, isDark, cycle: () => set(NEXT[theme]), set };
 }
 
 /* ----------------------------------------------------------------- media --- */

@@ -4,7 +4,8 @@ import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, errorText, type OrgMembership, type OrgSpacePage } from "../lib/api";
 import { adminPath, orgSpacesApi, spacePath } from "../lib/paths";
-import { AccountMenu, TtThemeToggle } from "../components/AppShell";
+import { AccountMenu } from "../components/AppShell";
+import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
 import { buttonPrimary, buttonQuiet } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
@@ -187,9 +188,15 @@ export function OrgDirectory() {
             <p data-home-quiet="">
               Nothing here yet. Ask a teammate for a space link, or return to your spaces.
             </p>
-            <Link to="/" className={buttonQuiet}>
-              Back to your spaces
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                <TtIcon name="plus" size={16} />
+                Start a space
+              </Link>
+              <Link to="/" className={buttonQuiet}>
+                Back to your spaces
+              </Link>
+            </div>
           </div>
         )}
 
@@ -215,7 +222,7 @@ export function OrgDirectory() {
                   {/* The name ellipsizes; the status under it wraps, so a
                       long name never pushes the badges off a phone. */}
                   <span className="min-w-0">
-                    <span data-home-name="">{sp.name}</span>
+                    <span data-home-name="" title={sp.name}>{sp.name}</span>
                     {(sp.member || sp.protected) && (
                       <span data-home-status="">
                         {sp.member && <span data-home-badge="">Joined</span>}

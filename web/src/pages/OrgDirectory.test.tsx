@@ -90,6 +90,19 @@ describe("OrgDirectory", () => {
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
 
+  it("moves focus into the account menu when it opens", async () => {
+    me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /Dana Whitfield.*account menu/ }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Your profile" }));
+  });
+
+  it("makes Start a space the main action in an empty org", async () => {
+    show();
+    const start = await screen.findByRole("link", { name: "Start a space" });
+    expect(start.getAttribute("href")).toBe("/");
+  });
+
   it("keeps a cached account out of the sign-in gate", async () => {
     fails = new ApiError(401, "unauthorized");
     const { queryClient } = show();

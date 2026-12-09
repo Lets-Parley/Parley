@@ -34,7 +34,16 @@ import { saveNotificationSounds } from "../lib/notificationSettings";
  * queries are invalidated, so every chip on their own screen updates without a
  * reload.
  */
-export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) {
+export function ProfileDialog({
+  me,
+  onClose,
+  random = Math.random,
+}: {
+  me: Me;
+  onClose: () => void;
+  /** The Shuffle source; tests pass a fixed one. */
+  random?: () => number;
+}) {
   const qc = useQueryClient();
   const say = useToast();
   const mode = useAuthMode();
@@ -43,6 +52,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
   const youId = useId();
   const prefsId = useId();
   const themeId = useId();
+  const signOutId = useId();
   const theme = useTheme();
   const [picked, setPicked] = useState(me.avatarIcon ?? "");
   const [name, setName] = useState(me.name);
@@ -156,7 +166,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
             <button
               type="button"
               className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1 text-[12px]"}
-              onClick={() => setPicked(avatarIconIds[Math.floor(Math.random() * avatarIconIds.length)])}
+              onClick={() => setPicked(avatarIconIds[Math.floor(random() * avatarIconIds.length)])}
             >
               <TtIcon name="shuffle" size={16} />
               Shuffle
@@ -220,6 +230,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
             <label className="flex items-center gap-2 text-sm font-semibold" data-profile-pref-label="">
               <input
                 type="checkbox"
+                role="switch"
                 data-profile-switch=""
                 checked={sounds}
                 onChange={(event) => {
@@ -230,6 +241,20 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
               />
               Notification sounds
             </label>
+            <button
+              type="button"
+              className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1 text-[12px]"}
+              disabled={!sounds}
+              onClick={() =>
+                void notificationAudio.activate().then(async (ready) => {
+                  setAudioBlocked(!ready);
+                  if (ready) await notificationAudio.play("poker-start");
+                })
+              }
+            >
+              <TtIcon name="volume" size={16} />
+              Test
+            </button>
             {sounds && audioBlocked && (
               <button
                 type="button"
@@ -249,11 +274,15 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
               name in a cookie, and "sign out" would promise more than it does. */}
           {oidc && (
             <div data-profile-pref="">
-              <span data-profile-pref-label="" className="min-w-0">
-                Signs out of Parley on this browser, not your organization.
+              <span className="min-w-0">
+                <span data-profile-pref-label="" className="block">Signed in as {me.name}</span>
+                <span id={signOutId} data-profile-hint="" className="block text-[12px] text-ink-soft">
+                  Signs out of Parley on this browser, not your organization.
+                </span>
               </span>
               <button
                 type="button"
+                aria-describedby={signOutId}
                 className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px]"}
                 disabled={signingOut || saving}
                 onClick={() => void signOut()}
