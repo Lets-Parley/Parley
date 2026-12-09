@@ -23,7 +23,7 @@ export const STAMP_CAPS = "That sticker was not placed. A note holds twelve stic
 // A lane is told apart by its glyph and its title; the hue only agrees.
 export const LANES = bag({
   "went-well": { hue: "go", glyph: GLYPH.wentWell, prompt: "What went well?", empty: "No wins written down yet." },
-  "to-improve": { hue: "brass", glyph: GLYPH.toImprove, prompt: "What slowed us down?", empty: "Nothing flagged yet." },
+  "to-improve": { hue: "improve", glyph: GLYPH.toImprove, prompt: "What slowed us down?", empty: "Nothing flagged yet." },
   puzzles: { hue: "settled", glyph: GLYPH.puzzles, prompt: "What are we still unsure about?", empty: "No open questions yet." },
 });
 export const OTHER_LANE = { hue: "accent", glyph: GLYPH.other, prompt: "What belongs here?", empty: "No notes yet." };
