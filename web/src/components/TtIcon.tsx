@@ -34,6 +34,7 @@ const PATHS = {
   check: <path d="m4.5 10.5 3.5 3.5 7.5-8" />,
   plus: <path d="M10 4.5v11M4.5 10h11" />,
   "chev-l": <path d="m12 5-5 5 5 5" />,
+  "arrow-r": <path d="M4.5 10h11M11 5l5 5-5 5" />,
   "chev-d": <path d="m5 8 5 5 5-5" />,
   panel: (
     <>

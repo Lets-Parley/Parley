@@ -162,7 +162,7 @@ function Felt() {
           <span style={{ width: "36%", aspectRatio: "1", background: "var(--tt-signal)", clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" }} />
         </div>
         <div style={{ display: "grid", gap: "var(--tt-s1)" }}>
-          <span style={{ font: "600 var(--tt-t-small) var(--tt-font-sans)", whiteSpace: "nowrap" }}>Priya voted</span>
+          <span style={{ font: "600 var(--tt-t-small) var(--tt-font-sans)", whiteSpace: "nowrap" }}>Yolanda voted</span>
           <span style={{ font: "500 var(--tt-t-micro) var(--tt-font-sans)", color: "var(--tt-felt-ink-soft)", whiteSpace: "nowrap" }}>Waiting on two</span>
         </div>
         <button type="button" style={{ marginLeft: "auto", height: 36, padding: "0 14px", border: 0, borderRadius: "var(--tt-r-control)", background: "transparent", color: "var(--tt-felt-ink)", font: "600 var(--tt-t-ui) var(--tt-font-sans)", boxShadow: "var(--tt-focus-ring-felt)", whiteSpace: "nowrap" }}>

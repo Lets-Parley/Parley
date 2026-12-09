@@ -2,9 +2,12 @@ import { useDocumentTitle } from "../lib/ui";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api, ApiError, errorText, type OrgMembership, type OrgSpacePage } from "../lib/api";
+import { api, ApiError, errorText, type OrgMembership, type OrgSpace, type OrgSpacePage } from "../lib/api";
 import { adminPath, catalogPath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
 import { AccountMenu } from "../components/AppShell";
+import { KIND_ICON } from "../lib/kindIcon";
+import { Avatar } from "../components/Avatar";
+import { progressText } from "../lib/derive";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
 import { buttonPrimary, buttonQuiet } from "../components/Modal";
@@ -116,6 +119,9 @@ export function OrgDirectory() {
     document.getElementById(`${tabId}-${next}`)?.focus();
   };
   const shown = tab === "yours" ? joined : rows;
+  // Space order, then each space's own newest-first order: the list carries
+  // no start time to sort rooms across spaces by.
+  const live = joined.flatMap((sp) => (sp.liveSessions ?? []).map((s) => ({ s, sp })));
 
   return (
     <div data-world="tabletop" data-home="">
@@ -288,6 +294,19 @@ export function OrgDirectory() {
                   </div>
                 </>
               )}
+              {tab === "yours" && live.length > 0 && (
+                <>
+                  <h2 data-home-section="">Live now</h2>
+                  <ul aria-label="Live now" data-home-rows="">
+                    {live.map(({ s: room, sp }) => (
+                      <li key={room.id}>
+                        <LiveRow room={room} space={sp.name} />
+                      </li>
+                    ))}
+                  </ul>
+                  <h2 data-home-section="">Your spaces</h2>
+                </>
+              )}
               {tab === "yours" && joined.length === 0 && (
                 <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
               )}
@@ -296,35 +315,7 @@ export function OrgDirectory() {
                 <ul aria-label={`Spaces in ${org}`} data-home-rows="">
                   {shown.map((sp) => (
                     <li key={sp.slug}>
-                      <Link to={spacePath(org, sp.slug)} data-home-row="">
-                        <span aria-hidden data-home-tile={sp.protected ? "locked" : ""}>
-                          <TtIcon name={sp.protected ? "lock" : "spaces"} />
-                        </span>
-                        {/* The name ellipsizes; the status under it wraps, so a
-                            long name never pushes the badges off a phone. */}
-                        <span className="min-w-0">
-                          <span data-home-name="" title={sp.name}>{sp.name}</span>
-                          {(sp.member || sp.protected) && (
-                            <span data-home-status="">
-                              {sp.member && <span data-home-badge="">Joined</span>}
-                              {sp.protected && (
-                                <span data-home-badge="outline">
-                                  <TtIcon name="lock" size={16} />
-                                  Needs room code
-                                </span>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                        {/* The wide status column: who can get in. */}
-                        <span aria-hidden data-home-now="">
-                          {sp.protected ? "Asks for the room code" : "Open to the org"}
-                        </span>
-                        <span aria-hidden data-home-open="" className="tt-btn tt-btn-quiet">
-                          <TtIcon name={sp.protected ? "lock" : "door"} size={16} />
-                          Open
-                        </span>
-                      </Link>
+                      <SpaceRow org={org} sp={sp} />
                     </li>
                   ))}
                 </ul>
@@ -352,5 +343,102 @@ export function OrgDirectory() {
         )}
       </main>
     </div>
+  );
+}
+
+type Room = NonNullable<OrgSpace["liveSessions"]>[number];
+
+/** "Sprint 34 planning live", "A and B live", "3 rooms live", the last room, or nothing. */
+function spaceNow(sp: OrgSpace): string {
+  const rooms = sp.liveSessions ?? [];
+  if (rooms.length === 1) return `${rooms[0].title} live`;
+  if (rooms.length === 2) return `${rooms[0].title} and ${rooms[1].title} live`;
+  if (rooms.length > 2) return `${rooms.length} rooms live`;
+  if (!sp.lastSession) return "";
+  const day = new Date(sp.lastSession.endedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `Last room: ${sp.lastSession.title} · ${day}`;
+}
+
+function tileFor(kind: string | undefined) {
+  return kind ? (KIND_ICON[kind] ?? "catalog") : undefined;
+}
+
+/** One open room the caller can walk into. The whole row is the way in. */
+function LiveRow({ room, space }: { room: Room; space: string }) {
+  const progress = progressText(room.progress);
+  return (
+    <Link to={`/session/${room.id}`} data-home-row="" data-home-live="">
+      <span className="sr-only">Join </span>
+      <span aria-hidden data-home-tile={room.kind === "poker" ? "ink" : ""}>
+        <TtIcon name={tileFor(room.kind)!} />
+      </span>
+      <span className="min-w-0">
+        <span data-home-live-title="">
+          <span data-home-name="" title={room.title}>{room.title}</span>
+          <span data-home-sub="" title={space}>{space}</span>
+        </span>
+        <span data-home-meta="">
+          <span aria-hidden data-home-dot="" />
+          <span>{progress || room.kindDisplay}</span>
+          {room.here > 0 && <span>· {room.here} here</span>}
+        </span>
+      </span>
+      <span aria-hidden data-home-join="" className="tt-btn tt-btn-signal">
+        Join
+        <TtIcon name="arrow-r" size={16} />
+      </span>
+    </Link>
+  );
+}
+
+/** A space: a member row carries its people and its rooms; a listed one only its door. */
+function SpaceRow({ org, sp }: { org: string; sp: OrgSpace }) {
+  const kind = tileFor(sp.liveSessions?.[0]?.kind);
+  const preview = sp.memberPreview ?? [];
+  const more = (sp.memberCount ?? 0) - preview.length;
+  const now = sp.member ? spaceNow(sp) : sp.protected ? "Asks for the room code" : "Open to the org";
+  return (
+    <Link to={spacePath(org, sp.slug)} data-home-row="">
+      <span aria-hidden data-home-tile={kind ? (sp.liveSessions![0].kind === "poker" ? "ink" : "") : sp.protected ? "locked" : ""}>
+        <TtIcon name={kind ?? (sp.protected ? "lock" : "spaces")} />
+      </span>
+      {/* The name ellipsizes; the status under it wraps, so a long name
+          never pushes the badges off a phone. */}
+      <span className="min-w-0">
+        <span data-home-name="" title={sp.name}>{sp.name}</span>
+        {(sp.member || sp.protected) && (
+          <span data-home-status="">
+            {sp.role === "owner" && <span data-home-badge="">Owner</span>}
+            {sp.member && sp.role !== "owner" && <span data-home-badge="">Joined</span>}
+            {sp.protected && (
+              <span data-home-badge="outline">
+                <TtIcon name="lock" size={16} />
+                Needs room code
+              </span>
+            )}
+            {sp.memberCount !== undefined && (
+              <span data-home-count-line="">
+                {sp.memberCount} {sp.memberCount === 1 ? "member" : "members"}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
+      {/* A listed row's door state is already its badge; only a member's rooms are news. */}
+      <span aria-hidden={!sp.member || undefined} data-home-now={(sp.liveSessions?.length ?? 0) > 0 ? "live" : ""}>
+        {(sp.liveSessions?.length ?? 0) > 0 && <span aria-hidden data-home-dot="" />}
+        {now}
+      </span>
+      <span aria-hidden data-home-stack="">
+        {preview.map((p) => (
+          <Avatar key={p.userId} name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" decorative />
+        ))}
+        {more > 0 && <span data-home-more="">+{more}</span>}
+      </span>
+      <span aria-hidden data-home-open="" className="tt-btn tt-btn-quiet">
+        <TtIcon name={sp.protected ? "lock" : "door"} size={16} />
+        Open
+      </span>
+    </Link>
   );
 }

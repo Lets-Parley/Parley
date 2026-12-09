@@ -418,6 +418,99 @@ describe("OrgDirectory tabs", () => {
   });
 });
 
+describe("OrgDirectory Live now and member rows", () => {
+  const room = (id: string, title: string, kind: string, here: number, progress: unknown = null) => ({
+    id, kind, kindDisplay: kind === "poker" ? "Planning poker" : "Standup", title, status: "active", here, progress,
+  });
+  const platform = () =>
+    space({
+      slug: "platform", name: "Platform Team", member: true, role: "owner",
+      liveSessions: [
+        room("s2", "Daily standup", "standup", 4, { kind: "standup", answered: 4, total: 6 }),
+        room("s1", "Sprint 34 planning", "poker", 5, { kind: "poker", settled: 3, total: 5 }),
+      ],
+      memberCount: 6,
+      memberPreview: [
+        { userId: "c", name: "Carrie Lane", avatarHue: 30, avatarIcon: "" },
+        { userId: "k", name: "Kyle Ford", avatarHue: 200, avatarIcon: "" },
+        { userId: "y", name: "Yolanda Park", avatarHue: 120, avatarIcon: "" },
+      ],
+      lastSession: null,
+    } as Partial<OrgSpace>);
+  const mobile = () =>
+    space({
+      slug: "mobile", name: "Mobile Squad", member: true, role: "member",
+      liveSessions: [room("s3", "Mobile standup", "standup", 2)],
+      memberCount: 4,
+      memberPreview: [{ userId: "m", name: "Meghan Cole", avatarHue: 340, avatarIcon: "" }],
+      lastSession: null,
+    } as Partial<OrgSpace>);
+  const infra = () =>
+    space({
+      slug: "infra", name: "Data Infra", member: true, role: "member",
+      liveSessions: [], memberCount: 2,
+      memberPreview: [
+        { userId: "d", name: "Derek Hill", avatarHue: 280, avatarIcon: "" },
+        { userId: "r", name: "Rafael Diaz", avatarHue: 60, avatarIcon: "" },
+      ],
+      lastSession: { title: "Sprint 11 planning", endedAt: "2026-11-28T12:00:00Z" },
+    } as Partial<OrgSpace>);
+
+  it("lists every live room in space order, each space's newest first, with Join", async () => {
+    directory = [mobile(), platform(), infra()];
+    show();
+    const list = await screen.findByRole("list", { name: "Live now" });
+    const rows = within(list).getAllByRole("link");
+    expect(rows.map((a) => a.querySelector("[data-home-name]")!.textContent + " / " + a.querySelector("[data-home-sub]")!.textContent)).toEqual([
+      "Mobile standup / Mobile Squad",
+      "Daily standup / Platform Team",
+      "Sprint 34 planning / Platform Team",
+    ]);
+    expect(within(list).getByRole("link", { name: /^Join\s*Daily standup/ })).toBe(rows[1]);
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/session/s3", "/session/s2", "/session/s1"]);
+    expect(rows[0].querySelector("[data-home-meta]")!.textContent).toBe("Standup· 2 here");
+    expect(rows[1].querySelector("[data-home-meta]")!.textContent).toBe("4 of 6 answered· 4 here");
+    expect(rows[2].querySelector("[data-home-meta]")!.textContent).toBe("3 of 5 settled· 5 here");
+  });
+
+  it("hides Live now when nothing is live", async () => {
+    directory = [infra()];
+    show();
+    await screen.findByRole("link", { name: /Data Infra/ });
+    expect(screen.queryByRole("list", { name: "Live now" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Live now" })).toBeNull();
+  });
+
+  it("gives member rows their count, people, rooms and owner badge", async () => {
+    directory = [mobile(), platform(), infra()];
+    show();
+    const yours = await screen.findByRole("list", { name: /spaces in acme/i });
+    const row = (name: RegExp) => within(yours).getByRole("link", { name });
+    const p = row(/Platform Team/);
+    expect(within(p).getByText("Owner")).toBeTruthy();
+    expect(within(p).queryByText("Joined")).toBeNull();
+    expect(within(p).getByText("6 members")).toBeTruthy();
+    expect(p.querySelector("[data-home-more]")!.textContent).toBe("+3");
+    expect(p.querySelector("[data-home-now]")!.textContent).toBe("Daily standup and Sprint 34 planning live");
+    const m = row(/Mobile Squad/);
+    expect(within(m).queryByText("Owner")).toBeNull();
+    expect(m.querySelector("[data-home-more]")!.textContent).toBe("+3");
+    expect(m.querySelector("[data-home-now]")!.textContent).toBe("Mobile standup live");
+    const d = row(/Data Infra/);
+    expect(d.querySelector("[data-home-more]")).toBeNull();
+    expect(d.querySelector("[data-home-now]")!.textContent).toBe("Last room: Sprint 11 planning · Nov 28");
+  });
+
+  it("gives a listed, unjoined row no people and no rooms", async () => {
+    directory = [space({ slug: "sec", name: "Security Guild", protected: true })];
+    show();
+    const r = await screen.findByRole("link", { name: /Security Guild/ });
+    expect(r.querySelector("[data-home-stack]")!.children).toHaveLength(0);
+    expect(within(r).queryByText(/members?$/)).toBeNull();
+    expect(r.querySelector("[data-home-now]")!.textContent).toBe("Asks for the room code");
+  });
+});
+
 describe("OrgDirectory tab title", () => {
   it("shows the current organization’s display name and keeps its slug in links", async () => {
     const namedOrg = { slug: "acme", name: "Acme Studio", role: "member" };

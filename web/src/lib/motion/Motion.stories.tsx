@@ -30,7 +30,7 @@ function Card({ cardRef, face = false }: { cardRef?: Ref<HTMLDivElement>; face?:
   );
 }
 
-function Seat({ seatRef, initials = "PS", name = "Priya" }: { seatRef: Ref<HTMLDivElement>; initials?: string; name?: string }) {
+function Seat({ seatRef, initials = "PS", name = "Yolanda" }: { seatRef: Ref<HTMLDivElement>; initials?: string; name?: string }) {
   return (
     <div ref={seatRef} role="img" aria-label={`${name}'s seat`} style={{
       width: 88, height: 88, flex: "none", borderRadius: "var(--tt-r-round)", background: "var(--tt-signal)",
@@ -92,14 +92,14 @@ function ThrowRetargetDemo() {
       <p style={note}>Throw at one seat, then click the other while the card is in the air: it turns from where it is, at its current angle.</p>
       <div style={felt}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", width: "100%" }}>
-          <Seat seatRef={left} initials="SK" name="Sam" />
+          <Seat seatRef={left} initials="SK" name="Levi" />
           <Card cardRef={card} />
           <Seat seatRef={right} />
         </div>
       </div>
       <div style={{ display: "flex", gap: "var(--tt-s2)" }}>
-        <button type="button" style={button} onClick={() => throwAt(left.current)}>Throw to Sam</button>
-        <button type="button" style={button} onClick={() => throwAt(right.current)}>Throw to Priya</button>
+        <button type="button" style={button} onClick={() => throwAt(left.current)}>Throw to Levi</button>
+        <button type="button" style={button} onClick={() => throwAt(right.current)}>Throw to Yolanda</button>
         <button type="button" style={button} onClick={home}>Reset</button>
       </div>
     </div>

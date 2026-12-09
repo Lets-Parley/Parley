@@ -1,14 +1,32 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { OrgDirectory } from "./OrgDirectory";
 import { ToastProvider } from "../lib/ui";
 import type { OrgSpace } from "../lib/api";
 
+const people = [
+  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada" },
+  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo" },
+  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit" },
+  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto" },
+  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira" },
+];
 const rows: OrgSpace[] = [
-  { slug: "platform", name: "Platform Team", visibility: "org", protected: false, member: true },
-  { slug: "long", name: "Quarterly cross-functional planning and retrospective space", visibility: "org", protected: true, member: true },
+  {
+    slug: "platform", name: "Platform Team", visibility: "org", protected: false, member: true, role: "owner",
+    liveSessions: [
+      { id: "s1", kind: "standup", kindDisplay: "Standup", title: "Daily standup", status: "active", here: 4, progress: { kind: "standup", answered: 4, total: 6 } },
+      { id: "s2", kind: "poker", kindDisplay: "Planning poker", title: "Sprint 34 planning", status: "active", here: 5, progress: { kind: "poker", settled: 3, total: 5 } },
+    ],
+    memberCount: 6, memberPreview: people.slice(0, 3), lastSession: null,
+  },
+  {
+    slug: "long", name: "Quarterly cross-functional planning and retrospective space", visibility: "org", protected: true, member: true, role: "member",
+    liveSessions: [], memberCount: 4, memberPreview: people.slice(3, 5),
+    lastSession: { title: "Sprint 11 planning", endedAt: "2026-11-28T12:00:00Z" },
+  },
   { slug: "security", name: "Security Guild", visibility: "org", protected: true, member: false },
   { slug: "support", name: "Support Rotation", visibility: "org", protected: false, member: false },
 ];
@@ -21,7 +39,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
     { slug: "acme", name: "Acme", role: "admin" },
     { slug: "guild", name: "Platform Guild", role: "member" },
   ]);
-  qc.setQueryData(["me"], { id: "dana", name: "Dana Whitfield", avatarHue: 200 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
   qc.setQueryData(["auth-mode"], { mode: "open" });
   qc.setQueryData(["org-spaces", "acme"], { pageParams: [""], pages: [{ spaces: parameters.spaces ?? rows }] });
   return (
@@ -79,5 +97,15 @@ export const PhoneRowInteraction: Story = {
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     const doc = canvasElement.ownerDocument.documentElement;
     await expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
+  },
+};
+
+/** The Browse tab: every listed space, the unjoined ones without people or rooms. */
+export const BrowseInteraction: Story = {
+  ...Wide,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("tab", { name: /Browse/ }));
+    const list = within(canvasElement).getByRole("list", { name: /spaces in acme/i });
+    await expect(within(list).getAllByRole("link")).toHaveLength(4);
   },
 };

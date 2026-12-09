@@ -1,4 +1,4 @@
-import type { Envelope, Person, Story } from "./api";
+import type { Envelope, Person, SessionProgress, Story } from "./api";
 import { provenanceText } from "./splitFan";
 
 const DECK_LABELS: Record<string, string> = {
@@ -92,4 +92,16 @@ export function estimateLabel(story: Story): string {
   if (story.estimate == null) return "Unestimated";
   if (story.estimateNeedsReview) return `Needs review · previous ${story.estimate}`;
   return `${story.estimate} · ${provenanceText(story.estimateProvenance)}`;
+}
+
+/**
+ * How far a room has got, or "" when there is nothing to count: a kind that
+ * reports no progress, or a room with no stories and nobody queued yet.
+ * `ended` drops the poker total — the logbook's question is what the room
+ * came to, not what it left undone.
+ */
+export function progressText(p: SessionProgress | null, ended = false): string {
+  if (!p || p.total === 0) return "";
+  if (p.kind === "standup") return `${p.answered} of ${p.total} answered`;
+  return ended ? `${p.settled} settled` : `${p.settled} of ${p.total} settled`;
 }

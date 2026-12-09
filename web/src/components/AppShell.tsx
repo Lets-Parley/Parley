@@ -18,7 +18,8 @@ import { adminPath, catalogPath, orgPath, pluginsPath, spacePath, spaceSettingsP
 import { Logo, ThemeToggle } from "./Brand";
 import { BackCrumb } from "./BackCrumb";
 import { OrgSwitcher } from "./OrgSwitcher";
-import { TtIcon, type TtIconName } from "./TtIcon";
+import { TtIcon } from "./TtIcon";
+import { KIND_ICON } from "../lib/kindIcon";
 
 // Re-exported so pages that only want the mark and the switch can import them
 // from Brand without pulling this shell and its dependencies into their chunk.
@@ -941,5 +942,4 @@ export function AppShell({
   );
 }
 
-const KIND_ICON: Record<string, TtIconName> = { poker: "k-poker", standup: "k-standup", retro: "k-retro" };
 
