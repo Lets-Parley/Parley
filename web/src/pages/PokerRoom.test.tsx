@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom } from "./PokerRoom";
@@ -45,9 +45,9 @@ function answering(response: Response) {
 
 
 /** Secondary controls live behind the room's "⋯" menu; open it before reaching for one. */
-async function openRoomMenu(name = "Round and session actions") {
+async function openRoomMenu(name = "Round actions") {
   await userEvent.click(screen.getByRole("button", { name }));
-  return screen.getByRole("group", { name });
+  return screen.queryByRole("group", { name }) ?? screen.getByRole("menu");
 }
 
 /** Dana is the facilitator; the viewer is Marcus, an ordinary seat. */
@@ -752,11 +752,21 @@ describe("PokerRoom no story on the table", () => {
     expect(document.getElementById("open-voting-hint")?.className).not.toContain("sr-only");
   });
 
-  it("groups the three settings as switches under one name", async () => {
+  it("groups the two round settings as switches under one name", async () => {
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await openRoomMenu();
     const group = screen.getByRole("group", { name: "Round settings" });
-    expect(within(group).getAllByRole("switch")).toHaveLength(3);
+    expect(within(group).getAllByRole("switch")).toHaveLength(2);
+  });
+
+  it("keeps Table antics beside Calm celebrations in the room menu, and toggles it", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    renderApp(<PokerRoom env={idle()} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    const rows = screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent);
+    expect(rows.indexOf("Calm celebrations") - rows.indexOf("Table antics")).toBe(1);
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    expect(roomCalls(spy).some((c) => String(c[0]).endsWith("/actions/config") && String((c[1] as RequestInit).body) === '{"antics":true}')).toBe(true);
   });
 
   it("opens the add dialog from the one call to action on an empty room", async () => {
@@ -778,7 +788,8 @@ describe("PokerRoom header actions", () => {
     const round = within(menu).getByRole("group", { name: "This round" });
     expect(within(round).getByRole("button", { name: "Leave unestimated" })).toBeTruthy();
     expect(within(round).queryByRole("button", { name: "End session" })).toBeNull();
-    expect(within(menu).getByRole("button", { name: "End session" })).toBeTruthy();
+    await openRoomMenu("Room options");
+    expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
   });
 });
 
@@ -835,8 +846,8 @@ describe("PokerRoom end session", () => {
 
   it("starts the End confirm on the safe choice", async () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
-    await openRoomMenu();
-    await userEvent.click(screen.getByRole("button", { name: "End session" }));
+    await openRoomMenu("Room options");
+    await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
     await screen.findByText("End this session?");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep playing" }));
   });
@@ -846,8 +857,8 @@ describe("PokerRoom end session", () => {
     // one click killed the room live.
     const del = vi.spyOn(globalThis, "fetch");
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
-    await openRoomMenu();
-    await userEvent.click(screen.getByRole("button", { name: "End session" }));
+    await openRoomMenu("Room options");
+    await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
     expect(await screen.findByText("End this session?")).toBeTruthy();
     expect(roomCalls(del).length).toBe(0);
     screen.getByRole("button", { name: "Keep playing" }).click();
@@ -1239,8 +1250,8 @@ describe("PokerRoom facilitator handoff", () => {
       .mockImplementation(answering({ status: 204, ok: true, text: async () => "" } as Response));
     renderApp(<PokerRoom env={live()} me={dana} />);
 
-    await openRoomMenu();
-    await userEvent.click(screen.getByRole("button", { name: /Hand the room to someone/ }));
+    await openRoomMenu("Room options");
+    await userEvent.click(screen.getByRole("menuitem", { name: /Hand off the room/ }));
     const roster = screen.getByRole("dialog");
     await userEvent.click(within(roster).getByRole("button", { name: /Marcus Okonjo/ }));
 
@@ -1252,8 +1263,8 @@ describe("PokerRoom facilitator handoff", () => {
 
   it("offers neither itself nor a link guest as a recipient", async () => {
     renderApp(<PokerRoom env={live()} me={dana} />);
-    await openRoomMenu();
-    await userEvent.click(screen.getByRole("button", { name: /Hand the room to someone/ }));
+    await openRoomMenu("Room options");
+    await userEvent.click(screen.getByRole("menuitem", { name: /Hand off the room/ }));
     const roster = screen.getByRole("dialog");
     expect(within(roster).queryByRole("button", { name: /Gabe Guest/ })).toBeNull();
     expect(within(roster).queryByRole("button", { name: /Dana Whitfield/ })).toBeNull();
@@ -1268,22 +1279,22 @@ describe("PokerRoom facilitator handoff", () => {
   });
 
   it("does not offer the handoff to an ordinary seat, a guest, or an ended room", async () => {
-    const handoff = { name: /Hand the room to someone/ };
+    const handoff = { name: /Hand off the room/ };
     const seat = renderApp(<PokerRoom env={live()} me={me} />);
-    await openRoomMenu("Session actions");
-    expect(screen.queryByRole("button", handoff)).toBeNull();
+    await openRoomMenu("Room options");
+    expect(screen.queryByRole("menuitem", handoff)).toBeNull();
     seat.unmount();
 
     const guest = renderApp(<PokerRoom env={live()} me={dana} guest />);
-    await openRoomMenu("Session actions");
-    expect(screen.queryByRole("button", handoff)).toBeNull();
+    await openRoomMenu("Room options");
+    expect(screen.queryByRole("menuitem", handoff)).toBeNull();
     guest.unmount();
 
     renderApp(
       <PokerRoom env={live({ endedAt: "2026-08-18T10:00:10.000Z" })} me={dana} />,
     );
-    expect(screen.queryByRole("button", { name: "Session actions" })).toBeNull();
-    expect(screen.queryByRole("button", handoff)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Room options" })).toBeNull();
+    expect(screen.queryByRole("menuitem", handoff)).toBeNull();
   });
 
   it("announces the new facilitator to everyone in the room", async () => {
@@ -1321,7 +1332,8 @@ describe("PokerRoom · the card you played", () => {
 
   const card = (face: string) => screen.getByRole("button", { name: face });
 
-  const strip = (text: string) => expect(screen.getByText(text)).toBeTruthy();
+  // The strip takes the dock once the hand has sunk out (HAND_LEAVE_MS).
+  const strip = async (text: string) => expect(await screen.findByText(text)).toBeTruthy();
 
   it("collapses the hand to a strip naming the card you played once revealed", async () => {
     const fetchSpy = vi
@@ -1340,7 +1352,7 @@ describe("PokerRoom · the card you played", () => {
     );
     // The reveal clears the optimistic pick, so the strip has to read the
     // server's vote list or it names nothing.
-    strip("You played 3 · votes revealed");
+    await strip("You played 3 · votes revealed");
     expect(screen.queryByRole("button", { name: "3" })).toBeNull();
     fetchSpy.mockRestore();
   });
@@ -1353,11 +1365,26 @@ describe("PokerRoom · the card you played", () => {
     await userEvent.click(card("3"));
     expect(document.activeElement).toBe(card("3"));
     rerender(<PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />);
-    expect(document.activeElement).toBe(screen.getByText("You played 3 · votes revealed"));
+    const stripEl = await screen.findByText("You played 3 · votes revealed");
+    expect(document.activeElement).toBe(stripEl);
     fetchSpy.mockRestore();
   });
 
-  it("still knows your card on a fresh mount after the reveal", () => {
+  it("keeps the hand exactly as it was while it leaves the dock at the reveal", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(answering({ status: 204, ok: true, text: async () => "" } as Response));
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    await userEvent.click(card("3"));
+    rerender(<PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />);
+    // Leaving: still your pick, still pressed, no "votes revealed" anywhere in it.
+    expect(card("3").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText(/votes revealed/i)).toBeNull();
+    await strip("You played 3 · votes revealed");
+    fetchSpy.mockRestore();
+  });
+
+  it("still knows your card on a fresh mount after the reveal", async () => {
     renderApp(
       <PokerRoom
         env={revealed([
@@ -1367,19 +1394,19 @@ describe("PokerRoom · the card you played", () => {
         me={me}
       />,
     );
-    strip("You played 8 · votes revealed");
+    await strip("You played 8 · votes revealed");
   });
 
-  it("says you did not vote for someone who never voted", () => {
+  it("says you did not vote for someone who never voted", async () => {
     renderApp(<PokerRoom env={revealed([{ userId: "dana", value: "5" }])} me={me} />);
-    strip("You did not vote · votes revealed");
+    await strip("You did not vote · votes revealed");
   });
 
-  it("brings the full hand back when the round is reset", () => {
+  it("brings the full hand back when the round is reset", async () => {
     const { rerender } = renderApp(
       <PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />,
     );
-    strip("You played 3 · votes revealed");
+    await strip("You played 3 · votes revealed");
     rerender(<PokerRoom env={envelope({ version: 3 })} me={me} />);
     expect(card("3").getAttribute("data-played")).toBeNull();
   });
@@ -1423,8 +1450,7 @@ describe("PokerRoom present link", () => {
   it("opens the presenter view in a new tab", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response("{}", { status: 200 })));
     renderApp(<PokerRoom env={envelope()} me={me} />);
-    await openRoomMenu("Session actions");
-    const link = screen.getByRole("link", { name: "Present on a big screen" });
+    const link = screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" });
     expect(link.getAttribute("href")).toBe("/session/sess-1/present");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener");
@@ -1723,14 +1749,15 @@ describe("splitting the story on the table", () => {
     expect(hand().hasAttribute("data-tucked")).toBe(true);
     expect(hand().hasAttribute("inert")).toBe(true);
     expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
-    await openRoomMenu();
-    expect(screen.getByRole("button", { name: "End session" })).toBeTruthy();
+    await openRoomMenu("Room options");
+    expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
     // The table is tucked and inert, so the round's own controls stay out.
+    expect(screen.queryByRole("button", { name: "Round actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Leave unestimated" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Auto-reveal" })).toBeNull();
     expect(screen.queryByRole("group", { name: "This round" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Round and session actions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     await userEvent.click(input);
     await userEvent.keyboard("s");
     expect(input.value).toBe("s");
@@ -1836,7 +1863,7 @@ describe("splitting the story on the table", () => {
     expect(screen.getByRole("button", { name: "Reveal" })).toBeTruthy();
     await openRoomMenu();
     expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Round and session actions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Round actions" }));
     expect(screen.getByText("2 draft stories")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Stories in this split" })).toBeNull();
     await expectNoViolations(view.container);
@@ -3681,9 +3708,9 @@ describe("PokerRoom empty table", () => {
     env.state.currentStoryId = null;
     renderApp(<PokerRoom env={env} me={me} />);
     const seats = screen.getByTestId("table-field");
-    expect(within(seats).getByText("Dana")).toBeTruthy();
-    expect(within(seats).getByText("Marcus")).toBeTruthy();
-    expect(within(seats).queryByText("Priya")).toBeNull();
+    expect(within(seats).getByText(/^Dana Whitfield/)).toBeTruthy();
+    expect(within(seats).getByText(/^Marcus Okonjo/)).toBeTruthy();
+    expect(within(seats).queryByText(/^Priya/)).toBeNull();
     expect(screen.getByText("Nothing on the table")).toBeTruthy();
     expect(screen.getByText("Pick a story from the queue and the table opens for votes.")).toBeTruthy();
     expect(screen.queryByTestId("waiting-count")).toBeNull();
@@ -3695,8 +3722,8 @@ describe("PokerRoom empty table", () => {
     env.state.stories = [];
     renderApp(<PokerRoom env={env} me={me} />);
     const seats = screen.getByTestId("table-field");
-    expect(within(seats).getByText("Dana")).toBeTruthy();
-    expect(within(seats).getByText("Marcus")).toBeTruthy();
+    expect(within(seats).getByText(/^Dana Whitfield/)).toBeTruthy();
+    expect(within(seats).getByText(/^Marcus Okonjo/)).toBeTruthy();
     expect(screen.getByText("Deal the first story")).toBeTruthy();
     expect(screen.getByText("Add a story to the queue and start pointing. Keep the numbers wherever you already track them.")).toBeTruthy();
     expect(screen.queryByTestId("waiting-count")).toBeNull();
@@ -3727,5 +3754,287 @@ describe("PokerRoom own vote after a reload", () => {
 
     renderApp(<PokerRoom env={envelope()} me={me} />);
     expect(screen.getByRole("button", { name: "5" }).getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("PokerRoom Tabletop table", () => {
+  /** Every WAAPI animation as a promise the test settles, so a flight can be caught mid-air. */
+  function holdAnimations() {
+    const anims: { el: Element; frames: Keyframe[]; finish: () => void }[] = [];
+    Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null) {
+      let finish!: () => void;
+      let cancel!: (e: Error) => void;
+      const finished = new Promise<void>((res, rej) => ((finish = res), (cancel = rej)));
+      finished.catch(() => {});
+      anims.push({ el: this, frames: (frames ?? []) as Keyframe[], finish });
+      return { finished, cancel: () => cancel(new Error("cancelled")) } as unknown as Animation;
+    };
+    Element.prototype.getAnimations = () => [];
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).animate;
+      delete (Element.prototype as Partial<Element>).getAnimations;
+    });
+    return anims;
+  }
+  const flyer = () => document.querySelector<HTMLElement>("[data-flyer]");
+  const mySlot = () => document.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-slot]')!;
+  const voteBodies = (spy: { mock: { calls: unknown[][] } }) =>
+    roomCalls(spy)
+      .filter((c) => String(c[0]).endsWith("/actions/vote"))
+      .map((c) => JSON.parse(String((c[1] as RequestInit).body)).value);
+
+  it("puts the room on the felt in the Tabletop world", () => {
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    expect(screen.getByTestId("table-field").closest("[data-felt]")?.closest('[data-world="tabletop"]')).toBeTruthy();
+  });
+
+  it("sends the vote at click time and throws the card to your seat; a new story drops the flight", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5"]));
+    expect(flyer()?.textContent).toBe("5");
+    expect(mySlot().hasAttribute("data-throwing")).toBe(true);
+
+    const next = envelope({ version: 2 });
+    next.state.stories[0] = { ...next.state.stories[0], id: "story-2", title: "Rotate the passcodes" };
+    next.state.currentStoryId = "story-2";
+    rerender(<PokerRoom env={next} me={me} />);
+    await waitFor(() => expect(flyer()).toBeNull());
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  const flyers = () => [...document.querySelectorAll<HTMLElement>("[data-flyer]")];
+  const settleAll = async (anims: { finish: () => void }[]) =>
+    waitFor(() => {
+      anims.forEach((a) => a.finish());
+      expect(flyers()).toHaveLength(0);
+    });
+
+  it("lands the thrown card at the slot card's own angle", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    // Marcus is the second seat: ROTATIONS[1] = 3deg.
+    expect(mySlot().dataset.rot).toBe("3");
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const flight = anims.find((a) => a.el === flyer() && a.frames.some((f) => "translate" in f))!;
+    expect(flight.frames[flight.frames.length - 1].rotate).toBe("3deg");
+  });
+
+  it("sends the old card home and the new one out together when you change a landed vote", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()?.textContent).toBe("5"));
+    await settleAll(anims);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3"]));
+    // The 5 leaves the slot face-down at once; the 3 launches a beat later while it is still in the air.
+    expect(flyers().map((f) => f.dataset.flyer)).toEqual(["back"]);
+    await waitFor(() => expect(flyers()).toHaveLength(2));
+    expect(flyers().map((f) => `${f.dataset.flyer}:${f.textContent}`)).toEqual(["back:", ":3"]);
+    await settleAll(anims);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  it("retargets the card in the air on a re-pick, so the first pick never lands", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()?.textContent).toBe("5"));
+    const live = flyer();
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3", "8"]));
+    // The same card, carrying the 8: no repaint of its face, it turns face-down instead.
+    expect(flyers()).toEqual([live]);
+    expect(live?.textContent).toBe("5");
+    await waitFor(() => {
+      anims.forEach((a) => a.finish());
+      expect(live?.dataset.flyer).toBe("back");
+    });
+    await settleAll(anims);
+    // Landed as the 8: picking 8 again throws nothing.
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    expect(flyers()).toHaveLength(0);
+  });
+
+  it("throws no copy under reduced motion: nothing appears at the hand, the seat shows the vote", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const seen: string[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.hasAttribute("data-flyer")) seen.push(`${n.dataset.flyer}:${n.textContent}`);
+    });
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    // After render: the motion preference hook mirrors the OS setting onto <html> as it mounts.
+    document.documentElement.classList.add("reduce");
+    onTestFinished(() => document.documentElement.classList.remove("reduce"));
+    watch.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3"]));
+    watch.disconnect();
+    expect(seen).toEqual([]);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  function trayScrolls(phone: boolean) {
+    const scrolled = vi.fn();
+    const originalScrollBy = window.scrollBy;
+    window.scrollBy = scrolled as unknown as typeof window.scrollBy;
+    const realMatch = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...realMatch(q), matches: q.includes("min-width") && !phone })) as typeof window.matchMedia;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.hasAttribute("data-poker-hand") ? 600 : this.hasAttribute("data-seat-slot") ? 620 : 0;
+      const height = this.hasAttribute("data-poker-hand") ? 200 : this.hasAttribute("data-seat-slot") ? 80 : 0;
+      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    onTestFinished(() => {
+      rectSpy.mockRestore();
+      window.scrollBy = originalScrollBy;
+      window.matchMedia = realMatch;
+    });
+    return scrolled;
+  }
+
+  it("never scrolls the page on a pick at desktop sizes, where the hand is docked in the flow", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const scrolled = trayScrolls(false);
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5"]));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("on a phone brings your seat above the fixed hand tray before the throw", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const scrolled = trayScrolls(true);
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    // Seat bottom 700 under tray top 600, plus a 16px gap.
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 116 }));
+  });
+
+  it("turns the card in the air face-up when the round is revealed under it", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const live = flyer()!;
+    // Let the in-air turn finish: it is face-down.
+    await waitFor(() => {
+      anims.filter((a) => !a.frames.some((f) => "translate" in f)).forEach((a) => a.finish());
+      expect(live.dataset.flyer).toBe("back");
+    });
+    rerender(<PokerRoom env={envelope({ revealed: true, version: 2 })} me={me} />);
+    await waitFor(() => {
+      anims.filter((a) => !a.frames.some((f) => "translate" in f)).forEach((a) => a.finish());
+      expect(live.dataset.flyer).toBe("");
+    });
+    expect(live.textContent).toBe("5");
+  });
+
+  it("lets a card already thrown finish its flight when the cards are revealed", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const live = flyer();
+    rerender(<PokerRoom env={envelope({ revealed: true, version: 2 })} me={me} />);
+    expect(flyer()).toBe(live);
+    await settleAll(anims);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  it("drops the flight when the round version moves on", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const env = envelope();
+    env.state.roundVersion = 1;
+    const { rerender } = renderApp(<PokerRoom env={env} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const next = envelope({ version: 2 });
+    next.state.roundVersion = 2;
+    rerender(<PokerRoom env={next} me={me} />);
+    await waitFor(() => expect(flyer()).toBeNull());
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  it("offers a link guest no Export CSV in the room options", async () => {
+    renderApp(<PokerRoom env={envelope()} me={me} guest />);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(screen.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
+  });
+
+  it("marks the facilitator's seat with the puck and in words", () => {
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    const dana = document.querySelector<HTMLElement>('[data-seat-user="dana"]')!;
+    expect(dana.querySelector("[data-facilitator-dot]")).toBeTruthy();
+    expect(dana.querySelector("[data-seat-name]")?.textContent).toBe("Dana Whitfield, facilitator");
+    expect(document.querySelector('[data-seat-user="marcus"] [data-facilitator-dot]')).toBeNull();
+  });
+
+  function revealedWith(votes: [string, string][]) {
+    const env = envelope({ revealed: true });
+    const histogram = [...new Set(votes.map(([, v]) => v))].map((value) => ({ value, count: votes.filter(([, v]) => v === value).length }));
+    Object.assign(env.state.stories[0], {
+      votedUserIds: votes.map(([u]) => u),
+      votes: votes.map(([userId, value]) => ({ userId, value })),
+      results: { histogram, consensus: histogram.length === 1 },
+    });
+    renderApp(<PokerRoom env={env} me={me} />);
+    const stats = document.querySelector("[data-result-stats]");
+    return {
+      pairs: [...(stats?.querySelectorAll("dl > div") ?? [])].map((d) => `${d.querySelector("dt")?.textContent} ${d.querySelector("dd")?.textContent}`),
+      text: stats?.textContent ?? "",
+    };
+  }
+
+  it("lays the result out as labeled stats, the big card the most-voted one (the lower on a tie)", () => {
+    const { pairs } = revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(pairs).toEqual(["Most 3 / 8 (1 each)", "Median 5.5", "Mean 5.5", "Min 3", "Max 8"]);
+    // The big number is the card alone: no small label above it.
+    expect(screen.queryByText("most")).toBeNull();
+    expect(document.querySelector("[data-result-stats]")?.parentElement?.firstElementChild?.textContent).toBe("3");
+    // On a phone the five stats sit 2 + 3 on a six-column grid, so none is left alone.
+    expect(document.querySelector("[data-result-stats] dl")?.className).toContain("grid-cols-6");
+    expect([...document.querySelectorAll("[data-result-stats] dl > div")].map((d) => d.className.match(/col-span-\d/)?.[0])).toEqual(
+      ["col-span-3", "col-span-3", "col-span-2", "col-span-2", "col-span-2"],
+    );
+    expect(document.querySelector("[data-result-line]")).toBeNull();
+  });
+
+  it("says only who agreed when everyone played the same card", () => {
+    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "5"]]);
+    expect(pairs).toEqual([]);
+    expect(text).toBe("Everyone voted 5");
+    expect(screen.getByText("Everyone voted 5.", { selector: ".sr-only" })).toBeTruthy();
+  });
+
+  it("leaves an unsure card out of the math and says so on its own quiet line", () => {
+    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "?"]]);
+    expect(pairs).toEqual(["Most 5 (1 of 2)", "Median 5", "Mean 5", "Min 5", "Max 5"]);
+    expect(text.endsWith("1 unsure")).toBe(true);
+    expect(screen.getByText("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5.", { selector: ".sr-only" })).toBeTruthy();
+  });
+
+  it("opens the room tools from the shared toolbar", async () => {
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    expect(screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" }).getAttribute("href")).toBe("/session/sess-1/present");
+    expect(screen.queryByRole("button", { name: "Sounds" })).toBeNull();
   });
 });

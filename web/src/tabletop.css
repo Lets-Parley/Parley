@@ -462,6 +462,52 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
 }
 
+/* Poker room (PokerRoom.tsx): the existing table sits on the felt. Its
+   Maritime text and lines read in felt ink; its own field color gives way to
+   the felt; card faces keep card ink. Your thrown card is a fixed copy of the
+   hand card, and your seat's real card hides while one is in the air. */
+/* The room's panels (story header, queue) draw on Tabletop's surface. */
+[data-world="tabletop"]:has(> [data-fan-scope]) { --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface); }
+[data-world="tabletop"] [data-felt] {
+  --color-ink-soft: var(--tt-felt-ink);
+  --color-ink-faint: var(--tt-felt-ink-soft);
+  --color-line: rgb(255 255 255 / 0.6);
+  padding: 8px 12px 16px;
+}
+[data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
+[data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
+[data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
+[data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
+/* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
+[data-world="tabletop"] [data-seat-slot][data-throwing]::before {
+  content: ""; position: absolute; inset: 0 0 4px; border: 2px dashed var(--color-line); border-radius: var(--radius-chip);
+  animation: fade-out 240ms ease-in both;
+}
+[data-world="tabletop"] [data-flyer=""] {
+  display: grid; place-items: center; border: 0; border-radius: var(--radius-chip);
+  background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play);
+  font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em;
+}
+[data-world="tabletop"] [data-flyer] svg { width: 56%; height: auto; }
+[data-world="tabletop"] [data-flyer] [data-maritime-only] { display: none; }
+[data-world="tabletop"] [data-result-line] { color: var(--tt-ink); font-family: var(--tt-font-sans); }
+/* Seats in the poker table fill their column; a long name ellipsizes on its
+   own line (no ancestor of the emote clips). The waiting count takes the
+   prototype's felt count: felt ink is 5.0:1 or better on the lightest felt in
+   both themes. */
+[data-world="tabletop"] [data-seat-user] > [data-seat] { width: 100%; }
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-user] [data-seat-state] { min-height: 14px; }
+[data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
+/* Phones (prototype poker.html, narrow stage): three seats a row, each a
+   full column, so whole names fit and wrap rather than ellipsize. */
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+  [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] { width: auto; min-width: 0; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] [data-seat-name] { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; line-height: 15px; }
+}
+
 /* App shell (#1066): rail, top bar with breadcrumb, space nav, phone tab bar
    and drawer. Only AppShell's `tabletop` frame carries [data-shell]. */
 [data-world="tabletop"][data-shell] {
@@ -584,6 +630,73 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-tabbar] > [aria-current="page"] { color: var(--tt-ink); }
   [data-world="tabletop"] [data-guest-banner] { margin: var(--tt-s3) var(--tt-s3) 0; }
 }
+/* Review round 1: the self dot (prototype .seat.you .name::after) beside a
+   name that ellipsizes on its own; the remove control only on hover or focus,
+   as a card-face chip (ink on card face clears 3:1 on felt); card backs in the
+   slot and in the air drawn alike so the handoff is seamless; the result in
+   ink, its histogram wrapping instead of clipping at 390. */
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { display: inline-flex; align-items: center; gap: 6px; }
+[data-world="tabletop"] [data-seat-name-text] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-dot] { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tt-signal); }
+[data-world="tabletop"] [data-seat-remove] { opacity: 0; transition: opacity var(--tt-dur-quick); }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { opacity: 1; }
+}
+[data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
+[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); }
+[data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
+[data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; box-shadow: none; }
+[data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
+[data-world="tabletop"] [data-seat-slot] .bg-card-back,
+[data-world="tabletop"] [data-flyer="back"] {
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
+[data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
+/* Review round 2: on a phone the room tools hold the header's top-right
+   corner, so they never wrap onto a row of their own when the round's actions
+   grow at the reveal. The remove control: hidden and inert at rest; shown on
+   hover (fine pointers), keyboard focus, or a tap on the seat (touch), as a
+   flat chip with a hairline. */
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+}
+[data-world="tabletop"] [data-seat-remove] { pointer-events: none; }
+[data-world="tabletop"] [data-seat-user]:focus-within [data-seat-remove] { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { pointer-events: auto; }
+}
+[data-world="tabletop"] [data-seat-remove]:not(:focus-visible) > span { box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18); }
+[data-world="tabletop"] [data-seat-user]:focus { outline: 0; box-shadow: none; }
+/* Presence at lg (prototype poker.html .table): the felt fills the space
+   above the hand dock, the seats sit on an ellipse with you at the bottom
+   (Table sets --seat-a), each card beside its avatar on the side facing the
+   center (Table sets data-seat-side), and the count sits in the middle.
+   The y radius keeps half a slot plus the rail clear of the rim. Below
+   880px tall (a 1280x800 laptop) the field would be under 300px, too
+   cramped for six seats, so shorter screens and anything below lg keep
+   the wrapped ranks. */
+@media (min-width: 1024px) and (min-height: 880px) {
+  [data-world="tabletop"] [data-felt] { padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(360px, calc(100vh - 525px), 640px); padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
+  [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] {
+    position: absolute; translate: -50% -50%;
+    left: calc(50% + cos(var(--seat-a)) * (50% - 72px));
+    top: calc(50% + sin(var(--seat-a)) * (50% - 66px));
+  }
+  [data-world="tabletop"] [data-felt] [data-seat-user] { width: max-content; }
+  [data-world="tabletop"] [data-felt] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
+  [data-world="tabletop"] [data-felt] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
+  [data-world="tabletop"] [data-felt] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; }
+  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
+  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
+  [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
+}
+/* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
+[data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
 
 /* Home (OrgDirectory.tsx) and the profile dialog (#1074). The home page has
    no space, so it carries its own top bar instead of the AppShell frame. */

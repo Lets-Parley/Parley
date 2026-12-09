@@ -22,6 +22,7 @@ import {
   revealSettledAt,
   flipStartsAt,
   hopStartsAt,
+  cardFlipMs,
   CARD_HOP_MS,
   CARD_WOBBLE_MS,
   staggerFor,
@@ -35,8 +36,8 @@ import {
 } from "../lib/motion";
 import { useRosterDelta } from "../lib/rosterDelta";
 import type { ConnectionStatus } from "../lib/socket";
+import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
-import { avatarSizes } from "../lib/avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
 
@@ -88,9 +89,9 @@ function SeatCard({
         <span
           aria-hidden
           data-reduced-card-face
-          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
-          {state === "face" && (value ? faceOf(value) : "—")}
+          {state === "face" && value && faceOf(value)}
         </span>
         {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
       </span>
@@ -121,7 +122,15 @@ function SeatCard({
     // loses its angle again when it bounces, reads as a shutter rather than as
     // an object. Timings come from the beat sheet in lib/motion/plan.ts — the
     // literals that used to live here had drifted out of step with it.
-    const flip = `flip-in var(--dur-flip) linear ${flipStartsAt(index)}ms both`;
+    // A card that was face-down turns over in its slot: its back turns out in
+    // this seat's stagger slot, then the face turns in from the edge it left.
+    // A seat that never voted had no back; its face turns in on the same beat.
+    // Each seat turns at its own pace (cardFlipMs). The back's third and the
+    // face's two thirds scale together, so the halves still meet at one
+    // angular velocity.
+    const at = flipStartsAt(index);
+    const turnOut = Math.round(cardFlipMs(index) / 3);
+    const flip = `card-turn-in ${cardFlipMs(index) - turnOut}ms linear ${at + turnOut}ms both`;
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
@@ -130,11 +139,11 @@ function SeatCard({
     // table is already hopping on the same transform.
     const wobble = !consensus && (value === "?" || value === "coffee");
     const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
-    return (
+    const card = (
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl"
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest [grid-area:1/1] lg:text-3xl"
         style={
           {
             "--rot": `${rot}deg`,
@@ -144,6 +153,32 @@ function SeatCard({
         }
       >
         {value ? faceOf(value) : "—"}
+      </span>
+    );
+    // A seat with no card has nothing to turn over (prototype poker.html: an
+    // empty slot and "no card"): its outline fades out on its beat instead.
+    if (!value)
+      return (
+        <span
+          role="img"
+          aria-label={label}
+          data-no-card
+          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+          style={{ animation: `fade-out ${cardFlipMs(index)}ms ease-in ${still ? -cardFlipMs(index) : at}ms both` }}
+        />
+      );
+    if (still) return card;
+    return (
+      <span className="inline-grid" style={{ perspective: "600px" }}>
+        <span
+          aria-hidden
+          data-turning-back
+          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest [grid-area:1/1]"
+          style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${turnOut}ms linear ${at}ms both` } as CSSProperties}
+        >
+          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+        </span>
+        {card}
       </span>
     );
   }
@@ -636,7 +671,7 @@ export function Table({
           transition: "background-color var(--dur-flip) var(--ease-settle)",
         }}
       >
-        {hasRound && (!revealed || reduced) && (
+        {hasRound && (
           // The projected-screen question is "are we waiting on anyone?", and
           // it used to be answered in 11px under the field. The numerals are
           // tabular so the row does not shimmer as votes land. aria-hidden:
@@ -644,14 +679,18 @@ export function Table({
           <p
             data-testid="waiting-count"
             aria-hidden="true"
+            // Kept in the layout through the reveal so the seats do not jump up.
+            // Its text stays the pre-reveal "voted" line while it fades: a
+            // change of words or width under the fade reads as a pop.
+            style={revealed ? (reduced ? { visibility: "hidden" } : { animation: "fade-out 220ms ease-in both" }) : undefined}
             className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
           >
             {votedCount}
-            {!revealed && <span className="text-ink-faint"> / {canVote}</span>}
+            <span className="text-ink-faint"> / {canVote}</span>
             <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-              {revealed ? `${votedCount === 1 ? "vote" : "votes"} on the table` : "voted"}
+              voted
             </span>
-            {!revealed && away > 0 && (
+            {away > 0 && (
               <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
                 · {away} away
               </span>
@@ -688,17 +727,25 @@ export function Table({
             // table: an away voter's card is still part of the count. The name
             // is never dimmed, so it keeps its contrast.
             const isAway = !online.has(p.userId);
-            const dim = isAway && !voted.has(p.userId) ? "opacity-45" : "";
+            const dim = isAway && !voted.has(p.userId);
             const five = plan[i] ?? { burst: false, beat: 0, pair: 0 };
+            const seatA = 90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length;
             return (
               <div
                 key={p.userId}
                 data-seat-user={p.userId}
-                className="group/seat relative flex w-[74px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
+                // On the ellipse the card sits beside the avatar, on the side facing the table center.
+                data-seat-side={Math.cos((seatA * Math.PI) / 180) > 0.01 ? "left" : "right"}
+                // A tap on a seat focuses it, which is what shows its remove control on touch.
+                tabIndex={onRemove && p.userId !== meId ? -1 : undefined}
+                className="group/seat relative flex w-[100px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
                 style={
-                  p.userId === flying
-                    ? { ...dropsRef.current.get(p.userId), visibility: "hidden" }
-                    : dropsRef.current.get(p.userId)
+                  {
+                    // Where this seat sits on the Tabletop ellipse at lg: you at the bottom, the rest round the table.
+                    "--seat-a": `${seatA}deg`,
+                    ...dropsRef.current.get(p.userId),
+                    ...(p.userId === flying && { visibility: "hidden" }),
+                  } as CSSProperties
                 }
               >
                 {onRemove && p.userId !== meId && (
@@ -711,80 +758,42 @@ export function Table({
                     onClick={() => onRemove(p)}
                     // 44px hit area, 20px visible chrome — a full-size disc
                     // overlapped neighbors on 74px seats.
+                    data-seat-remove
                     className={`absolute -right-2 -top-2 z-[5] ${TOUCH_HIT} flex items-center justify-center`}
                   >
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-bold leading-none text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
-                      <span aria-hidden>×</span>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
+                      <svg aria-hidden="true" viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                        <path d="M3 3l6 6M9 3l-6 6" />
+                      </svg>
                     </span>
                   </button>
                 )}
-                {/* A flex box of the avatar's own height, not a `block` that
-                    lets the chip sit on a line box: the chip's baseline moves
-                    with its contents, so a portrait seat used to reserve 53px
-                    here where an initials seat reserved 46px and every seat
-                    below the portrait sat 7px lower. See `avatarSizes`. */}
-                <span
-                  className={"flex items-center justify-center " + dim}
-                  data-testid={dim ? "seat-away-dim" : undefined}
-                  data-avatar
-                  style={{ height: avatarSizes.lg, animation: five.animation }}
-                >
-                  <Avatar
-                    name={p.name}
-                    hue={p.avatarHue}
-                    icon={p.avatarIcon}
-                    size="lg"
-                    facilitator={p.userId === facilitatorId}
-                  />
-                </span>
                 {five.burst && <Burst pair={five.pair} beat={five.beat} />}
-                {/* Name and tells are one block, so the column's gap-2.5 sits
-                    around the pair rather than between the two lines. */}
-                <div className="flex w-full flex-col items-center">
-                  {/* The name gets a line to itself and truncates inside it. */}
-                  <div className="flex max-w-full text-xs font-bold text-ink-soft lg:text-sm">
-                    <span className="min-w-0 truncate">
-                      {safeDisplayName(p.name).split(/\s+/)[0]}
-                    </span>
-                  </div>
-                  {/* The tells get their own line, and every seat reserves it
-                      whether or not it has any.
-
-                      They used to sit inline beside the name as " · you" and
-                      " · guest", each `shrink-0` so an ellipsis could never
-                      eat them — right for one tell, and a trap for two. A
-                      link guest's own seat is both, and measured in Chrome
-                      the pair takes 74.9px of a 74px seat: the name was
-                      squeezed to zero width and "skippy" rendered as "s…".
-                      On their own line the pair measures 67px and the name
-                      keeps the full 74px.
-
-                      Reserved on every seat because a conditional row would
-                      make a seat with tells a line taller than one without,
-                      and the cards would stop lining up. The guest tell in
-                      particular stays whole and unshrinkable: any name is
-                      available to a link guest, so the seat says where it
-                      came from rather than trusting the name. It is a
-                      defense, not a decoration. */}
-                  <div
-                    data-testid="seat-tells"
-                    className="h-4 whitespace-nowrap text-xs font-normal leading-4 text-ink-faint"
-                  >
-                    {[p.userId === meId && "you", p.guest && "guest", isAway && "away"]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                </div>
+                {/* The seat's state line is reserved on every seat, so cards line
+                    up. The guest tell stays whole: any name is available to a
+                    link guest, so the seat says where it came from. */}
+                <Seat
+                  name={safeDisplayName(p.name)}
+                  hue={p.avatarHue}
+                  icon={p.avatarIcon}
+                  me={p.userId === meId}
+                  facilitator={p.userId === facilitatorId}
+                  offline={Boolean(dim)}
+                  state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
+                  avatarStyle={{ animation: five.animation }}
+                >
                 {/* Sinks by `top`, never a transform: this is the flip's
                     perspective container. Absent before a story is dealt:
                     an empty card would say a round is open. */}
                 {hasRound && (
                 <div
+                  data-seat-slot
+                  data-rot={ROTATIONS[i % ROTATIONS.length]}
                   ref={(el) => {
                     if (el) slotRefs.current.set(p.userId, el);
                     else slotRefs.current.delete(p.userId);
                   }}
-                  className={"relative flex h-[74px] items-start lg:h-[92px] " + dim}
+                  className="relative flex h-[74px] items-start lg:h-[92px]"
                   style={
                     {
                       perspective: "600px",
@@ -806,16 +815,20 @@ export function Table({
                       }}
                     />
                   )}
+                  {/* Away with nothing played: no card is owed, and none is turned over. */}
+                  {!dim && (
                   <SeatCard
-                    state={state}
-                    value={votes.get(p.userId)}
-                    index={i}
-                    consensus={consensus}
-                    still={revealedOnLoad.current}
-                    reduced={reduced}
-                  />
+                      state={state}
+                      value={votes.get(p.userId)}
+                      index={i}
+                      consensus={consensus}
+                      still={revealedOnLoad.current}
+                      reduced={reduced}
+                    />
+                  )}
                 </div>
                 )}
+                </Seat>
               </div>
             );
           })}

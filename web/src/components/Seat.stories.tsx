@@ -25,18 +25,33 @@ type Story = StoryObj<typeof meta>;
 export const Voted: Story = {};
 export const Dark: Story = { globals: { theme: "dark" } };
 export const Me: Story = {
-  args: { me: true, state: "Choosing", icon: "ada", children: <PlayingCard state="slot" /> },
+  args: { me: true, state: "you · choosing", icon: "ada", children: <PlayingCard state="slot" /> },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Yolanda Raman (you)")).toBeVisible();
+    await expect(canvasElement.querySelector("[data-seat-dot]")).toBeVisible();
+    await expect(within(canvasElement).getByText("you · choosing")).toBeVisible();
   },
 };
 export const Offline: Story = {
-  args: { offline: true, children: undefined },
+  args: { offline: true, state: undefined, children: undefined },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText("Offline")).toBeVisible();
   },
 };
 export const OfflineDark: Story = { ...Offline, globals: { theme: "dark" } };
+/** Away from the table with a card still down: the avatar dims, the state says why. */
+export const AwayGuest: Story = {
+  args: { offline: true, state: "guest · away", children: <PlayingCard state="back" /> },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("guest · away")).toBeVisible();
+  },
+};
+/** Whoever runs the room wears the puck. */
+export const Facilitator: Story = {
+  args: { facilitator: true },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-facilitator-dot]")).toBeVisible();
+  },
+};
 
 function Emoting() {
   const [emote, setEmote] = useState<{ emote: "party"; id: number } | null>(null);

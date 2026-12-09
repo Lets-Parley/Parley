@@ -48,9 +48,9 @@ const MIN_VOTERS = 4;
  * millisecond value in a component is the bug this section exists to prevent.
  */
 
-/** Between one card starting to turn and the next. */
+/** Between one card starting to turn and the next, before its seat's spread. */
 export const FLIP_STAGGER_MS = 70;
-/** One card's turn. Mirrors --dur-flip. */
+/** One card's turn before its seat's spread. Mirrors --dur-flip. */
 export const CARD_FLIP_MS = 300;
 /** One card's landing bounce. Mirrors the stops in the card-hop keyframe. */
 export const CARD_HOP_MS = 420;
@@ -66,24 +66,44 @@ export const RESULT_BEAT_MS = 90;
 /** A beat of air after everything has stopped moving. */
 const SETTLE_BEAT_MS = 60;
 
-/** When the card in seat `index` starts to turn. */
-export function flipStartsAt(index: number): number {
-  return index * FLIP_STAGGER_MS;
+/*
+ * A table does not turn on a metronome: hands are not equally quick, and a
+ * card's turn takes as long as that hand takes. Each seat gets its own gap
+ * and its own turn, from a fixed hand-picked spread of about ±20% (cycled
+ * past seven seats). Fixed, not random: the table re-renders on every
+ * websocket frame and a fresh value would restart a card mid-turn.
+ */
+// Gaps rise and fall in runs, never short/long/short: an alternation reads as a swing.
+const GAP_SPREAD = [1, 0.85, 0.9, 1.15, 1.2, 0.8, 1.05];
+const TURN_SPREAD = [1, 1.15, 0.85, 1.1, 0.88, 1.2, 0.92];
+
+/** How long the card in seat `index` takes to turn over. */
+export function cardFlipMs(index: number): number {
+  return Math.round(CARD_FLIP_MS * TURN_SPREAD[index % TURN_SPREAD.length]);
 }
 
-/** When every card on a table of `seatCount` is face-up. */
-export function flipEndsAt(seatCount: number): number {
-  return flipStartsAt(Math.max(0, seatCount - 1)) + CARD_FLIP_MS;
+/** When the card in seat `index` starts to turn. */
+export function flipStartsAt(index: number): number {
+  let t = 0;
+  for (let k = 1; k <= index; k++) t += Math.round(FLIP_STAGGER_MS * GAP_SPREAD[k % GAP_SPREAD.length]);
+  return t;
 }
 
 /**
- * When the card in seat `index` hops.
+ * When the card in seat `index` lands face-up, and hops.
  *
  * Exactly as it lands, not on a separate clock — the hop *is* the landing, and
  * a gap between the two reads as the card being nudged a second time.
  */
 export function hopStartsAt(index: number): number {
-  return flipStartsAt(index) + CARD_FLIP_MS;
+  return flipStartsAt(index) + cardFlipMs(index);
+}
+
+/** When every card on a table of `seatCount` is face-up: the last to land, not the last to start. */
+export function flipEndsAt(seatCount: number): number {
+  let end = 0;
+  for (let i = 0; i < Math.max(1, seatCount); i++) end = Math.max(end, hopStartsAt(i));
+  return end;
 }
 
 /**
@@ -104,7 +124,7 @@ export function resultStampsAt(seatCount: number): number {
  * drift, and then one animation starts under the other.
  */
 export function revealSettledAt(seatCount: number): number {
-  return hopStartsAt(Math.max(0, seatCount - 1)) + CARD_HOP_MS + SETTLE_BEAT_MS;
+  return flipEndsAt(seatCount) + CARD_HOP_MS + SETTLE_BEAT_MS;
 }
 
 /**

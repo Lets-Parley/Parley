@@ -21,6 +21,7 @@ export type { Box } from "./flip";
 export {
   CARD_DEAL_MS,
   CARD_FLIP_MS,
+  cardFlipMs,
   CARD_HOP_MS,
   CARD_WOBBLE_MS,
   DEAL_STAGGER_MS,

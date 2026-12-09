@@ -189,6 +189,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A Tabletop poker room grounds the whole page around it, in Tabletop's
+   --tt-ground (declared only under the scope, so its values repeat here). */
+body:has([data-world="tabletop"] > [data-fan-scope]) { background: #F3F4F6; }
+:root[data-theme="dark"] body:has([data-world="tabletop"] > [data-fan-scope]) { background: #101216; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body:has([data-world="tabletop"] > [data-fan-scope]) { background: #101216; }
+}
+
 /* One focus ring for the whole app. :focus-visible so mouse clicks stay quiet;
    the accent reads against every surface, including accent-soft fills. */
 :focus-visible {
@@ -283,6 +291,27 @@ a {
   62%  { transform: rotateY(34deg) rotate(var(--rot, 0deg)) translateY(-4px);
          animation-timing-function: cubic-bezier(.2, .9, .35, 1) }
   88%  { transform: rotateY(-4deg) rotate(var(--rot, 0deg)) translateY(0) }
+  100% { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0) }
+}
+
+/* A seat's card turned over at the reveal, as one motion in two halves:
+   the back starts from rest and leaves the table edge-on at 0.9deg/ms
+   (90deg in 100ms, end slope 1); the face takes the edge at the same speed
+   (94deg in 150ms, entry slope .359/.25 = 1.436, so 94 * 1.436 / 150 = 0.9),
+   swings 4deg past flat as it lands, and settles. 300ms in all, so the beat
+   sheet's CARD_FLIP_MS still holds. */
+@keyframes fade-out { to { opacity: 0 } }
+@keyframes hand-leave { to { opacity: 0; transform: translateY(24px) } }
+@keyframes card-turn-out {
+  0%   { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0);
+         animation-timing-function: cubic-bezier(.4, 0, .6, .6) }
+  100% { transform: rotateY(90deg) rotate(var(--rot, 0deg)) translateY(-3px) }
+}
+@keyframes card-turn-in {
+  0%   { transform: rotateY(-90deg) rotate(var(--rot, 0deg)) translateY(-3px);
+         animation-timing-function: cubic-bezier(.25, .359, .6, 1) }
+  75%  { transform: rotateY(4deg) rotate(var(--rot, 0deg)) translateY(0);
+         animation-timing-function: cubic-bezier(.45, 0, .55, 1) }
   100% { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0) }
 }
 

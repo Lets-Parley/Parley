@@ -84,6 +84,17 @@ describe("throwTo", () => {
     expect(landing.el).toBe(target);
   });
 
+  it("lands at the given angle with one spin, and without a landing squash when land is off", async () => {
+    const { el, target } = pair();
+    await throwTo(el, target, { reduced: false, endRotate: -4, land: false });
+    const [flight, ...rest] = calls;
+    // rot0 = 0 (computed rotate "none"); spin = -4 - 0; u=.5 -> -2deg
+    expect(flight.frames[15]).toMatchObject({ rotate: "-2deg" });
+    expect(flight.frames[30]).toMatchObject({ rotate: "-4deg" });
+    expect(rest).toHaveLength(0);
+    expect(el.style.rotate).toBe("-4deg");
+  });
+
   it("leaves the landing in el.style, no animation running, z-order restored", async () => {
     const { el, target } = pair(100, 40);
     el.style.transform = "translateX(30px)";
@@ -324,6 +335,11 @@ describe("flip (card)", () => {
     expect(calls[0].opts.composite).toBe("add");
     // squash 0.06: scale(1 + 0.06*0.6, 1 - 0.06) at full compression
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");
+  });
+
+  it("skips the landing squash with settle off", async () => {
+    expect(await flip(document.createElement("div"), { swap: () => {}, reduced: false, settle: false })).toBe("finished");
+    expect(calls).toHaveLength(2);
   });
 
   it("leaves nothing filled after it settles", async () => {
