@@ -752,11 +752,21 @@ describe("PokerRoom no story on the table", () => {
     expect(document.getElementById("open-voting-hint")?.className).not.toContain("sr-only");
   });
 
-  it("groups the three settings as switches under one name", async () => {
+  it("groups the two round settings as switches under one name", async () => {
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await openRoomMenu();
     const group = screen.getByRole("group", { name: "Round settings" });
-    expect(within(group).getAllByRole("switch")).toHaveLength(3);
+    expect(within(group).getAllByRole("switch")).toHaveLength(2);
+  });
+
+  it("keeps Table antics beside Calm celebrations in the room menu, and toggles it", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    renderApp(<PokerRoom env={idle()} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    const rows = screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent);
+    expect(rows.indexOf("Calm celebrations") - rows.indexOf("Table antics")).toBe(1);
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    expect(roomCalls(spy).some((c) => String(c[0]).endsWith("/actions/config") && String((c[1] as RequestInit).body) === '{"antics":true}')).toBe(true);
   });
 
   it("opens the add dialog from the one call to action on an empty room", async () => {
@@ -3796,8 +3806,81 @@ describe("PokerRoom Tabletop table", () => {
     await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3"]));
     // The 5 goes home first: it is the copy in the air.
     expect(flyer()?.textContent).toBe("5");
-    anims.forEach((a) => a.finish());
-    await waitFor(() => expect(flyer()?.textContent).toBe("3"));
+    // It leaves the slot face-down and turns face-up on the way home.
+    expect(flyer()?.dataset.flyer).toBe("back");
+    await waitFor(() => {
+      anims.forEach((a) => a.finish());
+      expect(flyer()?.textContent).toBe("3");
+    });
+  });
+
+  it("collapses clicks during a flight to the latest pick", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()?.textContent).toBe("5"));
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3", "8"]));
+    // One copy in the air at a time, and the 3 never flies.
+    expect(document.querySelectorAll("[data-flyer]")).toHaveLength(1);
+    const flown: string[] = [];
+    const step = () => {
+      const f = flyer();
+      const seen = f && `${f.textContent}${f.dataset.flyer}`;
+      if (seen && flown[flown.length - 1] !== seen) flown.push(seen);
+      anims.forEach((a) => a.finish());
+      return f;
+    };
+    await waitFor(() => {
+      step();
+      expect(flown.some((x) => x.startsWith("8"))).toBe(true);
+    });
+    await waitFor(() => expect(step()).toBeNull());
+    // Out with the 5, home with it, out with the 8: the 3 never flies.
+    expect(flown[0][0]).toBe("5");
+    expect(flown[flown.length - 1][0]).toBe("8");
+    expect(flown.filter((x) => x.startsWith("3"))).toEqual([]);
+  });
+
+  it("drops the flight when the cards are revealed", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    rerender(<PokerRoom env={envelope({ revealed: true, version: 2 })} me={me} />);
+    await waitFor(() => expect(flyer()).toBeNull());
+  });
+
+  it("drops the flight when the round version moves on", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const env = envelope();
+    env.state.roundVersion = 1;
+    const { rerender } = renderApp(<PokerRoom env={env} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const next = envelope({ version: 2 });
+    next.state.roundVersion = 2;
+    rerender(<PokerRoom env={next} me={me} />);
+    await waitFor(() => expect(flyer()).toBeNull());
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  it("offers a link guest no Export CSV in the room options", async () => {
+    renderApp(<PokerRoom env={envelope()} me={me} guest />);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(screen.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
+  });
+
+  it("marks the facilitator's seat with the puck and in words", () => {
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    const dana = document.querySelector<HTMLElement>('[data-seat-user="dana"]')!;
+    expect(dana.querySelector("[data-facilitator-dot]")).toBeTruthy();
+    expect(dana.querySelector("[data-seat-name]")?.textContent).toBe("Dana Whitfield, facilitator");
+    expect(document.querySelector('[data-seat-user="marcus"] [data-facilitator-dot]')).toBeNull();
   });
 
   it("says the result in words once the cards are up", () => {

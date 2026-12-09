@@ -119,8 +119,7 @@ describe("Table", () => {
     // Both seats say "Dana" — the marker has to land on the impostor's seat
     // specifically, and must not also land on the real member's.
     expect(seat("Dana", "guest").getByTestId("seat-state").textContent).toBe("guest");
-    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("");
-    expect(seat("Dana", "dana").getByText("(you)", { exact: false }).textContent).toContain("Dana Whitfield (you)");
+    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("you");
   });
 
   // jsdom does no layout, so this cannot observe whether the marker is
@@ -132,7 +131,10 @@ describe("Table", () => {
     const impostor = makePerson({ userId: "guest", name: "A Very Long Guest Display Name", guest: true });
     renderTable({ seated: [dana, impostor], online: new Set(["dana", "guest"]) });
 
-    for (const [firstName, userId] of [["A", "guest"]] as const) {
+    for (const [firstName, userId] of [
+      ["Dana", "dana"],
+      ["A", "guest"],
+    ] as const) {
       const tells = seat(firstName, userId).getByTestId("seat-state");
       expect(tells.textContent).not.toBe("");
       expect(tells.closest(".truncate")).toBeNull();
@@ -159,15 +161,15 @@ describe("Table", () => {
 
     // Both tells survive, and the guest one especially: it is a defense, not
     // a decoration — any name is available to a link guest.
-    expect(tells.textContent).toBe("guest");
+    expect(tells.textContent).toBe("you · guest");
     // The name is not sharing its line with them any more. Asserted on the
     // name's own row rather than on the tells row, so re-adding an inline
     // copy of either tell beside the name fails this even while the separate
     // row still exists.
     const nameRow = name.parentElement;
     if (!nameRow) throw new Error("the name has no row");
-    expect(name.textContent).toBe("skippy (you)");
-    expect(nameRow.contains(tells)).toBe(true);
+    expect(nameRow.textContent).toBe("skippy");
+    expect(nameRow.contains(tells)).toBe(false);
     expect(tells.contains(name)).toBe(false);
     // And nothing in the tells row can be eaten by an ellipsis.
     expect(tells.closest(".truncate")).toBeNull();
@@ -270,7 +272,8 @@ describe("Table", () => {
     renderTable({ online: new Set(["dana", "marcus"]) });
     expect(screen.queryByText("zzz")).toBeNull();
     expect(seat("Priya").getByTestId("seat-state").textContent).toBe("away");
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(seat("Priya").queryByRole("img", { name: "no card yet" })).toBeNull();
+    expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
     expect(document.querySelector('[data-seat-user="priya"] [data-avatar-disc][data-dim]')).toBeTruthy();
     // Present seats are untouched, and the name itself is never dimmed.
     expect(seat("Marcus").getByTestId("seat-state").textContent).toBe("");
@@ -336,8 +339,9 @@ describe("Table", () => {
 
   it("marks which seat is yours by first name", () => {
     renderTable();
-    expect(seat("Dana", "dana").getByText("(you)", { exact: false })).toBeTruthy();
-    expect(seat("Marcus", "marcus").queryByText("(you)", { exact: false })).toBeNull();
+    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("you");
+    expect(document.querySelectorAll("[data-seat-dot]")).toHaveLength(1);
+    expect(document.querySelector('[data-seat-user="dana"] [data-seat-dot]')).toBeTruthy();
   });
 
   it("lists spectators separately and keeps them out of the count", () => {
@@ -356,10 +360,10 @@ describe("Table", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["dana"] });
     // dana: seated + online + voted -> back ("voted")
     // marcus: seated + online + not voted -> empty ("no card yet")
-    // priya: seated + offline -> empty, the same as any seat yet to vote
+    // priya: seated + offline, nothing played -> no card is owed, none drawn
     expect(seat("Dana").getByRole("img", { name: "voted" })).toBeTruthy();
     expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(seat("Priya").queryByRole("img")).toBeNull();
   });
 
   it("turns a departed seat's card over at the reveal like everybody else's", () => {
@@ -435,7 +439,7 @@ describe("Table", () => {
   // Criterion 8. A helper that finds something is not a helper that scopes.
   it("scopes each seat to its own marks and nobody else's", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["dana"] });
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
     expect(seat("Dana").queryByRole("img", { name: "no card yet" })).toBeNull();
   });
 

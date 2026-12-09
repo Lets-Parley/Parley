@@ -103,8 +103,8 @@ export function Seat({
         {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
       </span>
       <span data-seat-name>
-        {name}
-        {me && " (you)"}
+        <span data-seat-name-text>{name}</span>
+        {me && <span data-seat-dot aria-hidden="true" />}
         {facilitator && <span className="sr-only">, facilitator</span>}
       </span>
       {/* Always reserved, so seats with and without a state line up their cards. */}

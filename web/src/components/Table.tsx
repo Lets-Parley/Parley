@@ -711,10 +711,13 @@ export function Table({
                     onClick={() => onRemove(p)}
                     // 44px hit area, 20px visible chrome — a full-size disc
                     // overlapped neighbors on 74px seats.
+                    data-seat-remove
                     className={`absolute -right-2 -top-2 z-[5] ${TOUCH_HIT} flex items-center justify-center`}
                   >
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-bold leading-none text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
-                      <span aria-hidden>×</span>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
+                      <svg aria-hidden="true" viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                        <path d="M3 3l6 6M9 3l-6 6" />
+                      </svg>
                     </span>
                   </button>
                 )}
@@ -729,7 +732,7 @@ export function Table({
                   me={p.userId === meId}
                   facilitator={p.userId === facilitatorId}
                   offline={Boolean(dim)}
-                  state={[p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
+                  state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
                   avatarStyle={{ animation: five.animation }}
                 >
                 {/* Sinks by `top`, never a transform: this is the flip's
@@ -764,14 +767,17 @@ export function Table({
                       }}
                     />
                   )}
+                  {/* Away with nothing played: no card is owed, so no empty slot is drawn. */}
+                  {!(dim && state === "empty") && (
                   <SeatCard
-                    state={state}
-                    value={votes.get(p.userId)}
-                    index={i}
-                    consensus={consensus}
-                    still={revealedOnLoad.current}
-                    reduced={reduced}
-                  />
+                      state={state}
+                      value={votes.get(p.userId)}
+                      index={i}
+                      consensus={consensus}
+                      still={revealedOnLoad.current}
+                      reduced={reduced}
+                    />
+                  )}
                 </div>
                 )}
                 </Seat>

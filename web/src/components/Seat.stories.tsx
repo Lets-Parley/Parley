@@ -25,9 +25,10 @@ type Story = StoryObj<typeof meta>;
 export const Voted: Story = {};
 export const Dark: Story = { globals: { theme: "dark" } };
 export const Me: Story = {
-  args: { me: true, state: "Choosing", icon: "ada", children: <PlayingCard state="slot" /> },
+  args: { me: true, state: "you · choosing", icon: "ada", children: <PlayingCard state="slot" /> },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Priya Raman (you)")).toBeVisible();
+    await expect(canvasElement.querySelector("[data-seat-dot]")).toBeVisible();
+    await expect(within(canvasElement).getByText("you · choosing")).toBeVisible();
   },
 };
 export const Offline: Story = {

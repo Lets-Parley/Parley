@@ -22,7 +22,7 @@ import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { DependencyChips } from "../components/StoryDependencies";
 import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
-import { RoomToolbar } from "../components/RoomToolbar";
+import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
 import { resultLine, tally as voteResult } from "../lib/tally";
 import { StoryQueue } from "../components/StoryQueue";
@@ -391,6 +391,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       try { sessionStorage.setItem(pickKey, value); } catch { /* storage off: the pick just won't survive a reload */ }
     } else {
       setSelected(prev);
+      void throwCard(prev); // The room never took the new card: the old one goes back down, or home.
     }
   }
 
@@ -716,11 +717,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         describedBy="open-voting-hint"
         onToggle={() => run(() => action(env.id, "config", { openVoting: !st.openVoting }), { retry: true })}
       />
-      <RoundSwitch
-        label="Table antics"
-        isOn={st.antics ?? false}
-        onToggle={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
-      />
       {/* The one thing people get wrong about this switch: it is not a
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
@@ -733,10 +729,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Everything that is not the round's next move lives behind one button:
   // the strip used to spend two rows on controls a facilitator touches a
   // few times a session.
+  const roomMenuShown = !ended && (roundItems.length > 0 || Boolean(roundSettings));
   const roomMenu = (
     <>
       <PluginChrome slot="export-menu" env={env} />
-      {!ended && (roundItems.length > 0 || roundSettings) && (
+      {roomMenuShown && (
         <ActionMenu
           label="Round actions"
           triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
@@ -936,6 +933,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 presentHref={`/session/${env.id}/present`}
                 canManage={isFacilitator}
                 canExport={!guest}
+                menuLabel={roomMenuShown ? "Room" : undefined}
+                settings={
+                  isRoundMenuOpen && (
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      className={menuItem}
+                      aria-checked={st.antics ?? false}
+                      onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
+                    >
+                      Table antics
+                      <MenuSwitch />
+                    </button>
+                  )
+                }
                 onAction={(a) => {
                   if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
                   else if (a === "handoff") setHandoffOpen(true);
@@ -1182,7 +1194,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Fixed on a phone so the hand stays thumb-reachable while the
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
-          <div onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0 lg:sticky lg:bottom-0" + (env.revealed ? " [@media(max-height:820px)]:lg:static" : "")}>
+          <div onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed ? "" : " lg:sticky lg:bottom-0")}>
             {env.revealed ? (
               <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={handHadFocus.current} />
             ) : (

@@ -494,6 +494,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+}
 
 /* App shell (#1066): rail, top bar with breadcrumb, space nav, phone tab bar
    and drawer. Only AppShell's `tabletop` frame carries [data-shell]. */
@@ -616,4 +617,29 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-tabbar] > * { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; border: 0; background: none; font: 600 12px var(--tt-font-sans); color: var(--tt-ink-soft); text-decoration: none; }
   [data-world="tabletop"] [data-tabbar] > [aria-current="page"] { color: var(--tt-ink); }
   [data-world="tabletop"] [data-guest-banner] { margin: var(--tt-s3) var(--tt-s3) 0; }
+}
+/* Review round 1: the self dot (prototype .seat.you .name::after) beside a
+   name that ellipsizes on its own; the remove control only on hover or focus,
+   as a card-face chip (ink on card face clears 3:1 on felt); card backs in the
+   slot and in the air drawn alike so the handoff is seamless; the result in
+   ink, its histogram wrapping instead of clipping at 390. */
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { display: inline-flex; align-items: center; gap: 6px; }
+[data-world="tabletop"] [data-seat-name-text] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-dot] { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tt-signal); }
+[data-world="tabletop"] [data-seat-remove] { opacity: 0; transition: opacity var(--tt-dur-quick); }
+[data-world="tabletop"] [data-seat-user]:hover [data-seat-remove],
+[data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; }
+[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: 0 2px 0 rgb(0 0 0 / 0.25); }
+[data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
+[data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; }
+[data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
+[data-world="tabletop"] [data-seat-slot] .bg-card-back,
+[data-world="tabletop"] [data-flyer="back"] {
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-flyer="back"] > * { visibility: hidden; }
+[data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
+[data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
+@media (hover: none) {
+  [data-world="tabletop"] [data-seat-remove] { opacity: 1; }
 }

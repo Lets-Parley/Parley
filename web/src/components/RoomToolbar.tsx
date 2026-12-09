@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useMotionPreference } from "../lib/motionPreference";
 import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
 import { buttonPrimary, buttonQuiet } from "./Modal";
@@ -24,7 +25,8 @@ const Icon = ({ d, filled = false }: { d: string; filled?: boolean }) => (
   </svg>
 );
 /** A trailing on/off switch drawn from the row's aria-checked. */
-const Switch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+export const MenuSwitch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+const Switch = MenuSwitch;
 
 const ghost = buttonQuiet + " tt-btn-ghost";
 
@@ -47,6 +49,8 @@ export function RoomToolbar({
   onToggleTheme,
   isDark = false,
   canExport = true,
+  menuLabel,
+  settings,
 }: {
   kind: RoomKind;
   presentHref: string;
@@ -59,6 +63,10 @@ export function RoomToolbar({
   isDark?: boolean;
   /** False for a viewer the server refuses the export, such as a link guest. */
   canExport?: boolean;
+  /** Visible text on the options trigger, when another menu sits beside it. */
+  menuLabel?: string;
+  /** More on/off rows for the room, listed with Calm celebrations. */
+  settings?: ReactNode;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
   const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
@@ -86,7 +94,13 @@ export function RoomToolbar({
           <Icon d={isDark ? paths.sun : paths.moon} />
         </button>
       )}
-      <ActionMenu label="Room options" triggerTip="Room options" trigger={<Icon d={paths.more} filled />} triggerClassName={ghost + " tt-btn-icon"} menu>
+      <ActionMenu
+        label="Room options"
+        triggerTip={menuLabel ? undefined : "Room options"}
+        trigger={menuLabel ? <><span>{menuLabel}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
+        triggerClassName={ghost + (menuLabel ? "" : " tt-btn-icon")}
+        menu
+      >
         {(close) => (
           <>
             {canPresent && (
@@ -108,6 +122,7 @@ export function RoomToolbar({
                 <Switch />
               </button>
             )}
+            {settings}
             <button
               type="button"
               role="menuitemcheckbox"

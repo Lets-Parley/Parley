@@ -117,7 +117,12 @@ function center(r: DOMRect) {
 export async function throwTo(
   el: HTMLElement,
   target: Element,
-  { arc = THROW_ARC_PX, reduced = motionReduced(), land = true }: MotionOptions & { arc?: number; land?: boolean } = {},
+  {
+    arc = THROW_ARC_PX,
+    reduced = motionReduced(),
+    land = true,
+    endRotate,
+  }: MotionOptions & { arc?: number; land?: boolean; /** Land at this angle (deg) instead of one fixed spin. */ endRotate?: number } = {},
 ): Promise<MotionStatus> {
   const from = center(el.getBoundingClientRect());
   const angle = parseFloat(getComputedStyle(el).rotate);
@@ -133,7 +138,7 @@ export async function throwTo(
   const dy = to.y - from.y;
   const dir = dx < 0 ? -1 : 1;
   const rot0 = Number.isFinite(angle) ? angle : (Math.random() * 6 - 3) * dir;
-  const spin = THROW_SPIN_DEG * dir;
+  const spin = endRotate === undefined ? THROW_SPIN_DEG * dir : endRotate - rot0;
   let ms = THROW_MS;
   if (prev && !reduced) {
     // Start at the old flight's vertical velocity, vy = (dy - 4*arc*(1 - 2u)) / T, so a retarget never hops,
