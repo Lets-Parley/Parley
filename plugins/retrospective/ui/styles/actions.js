@@ -20,6 +20,7 @@ export const ACTION_STYLES = [
   ".action .person{padding:4px 0 0}",
   ".actions .empty{margin-top:8px}",
   ".action-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--c-line)}",
+  ".action-foot>.btn{margin-top:12px}",
   ".action-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}",
   ".stack{display:flex;flex-direction:column;gap:4px;flex:1 1 12rem;min-width:0}",
   ".stack.narrow{flex:0 1 11rem}",

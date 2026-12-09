@@ -37,7 +37,7 @@ export const BASE_STYLES = [
   // of text can be read is no use to anybody.
   ".board{flex:1;display:flex;flex-direction:column;gap:20px;width:100%;max-width:1760px;min-width:0;margin:0 auto;padding:20px}",
   "@media (min-width:640px){.board{gap:24px;padding:28px}}",
-  ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:var(--shadow-rest)}",
+  ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:inset 0 0 0 1px var(--c-line)}",
   ".label{font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
   ".mono{font-family:var(--mono);font-variant-numeric:tabular-nums}",
   ".fine{font-size:13px;color:var(--c-ink-soft);text-wrap:pretty}",
@@ -55,7 +55,9 @@ export const BASE_STYLES = [
   ".btn-brass{background:var(--c-accent)}",
   // An Add button with nothing to add is a solid ghost, not a faded accent.
   '.composer-row .btn-primary[aria-disabled="true"],.action-form .btn-primary[aria-disabled="true"]{opacity:1;padding:9px 19px;border:1px solid var(--c-line-strong);background:transparent;color:var(--c-ink-soft);box-shadow:none;cursor:default}',
-  '.btn-primary:hover:not(:disabled):not([aria-disabled="true"]),.btn-brass:hover:not(:disabled):not([aria-disabled="true"]){box-shadow:var(--shadow-lift)}',
+  // A solid button is a piece: it presses down on its edge, it never floats.
+  '.btn-primary:hover:not(:disabled):not([aria-disabled="true"]),.btn-brass:hover:not(:disabled):not([aria-disabled="true"]){translate:0 1px;box-shadow:0 1px 0 rgb(0 0 0/.28)}',
+  '.btn-primary:active:not(:disabled):not([aria-disabled="true"]),.btn-brass:active:not(:disabled):not([aria-disabled="true"]){translate:0 2px;box-shadow:none}',
   ".btn-quiet{border:1px solid var(--c-line-strong);padding:8px 16px;background:transparent;color:var(--c-ink-soft)}",
   ".btn-quiet:hover{background:var(--c-felt-deep)}",
   ".btn-small{min-height:32px;padding:5px 12px;font-size:13px}",

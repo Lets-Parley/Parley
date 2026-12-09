@@ -57,11 +57,11 @@ export function buildNote(id) {
   // the words keep the width of the note whatever it has gathered.
   // Said in a word, not a color: the words were changed after they were written.
   note.mark = el("span", { class: "edited", text: "edited", title: "This note was edited after it was written" });
-  note.chips = el("span", { class: "chips" }, [note.mark, note.target]);
+  note.chips = el("span", { class: "chips" }, [note.mark]);
   note.scoreTag = el("span", { class: "score" }, [note.scoreText]);
   note.tally = el("div", { class: "tally", role: "img" }, [note.scoreTag, note.split]);
   note.tally.hidden = true;
-  note.rx = el("div", { class: "rx" }, [note.add, note.up.btn, note.down.btn]);
+  note.rx = el("div", { class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
   note.target.appendChild(note.targetCount);
   note.el = el("li", { class: "note" }, [
     el("span", { class: "lead" }, [note.grip, note.pick]),
@@ -236,7 +236,7 @@ export function patchNote(note, card) {
   if (note.linked === 0 && linked > 0 && motionOn()) animate(note.target, { transform: "scale(.4)" }, POP);
   note.linked = linked;
   note.mark.hidden = !card.edited;
-  note.chips.hidden = note.target.hidden && note.mark.hidden;
+  note.chips.hidden = note.mark.hidden;
 
   const named = ui.board.revealed && card.authorId;
   note.author.el.hidden = !named;

@@ -42,12 +42,12 @@ export const actionForm = el("div", { class: "action-form" }, [
   actionAdd,
 ]);
 export const actions = el("section", { class: "actions panel", "aria-labelledby": "actions-title" }, [
-  el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount, actionCopy]),
+  el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
   actionDone,
   actionBoxWrap,
   actionEmpty,
   actionList,
-  el("div", { class: "action-foot" }, [actionReopen, actionForm]),
+  el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
 ]);
 export const ACTIONS_FULL = "That action was not saved. A board holds 30 action items." + OR_STORE;
 export const LINKS_FULL = "That link was not made. An action holds twelve links." + OR_STORE;

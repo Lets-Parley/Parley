@@ -46,7 +46,7 @@ export const NOTE_STYLES = [
   ".more{width:32px;color:var(--c-ink-soft)}",
   '.more[aria-expanded="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
   ".target{color:var(--c-ink-soft)}",
-  ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-brass);font-size:13px;font-weight:700}",
+  ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-ink);font-size:13px;font-weight:700}",
   ".lit{outline:2px solid var(--c-accent);outline-offset:1px}",
   ".note.spot,.group.spot{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
   // A note being dragged: the copy under the pointer, and the slot it left.
@@ -80,7 +80,7 @@ export const NOTE_STYLES = [
   // written beside it while the note is pointed at or holds focus.
   ".tally{position:absolute;top:-10px;right:-6px;z-index:3;display:flex;flex-direction:row-reverse;align-items:center;gap:4px;pointer-events:none}",
   ".score,.brk{display:grid;place-items:center;height:20px;border:1px solid var(--st-edge);border-radius:999px;background:var(--c-surface-hi);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}",
-  ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft);box-shadow:var(--shadow-rest)}",
+  ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft)}",
   ".score.pos{color:color-mix(in srgb,var(--c-go) 78%,var(--c-ink))}",
   ".score.neg{color:color-mix(in srgb,var(--c-stop) 78%,var(--c-ink))}",
   '.score.mixed::after{content:"";position:absolute;left:6px;right:6px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(90deg,currentColor calc(var(--u) - 1px),transparent calc(var(--u) - 1px),transparent calc(var(--u) + 1px),var(--c-line-strong) calc(var(--u) + 1px))}',

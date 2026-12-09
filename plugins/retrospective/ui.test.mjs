@@ -1108,12 +1108,13 @@ test("a note's handle and its menu button are there in every stage, in the same 
     ["grip", ""],
     ["grip", "target"],
   ];
-  expected.forEach(([lead, chips], stage) => {
+  // The stage's one extra control, the action target, stands on the lower edge with the thumbs.
+  expected.forEach(([lead, extra], stage) => {
     push(session({ stage, cards }));
     assert.equal(row("lead"), lead, "in front of the text, stage " + stage);
     assert.equal(row("trail"), "more", "after the text, the menu and only the menu, stage " + stage);
-    assert.equal(visible(one(note(), "chips")) ? row("chips") : "", chips, "under the text, stage " + stage);
-    assert.deepEqual(one(note(), "rx").children.map((n) => n.className), ["rb add-st", "rb rate up", "rb rate down"], "on the lower edge: the plus and the two thumbs, stage " + stage);
+    assert.equal(visible(one(note(), "chips")), false, "no row under the text, stage " + stage);
+    assert.equal(row("rx"), (extra ? extra + " " : "") + "rb rb rb", "on the lower edge: the plus and the two thumbs, stage " + stage);
     assert.deepEqual(byClass(note(), "rate").map(visible), [true, true], "the thumbs are never taken out of the note, stage " + stage);
   });
   const more = one(note(), "more");
@@ -3602,7 +3603,7 @@ test("a handle says how a move is made every time it is pressed, and once for a 
   assert.equal(liveOf(root), "New note in Puzzles.");
 });
 
-test("a note's words share their row with the handle and the menu only: the action count and the edited mark are a row under them, there only when there is one, and votes are never in it", () => {
+test("a note's words share their row with the handle and the menu only: the edited mark is a row under them, there only when there is one; the action count stands with the thumbs, and votes are never in that row", () => {
   const { root, push } = load({ host: "new" });
   const cards = [card("c1", "went-well", "plain"), card("c2", "went-well", "voted", { voteCount: 2 }), card("c3", "went-well", "linked")];
   push(session({ stage: 1, cards, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c3"] }] }, PARTICIPANT));
@@ -3611,12 +3612,13 @@ test("a note's words share their row with the handle and the menu only: the acti
   for (const text of ["plain", "voted", "linked"]) {
     const note = noteWith(root, text);
     assert.deepEqual(one(note, "trail").children.map((n) => n.className), ["more"], "beside the words: the menu and nothing else");
-    assert.deepEqual(one(note, "chips").children.map((n) => n.className.split(" ")[0]), ["edited", "target"], "no vote is in the row under the words");
+    assert.deepEqual(one(note, "chips").children.map((n) => n.className.split(" ")[0]), ["edited"], "no vote is in the row under the words");
+    assert.equal(one(note, "rx").children[0].className.split(" ")[0], "target", "the action count stands with the thumbs");
     same(one(note, "chips").parentNode, note, "the chips are a row of the note, not part of the first one");
   }
   assert.equal(one(noteWith(root, "plain"), "chips").hidden, true, "nothing to show, no row: the note stays one line");
   assert.equal(one(noteWith(root, "voted"), "chips").hidden, true, "votes do not make a row: they are a tag on the corner");
-  assert.equal(one(noteWith(root, "linked"), "chips").hidden, false);
+  assert.equal(one(noteWith(root, "linked"), "chips").hidden, true, "an action count makes no row either: it is on the lower edge");
   push(session({ stage: 2, cards }, PARTICIPANT));
   assert.deepEqual(["plain", "voted"].map((t) => one(noteWith(root, t), "chips").hidden), [true, true], "in the Vote stage too: a one-line note has no footer");
   assert.match(src, /\.chips\{grid-column:2\/-1;justify-self:start/);
@@ -4449,7 +4451,7 @@ test("the thumbs are buttons on every note in every stage, with no counts in the
     push(session({ stage, cards }));
     for (const text of ["bare", "liked", "disliked"]) {
       assert.deepEqual(["up", "down"].map((w) => visible(thumb(root, text, w))), [true, true], text + ", stage " + stage);
-      assert.equal(one(noteWith(root, text), "chips").hidden, stage !== 3, "no row under the words for votes: " + text + ", stage " + stage);
+      assert.equal(one(noteWith(root, text), "chips").hidden, true, "no row under the words for votes: " + text + ", stage " + stage);
     }
   }
   assert.equal(thumb(root, "liked", "up").getAttribute("aria-label"), "Vote up: liked. Score +2: 2 up, 0 down.");
@@ -5531,4 +5533,37 @@ test("a ghost Add button does not lift on hover, and the stage buttons say when 
   button(back.root, "Back").click();
   assert.ok(button(back.root, "Move to Decide"), "Back was pressed, so Move to Decide keeps its words");
   assert.equal(all(back.root, (n) => n.tagName === "BUTTON" && n.textContent.startsWith("Moving") && visible(n)).length, 1, "and only Back says Moving");
+});
+
+// ---- Tabletop look: tokens, faces and the type floor
+
+test("the board never reads the host's --color-* tokens, which the host writes on the root", () => {
+  assert.doesNotMatch(src, /var\(--color-/);
+});
+
+test("the board embeds Geist and Geist Mono and sets headings and figures in them", () => {
+  assert.match(fontSrc, /\{ family: "Geist", weight: "100 900"/);
+  assert.match(fontSrc, /\{ family: "Geist Mono", weight: "100 900"/);
+  assert.match(src, /--display:"Geist",/);
+  assert.match(src, /--mono:"Geist Mono",/);
+});
+
+test("the Tabletop palette is written out for light and dark, and the current stage is an ink piece", () => {
+  assert.match(src, /--c-felt:#F3F4F6;/);
+  assert.match(src, /--c-felt:#101216;/);
+  assert.match(src, /--table:#14594B;/);
+  assert.match(src, /--table:#17604F;/);
+  assert.match(src, /--c-accent:#14171F;--c-accent-ink:#FFFFFF;/);
+  assert.match(src, /\.step\.current,\.step\.current \.step-mark,\.step\.current svg\{color:var\(--c-accent-ink\)\}/);
+  assert.match(src, /\.thumb\{[^}]*background:var\(--c-accent\)/);
+});
+
+test("no text is set under 12px but the initials disc", () => {
+  const small = [];
+  for (const m of src.matchAll(/([^{}"']*)\{([^{}]*)\}/g)) {
+    for (const f of m[2].matchAll(/font(?:-size)?:(?:\d{3} )?(\d+(?:\.\d+)?)px/g)) {
+      if (parseFloat(f[1]) < 12) small.push(m[1].trim());
+    }
+  }
+  assert.deepEqual(small, [".disc"]);
 });

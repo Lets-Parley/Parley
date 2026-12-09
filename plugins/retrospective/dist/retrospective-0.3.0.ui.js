@@ -378,7 +378,7 @@ const RETRO_FONTS = [
     // of text can be read is no use to anybody.
     ".board{flex:1;display:flex;flex-direction:column;gap:20px;width:100%;max-width:1760px;min-width:0;margin:0 auto;padding:20px}",
     "@media (min-width:640px){.board{gap:24px;padding:28px}}",
-    ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:var(--shadow-rest)}",
+    ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:inset 0 0 0 1px var(--c-line)}",
     ".label{font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
     ".mono{font-family:var(--mono);font-variant-numeric:tabular-nums}",
     ".fine{font-size:13px;color:var(--c-ink-soft);text-wrap:pretty}",
@@ -396,7 +396,9 @@ const RETRO_FONTS = [
     ".btn-brass{background:var(--c-accent)}",
     // An Add button with nothing to add is a solid ghost, not a faded accent.
     '.composer-row .btn-primary[aria-disabled="true"],.action-form .btn-primary[aria-disabled="true"]{opacity:1;padding:9px 19px;border:1px solid var(--c-line-strong);background:transparent;color:var(--c-ink-soft);box-shadow:none;cursor:default}',
-    '.btn-primary:hover:not(:disabled):not([aria-disabled="true"]),.btn-brass:hover:not(:disabled):not([aria-disabled="true"]){box-shadow:var(--shadow-lift)}',
+    // A solid button is a piece: it presses down on its edge, it never floats.
+    '.btn-primary:hover:not(:disabled):not([aria-disabled="true"]),.btn-brass:hover:not(:disabled):not([aria-disabled="true"]){translate:0 1px;box-shadow:0 1px 0 rgb(0 0 0/.28)}',
+    '.btn-primary:active:not(:disabled):not([aria-disabled="true"]),.btn-brass:active:not(:disabled):not([aria-disabled="true"]){translate:0 2px;box-shadow:none}',
     ".btn-quiet{border:1px solid var(--c-line-strong);padding:8px 16px;background:transparent;color:var(--c-ink-soft)}",
     ".btn-quiet:hover{background:var(--c-felt-deep)}",
     ".btn-small{min-height:32px;padding:5px 12px;font-size:13px}",
@@ -542,7 +544,7 @@ const RETRO_FONTS = [
     ".more{width:32px;color:var(--c-ink-soft)}",
     '.more[aria-expanded="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
     ".target{color:var(--c-ink-soft)}",
-    ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-brass);font-size:13px;font-weight:700}",
+    ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-ink);font-size:13px;font-weight:700}",
     ".lit{outline:2px solid var(--c-accent);outline-offset:1px}",
     ".note.spot,.group.spot{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
     // A note being dragged: the copy under the pointer, and the slot it left.
@@ -576,7 +578,7 @@ const RETRO_FONTS = [
     // written beside it while the note is pointed at or holds focus.
     ".tally{position:absolute;top:-10px;right:-6px;z-index:3;display:flex;flex-direction:row-reverse;align-items:center;gap:4px;pointer-events:none}",
     ".score,.brk{display:grid;place-items:center;height:20px;border:1px solid var(--st-edge);border-radius:999px;background:var(--c-surface-hi);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}",
-    ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft);box-shadow:var(--shadow-rest)}",
+    ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft)}",
     ".score.pos{color:color-mix(in srgb,var(--c-go) 78%,var(--c-ink))}",
     ".score.neg{color:color-mix(in srgb,var(--c-stop) 78%,var(--c-ink))}",
     '.score.mixed::after{content:"";position:absolute;left:6px;right:6px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(90deg,currentColor calc(var(--u) - 1px),transparent calc(var(--u) - 1px),transparent calc(var(--u) + 1px),var(--c-line-strong) calc(var(--u) + 1px))}',
@@ -699,6 +701,7 @@ const RETRO_FONTS = [
     ".action .person{padding:4px 0 0}",
     ".actions .empty{margin-top:8px}",
     ".action-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--c-line)}",
+    ".action-foot>.btn{margin-top:12px}",
     ".action-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}",
     ".stack{display:flex;flex-direction:column;gap:4px;flex:1 1 12rem;min-width:0}",
     ".stack.narrow{flex:0 1 11rem}",
@@ -763,7 +766,7 @@ const RETRO_FONTS = [
     // The sticker book: two sheets of the same seven, with what they mean
     // written once, between them.
     ".st.small,.st.px.small{position:static;flex:none;width:28px;height:28px;margin:0;pointer-events:none}",
-    ".book-pop{width:372px;gap:8px;padding:12px}",
+    ".book-pop{width:420px;max-width:100%;gap:8px;padding:12px}",
     ".book-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
     ".left3{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--c-ink-soft)}",
     ".left3 i{width:8px;height:8px;border:1.5px solid var(--c-line-strong);border-radius:50%}",
@@ -782,7 +785,7 @@ const RETRO_FONTS = [
     ".choice:hover .st svg{translate:0 -3px;scale:1.08}",
     ".choice:focus-visible{outline-offset:-2px}",
     ".choice:disabled{opacity:.4}",
-    ".spine{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:3px 0;font-size:10.5px;line-height:13px;text-align:center;color:var(--c-ink-soft);text-wrap:balance}",
+    ".spine{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:3px 0;font-size:12px;line-height:15px;text-align:center;color:var(--c-ink-soft);text-wrap:balance}",
     ".spine span{display:flex;flex-direction:column;align-items:center;padding:0 1px}",
     ".scrim{display:none}",
     ".from{padding:6px 10px;border-radius:8px;background:var(--c-felt-deep);color:var(--c-ink-soft);font-size:13px;overflow-wrap:anywhere}",
@@ -2717,11 +2720,11 @@ const RETRO_FONTS = [
     // the words keep the width of the note whatever it has gathered.
     // Said in a word, not a color: the words were changed after they were written.
     note.mark = el("span", { class: "edited", text: "edited", title: "This note was edited after it was written" });
-    note.chips = el("span", { class: "chips" }, [note.mark, note.target]);
+    note.chips = el("span", { class: "chips" }, [note.mark]);
     note.scoreTag = el("span", { class: "score" }, [note.scoreText]);
     note.tally = el("div", { class: "tally", role: "img" }, [note.scoreTag, note.split]);
     note.tally.hidden = true;
-    note.rx = el("div", { class: "rx" }, [note.add, note.up.btn, note.down.btn]);
+    note.rx = el("div", { class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
     note.target.appendChild(note.targetCount);
     note.el = el("li", { class: "note" }, [
       el("span", { class: "lead" }, [note.grip, note.pick]),
@@ -2896,7 +2899,7 @@ const RETRO_FONTS = [
     if (note.linked === 0 && linked > 0 && motionOn()) animate(note.target, { transform: "scale(.4)" }, POP);
     note.linked = linked;
     note.mark.hidden = !card.edited;
-    note.chips.hidden = note.target.hidden && note.mark.hidden;
+    note.chips.hidden = note.mark.hidden;
 
     const named = ui.board.revealed && card.authorId;
     note.author.el.hidden = !named;
@@ -5753,12 +5756,12 @@ const RETRO_FONTS = [
     actionAdd,
   ]);
   const actions = el("section", { class: "actions panel", "aria-labelledby": "actions-title" }, [
-    el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount, actionCopy]),
+    el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
     actionDone,
     actionBoxWrap,
     actionEmpty,
     actionList,
-    el("div", { class: "action-foot" }, [actionReopen, actionForm]),
+    el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
   ]);
   const ACTIONS_FULL = "That action was not saved. A board holds 30 action items." + OR_STORE;
   const LINKS_FULL = "That link was not made. An action holds twelve links." + OR_STORE;
