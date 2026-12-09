@@ -594,7 +594,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* The demo: a small felt, five seats, the result in the middle. Sized as a
    container so the deal can start from Dana's end at any width. */
 [data-world="tabletop"] [data-demo] {
-  position: relative; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
+  position: relative; z-index: 1; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
   color: var(--tt-felt-ink); border-radius: var(--tt-r-table); background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
 }
 [data-world="tabletop"] [data-dseat] {
@@ -620,6 +620,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Slide across the felt from Dana's end, slowing on the cloth, landing on its tilt. */
 @keyframes tt-demo-deal {
   from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
+  to { transform: rotate(var(--tilt)); }
+}
+/* Dana's card: lifted off her hand (crossfading with the hand card as it
+   turns face down), carried up and turned onto the felt. */
+@keyframes tt-demo-hand-deal {
+  from { opacity: 0; transform: translate(var(--fx, 0), var(--fy, 0)) rotate(2.5deg) scale(var(--fs, 1)); }
+  18% { opacity: 1; transform: translate(var(--fx, 0), calc(var(--fy, 0px) - 14px)) rotate(0deg) scale(var(--fs, 1)); }
   to { transform: rotate(var(--tilt)); }
 }
 /* The back turns edge-on; the face (flip-in) turns in from the other edge. */
@@ -680,7 +687,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (min-width: 1080px) {
   [data-world="tabletop"][data-landing] main[data-hero] {
     display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: var(--tt-s12, 48px); row-gap: var(--tt-s5, 20px);
-    max-width: 1240px; padding: 48px 32px 32px; align-content: center; justify-items: start;
+    max-width: 1240px; padding: 48px 24px 32px; align-content: center; justify-items: start;
   }
   [data-world="tabletop"][data-landing] main[data-hero] > * { grid-column: 1; }
   [data-world="tabletop"][data-landing] main[data-hero] > [data-demo-wrap] { grid-column: 2; grid-row: 1 / span 8; align-self: center; justify-self: end; }
@@ -688,6 +695,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-landing] main[data-hero] h1 { text-align: left; max-width: 13ch; font-size: clamp(2.25rem, 3.6vw, 3.25rem); }
   [data-world="tabletop"][data-landing] main[data-hero] > p { text-align: left; font-size: 17px; line-height: 26px; max-width: 40ch; }
   [data-world="tabletop"][data-landing] main[data-hero] [data-join-code-box] { max-width: 440px; }
+  [data-world="tabletop"][data-landing] main[data-hero] [data-spaces-panel] { max-width: 440px; }
 }
 [data-world="tabletop"] [data-dstatus] { display: grid; min-height: 18px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] [data-status-step] { grid-area: 1 / 1; opacity: 0; }

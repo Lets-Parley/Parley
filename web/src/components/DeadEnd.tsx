@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { TtIcon } from "./TtIcon";
 import { Felt } from "./Felt";
 import { buttonPrimary } from "./Modal";
+import { useTheme } from "../lib/ui";
 
 /**
  * Every page that says "there is nothing here": a headline, one line of why,
@@ -20,6 +21,8 @@ export function DeadEnd({
   home?: boolean;
   children?: ReactNode;
 }) {
+  // Standalone pages mount no theme control; this applies the saved choice.
+  useTheme();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const previous = document.title;

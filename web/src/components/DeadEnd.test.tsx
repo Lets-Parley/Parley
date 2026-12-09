@@ -21,6 +21,15 @@ describe("DeadEnd", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Nothing here" }));
   });
 
+  it("applies a saved dark theme", () => {
+    localStorage.setItem("parley:theme", "dark");
+    delete document.documentElement.dataset.theme;
+    renderApp(<DeadEnd title="Nothing here" why="It moved." />);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    localStorage.removeItem("parley:theme");
+    delete document.documentElement.dataset.theme;
+  });
+
   it("can leave out the way home for someone who has no spaces to go back to", () => {
     renderApp(<DeadEnd title="Nothing here" why="It moved." home={false} />);
     expect(screen.queryByRole("link")).toBe(null);

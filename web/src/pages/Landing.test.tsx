@@ -1656,8 +1656,9 @@ describe("Landing, a stranger with a join code", () => {
     const deal = (who: string) =>
       screen.getByText(who, { selector: "[data-dname]" }).closest("[data-dseat]")!.querySelector<HTMLElement>("[data-deal]")!.style.animation;
     // t = 80 * sqrt(distance in felt percent) from (50, 96):
-    // Dana at (50, 80) is 16 away -> 320ms; Ben at (20, 22) is ~79.85 away -> 715ms.
-    expect(deal("Dana")).toMatch(/^tt-demo-deal 320ms /);
+    // Dana's leaves her hand at (50, 112): 32 away -> 453ms. Ben at (20, 22)
+    // is ~79.85 away -> 715ms.
+    expect(deal("Dana")).toMatch(/^tt-demo-hand-deal 453ms /);
     expect(deal("Ben")).toMatch(/^tt-demo-deal 715ms /);
   });
 
@@ -1684,8 +1685,12 @@ describe("Landing, a stranger with a join code", () => {
       fireEvent(res, ended);
     }
     expect(toggle.textContent).toBe("Replay");
+    const hand = document.querySelector("[data-dhand]");
     await userEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Pause" })).toBe(toggle);
+    // The hand restarts with the felt, so the 5 is back in Dana's hand.
+    expect(document.querySelector("[data-dhand]")).not.toBe(hand);
+    expect(document.querySelectorAll("[data-demo]")).toHaveLength(1);
   });
 
   it("draws the demo at rest with no control under Calm", async () => {

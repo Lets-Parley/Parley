@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -109,14 +110,16 @@ const DEAL_FROM = { x: 50, y: 96 };
  * percent. Dana's own card (16) takes 320ms, a far corner (about 80) about 715.
  */
 const DEAL_K = 80;
-function dealMs(x: number, y: number): number {
-  return Math.round(DEAL_K * Math.sqrt(Math.hypot(x - DEAL_FROM.x, y - DEAL_FROM.y)));
+/** Dana's own card leaves from her hand, docked under the felt's edge. */
+const HAND_FROM_Y = 112;
+function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
+  return Math.round(DEAL_K * Math.sqrt(Math.hypot(x - DEAL_FROM.x, y - fromY)));
 }
 /** Constant deceleration: position is quadratic in time (ease-out quad). */
 const SLIDE_EASE = "cubic-bezier(0.5, 1, 0.89, 1)";
 const DEALS = DEMO_SEATS.map((seat) => {
   const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS;
-  const ms = dealMs(seat.x, seat.y);
+  const ms = seat.id === "dana" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
   return { id: seat.id, start, ms, lands: start + ms };
 });
 const LANDINGS = DEALS.map((d) => d.lands).sort((a, b) => a - b);
@@ -137,6 +140,20 @@ function FeltDemo() {
   ];
   const dana = DEALS.find((d) => d.id === "dana")!;
   const anim = (value: string): CSSProperties | undefined => (calm ? undefined : { animation: value, animationPlayState: playState });
+  // Dana's card starts on the hand card's rect, so the 5 travels from her hand
+  // into the deal instead of swapping in place.
+  const danaDeal = useRef<HTMLSpanElement>(null);
+  const handFive = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const deal = danaDeal.current;
+    const five = handFive.current;
+    if (!deal || !five) return;
+    const slot = deal.parentElement!.getBoundingClientRect();
+    const hand = five.getBoundingClientRect();
+    deal.style.setProperty("--fx", `${hand.left + hand.width / 2 - (slot.left + slot.width / 2)}px`);
+    deal.style.setProperty("--fy", `${hand.top + hand.height / 2 - (slot.top + slot.height / 2)}px`);
+    deal.style.setProperty("--fs", `${five.offsetWidth / deal.offsetWidth}`);
+  }, [run]);
 
   return (
     <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
@@ -161,7 +178,11 @@ function FeltDemo() {
               <Avatar name={seat.name} hue={seat.hue} icon={seat.icon} size="lg" decorative />
               <span data-dname>{seat.name}</span>
               <span data-dslot style={{ "--tilt": `${seat.tilt}deg` } as CSSProperties}>
-                <span data-deal style={anim(`tt-demo-deal ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}>
+                <span
+                  data-deal
+                  ref={seat.id === "dana" ? danaDeal : undefined}
+                  style={anim(`${seat.id === "dana" ? "tt-demo-hand-deal" : "tt-demo-deal"} ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}
+                >
                   <span data-pcard="face" data-demo-face style={anim(`flip-in var(--dur-flip) linear ${turn + TURN_OFF_MS}ms both`)}>
                     {seat.vote}
                   </span>
@@ -198,10 +219,11 @@ function FeltDemo() {
         </div>
       </div>
       {/* Dana's hand, docked under the table like the real room; her 5 goes down with her deal. */}
-      <div data-dhand aria-hidden>
+      <div key={`hand-${run}`} data-dhand aria-hidden>
         {HAND.map((v, i) => (
           <span
             key={v}
+            ref={v === "5" ? handFive : undefined}
             data-pcard="face"
             data-mine={v === "5" ? "" : undefined}
             data-played={v === "5" && calm ? "" : undefined}
@@ -209,7 +231,7 @@ function FeltDemo() {
               {
                 "--r": `${(i - 2.5) * 5}deg`,
                 "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px`,
-                ...(v === "5" ? anim(`tt-hand-play 1ms linear ${dana.start}ms forwards`) : undefined),
+                ...(v === "5" ? anim(`tt-hand-play ${Math.round(dana.ms * 0.18)}ms linear ${dana.start}ms forwards`) : undefined),
               } as CSSProperties
             }
           >
@@ -427,7 +449,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
   return (
     <section
       aria-labelledby={headingId}
-      className="w-full rounded-panel border border-line bg-surface px-6 py-6 shadow-rest sm:px-8"
+      className="w-full rounded-panel border border-line bg-surface px-6 py-6 sm:px-8"
     >
       <h1
         id={headingId}
@@ -446,7 +468,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
-                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 shadow-rest transition hover:shadow-lift"
+                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 transition hover:border-line-strong"
               >
                 <SeatedCards here={s.here} />
                 <span className="min-w-0 flex-1">
@@ -1077,7 +1099,8 @@ export function Landing() {
                         <section
                           key={slug}
                           aria-labelledby={headingId}
-                          className="rounded-panel border border-line bg-surface shadow-rest"
+                          data-spaces-panel
+                          className="rounded-panel border border-line bg-surface"
                         >
                           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-5 py-3">
                             {/* On a one-org instance with no admin the org's
@@ -1175,7 +1198,7 @@ export function Landing() {
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
                             !mine.isError && <p className="px-5 py-4 text-sm text-ink-soft">
-                              No tables of yours here yet. Browse to find your team's, or name one below.
+                              No tables of yours here yet. Browse to find your team's, or name one.
                             </p>
                           )}
                         </section>
