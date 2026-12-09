@@ -1,8 +1,10 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { Avatar } from "./Avatar";
 import { avatarIconIds, avatarIconLabels } from "./avatarIcons";
 import { TtIcon } from "./TtIcon";
 import { buttonQuiet } from "./Modal";
+import { motionReduced, squash } from "../lib/motion";
+import { springDurationMs, springEasing } from "../lib/fanMotion";
 
 const FACES = ["", ...avatarIconIds];
 const faceLabel = (id: string) => (id ? avatarIconLabels[id] : "Initials");
@@ -33,63 +35,10 @@ export function AvatarPicker({
   random?: () => number;
 }) {
   const group = useId();
-  if (layout === "carousel") {
-    const at = Math.max(0, FACES.indexOf(value));
-    const step = (d: number) => onChange(FACES[(at + d + FACES.length) % FACES.length]);
-    const shuffle = () => onChange(FACES[(at + 1 + Math.floor(random() * (FACES.length - 1))) % FACES.length]);
-    const arrow =
-      "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line-strong text-ink hover:bg-felt-deep";
-    return (
-      <div data-avatar-picker="carousel" role="group" aria-labelledby={group} className="flex flex-col items-center gap-3">
-        <span id={group} className="font-mono text-[12px] uppercase tracking-[0.08em] text-ink-faint">
-          Choose your face
-        </span>
-        <div className="flex items-center gap-4">
-          <button type="button" className={arrow} aria-label="Previous face" onClick={() => step(-1)}>
-            <TtIcon name="chev-l" />
-          </button>
-          <span data-preview key={value} aria-live="polite">
-            <Avatar name={name} hue={hue} icon={value} size="xl" decorative />
-            <span className="sr-only">{faceLabel(value)}</span>
-          </span>
-          <button type="button" className={arrow} aria-label="Next face" onClick={() => step(1)}>
-            <TtIcon name="chev" />
-          </button>
-        </div>
-        <div data-strip className="flex max-w-full gap-1 overflow-x-auto p-1">
-          {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
-            const id = FACES[(at + d + FACES.length) % FACES.length];
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={id === value}
-                onClick={() => onChange(id)}
-                className={
-                  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full " +
-                  (id === value ? "ring-2 ring-accent" : "")
-                }
-              >
-                <Avatar name={name} hue={hue} icon={id} size="sm" decorative />
-                <span className="sr-only">{faceLabel(id)}</span>
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={shuffle}
-          className={buttonQuiet + " inline-flex items-center gap-2"}
-        >
-          <TtIcon name="shuffle" size={16} />
-          Shuffle
-        </button>
-      </div>
-    );
-  }
+  if (layout === "carousel") return <FaceCarousel name={name} hue={hue} value={value} onChange={onChange} random={random} />;
   return (
     <fieldset data-avatar-picker className="mt-4 border-0 p-0">
-      <legend className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+      <legend className="mb-3 text-sm font-bold text-ink">
         Choose your mark
       </legend>
       <div className="grid grid-cols-5 gap-2">
@@ -123,5 +72,128 @@ export function AvatarPicker({
         ))}
       </div>
     </fieldset>
+  );
+}
+
+const STRIP_SPRING = { stiffness: 320, damping: 32 };
+const STRIP_STEP_PX = 50;
+
+/**
+ * The join screen's picker: a radiogroup of faces (the checked one is the only
+ * tab stop; arrows, Home and End move and select), one large preview that
+ * springs on each change, prev/next arrows and Shuffle. The strip shows the
+ * seven faces around the choice and slides by one face per step.
+ */
+function FaceCarousel({
+  name,
+  hue,
+  value,
+  onChange,
+  random,
+}: {
+  name: string;
+  hue: number;
+  value: string;
+  onChange: (icon: string) => void;
+  random: () => number;
+}) {
+  const labelId = useId();
+  const preview = useRef<HTMLSpanElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const last = useRef(value);
+  const focusAfter = useRef(false);
+  const at = Math.max(0, FACES.indexOf(value));
+  const pick = (id: string, focus = false) => {
+    focusAfter.current = focus;
+    onChange(id);
+  };
+  const step = (d: number, focus = false) => pick(FACES[(at + d + FACES.length) % FACES.length], focus);
+  const shuffle = () => pick(FACES[(at + 1 + Math.floor(random() * (FACES.length - 1))) % FACES.length]);
+
+  useEffect(() => {
+    const from = FACES.indexOf(last.current);
+    last.current = value;
+    const to = FACES.indexOf(value);
+    if (from === to || from < 0) return;
+    if (focusAfter.current) strip.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    focusAfter.current = false;
+    const p = preview.current;
+    const reduced = motionReduced();
+    if (p && reduced) p.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160 });
+    else if (p) void squash(p, { amount: 0.18 });
+    // The shorter way round the ring, one face width per step, settling on a spring.
+    let d = to - from;
+    if (Math.abs(d) > FACES.length / 2) d -= Math.sign(d) * FACES.length;
+    if (!reduced && strip.current) {
+      strip.current.animate?.([{ transform: `translateX(${Math.max(-3, Math.min(3, d)) * STRIP_STEP_PX}px)` }, { transform: "none" }], {
+        duration: springDurationMs(STRIP_SPRING),
+        easing: springEasing(STRIP_SPRING),
+      });
+    }
+  }, [value]);
+
+  const onKey = (e: KeyboardEvent) => {
+    const moves: Record<string, () => void> = {
+      ArrowRight: () => step(1, true),
+      ArrowDown: () => step(1, true),
+      ArrowLeft: () => step(-1, true),
+      ArrowUp: () => step(-1, true),
+      Home: () => pick(FACES[0], true),
+      End: () => pick(FACES[FACES.length - 1], true),
+    };
+    const move = moves[e.key];
+    if (!move) return;
+    e.preventDefault();
+    move();
+  };
+
+  const arrow =
+    "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface text-ink hover:bg-felt-deep";
+  return (
+    <div data-avatar-picker="carousel" className="flex flex-col items-center gap-3">
+      <span id={labelId} className="text-sm font-bold text-ink">
+        Choose your face
+      </span>
+      <div className="flex items-center gap-4">
+        <button type="button" className={arrow} aria-label="Previous face" onClick={() => step(-1)}>
+          <TtIcon name="chev-l" />
+        </button>
+        <span data-preview ref={preview} className="flex h-[106px] w-[106px] items-center justify-center rounded-full">
+          <Avatar name={name} hue={hue} icon={value} size="xl" decorative />
+        </span>
+        <button type="button" className={arrow} aria-label="Next face" onClick={() => step(1)}>
+          <TtIcon name="chev" />
+        </button>
+      </div>
+      <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+        <div className="max-w-full shrink-0 overflow-hidden p-1">
+          <div ref={strip} data-strip role="radiogroup" aria-labelledby={labelId} onKeyDown={onKey} className="flex gap-1.5">
+            {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
+              const id = FACES[(at + d + FACES.length) % FACES.length];
+              const checked = id === value;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  tabIndex={checked ? 0 : -1}
+                  onClick={() => pick(id)}
+                  data-edge={Math.abs(d) === 3 ? "" : undefined}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+                >
+                  <Avatar name={name} hue={hue} icon={id} size="sm" decorative />
+                  <span className="sr-only">{faceLabel(id)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <button type="button" onClick={shuffle} className={buttonQuiet + " inline-flex shrink-0 items-center gap-2"}>
+          <TtIcon name="shuffle" size={16} />
+          Shuffle
+        </button>
+      </div>
+    </div>
   );
 }

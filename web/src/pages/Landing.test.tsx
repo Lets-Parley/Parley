@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "../lib/ui";
@@ -69,7 +69,7 @@ vi.mock("../lib/api", async () => {
 });
 
 let signedIn = true;
-let lookup: () => unknown = () => ({ org: "acme", space: "platform-team", path: "/o/acme/s/platform-team", handle: "h-123" });
+let lookup: () => unknown = () => ({ org: "acme", space: "platform-team", path: "/elsewhere", handle: "h-123" });
 let asGuest = false;
 let authMode: "open" | "oidc" = "oidc";
 let createFails = false;
@@ -1225,8 +1225,9 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
     await screen.findByRole("list", { name: /your spaces/i });
     const label = screen.getByText("New space");
-    expect(label.className).toContain("text-[11px]");
-    expect(label.className).not.toMatch(/text-\[(9|10)px\]/);
+    // Sentence case at 14px now; never the old 9-10px mono.
+    expect(label.className).toContain("text-sm");
+    expect(label.className).not.toMatch(/text-\[(9|10)px\]|uppercase/);
   });
 
   // Below sm the word is hidden; the kind's object has to say poker or
@@ -1467,16 +1468,6 @@ describe("Landing, first-run and onboarding polish", () => {
     expect(within(container.querySelector("main")!).getByText("Planning poker and standups for your team.").className).toContain("sm:hidden");
   });
 
-  it("hides the lilac numeral below sm, where it pushes the form off the screen", async () => {
-    mySpaces = [];
-    const { container } = renderApp(<Landing />);
-
-    await screen.findByRole("button", { name: "Create a space" });
-    const stamp = container.querySelector<HTMLElement>('[style*="stamp-in"]')!;
-    expect(stamp.className).toMatch(/\bhidden\b/);
-    expect(stamp.className).toContain("sm:block");
-  });
-
   describe("returning", () => {
     beforeEach(() => {
       mySpaces = [{ slug: "platform-team", name: "Platform Team", orgSlug: "acme", protected: true }];
@@ -1549,7 +1540,8 @@ describe("Landing, first-run and onboarding polish", () => {
 describe("Landing, a stranger with a join code", () => {
   beforeEach(() => {
     signedIn = false;
-    lookup = () => ({ org: "acme", space: "platform-team", path: "/o/acme/s/platform-team", handle: "h-123" });
+    // `path` is ignored on purpose: the page builds the address itself.
+    lookup = () => ({ org: "acme", space: "platform-team", path: "/elsewhere", handle: "h-123" });
   });
 
   it("finds the space by its code, parks the handle and opens the space", async () => {
@@ -1579,13 +1571,77 @@ describe("Landing, a stranger with a join code", () => {
     expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
   });
 
-  it("plays the demo once and lets it be paused and resumed", async () => {
+  for (const [status, copy] of [
+    [429, "Too many tries from here. Wait an hour, then try again."],
+    [500, "Couldn’t check that code just now. Try again in a moment."],
+  ] as const) {
+    it(`says what a ${status} means, not that the code is wrong`, async () => {
+      const { ApiError } = await import("../lib/api");
+      lookup = () => {
+        throw new ApiError(status, "server words");
+      };
+      renderApp(<Landing />);
+      await screen.findByRole("heading", { name: "Have a join code?" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+      expect(await screen.findByText(copy)).toBeTruthy();
+      expect(screen.queryByText(/No space has that join code/)).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  }
+
+  it("names the demo's split honestly, on every width", async () => {
     renderApp(<Landing />);
-    await userEvent.click(await screen.findByRole("button", { name: "Pause the demo" }));
-    const card = screen.getByText("8");
-    expect(card.style.animationPlayState).toBe("paused");
-    expect(card.style.animation).not.toMatch(/infinite/);
-    await userEvent.click(screen.getByRole("button", { name: "Play the demo" }));
-    expect(card.style.animationPlayState).toBe("running");
+    // The hand is 3, 5, 5, 8, 5.
+    const line = await screen.findByText("3 on 5 · spread 3 to 8");
+    expect(line.closest("[data-dres]")?.className ?? "").not.toMatch(/hidden/);
+  });
+
+  it("holds the demo mid-move on Pause and lets it go on Play", async () => {
+    renderApp(<Landing />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    const face = document.querySelector<HTMLElement>("[data-demo-face]")!;
+    expect(face.style.animationPlayState).toBe("paused");
+    expect(face.style.animation).not.toMatch(/infinite/);
+    await userEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(face.style.animationPlayState).toBe("running");
+  });
+
+  it("turns Pause into Replay in the same place once the result lands, and Replay plays again", async () => {
+    renderApp(<Landing />);
+    const toggle = await screen.findByRole("button", { name: "Pause" });
+    const res = document.querySelector("[data-dres]")!;
+    // jsdom has no AnimationEvent, so the name is set by hand; React may
+    // listen under the prefixed name, so both are sent.
+    for (const type of ["animationend", "webkitAnimationEnd"]) {
+      const ended = new Event(type, { bubbles: true });
+      Object.defineProperty(ended, "animationName", { value: "stamp-in" });
+      fireEvent(res, ended);
+    }
+    expect(toggle.textContent).toBe("Replay");
+    await userEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Pause" })).toBe(toggle);
+  });
+
+  it("draws the demo at rest with no control under Calm", async () => {
+    localStorage.setItem("parley:calm", "1");
+    renderApp(<Landing />);
+    await screen.findByText("3 on 5 · spread 3 to 8");
+    expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
+    expect(document.querySelector("[data-demo-back]")).toBeNull();
+    expect(document.querySelector<HTMLElement>("[data-demo-face]")!.style.animation).toBe("");
+  });
+
+  it("draws the demo at rest with no control under reduced motion", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") || q.includes("min-width") })) as typeof window.matchMedia;
+    try {
+      renderApp(<Landing />);
+      await screen.findByText("3 on 5 · spread 3 to 8");
+      expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
+      expect(document.documentElement.classList.contains("reduce")).toBe(true);
+    } finally {
+      window.matchMedia = real;
+    }
   });
 });

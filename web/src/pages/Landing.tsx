@@ -33,7 +33,7 @@ import { Avatar } from "../components/Avatar";
 import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
-import { buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
+import { buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
@@ -42,6 +42,8 @@ import {
   flipStartsAt,
   resultStampsAt,
 } from "../lib/motion";
+import { resultLine, tally } from "../lib/tally";
+import { useMotionPreference } from "../lib/motionPreference";
 
 // Deliberately sessionStorage, not localStorage: an abandoned space name should
 // die with the tab rather than greet someone next week. The stamp narrows it
@@ -75,90 +77,109 @@ function takePending(): string | null {
 }
 
 /**
- * One round of planning poker, resolving. Runs once on load and then rests.
+ * One round of planning poker on a small felt, as Dana sees it: five cards
+ * slide out from her end of the table to the seats, turn over in a stagger,
+ * and the result names the split. It plays once and rests on the result;
+ * Pause holds it mid-move, Replay plays it again.
  *
- * The hero used to be three cards held still — the product's signature object,
- * doing nothing, with a hover lift inherited from `.hand-card` that promised an
- * interaction these decorative spans never had. This is the same object doing
- * the thing the page is asking a stranger to believe in: five cards are dealt
- * face-down, they turn over, the majority stack settles, and the number the
- * room agreed on stamps in.
- *
- * Every keyframe, easing and duration here already existed for the real table —
- * deal-in, flip-in, stamp-in, the beat sheet in lib/motion/plan.ts — so the
- * moment is the product performing itself rather than bespoke landing-page art.
- * prefers-reduced-motion kills all of it globally in tokens.css and leaves the
- * settled end state, which is the correct still frame.
+ * Under reduced motion or Calm it is drawn at rest from the first frame, with
+ * no control: there is nothing to pause.
  */
-const HERO_HAND = ["3", "5", "5", "8", "5"];
-const HERO_RESULT = "5";
+const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
+const DEMO_SEATS = [
+  { id: "ben", name: "Ben", icon: "bo", hue: 200, x: 20, y: 22, side: "r", vote: "5", tilt: -4 },
+  { id: "priya", name: "Priya", icon: "kit", hue: 120, x: 80, y: 22, side: "l", vote: "8", tilt: 3 },
+  { id: "marcus", name: "Marcus", icon: "otto", hue: 280, x: 84, y: 64, side: "l", vote: "5", tilt: -2 },
+  { id: "nina", name: "Nina", icon: "mira", hue: 340, x: 16, y: 64, side: "r", vote: "3", tilt: 5 },
+  { id: "dana", name: "Dana", icon: "ada", hue: 30, x: 50, y: 80, side: "r", vote: "5", tilt: -3 },
+] as const;
+const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
+/** The honest result of that hand, in the room's own words. */
+const DEMO_RESULT = resultLine(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK));
+/** Deal order around the table. */
+const DEAL_ORDER = ["ben", "nina", "dana", "priya", "marcus"];
+// A slide across the felt is longer than a deal into a hand, so the demo
+// stretches the beat sheet's deal; the flips and the stamp keep its numbers.
+const DEMO_DEAL_MS = CARD_DEAL_MS * 2;
+const DEMO_DEAL_STAGGER_MS = DEAL_STAGGER_MS * 2;
+const TURN_OFF_MS = 170;
 
-function DealAndReveal() {
-  // The deal is over before the flip starts; the number lands after the last
-  // card is face-up. Read from the same beat sheet the real table uses — these
-  // were hardcoded literals, which reintroduced exactly the four-clocks drift
-  // the beat sheet exists to prevent.
-  const dealt = HERO_HAND.length * DEAL_STAGGER_MS;
-  const flipBase = dealt + CARD_HOP_MS;
-  // It plays once, and Pause holds it where it is (WCAG 2.2.2). Once the last
-  // card is face-up there is nothing left to pause, so the control goes.
+function FeltDemo() {
+  const { calm } = useMotionPreference();
   const [paused, setPaused] = useState(false);
   const [done, setDone] = useState(false);
+  const [run, setRun] = useState(0);
   const playState = paused ? "paused" : "running";
+  const flipBase = DEAL_ORDER.length * DEMO_DEAL_STAGGER_MS + DEMO_DEAL_MS + CARD_HOP_MS;
+  const anim = (value: string): CSSProperties | undefined => (calm ? undefined : { animation: value, animationPlayState: playState });
 
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div aria-hidden className="flex flex-col items-center gap-5">
-        <div className="flex items-end gap-1.5">
-          {HERO_HAND.map((v, i) => {
-            const rot = (i - (HERO_HAND.length - 1) / 2) * 1.6;
-            return (
-              <span
-                key={i}
-                className="relative flex h-[90px] w-16 items-center justify-center rounded-card border border-line bg-surface font-mono text-ink shadow-rest"
-                style={
-                  {
-                    "--rot": `${rot.toFixed(1)}deg`,
-                    fontSize: "var(--text-num-card)",
-                    animation:
-                      `deal-in ${CARD_DEAL_MS}ms linear ${i * DEAL_STAGGER_MS}ms both, ` +
-                      `flip-in var(--dur-flip) linear ${flipBase + flipStartsAt(i)}ms both`,
-                    animationPlayState: playState,
-                  } as CSSProperties
-                }
-                onAnimationEnd={i === HERO_HAND.length - 1 ? (e) => e.animationName === "flip-in" && setDone(true) : undefined}
-              >
-                {v}
+    <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
+      <div
+        key={run}
+        data-demo=""
+        role="img"
+        aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT}.`}
+        onAnimationEnd={(e) => e.animationName === "stamp-in" && setDone(true)}
+      >
+        {DEMO_SEATS.map((seat) => {
+          const order = DEAL_ORDER.indexOf(seat.id);
+          const turn = flipBase + flipStartsAt(order);
+          return (
+            <div
+              key={seat.id}
+              data-dseat={seat.side}
+              data-you={seat.id === "dana" ? "" : undefined}
+              style={{ "--x": seat.x, "--y": seat.y } as CSSProperties}
+            >
+              <Avatar name={seat.name} hue={seat.hue} icon={seat.icon} size="lg" decorative />
+              <span data-dname>{seat.name}</span>
+              <span data-dslot style={{ "--tilt": `${seat.tilt}deg` } as CSSProperties}>
+                <span data-deal style={anim(`tt-demo-deal ${DEMO_DEAL_MS}ms var(--tt-ease-out) ${order * DEMO_DEAL_STAGGER_MS}ms both`)}>
+                  <span data-pcard="face" data-demo-face style={anim(`flip-in var(--dur-flip) linear ${turn + TURN_OFF_MS}ms both`)}>
+                    {seat.vote}
+                  </span>
+                  {!calm && <span data-pcard="back" data-demo-back style={anim(`tt-demo-turn-off ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${turn}ms forwards`)} />}
+                </span>
               </span>
-            );
-          })}
+            </div>
+          );
+        })}
+        <div data-dmid>
+          <p data-dstory>
+            <span data-ref>PLAT-412</span> Retry failed webhook deliveries
+          </p>
+          <p
+            data-dres
+            style={anim(
+              `stamp-in 350ms var(--ease-settle) ${flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}ms both`,
+            )}
+          >
+            <span data-pcard="face">5</span>
+            <span>{DEMO_RESULT}</span>
+          </p>
         </div>
-        {/* The one number the room agreed on. `settled` is the token for a
-            decision at rest — not `go`, which is the act of confirming, and not
-            `accent`, which is a live state. */}
-        <span
-          className="hidden font-mono leading-none tabular-nums sm:block"
-          style={{
-            fontSize: "var(--text-num-result)",
-            color: "var(--color-settled)",
-            animation: `stamp-in 350ms var(--ease-settle) ${flipBase + resultStampsAt(HERO_HAND.length)}ms both`,
-            animationPlayState: playState,
-          }}
-        >
-          {HERO_RESULT}
-        </span>
       </div>
-      {!done && (
-        <button
-          type="button"
-          data-demo-toggle
-          onClick={() => setPaused((p) => !p)}
-          className={buttonQuiet + " inline-flex items-center gap-2 motion-reduce:hidden"}
-        >
-          <TtIcon name={paused ? "play" : "pause"} size={16} />
-          {paused ? "Play the demo" : "Pause the demo"}
-        </button>
-      )}
+      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
+        <TtIcon name="k-poker" size={16} />
+        <span>A planning poker round, as Dana sees it</span>
+        {!calm && (
+          <button
+            type="button"
+            data-demo-toggle
+            onClick={() => {
+              if (!done) return setPaused((p) => !p);
+              setDone(false);
+              setPaused(false);
+              setRun((r) => r + 1);
+            }}
+            className={buttonQuiet + " ml-auto inline-flex items-center gap-2"}
+          >
+            <TtIcon name={done ? "replay" : paused ? "play" : "pause"} size={16} />
+            {done ? "Replay" : paused ? "Play" : "Pause"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -579,20 +600,23 @@ export function Landing() {
   const findable = spaces.length > 6;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      {/* The page corner, not the column's — main is capped, so an absolute
-          corner would strand this in dead space on a wide screen. Absolute —
-          it scrolls away with the page — until 2xl: main is max-w-6xl (1152px)
-          plus a 24px pad, so at 768 or 1280 the right-hand list runs within
-          ~24-88px of the edge and a fixed pill (16px in, ~80px wide with its
-          label) sat on the Join links once scrolled. From 1536 the gutter is
-          over 200px and the pill fits in it. */}
-      <div
-        className="absolute z-10 2xl:fixed"
-        style={{ top: "calc(1rem + var(--safe-top))", right: "calc(1rem + var(--safe-right))" }}
-      >
+    <div data-world="tabletop" data-landing className="flex min-h-dvh flex-col">
+      {/* One header row: the brand, the outside links and the theme. In the
+          flow, so nothing on the page can sit under it at any width. */}
+      <header data-lp-top className="flex min-h-14 items-center gap-2 border-b border-line px-4">
+        <Link to="/" data-brand className="inline-flex min-h-11 items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
+          <Logo size={26} />
+          Parley
+        </Link>
+        <span className="flex-1" />
+        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://www.letsparley.io">
+          Docs
+        </a>
+        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://github.com/lets-parley/parley">
+          Source
+        </a>
         <ThemeToggle />
-      </div>
+      </header>
 
       {/* text-center used to cascade from here into every paragraph. Prose
           reads left; only the lockup and the CTA row are centered. A returning
@@ -604,21 +628,10 @@ export function Landing() {
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
         }
       >
-        {!settling && stranger && <DealAndReveal />}
+        {!settling && stranger && <FeltDemo />}
 
-        {/* The wordmark is a brand mark, not the document's heading. */}
+        {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
-          <div className="flex items-center gap-3">
-            <Logo size={wide ? 30 : 26} />
-            <span
-              className={
-                (wide ? "text-[1.7rem]" : "text-3xl") +
-                " font-display font-bold tracking-[-0.02em]"
-              }
-            >
-              Parley
-            </span>
-          </div>
           {!settling && stranger && !guestRoomId && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
               Name a table. Share the link. Start the round.
@@ -781,7 +794,7 @@ export function Landing() {
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
-                      <label htmlFor={fieldId} className={"mb-2 block " + labelText}>
+                      <label htmlFor={fieldId} className="mb-2 block text-sm font-bold text-ink">
                         {known ? "New space" : "Name your space"}
                       </label>
                       <input
@@ -805,7 +818,7 @@ export function Landing() {
                         switcher click changed the answer without a word. */}
                     {fullAccount && multiOrg && (
                       <div className="sm:w-40">
-                        <label htmlFor={orgFieldId} className={"mb-2 block " + labelText}>
+                        <label htmlFor={orgFieldId} className="mb-2 block text-sm font-bold text-ink">
                           Org
                         </label>
                         <select
@@ -1089,7 +1102,7 @@ export function Landing() {
           that exist and are checkable — docs, source, license, releases.
           Nothing here claims adoption, customers or benchmarks, because none
           exist. Outside main, so it is the page's contentinfo landmark. */}
-      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-ink-soft">
         <span className="py-2">Self-hosted · one binary, your database</span>
         <a className="inline-block py-2 hover:text-ink" href="https://www.letsparley.io">
           Documentation

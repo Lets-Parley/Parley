@@ -1,6 +1,8 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { TtIcon } from "./TtIcon";
+import { Felt } from "./Felt";
+import { buttonPrimary } from "./Modal";
 
 /**
  * Every page that says "there is nothing here": a headline, one line of why,
@@ -28,14 +30,20 @@ export function DeadEnd({
     };
   }, [title]);
   return (
-    <main data-dead-end className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
-      <h1 ref={heading} tabIndex={-1} className="font-display text-3xl outline-none">{title}</h1>
+    <main data-world="tabletop" data-dead-end className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 py-10 text-center">
+      {/* An empty place at the table. */}
+      <div aria-hidden data-dead-art className="mb-2 grid h-[132px] place-items-center">
+        <Felt variant="slim" className="grid h-[120px] w-[196px] place-items-center">
+          <span data-pcard="slot" style={{ "--w": "54px" } as CSSProperties} />
+        </Felt>
+      </div>
+      <h1 ref={heading} tabIndex={-1} className="focus-target font-display text-3xl outline-none">{title}</h1>
       <p role="status" className="max-w-prose text-sm text-ink-soft text-pretty">{why}</p>
       {children}
       {home && (
-        <Link to="/" className="inline-flex min-h-11 items-center gap-2 font-bold text-accent underline underline-offset-4">
+        <Link to="/" className={buttonPrimary + " mt-2 inline-flex items-center gap-2"}>
           <TtIcon name="spaces" />
-          Back to your spaces
+          Go to your spaces
         </Link>
       )}
     </main>

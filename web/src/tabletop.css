@@ -585,16 +585,85 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-guest-banner] { margin: var(--tt-s3) var(--tt-s3) 0; }
 }
 
-/* Landing, guest join and dead ends (#1073). */
-[data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-control); box-shadow: inset 0 0 0 1px var(--tt-line); }
-[data-world="tabletop"] [data-join-code-box] h2 { font: 600 var(--tt-t-body) var(--tt-font-sans); color: var(--tt-ink); }
-[data-world="tabletop"] [data-avatar-picker="carousel"] > span:first-child { font: 600 var(--tt-t-small) var(--tt-font-sans); text-transform: none; letter-spacing: normal; color: var(--tt-ink); }
-[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] { display: inline-block; padding: 5px; border-radius: 50%; background: var(--tt-surface); }
-[data-world="tabletop"] [data-avatar-picker="carousel"] [data-strip] button { box-shadow: none; }
-[data-world="tabletop"] [data-avatar-picker="carousel"] [data-strip] button[aria-pressed="true"] [data-avatar-disc] {
-  box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink) !important;
+/* Landing, guest join and dead ends (#1073). Each page root carries the scope. */
+[data-world="tabletop"]:is([data-landing], [data-join], [data-dead-end]) { background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-lp-top] { background: var(--tt-surface); border: 0; box-shadow: inset 0 -1px 0 var(--tt-line); }
+[data-world="tabletop"] [data-brand] { color: var(--tt-ink); font-family: var(--tt-font-display); text-decoration: none; }
+[data-world="tabletop"][data-landing] h1 { font-family: var(--tt-font-display); letter-spacing: -0.035em; }
+
+/* The demo: a small felt, five seats, the result in the middle. Sized as a
+   container so the deal can start from Dana's end at any width. */
+[data-world="tabletop"] [data-demo] {
+  position: relative; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
+  color: var(--tt-felt-ink); border-radius: var(--tt-r-table); background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
 }
+[data-world="tabletop"] [data-dseat] {
+  position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); translate: -50% -50%; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+[data-world="tabletop"] [data-dseat] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-dseat][data-you] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 0 0 5px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-dname] { font: 600 13px/16px var(--tt-font-sans); color: var(--tt-felt-ink); white-space: nowrap; }
+[data-world="tabletop"] [data-dslot] { position: absolute; top: 23px; translate: 0 -50%; width: 32px; --w: 32px; }
+[data-world="tabletop"] [data-dseat="r"] [data-dslot] { left: calc(100% + 10px); }
+[data-world="tabletop"] [data-dseat="l"] [data-dslot] { right: calc(100% + 10px); }
+[data-world="tabletop"] [data-deal] { display: grid; transform: rotate(var(--tilt)); }
+[data-world="tabletop"] [data-deal] > * { grid-area: 1 / 1; }
+[data-world="tabletop"] [data-dmid] {
+  position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: 50%; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); text-align: center;
+}
+[data-world="tabletop"] [data-dstory] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-felt-ink); text-wrap: balance; }
+[data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
+[data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
+[data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
+/* Slide across the felt from Dana's end, slowing on the cloth, landing on its tilt. */
+@keyframes tt-demo-deal {
+  from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
+  to { transform: rotate(var(--tilt)); }
+}
+/* The back turns edge-on; the face (flip-in) turns in from the other edge. */
+@keyframes tt-demo-turn-off { to { transform: perspective(500px) rotateY(90deg); } }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-demo] { aspect-ratio: 1 / 1.02; border-radius: 22px; }
+  [data-world="tabletop"] [data-dseat] [data-avatar-disc] { width: 38px !important; height: 38px !important; }
+  [data-world="tabletop"] [data-dname] { font-size: 12px; }
+  [data-world="tabletop"] [data-dslot] { width: 24px; --w: 24px; top: 19px; }
+  [data-world="tabletop"] [data-dseat="r"] [data-dslot] { left: calc(100% + 6px); }
+  [data-world="tabletop"] [data-dseat="l"] [data-dslot] { right: calc(100% + 6px); }
+  [data-world="tabletop"] [data-dmid] { width: 62%; top: 40%; }
+  [data-world="tabletop"] [data-dstory] { font-size: 13px; line-height: 18px; }
+  [data-world="tabletop"] [data-dres] [data-pcard] { --w: 34px; }
+}
+
+/* Join code box. */
+[data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-join-code-box] h2 { font: 600 17px/22px var(--tt-font-sans); color: var(--tt-ink); }
+
+/* Join card: felt header, the picker riding up over its edge. */
+[data-world="tabletop"] [data-joincard] { border: 0; background: var(--tt-surface); box-shadow: var(--tt-edge-card), 0 18px 40px rgb(20 23 31 / 0.08); }
+[data-world="tabletop"] [data-jc-felt] { border-radius: 0; box-shadow: none; }
+[data-world="tabletop"] [data-jc-felt] h1 { color: var(--tt-felt-ink); letter-spacing: -0.025em; }
+[data-world="tabletop"] [data-jc-line] { color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] {
+  background: var(--tt-surface); border-radius: 23px; box-shadow: 0 2px 0 rgb(0 0 0 / 0.1), 0 8px 18px rgb(20 23 31 / 0.12);
+}
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] [data-avatar-disc] { border-radius: 18px; box-shadow: none !important; }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] img { border-radius: 18px; }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [aria-label$="face"] { background: var(--tt-surface); border: 0; box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [aria-label$="face"]:hover { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-strip] [role="radio"] { border: 0; background: none; }
+[data-world="tabletop"] [data-strip] [aria-checked="true"] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink) !important; }
 [data-world="tabletop"] [data-avatar-picker="carousel"] button:focus-visible { outline: 0; box-shadow: var(--tt-focus-ring); }
-[data-world="tabletop"] [data-dead-end] h1 { font: 650 clamp(1.75rem, 5vw, 2.25rem) / 1.1 var(--tt-font-sans); color: var(--tt-ink); }
-[data-world="tabletop"] [data-dead-end] [role="status"] { color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-dead-end] > a { color: var(--tt-ink); }
+[data-world="tabletop"] [data-jc-foot] { color: var(--tt-ink-soft); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-strip] [data-edge] { display: none; }
+}
+
+/* Dead ends. */
+[data-world="tabletop"][data-dead-end] h1 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: -0.02em; color: var(--tt-ink); outline: none; }
+[data-world="tabletop"][data-dead-end] > [role="status"] { color: var(--tt-ink-soft); font: 400 16px/24px var(--tt-font-sans); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-dseat] [data-avatar-disc] img { width: 100%; height: 100%; }
+}

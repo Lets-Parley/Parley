@@ -1,13 +1,24 @@
 import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError, errorText } from "../lib/api";
+import { api, ApiError } from "../lib/api";
+import { spacePath } from "../lib/paths";
 import { parkInviteHandle } from "../lib/invite";
 import { CodeInput } from "./CodeInput";
 
-type Lookup = { org: string; space: string; path: string; handle: string };
+type Lookup = { org: string; space: string; handle: string };
 
 /** One answer for every miss: the server's lookup is no oracle, and neither is this. */
 export const JOIN_CODE_MISS = "No space has that join code. Check it, or paste the invite link.";
+/** The lookup has its own hourly budget; a 429 says nothing about the code. */
+export const JOIN_CODE_LIMITED = "Too many tries from here. Wait an hour, then try again.";
+/** Anything else is the server or the network, not the code. */
+export const JOIN_CODE_FAILED = "Couldn’t check that code just now. Try again in a moment.";
+
+function lookupError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 404) return JOIN_CODE_MISS;
+  if (err instanceof ApiError && err.status === 429) return JOIN_CODE_LIMITED;
+  return JOIN_CODE_FAILED;
+}
 
 /**
  * "Have a join code?": the code alone finds its space. The lookup mints the
@@ -28,10 +39,12 @@ export function JoinCodeBox() {
     try {
       const r = await api<Lookup>("POST", "/api/join-codes/lookup", { code });
       setFound(true);
+      // The address is built here from org and slug (lib/paths), never taken
+      // whole from the response, and the handle is parked for that same space.
       parkInviteHandle(r.org, r.space, r.handle);
-      void navigate(r.path);
+      void navigate(spacePath(r.org, r.space));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 404 ? JOIN_CODE_MISS : errorText(err));
+      setError(lookupError(err));
       setBusy(false);
     }
   }

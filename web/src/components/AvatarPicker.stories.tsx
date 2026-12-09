@@ -68,7 +68,7 @@ export const CarouselInteraction: Story = {
     // random() = 0 lands on the face after the current one, never the same.
     await userEvent.click(page.getByRole("button", { name: "Shuffle" }));
     await expect(args.onChange).toHaveBeenLastCalledWith("ada");
-    await expect(page.getByRole("button", { name: "Ada" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("radio", { name: "Ada" })).toHaveAttribute("aria-checked", "true");
     (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
 };

@@ -136,7 +136,7 @@ describe("OrgDirectory", () => {
     expect(await screen.findByText("No org called acme.")).toBeTruthy();
     expect(screen.queryByText(/no such org/)).toBe(null);
     expect(screen.queryByRole("button", { name: /try again/i })).toBe(null);
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 
   it("surfaces a server failure and offers a retry", async () => {

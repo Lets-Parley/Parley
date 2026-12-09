@@ -10,7 +10,7 @@ describe("DeadEnd", () => {
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
     expect(screen.getByText("It moved.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
     await expectNoViolations(container);
   });
 
