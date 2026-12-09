@@ -308,6 +308,122 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-code-cells] input { height: 52px; }
 }
 
+/* Felt, cards, hand, seats and avatars (#1068). Avatar and Hand set some
+   values inline for the Maritime look, so the overrides here that must beat
+   an inline style carry !important; each stays inside the scope. */
+
+/* Avatars: a pastel disc of the person's hue with ink initials in the
+   display face; #14171F on hsl(h 52% 72%) clears 6:1 at every hue. */
+[data-world="tabletop"] [data-avatar-disc] { background: hsl(var(--h) 52% 72%) !important; color: #14171F !important; font-family: var(--tt-font-display); }
+/* The facilitator puck (prototype .puck): a marigold piece with an ink D. */
+[data-world="tabletop"] [data-facilitator-dot] {
+  width: 22px !important; height: 22px !important; right: -6px; top: -4px; bottom: auto; display: grid; place-items: center;
+  background: var(--tt-signal); color: #14171F; font: 800 12px var(--tt-font-display); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3) !important;
+}
+[data-world="tabletop"] [data-facilitator-dot]::after { content: "D"; }
+
+/* Offline / spectator: a quiet disc instead of opacity, which failed AA.
+   dim-ink on dim-bg measures 4.93:1 light, 5.17:1 dark. */
+[data-world="tabletop"] [data-dim] { background: var(--tt-dim-bg) !important; color: var(--tt-dim-ink) !important; opacity: 1 !important; }
+[data-world="tabletop"] [data-dim] img { filter: grayscale(1); opacity: 0.55; }
+
+/* The avatar picker: discs only, an ink ring marks the choice (join.html). */
+[data-world="tabletop"] [data-avatar-picker] legend {
+  font: 600 var(--tt-t-small) var(--tt-font-sans); text-transform: none; letter-spacing: normal; color: var(--tt-ink);
+}
+[data-world="tabletop"] [data-avatar-picker] label { border: 0; background: transparent; border-radius: var(--tt-r-control); }
+[data-world="tabletop"] [data-avatar-picker] label:hover { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-avatar-picker] label:focus-within { outline: 0; box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-avatar-picker] :is([data-picker-name], [data-pip]) { display: none; }
+[data-world="tabletop"] [data-avatar-picker] label:has(input:checked) [data-avatar-disc] {
+  box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink) !important;
+}
+
+/* The table surface. */
+[data-world="tabletop"] [data-felt] {
+  position: relative; color: var(--tt-felt-ink); border-radius: var(--tt-r-table);
+  background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
+}
+[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+[data-world="tabletop"] [data-felt="flat"] { border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
+
+/* Playing cards: back (marigold frame), face, empty slot. */
+[data-world="tabletop"] [data-pcard] {
+  width: var(--w); aspect-ratio: 46 / 64; border-radius: calc(var(--w) * 0.17); flex: none;
+  display: inline-grid; place-items: center; position: relative;
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-pcard="back"]::after {
+  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-signal); opacity: 0.9;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+[data-world="tabletop"] [data-pcard="face"] {
+  background: var(--tt-card-face); color: var(--tt-card-ink);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), var(--tt-shadow-card-play);
+  font: 800 calc(var(--w) * 0.5) / 1 var(--tt-font-display); letter-spacing: -0.03em;
+}
+[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.22); }
+
+/* Seats: the avatar sits in the felt with a rail ring; marigold rings you. */
+[data-world="tabletop"] [data-seat] { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
+[data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
+[data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-emote] {
+  position: absolute; left: calc(50% - 19px); top: 4px; z-index: 2; width: 38px; height: 38px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink); pointer-events: none;
+  box-shadow: 0 3px 0 rgb(0 0 0 / 0.2), 0 6px 14px rgb(0 0 0 / 0.18);
+}
+[data-world="tabletop"] [data-emote] svg { width: 22px; height: 22px; }
+
+/* Your hand: a docked surface (prototype .hand-dock). At the full 58px
+   spread it is an arc fan (Hand measures it, lib/handFan.ts); narrower, the
+   row wraps instead of overlapping, never below 40px a card, so every card
+   stays reachable at tablet and phone widths. Hover and focus lift a card
+   20px on the existing CSS spring; the pressed ring stays through both. */
+[data-world="tabletop"] [data-hand] {
+  container: hand / inline-size; max-width: none; border-radius: 0; background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); color: var(--tt-ink);
+}
+[data-world="tabletop"] [data-hand-deck] { display: none; }
+[data-world="tabletop"] [data-hand] [data-maritime-only] { display: none; }
+[data-world="tabletop"] [data-hand] .tt-btn svg { display: inline-block; }
+[data-world="tabletop"] [data-hand] h2 { font: 600 var(--tt-t-ui) var(--tt-font-sans); letter-spacing: 0; text-transform: none; color: var(--tt-ink); }
+[data-world="tabletop"] [data-hand] :is([data-hand-status], p) { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft) !important; }
+[data-world="tabletop"] [data-hand] .tt-btn { border: 0; border-radius: var(--tt-r-control); text-transform: none; letter-spacing: 0; }
+@container hand (max-width: 560px) {
+  [data-world="tabletop"] [data-hand] h2 { display: none; }
+}
+[data-world="tabletop"] [data-hand-fan] {
+  container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0 8px;
+}
+[data-world="tabletop"] [data-hand] [data-hand-fan] .hand-card {
+  --w: clamp(40px, (100cqi - (var(--n) - 1) * 8px) / var(--n), 64px);
+  width: var(--w); height: calc(var(--w) * 64 / 46); min-width: 0; flex: none;
+  border: 0; border-radius: calc(var(--w) * 0.17); background: var(--tt-card-face); color: var(--tt-card-ink);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1), 0 2px 0 rgb(0 0 0 / 0.14), 0 8px 18px rgb(20 23 31 / 0.14);
+  font-family: var(--tt-font-display); font-weight: 800; letter-spacing: -0.03em;
+  transform: translateY(var(--lift, 0px)); opacity: 1;
+}
+[data-world="tabletop"] [data-hand-fan][data-fan] { display: block; position: relative; padding: 0; }
+[data-world="tabletop"] [data-hand] [data-hand-fan][data-fan] .hand-card {
+  --w: var(--cw); position: absolute; left: 50%; bottom: var(--fb); margin-left: calc(var(--cw) / -2);
+  translate: var(--x) var(--dy); rotate: var(--rot); transform-origin: 50% 130%; transform: translateY(var(--lift, 0px));
+  font-size: calc(var(--cw) * 0.44) !important;
+}
+[data-world="tabletop"] [data-hand-fan] .hand-card:is(:hover, :focus-visible):not(:disabled) { --lift: -20px; z-index: 3; }
+[data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"] {
+  --lift: -14px; box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-hand-fan] .hand-card:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-focus-ring); }
+/* The played card stays readable: an outline with its value, lowered 8px. */
+[data-world="tabletop"] [data-hand-fan] .hand-card[data-played] {
+  --lift: 8px; background: var(--tt-surface); color: var(--tt-ink-mute); box-shadow: none; opacity: 1;
+  outline: 2px dashed var(--tt-line-strong); outline-offset: -2px;
+}
+[data-world="tabletop"] .tt-card-icon { display: inline-block; width: 56%; height: auto; aspect-ratio: 1; }
+
 /* Room toolbar (RoomToolbar.tsx): ghost tools, an icon-only options trigger,
    menu rows with a trailing switch, and the phone collapse. */
 [data-world="tabletop"] .tt-btn-ghost { background: transparent; }
