@@ -92,6 +92,7 @@ export function Avatar({
         // against 2.23 / 3.05 at the old 0.55. See the contrast doc.
         opacity: spectator || dim ? 0.7 : 1,
       }}
+      data-dim={spectator || dim || undefined}
       title={decorative ? undefined : shown}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative || undefined}

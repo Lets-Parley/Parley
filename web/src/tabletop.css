@@ -306,3 +306,70 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-code-cells] { gap: 5px; }
   [data-world="tabletop"] [data-code-cells] input { height: 52px; }
 }
+
+/* Felt, cards, hand, seats and avatars (#1068). Avatar and Hand set some
+   values inline for the Maritime look, so the overrides here that must beat
+   an inline style carry !important; each stays inside the scope. */
+
+/* Offline / spectator: a quiet disc instead of opacity, which failed AA.
+   dim-ink on dim-bg measures 4.93:1 light, 5.04:1 dark. */
+[data-world="tabletop"] [data-dim] { background: var(--tt-dim-bg) !important; color: var(--tt-dim-ink) !important; opacity: 1 !important; }
+[data-world="tabletop"] [data-dim] img { filter: grayscale(1); opacity: 0.55; }
+
+/* The table surface. */
+[data-world="tabletop"] [data-felt] {
+  position: relative; color: var(--tt-felt-ink); border-radius: var(--tt-r-table);
+  background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
+}
+[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+[data-world="tabletop"] [data-felt="flat"] { border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
+
+/* Playing cards: back (marigold frame), face, empty slot. */
+[data-world="tabletop"] [data-pcard] {
+  width: var(--w); aspect-ratio: 46 / 64; border-radius: calc(var(--w) * 0.17); flex: none;
+  display: inline-grid; place-items: center; position: relative;
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+}
+[data-world="tabletop"] [data-pcard="back"]::after {
+  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-signal); opacity: 0.9;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+[data-world="tabletop"] [data-pcard="face"] {
+  background: var(--tt-card-face); color: var(--tt-card-ink);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), var(--tt-shadow-card-play);
+  font: 800 calc(var(--w) * 0.5) / 1 var(--tt-font-display); letter-spacing: -0.03em;
+}
+[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.22); }
+
+/* Seats: the avatar sits in the felt with a rail ring; marigold rings you. */
+[data-world="tabletop"] [data-seat] { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
+[data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
+[data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-emote] {
+  position: absolute; right: -10px; top: -10px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 16px; background: var(--tt-card-face); box-shadow: var(--tt-edge-piece);
+}
+
+/* Your hand: a felt well whose fan is sized to its own width. A card never
+   drops below 40px wide (a 24px target with room); past that the fan wraps
+   to a second row instead of overlapping, so every card stays reachable at
+   tablet and phone widths. */
+[data-world="tabletop"] [data-hand] { background: var(--tt-felt-deep); box-shadow: var(--tt-felt-rail-slim); color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-hand] :is(h2, [data-hand-status], p) { color: var(--tt-felt-ink-soft) !important; font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-hand] button:not(.hand-card) { color: var(--tt-felt-ink); border-color: rgb(255 255 255 / 0.35); background: transparent; }
+[data-world="tabletop"] [data-hand] :focus-visible { box-shadow: var(--tt-focus-ring-felt); }
+[data-world="tabletop"] [data-hand-fan] {
+  container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0 8px;
+}
+[data-world="tabletop"] [data-hand-fan] .hand-card {
+  --w: clamp(40px, (100cqi - (var(--n) - 1) * 8px) / var(--n), 64px);
+  width: var(--w); height: calc(var(--w) * 64 / 46); min-width: 0; flex: none;
+  border: 0; border-radius: calc(var(--w) * 0.17); background: var(--tt-card-face); color: var(--tt-card-ink);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), var(--tt-shadow-card-play); font-family: var(--tt-font-display); font-weight: 800;
+}
+[data-world="tabletop"] [data-hand-fan] .hand-card:is([aria-pressed="true"], [data-played]) {
+  box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-shadow-card-play); opacity: 1;
+}
+[data-world="tabletop"] [data-hand-fan] .hand-card:focus-visible { box-shadow: var(--tt-focus-ring-felt); }

@@ -49,6 +49,7 @@ export function Hand({
   return (
     <section
       aria-labelledby={headingId}
+      data-hand
       className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 pt-4 shadow-well sm:px-6"
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
@@ -58,6 +59,7 @@ export function Hand({
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           <span
+            data-hand-status
             className="font-mono text-[13px]"
             style={{
               color: !selected
@@ -98,7 +100,12 @@ export function Hand({
           You're at the rail — watching this round, no hand. Your seat is kept warm.
         </p>
       ) : (
-        <div role="group" aria-label="Your vote" className="grid grid-cols-5 gap-2 pb-2 pt-3 sm:flex sm:p-0 sm:flex-wrap sm:justify-center sm:gap-2.5">
+        <div
+          role="group"
+          aria-label="Your vote"
+          data-hand-fan
+          style={{ "--n": values.length } as CSSProperties}
+          className="grid grid-cols-5 gap-2 pb-2 pt-3 sm:flex sm:p-0 sm:flex-wrap sm:justify-center sm:gap-2.5">
           {values.map((v, i) => {
             const isSel = selected === v && !disabled;
             // The reveal flips `disabled` on, which drops isSel — and it also

@@ -26,6 +26,7 @@ vi.mock("../lib/api", async () => {
     api: vi.fn(async (_method: string, path: string) => {
       if (path === "/api/auth") return { mode: "open" };
       if (path === "/api/links/redeem") return redeem();
+      if (path === "/api/me/avatar") return { id: "guest-1", name: "Priya", avatarHue: 200, avatarIcon: "ada" };
       throw new Error(`unexpected api call: ${path}`);
     }),
   };
@@ -81,6 +82,20 @@ describe("LinkPage", () => {
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
     expect(calls()).toEqual([["POST", "/api/links/redeem", { token: "tok-abc", name: "Priya" }]]);
     expect(linkGuestFor("sess-1")?.me.name).toBe("Priya");
+  });
+
+  // #1086: a link guest picks its own portrait at the door.
+  it("saves the picked portrait after redeeming and remembers it", async () => {
+    renderApp(<LinkPage />, { route: "/link" });
+
+    await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
+    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+
+    await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
+    const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
+    expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "ada" }]]);
+    expect(linkGuestFor("sess-1")?.me.avatarIcon).toBe("ada");
   });
 
   // Every redemption spends one of the link's 25. A redeem that fires twice —

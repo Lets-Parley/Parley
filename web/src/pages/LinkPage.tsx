@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError, errorText } from "../lib/api";
+import { api, ApiError, errorText, type Me } from "../lib/api";
 import {
   clearLinkToken,
   readLinkToken,
@@ -9,6 +9,7 @@ import {
 } from "../lib/links";
 import { Modal, buttonPrimary, inputClass, labelClass } from "../components/Modal";
 import { DeadEnd } from "../components/DeadEnd";
+import { AvatarPicker } from "../components/AvatarPicker";
 
 /**
  * Expired, revoked, exhausted and simply wrong are one 404 on the wire, and
@@ -28,6 +29,7 @@ export function LinkPage() {
   // token; the wipe below is idempotent and lives in an effect instead.
   const [token] = useState(readLinkToken);
   const [name, setName] = useState("");
+  const [icon, setIcon] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const fieldId = useId();
@@ -47,7 +49,11 @@ export function LinkPage() {
         token,
         name: name.trim(),
       });
-      rememberLinkGuest({ sessionId: r.sessionId, me: r.me, expiresAt: r.expiresAt });
+      let me = r.me;
+      // The seat is already taken; a portrait that fails to save leaves
+      // initials, which the guest can change from their profile.
+      if (icon) me = await api<Me>("PATCH", "/api/me/avatar", { icon }).catch(() => me);
+      rememberLinkGuest({ sessionId: r.sessionId, me, expiresAt: r.expiresAt });
       navigate(`/session/${r.sessionId}`);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 404 ? DEAD_LINK : errorText(err));
@@ -86,6 +92,8 @@ export function LinkPage() {
             data-autofocus
           />
         </div>
+        {/* The real hue is assigned on redeem; the preview borrows a mid-arc one. */}
+        <AvatarPicker name={name.trim() || "?"} hue={180} value={icon} onChange={setIcon} />
         {error && (
           <p id={errorId} role="alert" className="text-sm font-bold text-stop">
             {error}
