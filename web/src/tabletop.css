@@ -243,6 +243,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Buttons (DESIGN.md "Buttons"): 36px, 8px corners, a press, and disabled
    always reads disabled, destructive included. */
 [data-world="tabletop"] .tt-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
   transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
@@ -422,3 +423,41 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   outline: 2px dashed var(--tt-line-strong); outline-offset: -2px;
 }
 [data-world="tabletop"] .tt-card-icon { display: inline-block; width: 56%; height: auto; aspect-ratio: 1; }
+
+/* Room toolbar (RoomToolbar.tsx): ghost tools, an icon-only options trigger,
+   menu rows with a trailing switch, and the phone collapse. */
+[data-world="tabletop"] .tt-btn-ghost { background: transparent; }
+[data-world="tabletop"] :is(.tt-btn-ghost:hover, .tt-btn-ghost[aria-expanded="true"]) { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-btn-icon { width: 36px; padding: 0; }
+[data-world="tabletop"] [data-menu] :is(a, button) { min-height: 36px; }
+[data-world="tabletop"] [data-menu] [aria-disabled="true"] { color: var(--tt-ink-mute); opacity: 1; }
+[data-world="tabletop"] [data-switch] {
+  position: relative; flex: none; width: 36px; height: 22px; border-radius: 22px; background: var(--tt-line-strong);
+  box-shadow: inset 0 0 0 1px var(--tt-line-strong);
+  transition: background var(--tt-dur-quick);
+}
+[data-world="tabletop"] [data-switch]::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform var(--tt-dur-move) var(--tt-ease-out);
+}
+[data-world="tabletop"] [aria-checked="true"] > [data-switch] { background: var(--tt-felt); }
+[data-world="tabletop"] [aria-checked="true"] > [data-switch]::after { transform: translateX(14px); }
+[data-world="tabletop"] [aria-disabled="true"] > [data-switch] { background: color-mix(in oklab, var(--tt-felt) 45%, var(--tt-raised)); }
+[data-world="tabletop"] [data-tip] { position: relative; }
+[data-world="tabletop"] [data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  background: var(--tt-ink); color: var(--tt-ground); font: 600 12px/16px var(--tt-font-sans); padding: 5px 8px;
+  border-radius: var(--tt-r-tooltip); white-space: nowrap; z-index: var(--tt-z-tooltip); pointer-events: none;
+}
+/* A menu trigger sits at the right edge: anchor its tip right so it never pushes the page sideways,
+   and drop the tip while its menu is open so it cannot cover the first row. */
+[data-world="tabletop"] [data-tip][aria-haspopup]::after { left: auto; right: 0; transform: none; }
+[data-world="tabletop"] [data-tip][aria-expanded="true"]::after { content: none; }
+@media (min-width: 761px) {
+  [data-world="tabletop"] .tt-phone-only { display: none; }
+}
+@media (max-width: 760px) {
+  [data-world="tabletop"] .tt-wide-only { display: none; }
+  [data-world="tabletop"] .tt-btn-icon { width: var(--tt-tap); }
+  [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
+}

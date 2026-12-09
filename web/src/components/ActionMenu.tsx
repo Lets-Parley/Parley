@@ -22,6 +22,7 @@ export function ActionMenu({
   triggerClassName,
   triggerRef,
   triggerDescriptionId,
+  triggerTip,
   children,
   menu = false,
 }: {
@@ -31,6 +32,8 @@ export function ActionMenu({
   triggerClassName: string;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerDescriptionId?: string;
+  /** Tooltip for an icon-only trigger (`data-tip`, drawn by the Tabletop CSS). */
+  triggerTip?: string;
   children: (close: () => void) => ReactNode;
   /** A list of commands (no links, no fields): use the ARIA menu pattern. */
   menu?: boolean;
@@ -80,7 +83,8 @@ export function ActionMenu({
   useLayoutEffect(() => {
     if (!menu || !pop.current) return;
     pop.current.querySelectorAll("a[href], button").forEach((item) => {
-      item.setAttribute("role", "menuitem");
+      // A checkbox or radio item keeps its role.
+      if (!["menuitemcheckbox", "menuitemradio"].includes(item.getAttribute("role") ?? "")) item.setAttribute("role", "menuitem");
       item.setAttribute("tabindex", "-1");
     });
   });
@@ -144,6 +148,7 @@ export function ActionMenu({
         type="button"
         aria-label={label}
         aria-describedby={triggerDescriptionId}
+        data-tip={triggerTip}
         aria-haspopup={menu ? "menu" : undefined}
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
@@ -186,7 +191,8 @@ export function ActionMenu({
 }
 
 function enabledItems(root: HTMLElement) {
-  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
+  // Items a breakpoint hides (display: none) cannot take focus; skip them.
+  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")].filter((el) => getComputedStyle(el).display !== "none");
 }
 
 export const menuItem =
