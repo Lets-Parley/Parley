@@ -16,6 +16,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Light --tt-sunken, #E6E8EC. */
+const SUNKEN = "rgb(230, 232, 236)";
+
 /** A viewport change lands as a late resize, which closes an open menu; let it pass first. */
 const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
@@ -98,6 +101,26 @@ export const MemberInteraction: Story = {
   },
 };
 
+/** Icon tools carry names and a CSS tooltip; the open trigger keeps its sunken fill. */
+export const ToolsInteraction: Story = {
+  play: async ({ canvasElement }) => {
+    await settle();
+    const body = canvasElement.ownerDocument.body;
+    const page = within(body);
+    await expect(page.getByRole("button", { name: "Sounds" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+    const trigger = page.getByRole("button", { name: "Room options" });
+    const tip = () => getComputedStyle(trigger, "::after").content;
+    await userEvent.tab();
+    while (canvasElement.ownerDocument.activeElement !== trigger) await userEvent.tab();
+    await expect(tip()).toBe('"Room options"');
+    await userEvent.keyboard("{Enter}");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await waitFor(() => expect(getComputedStyle(trigger).backgroundColor).toBe(SUNKEN));
+    await rest(body);
+    await waitFor(() => expect(getComputedStyle(trigger).backgroundColor).toBe("rgba(0, 0, 0, 0)"));
+  },
+};
 /** At 390 Present, Sounds and Theme fold into Room options; nothing scrolls sideways. */
 export const Phone: Story = {
   parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },

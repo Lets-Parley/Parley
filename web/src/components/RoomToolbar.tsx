@@ -12,14 +12,14 @@ const paths = {
   mute: "M4 8h2.5L10 5v10l-3.5-3H4zM13 8l4 4M17 8l-4 4",
   moon: "M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z",
   sun: "M13.2 10a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0zM10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1",
-  more: "M5 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zM10 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zM15 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5z",
+  more: "M5 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2zM10 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2zM15 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z",
   download: "M10 4v8M6.5 8.5 10 12l3.5-3.5M4.5 15.5h11",
   sparkle: "M10 3v3M10 14v3M3 10h3M14 10h3M5.4 5.4l2 2M12.6 12.6l2 2M5.4 14.6l2-2M12.6 7.4l2-2",
   baton: "M13.2 10a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0zM16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z",
   flag: "M5 17V4M5 4h9l-2 3.5 2 3.5H5",
 };
-const Icon = ({ d }: { d: string }) => (
-  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+const Icon = ({ d, filled = false }: { d: string; filled?: boolean }) => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill={filled ? "currentColor" : "none"} stroke={filled ? "none" : "currentColor"} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d={d} />
   </svg>
 );
@@ -57,6 +57,7 @@ export function RoomToolbar({
   isDark?: boolean;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
+  const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
   const canPresent = kind === "poker" || kind === "standup";
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
@@ -73,17 +74,15 @@ export function RoomToolbar({
           <span>Present</span>
         </a>
       )}
-      <button type="button" className={ghost + " tt-wide-only"} aria-pressed={soundOn} onClick={() => onAction("sound")}>
+      <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label="Sounds" data-tip="Sounds" aria-pressed={soundOn} onClick={() => onAction("sound")}>
         <Icon d={soundOn ? paths.volume : paths.mute} />
-        <span>Sounds</span>
       </button>
       {onToggleTheme && (
-        <button type="button" className={ghost + " tt-wide-only"} onClick={onToggleTheme}>
+        <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={onToggleTheme}>
           <Icon d={isDark ? paths.sun : paths.moon} />
-          <span>Theme</span>
         </button>
       )}
-      <ActionMenu label="Room options" triggerTip="Room options" trigger={<Icon d={paths.more} />} triggerClassName={ghost + " tt-btn-icon"} menu>
+      <ActionMenu label="Room options" triggerTip="Room options" trigger={<Icon d={paths.more} filled />} triggerClassName={ghost + " tt-btn-icon"} menu>
         {(close) => (
           <>
             {canPresent && (

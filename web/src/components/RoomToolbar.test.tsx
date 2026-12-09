@@ -73,10 +73,10 @@ it("Invite and Theme appear only with their handlers", async () => {
   const onToggleTheme = vi.fn();
   const { rerender } = toolbar();
   expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Theme" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /theme/ })).toBeNull();
   rerender(<RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={vi.fn()} onInvite={onInvite} onToggleTheme={onToggleTheme} />);
   await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-  await userEvent.click(screen.getByRole("button", { name: "Theme" }));
+  await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
   expect(onInvite).toHaveBeenCalledOnce();
   expect(onToggleTheme).toHaveBeenCalledOnce();
 });
@@ -96,9 +96,14 @@ it("the menu carries Present and a Sounds switch for phones", async () => {
 
 it("the Theme icon shows the theme it switches to", () => {
   const { container, rerender } = render(<RoomToolbar kind="retro" presentHref="#" soundOn canManage={false} onAction={vi.fn()} onToggleTheme={vi.fn()} />);
-  const d = () => screen.getByRole("button", { name: "Theme" }).querySelector("path")?.getAttribute("d");
+  const d = () => screen.getByRole("button", { name: /theme/ }).querySelector("path")?.getAttribute("d");
   expect(d()).toBe("M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z");
   rerender(<RoomToolbar kind="retro" presentHref="#" soundOn canManage={false} onAction={vi.fn()} onToggleTheme={vi.fn()} isDark />);
   expect(d()?.startsWith("M13.2 10")).toBe(true);
-  expect(container.querySelector('[title="Room options"]')).not.toBeNull();
+  const theme = screen.getByRole("button", { name: "Switch to light theme" });
+  expect(theme.getAttribute("data-tip")).toBe("Switch to light theme");
+  const trigger = screen.getByRole("button", { name: "Room options" });
+  expect(trigger.getAttribute("data-tip")).toBe("Room options");
+  expect(trigger.getAttribute("title")).toBeNull();
+  expect(container.querySelector("[title]")).toBeNull();
 });

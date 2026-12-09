@@ -32,7 +32,7 @@ export function ActionMenu({
   triggerClassName: string;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerDescriptionId?: string;
-  /** Hover tooltip for an icon-only trigger. */
+  /** Tooltip for an icon-only trigger (`data-tip`, drawn by the Tabletop CSS). */
   triggerTip?: string;
   children: (close: () => void) => ReactNode;
   /** A list of commands (no links, no fields): use the ARIA menu pattern. */
@@ -148,7 +148,7 @@ export function ActionMenu({
         type="button"
         aria-label={label}
         aria-describedby={triggerDescriptionId}
-        title={triggerTip}
+        data-tip={triggerTip}
         aria-haspopup={menu ? "menu" : undefined}
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
