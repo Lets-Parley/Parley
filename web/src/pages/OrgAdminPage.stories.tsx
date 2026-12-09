@@ -1,0 +1,95 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { expect, userEvent, within } from "storybook/test";
+import { OrgAdminPage } from "./OrgAdminPage";
+import { PluginsPage } from "./PluginsPage";
+import { ToastProvider } from "../lib/ui";
+
+const members = [
+  { userId: "carrie", name: "Carrie Lane", role: "admin", revokedAt: null },
+  { userId: "kyle", name: "Kyle Ford", role: "member", revokedAt: null },
+  { userId: "yolanda", name: "Yolanda Park", role: "admin", revokedAt: null },
+  { userId: "derek", name: "Derek Hill", role: "member", revokedAt: "2026-11-02T00:00:00Z" },
+  { userId: "meghan", name: "Meghan Cole", role: "member", revokedAt: null },
+  { userId: "rafael", name: "Rafael Ortiz", role: "member", revokedAt: null },
+];
+const spaces = [
+  { id: "1", slug: "platform", name: "Platform Team", ownerIds: ["carrie"], visibility: "org", memberCount: 6, archivedAt: null },
+  { id: "2", slug: "security", name: "Security Guild", ownerIds: ["yolanda", "kyle"], visibility: "private", memberCount: 4, archivedAt: null },
+  { id: "3", slug: "support", name: "Support Rotation", ownerIds: ["meghan"], visibility: "org", memberCount: 3, archivedAt: null },
+  { id: "4", slug: "q3", name: "Q3 planning", ownerIds: ["derek"], visibility: "private", memberCount: 1, archivedAt: "2026-10-01T00:00:00Z" },
+];
+const audit = [
+  { id: "a1", createdAt: "2026-12-08T11:42:00Z", actorName: "Carrie Lane", action: "plugin.install", spaceSlug: "", detail: "retro 1.2.0" },
+  { id: "a2", createdAt: "2026-12-07T16:05:00Z", actorName: "Yolanda Park", action: "space.visibility", spaceSlug: "security", detail: "private" },
+  { id: "a3", createdAt: "2026-12-05T09:30:00Z", actorName: "Carrie Lane", action: "member.revoke", spaceSlug: "", detail: "derek" },
+  { id: "a4", createdAt: "2026-12-01T14:12:00Z", actorName: "Kyle Ford", action: "space.rename", spaceSlug: "support", detail: "Support Rotation" },
+];
+
+/** Seeds every query the hub asks for, so a story makes no request. */
+const providers: Decorator = (Story, { globals, parameters }) => {
+  localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
+  const empty = !!parameters.empty;
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
+  qc.setQueryData(["admin", "acme", "members"], empty ? members.slice(0, 1) : members);
+  qc.setQueryData(["admin", "acme", "spaces"], empty ? [] : spaces);
+  qc.setQueryData(["admin", "acme", "audit"], { pageParams: [null], pages: [empty ? [] : audit] });
+  qc.setQueryData(["admin", "acme", "audit", "settings"], { retentionDays: 365 });
+  qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: [] });
+  qc.setQueryData(["catalog"], { can_upload: false, plugins: [] });
+  return (
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[parameters.route ?? "/o/acme/admin/members"]}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/o/:org/admin/plugins" element={<PluginsPage />} />
+            <Route path="/o/:org/admin/:tab?" element={<Story />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+const meta = {
+  component: OrgAdminPage,
+  decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+      },
+    },
+  },
+} satisfies Meta<typeof OrgAdminPage>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const phone = { viewport: { value: "phone", isRotated: false } };
+const wide = { viewport: { value: "wide", isRotated: false } };
+
+export const Members: Story = {};
+export const Spaces: Story = { parameters: { route: "/o/acme/admin/spaces" } };
+export const Audit: Story = { parameters: { route: "/o/acme/admin/audit" } };
+export const Plugins: Story = { parameters: { route: "/o/acme/admin/plugins" } };
+export const Empty: Story = { parameters: { route: "/o/acme/admin/spaces", empty: true } };
+export const WideAudit: Story = { ...Audit, globals: wide };
+export const PhoneSpaces: Story = { ...Spaces, globals: phone };
+export const PhoneMembers: Story = { globals: phone };
+
+/** When starts newest first and flips on a press; the header says which way it runs. */
+export const AuditSort: Story = {
+  ...Audit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const when = await c.findByRole("columnheader", { name: /When/ });
+    await expect(when.getAttribute("aria-sort")).toBe("descending");
+    await userEvent.click(within(when).getByRole("button"));
+    await expect(when.getAttribute("aria-sort")).toBe("ascending");
+  },
+};

@@ -5,7 +5,8 @@ import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
 import { useDocumentTitle, useToast } from "../lib/ui";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
-import { Logo } from "../components/Brand";
+import { AdminFrame } from "../components/AdminFrame";
+import { TtIcon } from "../components/TtIcon";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { AdminTabs } from "../components/AdminTabs";
 import { buttonDanger, buttonQuiet, inputClass, labelClass, labelText, Modal } from "../components/Modal";
@@ -72,6 +73,71 @@ function Scroll({ id, children }: { id: string; children: ReactNode }) {
     </div>
   );
 }
+type Sort<K extends string> = { key: K; dir: 1 | -1 };
+
+/** One sort per table: rows in, rows out, by the key's value; ties keep their order. */
+function sortRows<T, K extends string>(rows: T[], sort: Sort<K>, by: Record<K, (r: T) => string | number>): T[] {
+  const k = by[sort.key];
+  return rows
+    .map((r, i) => [r, i] as const)
+    .sort(([a, i], [b, j]) => {
+      const x = k(a);
+      const y = k(b);
+      const d = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+      return d * sort.dir || i - j;
+    })
+    .map(([r]) => r);
+}
+
+/** A sortable column header. A new column starts at `first`; the same one flips. */
+function SortHead<K extends string>({
+  k,
+  label,
+  sort,
+  onSort,
+  first = 1,
+  hideSm = false,
+}: {
+  k: K;
+  label: string;
+  sort: Sort<K>;
+  onSort: (s: Sort<K>) => void;
+  first?: 1 | -1;
+  hideSm?: boolean;
+}) {
+  const on = sort.key === k;
+  return (
+    <th
+      scope="col"
+      role="columnheader"
+      aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+      className={`${head} ${hideSm ? "max-sm:hidden" : ""}`}
+    >
+      <button
+        type="button"
+        data-sort={on ? (sort.dir === 1 ? "asc" : "desc") : undefined}
+        className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wide hover:text-ink ${on ? "text-ink" : ""}`}
+        onClick={() => onSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : first })}
+      >
+        {label}
+        <span className={on ? (sort.dir === -1 ? "-scale-y-100" : "") : "opacity-40"}>
+          <TtIcon name="sort" size={16} />
+        </span>
+      </button>
+    </th>
+  );
+}
+
+/** An access badge: a word, and an icon where the word alone reads as neutral. */
+function Badge({ children, lock = false }: { children: ReactNode; lock?: boolean }) {
+  return (
+    <span data-badge="" className="inline-flex items-center gap-1 rounded-chip border border-line-strong px-1.5 py-px text-[11px] font-bold text-ink-soft">
+      {lock && <TtIcon name="lock" size={16} />}
+      {children}
+    </span>
+  );
+}
+
 // "Mar 4, 2026", never 3/4/2026: which is the month depends on who is reading.
 const date = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 /** A member record's detail is "<user id>" or "<user id> to <role>"; the id is shown as the person. */
@@ -124,17 +190,8 @@ export function OrgAdminPage() {
   const refused = error instanceof ApiError && (error.status === 403 || error.status === 404);
 
   return (
-    <main className="mx-auto max-w-[860px] px-6 py-9">
-      <header className="flex items-center gap-3">
-        <Link to="/" className={`${TOUCH_HIT} flex items-center gap-3 font-bold tracking-tight`}>
-          <Logo size={20} />
-          Parley
-        </Link>
-      </header>
-      <Link to={orgPath(org)} className={`${TOUCH_HIT} mt-6 inline-flex items-center text-[13px] font-bold text-accent hover:underline`}>
-        ← Back to {org}
-      </Link>
-      <h1 className="mt-3 font-display text-3xl">Org admin</h1>
+    <AdminFrame org={org} current="admin" crumb={tab === "spaces" ? "Spaces" : tab === "audit" ? "Audit log" : "Members"}>
+      <h1 className="font-display text-3xl">Org admin</h1>
       {refused ? (
         <p role="status" className="mt-6 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
           You are not an administrator of {org}, so this page is not available to you. Ask an
@@ -188,7 +245,7 @@ export function OrgAdminPage() {
           )}
         </>
       )}
-    </main>
+    </AdminFrame>
   );
 }
 
@@ -200,11 +257,14 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
   // By id, so the panel follows the refetched row after a rename.
   const opened = spaces.find((s) => s.id === openId);
   const [show, setShow] = useState<"active" | "archived">("active");
+  const [sort, setSort] = useState<Sort<"name" | "members">>({ key: "name", dir: 1 });
   const names = new Map(members.map((m) => [m.userId, m.name]));
   const archived = spaces.filter((s) => s.archivedAt !== null).length;
   const q = query.trim().toLowerCase();
-  const rows = spaces.filter(
-    (s) => (show === "archived") === (s.archivedAt !== null) && (!q || s.name.toLowerCase().includes(q)),
+  const rows = sortRows(
+    spaces.filter((s) => (show === "archived") === (s.archivedAt !== null) && (!q || s.name.toLowerCase().includes(q))),
+    sort,
+    { name: (s) => s.name.toLowerCase(), members: (s) => s.memberCount },
   );
   return (
     <>
@@ -226,10 +286,10 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
           <caption id="spaces-caption" className="sr-only">Spaces in this org</caption>
           <thead role="rowgroup" className={thead}>
             <tr role="row">
-              <th scope="col" role="columnheader" className={head}>Name</th>
+              <SortHead k="name" label="Name" sort={sort} onSort={setSort} />
               <th scope="col" role="columnheader" className={head}>Slug</th>
-              <th scope="col" role="columnheader" className={head}>Visibility</th>
-              <th scope="col" role="columnheader" className={head}>Members</th>
+              <th scope="col" role="columnheader" className={`${head} max-sm:hidden`}>Visibility</th>
+              <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} />
               <th scope="col" role="columnheader" className={head}>Owners</th>
             </tr>
           </thead>
@@ -241,9 +301,14 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
                     <span className="sr-only">Manage</span>{" "}
                     <span>{s.name}</span>
                   </button>
+                  {/* The phone card drops the Visibility column, so its badge rides under the name. */}
+                  <span data-subline="" className="mt-1 flex flex-wrap gap-1.5 sm:hidden">
+                    {s.visibility === "org" ? <Badge>Listed</Badge> : <Badge lock>Unlisted</Badge>}
+                    {s.archivedAt && <Badge>Archived</Badge>}
+                  </span>
                 </td>
                 <td role="cell" data-label="Slug" className={`${field} font-mono`}>{s.slug}</td>
-                <td role="cell" data-label="Visibility" className={field}>{s.visibility === "org" ? "Org" : "Private"}</td>
+                <td role="cell" data-label="Visibility" className={`${field} max-sm:hidden!`}>{s.visibility === "org" ? "Org" : "Private"}</td>
                 <td role="cell" data-label="Members" className={field}>{s.memberCount}</td>
                 <td role="cell" data-label="Owners" className={field}>
                   {s.ownerIds.length ? s.ownerIds.map((id) => names.get(id) ?? "Unknown").join(", ") : "None"}
@@ -252,7 +317,7 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="mt-4 text-sm text-ink-faint">No spaces match.</p>}
+        {rows.length === 0 && <p className="mt-4 text-sm text-ink-faint">{spaces.length === 0 ? "This org has no spaces yet." : "No spaces match."}</p>}
       </Scroll>
       {opened && <SpacePanel org={org} space={opened} members={members} onClose={() => setOpenId(null)} />}
     </>
@@ -345,8 +410,14 @@ function AuditTable({
   error: unknown;
 }) {
   const [family, setFamily] = useState<Family>("all");
+  // Kept across filter changes and newly loaded pages: the filter narrows, the sort orders.
+  const [sort, setSort] = useState<Sort<"when" | "who" | "action">>({ key: "when", dir: -1 });
   const names = new Map(members.map((m) => [m.userId, m.name]));
-  const rows = family === "all" ? entries : entries.filter((e) => familyOf(e.action) === family);
+  const rows = sortRows(family === "all" ? entries : entries.filter((e) => familyOf(e.action) === family), sort, {
+    when: (e) => Date.parse(e.createdAt),
+    who: (e) => (e.actorName ?? "").toLowerCase(),
+    action: (e) => actionText[e.action] ?? e.action,
+  });
   return (
     <>
       <label className="mt-6 flex w-fit flex-col gap-1">
@@ -360,12 +431,12 @@ function AuditTable({
       </label>
       <Scroll id="audit-caption">
         <table role="table" className={table}>
-          <caption id="audit-caption" className="sr-only">Audit log for this org, newest first</caption>
+          <caption id="audit-caption" className="sr-only">Audit log for this org</caption>
           <thead role="rowgroup" className={thead}>
             <tr role="row">
-              <th scope="col" role="columnheader" className={head}>When</th>
-              <th scope="col" role="columnheader" className={head}>Who</th>
-              <th scope="col" role="columnheader" className={head}>Action</th>
+              <SortHead k="when" label="When" sort={sort} onSort={setSort} first={-1} />
+              <SortHead k="who" label="Who" sort={sort} onSort={setSort} />
+              <SortHead k="action" label="Action" sort={sort} onSort={setSort} />
               <th scope="col" role="columnheader" className={head}>Space</th>
               <th scope="col" role="columnheader" className={head}>Detail</th>
             </tr>
@@ -405,8 +476,15 @@ function AuditTable({
 
 function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort<"name" | "role" | "status">>({ key: "name", dir: 1 });
   const me = useMe().data;
   const opened = members.find((m) => m.userId === openId);
+  // Active sorts before every revoked member; revoked ones by when they were revoked.
+  const rows = sortRows(members, sort, {
+    name: (m) => m.name.toLowerCase(),
+    role: (m) => m.role,
+    status: (m) => (m.revokedAt ? Date.parse(m.revokedAt) : 0),
+  });
   return (
     <div className="mt-6">
       <Scroll id="members-caption">
@@ -414,13 +492,13 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
         <caption id="members-caption" className="sr-only">Members of this org</caption>
         <thead role="rowgroup" className={thead}>
           <tr role="row">
-            <th scope="col" role="columnheader" className={head}>Name</th>
-            <th scope="col" role="columnheader" className={head}>Role</th>
-            <th scope="col" role="columnheader" className={head}>Status</th>
+            <SortHead k="name" label="Name" sort={sort} onSort={setSort} />
+            <SortHead k="role" label="Role" sort={sort} onSort={setSort} hideSm />
+            <SortHead k="status" label="Status" sort={sort} onSort={setSort} hideSm />
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {members.map((m) => (
+          {rows.map((m) => (
             <tr
               key={m.userId}
               role="row"
@@ -432,9 +510,13 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                   <span>{m.name}</span>
                 </button>
                 {m.userId === me?.id && <span className="ml-2 text-[13px] text-ink-soft">(you)</span>}
+                <span data-subline="" className="mt-1 flex flex-wrap gap-1.5 sm:hidden">
+                  <Badge>{m.role === "admin" ? "Admin" : "Member"}</Badge>
+                  <Badge lock={!!m.revokedAt}>{m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active"}</Badge>
+                </span>
               </td>
-              <td role="cell" data-label="Role" className={field}>{m.role === "admin" ? "Admin" : "Member"}</td>
-              <td role="cell" data-label="Status" className={field}>{m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active"}</td>
+              <td role="cell" data-label="Role" className={`${field} max-sm:hidden!`}>{m.role === "admin" ? "Admin" : "Member"}</td>
+              <td role="cell" data-label="Status" className={`${field} max-sm:hidden!`}>{m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active"}</td>
             </tr>
           ))}
         </tbody>

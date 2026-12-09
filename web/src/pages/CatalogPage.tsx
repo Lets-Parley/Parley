@@ -1,14 +1,15 @@
-import { useDocumentTitle } from "../lib/ui";
-import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useDocumentTitle, useToast } from "../lib/ui";
+import { useId, useRef, useState, type DragEvent } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
-import { Link } from "react-router-dom";
 import type { Catalog, CatalogVersion, DescribedGrant, InstalledPlugin } from "../lib/plugins";
 import { direction } from "../lib/plugins";
-import { catalogApi, pluginsApi, pluginsPath } from "../lib/paths";
+import { catalogApi, pluginsApi } from "../lib/paths";
 import { buttonPrimary, buttonQuiet, inputClass, labelClass } from "../components/Modal";
-import { Logo } from "../components/Brand";
 import { GrantList } from "../components/GrantList";
+import { AdminFrame } from "../components/AdminFrame";
+import { ConsentDialog } from "../components/ConsentDialog";
+import { TtIcon } from "../components/TtIcon";
 
 /**
  * Uploads a bundle as the raw body; its type is not JSON on purpose (see
@@ -163,13 +164,6 @@ export function CatalogPage() {
     setDrag("idle");
     void choose(Array.from(e.dataTransfer.files ?? []));
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (uploading) return;
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      input.current?.click();
-    }
-  };
 
   const plugins = catalog.data?.plugins ?? [];
   // The orgs this person administers, each a place a version can be installed.
@@ -189,29 +183,16 @@ export function CatalogPage() {
       retry: false,
     })),
   });
+  const installsIn = Object.fromEntries(adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs ?? []]));
   const runningIn = (name: string): Record<string, InstalledPlugin | undefined> =>
-    Object.fromEntries(
-      adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs?.find((p) => p.name === name)]),
-    );
+    Object.fromEntries(adminOrgs.map((o) => [o.slug, installsIn[o.slug].find((p) => p.name === name)]));
   const orgs = Array.isArray(myOrgs.data) ? myOrgs.data : [];
   const settled = installed.every((q) => !q.isPending);
   const noAdmin = myOrgs.isSuccess && adminOrgs.length === 0;
 
   return (
-    <main className="mx-auto max-w-[860px] px-6 py-9">
-      <header className="flex items-center gap-3">
-        <Link to="/" className="flex items-center gap-3 font-bold tracking-tight">
-          <Logo size={20} />
-          Parley
-        </Link>
-      </header>
-      <Link
-        to={"/"}
-        className="mt-6 inline-flex min-h-6 items-center text-[13px] font-bold text-accent hover:underline"
-      >
-        ← Back to your spaces
-      </Link>
-      <h1 className="mt-3 font-display text-3xl">Plugin catalog</h1>
+    <AdminFrame current="catalog" crumb="Catalog">
+      <h1 className="font-display text-3xl">Plugin catalog</h1>
       <p className="mt-2 max-w-prose text-sm text-ink-soft text-pretty">
         Signed plugin bundles this instance holds, for any org to install.
         Every bundle was verified against a key this instance trusts.
@@ -222,29 +203,10 @@ export function CatalogPage() {
           <h2 id={`${fileId}-h`} className="font-display text-xl">
             Add a bundle
           </h2>
-          <label htmlFor={fileId} className="sr-only">
-            A signed .parley file
-          </label>
-          <input
-            ref={input}
-            id={fileId}
-            type="file"
-            accept=".parley"
-            tabIndex={-1}
-            className="sr-only"
-            disabled={!!uploading}
-            multiple
-            onChange={(e) => void choose(Array.from(e.target.files ?? []))}
-          />
+          {/* The file input is the control; the zone around it only takes a drop. */}
           <div
-            role="button"
-            tabIndex={0}
-            aria-describedby={hintId}
+            data-drop-zone=""
             aria-busy={!!uploading}
-            onClick={() => {
-              if (!uploading) input.current?.click();
-            }}
-            onKeyDown={onKey}
             data-drag={drag}
             onDragEnter={(e) => {
               e.preventDefault();
@@ -258,12 +220,9 @@ export function CatalogPage() {
             }}
             onDrop={onDrop}
             className={
-              "mt-3 flex cursor-pointer aria-busy:cursor-progress flex-col items-center gap-2 rounded-panel border-2 border-dashed px-6 py-9 text-center " +
-              "transition-[background-color,border-color,transform] duration-[var(--dur-lift)] ease-[var(--ease-settle)] motion-reduce:transition-none " +
-              "[&>*]:pointer-events-none hover:border-ink-faint hover:bg-surface-hi focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-              (drag !== "idle"
-                ? "border-solid border-accent bg-accent-soft shadow-lift motion-safe:scale-[1.015]"
-                : "border-line-strong bg-surface")
+              "mt-3 flex aria-busy:cursor-progress flex-col items-center gap-2 rounded-panel border-2 border-dashed px-6 py-9 text-center " +
+              "transition-[background-color,border-color] duration-[var(--dur-lift)] ease-[var(--ease-settle)] motion-reduce:transition-none " +
+              (drag !== "idle" ? "border-solid border-ink bg-felt-deep" : "border-line-strong bg-surface")
             }
           >
             {uploading ? (
@@ -275,23 +234,32 @@ export function CatalogPage() {
               </>
             ) : (
               <>
-                <span className={drag === "idle" ? "text-ink-soft" : "text-accent"}>
+                <span className="pointer-events-none text-ink-soft">
                   <BundleIcon drag={drag} />
                 </span>
-                <span className="font-bold">
-                  {drag === "over" ? (
-                    "Release to add it to the catalog"
-                  ) : drag === "many" ? (
-                    "Release to add them to the catalog"
-                  ) : (
-                    <>
-                      Drop a .parley bundle here or{" "}
-                      <span className="text-accent underline underline-offset-2">browse</span>
-                    </>
-                  )}
+                <span className="pointer-events-none font-bold">
+                  {drag === "over"
+                    ? "Release to add it to the catalog"
+                    : drag === "many"
+                      ? "Release to add them to the catalog"
+                      : "Drop .parley bundles here, or choose them"}
                 </span>
               </>
             )}
+            <label htmlFor={fileId} className="text-sm font-bold">
+              A signed .parley file
+            </label>
+            <input
+              ref={input}
+              id={fileId}
+              type="file"
+              accept=".parley"
+              aria-describedby={hintId}
+              className="max-w-full text-sm text-ink-soft file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-line-strong file:bg-transparent file:px-4 file:py-2 file:text-sm file:font-bold file:text-ink"
+              disabled={!!uploading}
+              multiple
+              onChange={(e) => void choose(Array.from(e.target.files ?? []))}
+            />
             <span id={hintId} className="text-xs text-ink-faint">
               Signed bundles only, up to 16 MiB each. Several at once is fine; they upload as soon as you choose them.
             </span>
@@ -359,11 +327,11 @@ export function CatalogPage() {
             Available plugins <span className="text-ink-faint tabular-nums">({plugins.length})</span>
           </h2>
           {plugins.map((p) => (
-            <PluginCard key={p.name} name={p.name} versions={p.versions} adminOrgs={adminOrgs} running={runningIn(p.name)} settled={settled} />
+            <PluginCard key={p.name} name={p.name} versions={p.versions} adminOrgs={adminOrgs} running={runningIn(p.name)} installsIn={installsIn} settled={settled} />
           ))}
         </div>
       )}
-    </main>
+    </AdminFrame>
   );
 }
 
@@ -398,15 +366,20 @@ function PluginCard({
   versions,
   adminOrgs,
   running,
+  installsIn,
   settled,
 }: {
   name: string;
   versions: CatalogVersion[];
   adminOrgs: OrgMembership[];
   running: Record<string, InstalledPlugin | undefined>;
+  installsIn: Record<string, InstalledPlugin[]>;
   settled: boolean;
 }) {
   const headId = useId();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [consent, setConsent] = useState(false);
   const [chosenOrg, setChosenOrg] = useState("");
   const [chosenVersion, setChosenVersion] = useState("");
   const sorted = [...versions].sort(byVersionDesc);
@@ -418,9 +391,10 @@ function PluginCard({
   const move = current ? direction(selectedVersion.version, current.version) : "install";
   const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
   const action = selectedOrg ? current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}` : "";
+  const verbIcon = move === "install" ? "download" : "refresh";
   const provides = latest.provides ?? [];
   return (
-    <section aria-labelledby={headId} className="rounded-panel border border-line bg-surface shadow-rest">
+    <section aria-labelledby={headId} className="rounded-panel border border-line bg-surface">
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-4 py-4 sm:px-5">
         <h3 id={headId} className="font-display text-xl break-words">
           {name}
@@ -443,13 +417,13 @@ function PluginCard({
       <div className="px-4 py-4 sm:px-5">
         {selectedOrg && (
           <div className="mb-5 flex flex-wrap items-end gap-3">
-            <label className="min-w-0 flex-1">
+            <label className="min-w-[min(100%,12rem)] flex-1">
               <span className={labelClass + " mt-0"}>Organization</span>
               <select className={inputClass} aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
                 {adminOrgs.map((o) => <option key={o.slug} value={o.slug}>{o.name}</option>)}
               </select>
             </label>
-            <label className="min-w-0 flex-1">
+            <label className="min-w-[min(100%,12rem)] flex-1">
               <span className={labelClass + " mt-0"}>Version</span>
               <select className={inputClass} aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
                 {sorted.map((v) => <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>{v.version}{v === latest ? " (latest)" : ""} · {signer(v.key_id)}</option>)}
@@ -458,9 +432,25 @@ function PluginCard({
             {!settled ? <span className="text-sm text-ink-faint">Checking…</span> : installed ? (
               <span className="text-sm font-bold text-ink-soft">Selected version installed</span>
             ) : (
-              <Link to={`${pluginsPath(selectedOrg.slug)}?install=${selectedVersion.digest}/${selectedVersion.key_id}`} aria-label={`${action} (${name} ${selectedVersion.version})`} className={buttonPrimary + " inline-flex items-center"}>
+              <button type="button" onClick={() => setConsent(true)} aria-label={`${action} (${name} ${selectedVersion.version})`} className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                <TtIcon name={verbIcon} size={16} />
                 {action}
-              </Link>
+              </button>
+            )}
+            {consent && (
+              <ConsentDialog
+                org={selectedOrg.slug}
+                orgName={selectedOrg.name}
+                bundle={{ digest: selectedVersion.digest, key_id: selectedVersion.key_id }}
+                installs={installsIn[selectedOrg.slug] ?? []}
+                onClose={() => setConsent(false)}
+                onDone={(said) => {
+                  setConsent(false);
+                  toast(`${selectedOrg.name}: ${said}`);
+                  void qc.invalidateQueries({ queryKey: ["catalog-installs", selectedOrg.slug] });
+                  void qc.invalidateQueries({ queryKey: ["plugins", selectedOrg.slug] });
+                }}
+              />
             )}
             {settled && current && <p className="w-full text-sm text-ink-soft"><span>Installed in {selectedOrg.name}</span> · {current.version}</p>}
           </div>

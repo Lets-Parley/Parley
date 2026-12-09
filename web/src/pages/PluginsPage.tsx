@@ -7,13 +7,13 @@ import type {
   BundleRef,
   Catalog,
   InstalledPlugin,
-  PluginPreview,
   PluginRegistry,
   PluginSettings,
 } from "../lib/plugins";
-import { direction, normalizePluginPreview, normalizePluginRegistry } from "../lib/plugins";
+import { direction, normalizePluginRegistry, outcome } from "../lib/plugins";
 import { catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
-import { Logo } from "../components/Brand";
+import { AdminFrame } from "../components/AdminFrame";
+import { ConsentDialog } from "../components/ConsentDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
@@ -70,24 +70,12 @@ export function PluginsPage() {
   const refused = registry.error instanceof ApiError && registry.error.status === 403;
 
   return (
-    <main className="mx-auto max-w-[860px] px-6 py-9">
-      <header className="flex items-center gap-3">
-        <Link to="/" className="flex items-center gap-3 font-bold tracking-tight">
-          <Logo size={20} />
-          Parley
-        </Link>
-      </header>
-      <Link
-        to={orgPath(org)}
-        className="mt-6 inline-flex min-h-6 items-center text-[13px] font-bold text-accent hover:underline"
-      >
-        ← Back to {org}
-      </Link>
+    <AdminFrame org={org} current="admin" crumb="Plugins">
       {refused ? (
-        <h1 className="mt-3 font-display text-3xl">Plugins</h1>
+        <h1 className="font-display text-3xl">Plugins</h1>
       ) : (
         <>
-          <h1 className="mt-3 font-display text-3xl">Org admin</h1>
+          <h1 className="font-display text-3xl">Org admin</h1>
           <AdminTabs org={org} />
           <h2 className="mt-6 font-display text-xl">Plugins and themes</h2>
         </>
@@ -153,7 +141,7 @@ export function PluginsPage() {
           ))}
         </ul>
       </section>
-    </main>
+    </AdminFrame>
   );
 }
 
@@ -335,194 +323,33 @@ function InstallPanel({
   onDone: () => void;
   onSay: (m: string) => void;
 }) {
-  const ackId = useId();
   const headId = useId();
-  const base = pluginsApi(org);
   const [params] = useSearchParams();
   const [chosen, setChosen] = useState<BundleRef | null>(null);
   const catalog = useQuery({
     queryKey: ["catalog"],
     queryFn: () => api<Catalog>("GET", catalogApi),
   });
-  const [preview, setPreview] = useState<PluginPreview | null>(null);
-  const [ack, setAck] = useState(false);
-  const [problem, setProblem] = useState("");
   const running = new Set(installs.map((i) => (i.bundle ? `${i.bundle.digest}/${i.bundle.key_id}` : "")));
 
-  const current = installs.find((i) => i.name === preview?.name);
-  const move0 = preview ? direction(preview.version, current?.version) : "install";
-  // The same version from another bundle, or onto a pin for an unpinned
-  // install, is a re-pin: the rollback route moves to any trusted bundle.
-  const move =
-    move0 === "same" &&
-    current &&
-    chosen &&
-    (current.bundle?.digest !== chosen.digest || current.bundle?.key_id !== chosen.key_id)
-      ? "repin"
-      : move0;
-  const install = useMutation({
-    // Going back is a rollback on the server too, never an install.
-    mutationFn: () =>
-      (move === "rollback" || move === "repin") && current
-        ? api<InstalledPlugin>("POST", `${base}/${current.id}/rollback`, chosen)
-        : api<InstalledPlugin>("POST", base, { ...chosen, grantsAccepted: true }),
-    onSuccess: (view) => {
-      setChosen(null);
-      setPreview(null);
-      setAck(false);
-      onSay(
-        outcome(
-          view,
-          move === "rollback" ? "Rolled back." : move === "repin" ? "Re-pinned." : move === "upgrade" ? "Upgraded." : "Installed.",
-        ),
-      );
-      onDone();
-    },
-    onError: (e) => setProblem(errorText(e)),
-  });
-
-  // Only the latest choice's preview may land; an older one arriving late
-  // would describe a bundle other than the one about to be installed.
-  const latest = useRef(0);
-  async function pick(ref: BundleRef) {
-    // A second press on the chosen version puts it down again.
-    if (chosen?.digest === ref.digest && chosen?.key_id === ref.key_id) {
-      latest.current++;
-      setChosen(null);
-      setPreview(null);
-      setAck(false);
-      setProblem("");
-      return;
-    }
-    setProblem("");
-    setPreview(null);
-    setAck(false);
-    setChosen(ref);
-    const mine = ++latest.current;
-    try {
-      // The server describes what it will permit. Asking it, rather than
-      // reading the manifest here, is what stops this screen and the guard
-      // drifting apart.
-      const got = normalizePluginPreview(await api<PluginPreview>("POST", `${base}/preview`, ref));
-      if (mine === latest.current) setPreview(got);
-    } catch (e) {
-      if (mine === latest.current) setProblem(errorText(e));
-    }
-  }
-
-  // A link from the catalog names one version: choose it once it loads.
+  // A link names one version: it stands chosen once the catalog loads, until
+  // the first pick or close.
   const wanted = params.get("install");
-  const preselected = useRef(false);
-  useEffect(() => {
-    if (preselected.current || !wanted || !catalog.data) return;
-    const hit = catalog.data.plugins.flatMap((p) => p.versions).find((v) => `${v.digest}/${v.key_id}` === wanted);
-    if (hit) {
-      preselected.current = true;
-      void pick({ digest: hit.digest, key_id: hit.key_id });
-    }
-  });
+  const [linkSpent, setLinkSpent] = useState(false);
+  const linked = linkSpent || !wanted
+    ? undefined
+    : catalog.data?.plugins.flatMap((p) => p.versions).find((v) => `${v.digest}/${v.key_id}` === wanted);
+  const active = chosen ?? (linked ? { digest: linked.digest, key_id: linked.key_id } : null);
+  const choose = (ref: BundleRef | null) => {
+    setLinkSpent(true);
+    setChosen(ref);
+  };
 
   const plugins = catalog.data?.plugins ?? [];
-  const isChosen = (v: BundleRef) => chosen?.digest === v.digest && chosen?.key_id === v.key_id;
-
-  // The consent opens under the plugin that was chosen, not after the list.
-  const consentRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!preview) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    consentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
-  }, [preview]);
-  const consent = (
-      <div ref={consentRef} data-consent className="mt-4 border-t border-line">
-      {problem && !preview && (
-        <p role="alert" className="py-4 text-[13px] font-bold text-stop">
-          {problem}
-        </p>
-      )}
-
-      {preview && (
-        <div className="py-5">
-          <h3 className="font-display text-lg">
-            {preview.name} {preview.version}
-            {move === "upgrade" && " — an upgrade"}
-            {move === "rollback" && " — a rollback"}
-          </h3>
-          {preview.kinds.length > 0 && (
-            <p className="mt-2 text-sm text-ink-soft">
-              Provides: {preview.kinds.map((k) => k.display).join(", ")}
-            </p>
-          )}
-          {preview.upgrade ? (
-            <>
-              <p className="mt-2 text-sm text-ink-soft text-pretty">
-                {preview.added.length > 0
-                  ? "This version asks for more than you have already granted. Until you approve it, the plugin keeps running on the version and the capabilities it already has."
-                  : "This version asks for nothing beyond what you have already granted."}
-              </p>
-              {preview.added.length > 0 && (
-                <>
-                  <p className="mt-4 text-[13px] font-bold">New — this version would gain:</p>
-                  <GrantList grants={preview.added} tone="add" />
-                </>
-              )}
-              {preview.removed.length > 0 && (
-                <>
-                  <p className="mt-4 text-[13px] font-bold">Given up:</p>
-                  <GrantList grants={preview.removed} tone="drop" />
-                </>
-              )}
-            </>
-          ) : preview.grants.length === 0 ? (
-            <p className="mt-2 text-sm text-ink-soft">
-              This plugin asks for no capabilities at all.
-            </p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm text-ink-soft text-pretty">
-                Installing it grants all of the following, permanently, until you
-                revoke them:
-              </p>
-              <GrantList grants={preview.grants} />
-            </>
-          )}
-
-          {move === "same" ? (
-            <p className="mt-4 text-sm font-bold text-ink-soft">This version is already running.</p>
-          ) : (
-            <>
-              <label htmlFor={ackId} className="mt-4 flex items-start gap-2 text-[13px] text-pretty">
-                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-                <span>I have read what this plugin will be able to do, and I grant it.</span>
-              </label>
-              <button
-                type="button"
-                className={buttonPrimary + " mt-3"}
-                disabled={!ack || install.isPending}
-                onClick={() => install.mutate()}
-              >
-                {move === "repin"
-                  ? "Re-pin to this bundle"
-                  : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${preview.name} ${preview.version}`}
-              </button>
-            </>
-          )}
-          {problem && (
-            <p role="alert" className="mt-3 text-[13px] font-bold text-stop text-pretty">
-              {problem}
-            </p>
-          )}
-        </div>
-      )}
-      </div>
-  );
-  const announce = preview ? `Showing what ${preview.name} ${preview.version} may do, below.` : "";
-  const chosenName = plugins.find((p) => p.versions.some((v) => isChosen(v)))?.name;
+  const isChosen = (v: BundleRef) => active?.digest === v.digest && active?.key_id === v.key_id;
 
   return (
-    <section aria-labelledby={headId} className="mt-5 rounded-panel border border-line bg-surface shadow-rest">
-      <p role="status" aria-live="polite" className="sr-only">
-        {announce}
-      </p>
+    <section aria-labelledby={headId} className="mt-5 rounded-panel border border-line bg-surface">
       <h3 id={headId} className="border-b border-line px-4 py-3 font-display text-lg">
         Install from the catalog
       </h3>
@@ -555,14 +382,11 @@ function InstallPanel({
                       type="button"
                       aria-pressed={isChosen(v)}
                       aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
-                      onClick={() => void pick({ digest: v.digest, key_id: v.key_id })}
+                      onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
                       className={
                         "flex min-w-0 flex-col items-start gap-0.5 rounded-card border px-3 py-2 text-left " +
-                        "transition-[background-color,border-color,box-shadow] duration-[var(--dur-lift)] ease-[var(--ease-settle)] motion-reduce:transition-none " +
                         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-                        (isChosen(v)
-                          ? "border-accent bg-accent-soft shadow-rest"
-                          : "border-line bg-surface hover:border-ink-faint hover:bg-surface-hi")
+                        (isChosen(v) ? "border-ink bg-felt-deep" : "border-line bg-surface hover:border-ink-faint")
                       }
                     >
                       <span className="flex items-center gap-2">
@@ -581,23 +405,25 @@ function InstallPanel({
                   );
                 })}
               </div>
-              {chosenName === p.name && (problem || preview) && consent}
             </div>
           ))}
         </div>
       )}
+      {active && (
+        <ConsentDialog
+          org={org}
+          bundle={active}
+          installs={installs}
+          onClose={() => choose(null)}
+          onDone={(said) => {
+            choose(null);
+            onSay(said);
+            onDone();
+          }}
+        />
+      )}
     </section>
   );
-}
-
-/**
- * What to say after a move: a 202 comes back with the upgrade pending, and
- * then it has not happened yet — it is waiting on what it would gain.
- */
-function outcome(view: InstalledPlugin | undefined, done: string): string {
-  const added = view?.pending?.added ?? [];
-  if (!view?.pending) return done;
-  return `Waiting for approval: ${added.map((g) => (g.scope ? `${g.capability} ${g.scope}` : g.capability)).join(", ") || "the new version"}`;
 }
 
 /* ------------------------------------------------------------- installed -- */

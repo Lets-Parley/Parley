@@ -113,6 +113,15 @@ const PATHS = {
       <path d="M14 13l3-3-3-3M8.5 10H17" />
     </>
   ),
+  download: <path d="M10 4v8M6.5 8.5 10 12l3.5-3.5M4.5 15.5h11" />,
+  upload: <path d="M10 13V5M6.5 8.5 10 5l3.5 3.5M4.5 15.5h11" />,
+  refresh: (
+    <>
+      <path d="M15.5 8A6 6 0 0 0 4.6 7M4.5 12a6 6 0 0 0 10.9 1" />
+      <path d="M15.5 4v4h-4M4.5 16v-4h4" />
+    </>
+  ),
+  sort: <path d="M7 4v12M4 7l3-3 3 3M13 16V4M10 13l3 3 3-3" />,
 } satisfies Record<string, ReactNode>;
 
 export type TtIconName = keyof typeof PATHS;

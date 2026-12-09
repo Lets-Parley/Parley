@@ -170,7 +170,7 @@ describe("the consent conversation", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
 
-    expect(await screen.findByText("This plugin asks for no capabilities at all.")).toBeTruthy();
+    expect((await screen.findByText(/asks for no capabilities at all/)).textContent).toBe("In acme, it asks for no capabilities at all.");
     expect(screen.getByText(/Provides:\s*Retrospective/)).toBeTruthy();
   });
 });
@@ -757,7 +757,7 @@ describe("installing by digest", () => {
       render();
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: /^reporter 0\.1\.0,/ }));
-      expect(await screen.findByText(/reporter 0\.1\.0 — a rollback/)).toBeTruthy();
+      expect(await screen.findByRole("dialog", { name: "Roll reporter back to 0.1.0?" })).toBeTruthy();
       await user.click(screen.getByRole("checkbox", { name: /I grant it/i }));
       await user.click(screen.getByRole("button", { name: "Roll back to reporter 0.1.0" }));
       expect(calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback")?.[2]).toEqual({
@@ -772,7 +772,7 @@ describe("installing by digest", () => {
       render();
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: /^reporter 0\.2\.0,/ }));
-      expect(await screen.findByText(/reporter 0\.2\.0 — an upgrade/)).toBeTruthy();
+      expect(await screen.findByRole("dialog", { name: "Upgrade reporter to 0.2.0?" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Upgrade to reporter 0.2.0" })).toBeTruthy();
     });
 
@@ -793,7 +793,8 @@ describe("installing by digest", () => {
       expect(container.querySelector("[data-consent]")).toBeNull();
       await user.click(chip);
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-      await user.click(chip);
+      // The consent is modal, so the way out is Not now, not a second press.
+      await user.click(screen.getByRole("button", { name: "Not now" }));
       expect(chip.getAttribute("aria-pressed")).toBe("false");
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
       expect(container.querySelector("[data-consent]")).toBeNull();
@@ -819,15 +820,15 @@ describe("installing by digest", () => {
     });
   });
 
-  it("opens the consent directly under the plugin that was chosen", async () => {
+  it("opens the consent as a dialog for the version chosen, with focus on Not now", async () => {
     catalog.plugins.push({ name: "other", versions: [{ version: "3.0.0", digest: "o3", key_id: "k1", grants: [] }] });
     render();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
-    await screen.findByText(/Can send anything it holds/);
-    const group = screen.getByRole("group", { name: "reporter" });
-    expect(group.querySelector("[data-consent]")).not.toBeNull();
-    expect(screen.getByRole("group", { name: "other" }).querySelector("[data-consent]")).toBeNull();
+    const dialog = await screen.findByRole("dialog", { name: "Install reporter 1.0.0?" });
+    expect(within(dialog).getByText(/Can send anything it holds/)).toBeTruthy();
+    // Approving is never the default.
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Not now" }));
   });
 
   it("puts a refused install's error beside its action, not above the title", async () => {
@@ -849,7 +850,7 @@ describe("installing by digest", () => {
       await user.click(action);
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe("the server said no");
-      const title = screen.getByRole("heading", { name: /reporter 1\.0\.0/ });
+      const title = screen.getByRole("heading", { name: "Install reporter 1.0.0?" });
       expect(title.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(action.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
@@ -867,7 +868,7 @@ describe("installing by digest", () => {
     render();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "reporter 1.0.0, running, signed by key k1" }));
-    expect(await screen.findByText("Showing what reporter 1.0.0 may do, below.")).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
   it("offers a re-pin for the running version from another bundle, and for an unpinned install", async () => {
@@ -1093,6 +1094,27 @@ describe("plugin settings", () => {
   });
 });
 
+describe("the upgrade consent", () => {
+  it("lists every grant once and flags only the new ones, in a word", async () => {
+    registry.installs = [
+      {
+        id: "p1", name: "reporter", version: "0.9.0", enabled: true, grants: [logGrant], provides: [],
+        health: { state: "healthy", reason: "" }, bundle: { digest: "old", key_id: "k1" }, inCatalog: true, history: [],
+      },
+    ];
+    preview = { ...preview, upgrade: true, grants: [logGrant, fetchGrant], added: [fetchGrant], removed: [], widens: true };
+    render();
+    await userEvent.click(await screen.findByRole("button", { name: /^reporter 1\.0\.0,/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade reporter to 1.0.0?" });
+    const items = within(dialog).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items.filter((li) => li.hasAttribute("data-grant-new"))).toHaveLength(1);
+    expect(within(items.find((li) => li.hasAttribute("data-grant-new"))!).getByText("New")).toBeTruthy();
+    expect(within(dialog).getByText(/it can \(1 new\):/)).toBeTruthy();
+    expect(within(dialog).getByText("Until you accept, acme keeps running 0.9.0.")).toBeTruthy();
+  });
+});
+
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
@@ -1101,7 +1123,7 @@ describe("navigation", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Org admin");
     // The theme file picker reads as one of the page's pill buttons.
     expect(screen.getByLabelText(/Theme pack file/).className).toContain("file:rounded-full");
-    expect(screen.getByRole("link", { name: "Parley" }).getAttribute("href")).toBe("/");
-    expect(screen.getByRole("link", { name: /Back to acme/ }).getAttribute("href")).toBe("/o/acme");
+    expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "acme" }).getAttribute("href")).toBe("/o/acme");
   });
 });

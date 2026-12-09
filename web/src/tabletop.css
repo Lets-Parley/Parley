@@ -877,3 +877,24 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* A dead end inside the app shell fills the shell's main, not another screen. */
 [data-world="tabletop"][data-dead-end]:is(main *, [data-main] *) { min-height: 0; height: 100%; }
 [data-world="tabletop"][data-dead-end] h1:focus-visible { outline: none; box-shadow: none; }
+
+/* Catalog and org admin (#1081). AdminFrame reuses the home frame; the
+   pages keep their Tailwind classes, so the Maritime tokens they read are
+   pointed at Tabletop's inside this frame only. */
+[data-world="tabletop"][data-admin] {
+  --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-raised);
+  --color-line: var(--tt-line); --color-line-strong: var(--tt-line-strong);
+  --color-ink: var(--tt-ink); --color-ink-soft: var(--tt-ink-soft); --color-ink-faint: var(--tt-ink-mute);
+  --color-felt-deep: var(--tt-sunken); --color-accent: var(--tt-link); --color-accent-soft: var(--tt-sunken);
+  --color-accent-ink: var(--tt-action-ink); --color-stop: var(--tt-stop); --color-go: var(--tt-go);
+}
+/* Wide screens: the tables get the room, centered, not a flush-left column. */
+[data-world="tabletop"][data-admin] [data-home-main] { max-width: 1440px; margin-inline: auto; }
+[data-world="tabletop"][data-admin] h1 { font-family: var(--tt-font-display); letter-spacing: var(--tt-track-heading); }
+[data-world="tabletop"][data-admin] :is(h2, h3) { font-family: var(--tt-font-display); }
+[data-world="tabletop"][data-admin] th[aria-sort] button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+[data-world="tabletop"][data-admin] [data-drop-zone] input[type="file"]::file-selector-button { background: var(--tt-sunken); color: var(--tt-ink); border-color: var(--tt-line-strong); }
+[data-world="tabletop"][data-admin] nav[aria-label="Org admin"] a[aria-current="page"] { border-bottom-color: var(--tt-ink); }
+@media (max-width: 639px) {
+  [data-world="tabletop"][data-admin] table :is(thead, tbody) { display: block; }
+}
