@@ -3378,12 +3378,16 @@ describe("StandupRoom Tabletop rebuild", () => {
       const spot = (id: string) => document.querySelector(`[data-spot="${id}"]`)!.textContent;
       expect(spot("dana")).toContain("Speaking");
       expect(spot("marcus")).not.toContain("Your turn");
-      expect(screen.queryByRole("button", { name: "Edit my update" })).toBeNull();
+      // The edit shortcut rides inside Marcus's own card, which is still off stage.
+      expect(screen.getByRole("button", { name: "Edit my update" }).closest("[data-say]")!.getAttribute("data-say")).toBe("marcus");
+      // The "Next" pill still reads from Dana's turn: Marcus follows, Priya is skipped.
+      expect(screen.getByTestId("next-speaker").textContent).toBe("Next: Marcus Okonjo");
       act(() => {
         vi.advanceTimersByTime(1);
       });
       expect(now()).toContain("Marcus Okonjo");
       expect(spot("marcus")).toContain("Your turn");
+      expect(screen.getByTestId("next-speaker").textContent).toBe("Last turn");
     } finally {
       circleThrow.ms = null;
       vi.useRealTimers();

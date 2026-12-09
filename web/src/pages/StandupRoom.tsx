@@ -1180,7 +1180,7 @@ export function StandupRoom({
               speaking && (
                 <span className="tt-su-next-stack">
                   {nextLines.map((l, i) => (
-                    <span key={i} data-on={i === orderIndex || undefined} aria-hidden={i !== orderIndex || undefined}>
+                    <span key={i} data-on={i === caughtIndex || undefined} aria-hidden={i !== caughtIndex || undefined}>
                       {l.rest.length > 0 && (
                         <span className="tt-su-faces" aria-hidden="true">
                           {l.rest.slice(0, 3).map((e) => personOf(e.userId) && (
@@ -1188,7 +1188,7 @@ export function StandupRoom({
                           ))}
                         </span>
                       )}
-                      <span data-testid={i === orderIndex ? "next-speaker" : undefined}>{l.text}</span>
+                      <span data-testid={i === caughtIndex ? "next-speaker" : undefined}>{l.text}</span>
                     </span>
                   ))}
                 </span>
@@ -1256,6 +1256,12 @@ export function StandupRoom({
                             ))}
                           </dl>
                           </div>
+                          {/* Inside your own card, so it slides in and out with it. */}
+                          {e.userId === me.id && !pickedId && canEditOwn && (
+                            <div className="tt-su-say-foot">
+                              <button type="button" className={buttonQuiet} onClick={focusComposer}><PencilIcon />Edit my update</button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1266,8 +1272,6 @@ export function StandupRoom({
                       <span>Viewing {nameOf(pickedId)}’s update · {nameOf(current.userId)} is speaking.</span>
                       <button type="button" className={buttonQuiet} onClick={() => setPickedId(null)}><MicIcon />Follow live speaker</button>
                     </>
-                  ) : (pickedId ?? caughtId) === me.id && canEditOwn ? (
-                    <button type="button" className={buttonQuiet} onClick={focusComposer}><PencilIcon />Edit my update</button>
                   ) : null}
                   </div>
                 </div>
