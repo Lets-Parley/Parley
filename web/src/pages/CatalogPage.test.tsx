@@ -285,6 +285,17 @@ describe("CatalogPage", () => {
     }
   });
 
+  it("offers no install in an org whose installs could not be read, rather than treating it as empty", async () => {
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === "/api/orgs") return new Response(JSON.stringify([{ slug: "acme", name: "Acme", role: "admin" }]));
+      if (path === "/api/orgs/acme/admin/plugins") return new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+      return new Response(JSON.stringify(catalog));
+    });
+    renderApp(<CatalogPage />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not read what Acme already runs");
+    expect(screen.queryByRole("button", { name: /^(Install|Upgrade) retro/ })).toBeNull();
+  });
+
   it("shows a loading line while the catalog is pending", async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     renderApp(<CatalogPage />);
@@ -441,6 +452,7 @@ describe("CatalogPage", () => {
       const z = await zone();
       const input = screen.getByLabelText("A signed .parley file") as HTMLInputElement;
       expect(input.type).toBe("file");
+      expect(input.accept).toBe(".parley");
       expect(input.className).not.toContain("sr-only");
       expect(input.tabIndex).toBe(0);
       expect(z.getAttribute("role")).toBeNull();

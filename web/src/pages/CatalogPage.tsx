@@ -141,6 +141,10 @@ export function CatalogPage() {
   const installsIn = Object.fromEntries(adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs ?? []]));
   const orgs = Array.isArray(myOrgs.data) ? myOrgs.data : [];
   const settled = installed.every((q) => !q.isPending);
+  // An org whose installs could not be read is not "nothing installed": an
+  // Install there could clobber a running version, so it offers no action.
+  const unread = adminOrgs.filter((_, i) => installed[i]?.isError);
+  const installable = adminOrgs.filter((o) => !unread.includes(o));
   const noAdmin = myOrgs.isSuccess && adminOrgs.length === 0;
   const q = query.trim().toLowerCase();
   const latestOf = (p: { versions: CatalogVersion[] }) => [...p.versions].sort(byVersionDesc)[0];
@@ -192,6 +196,11 @@ export function CatalogPage() {
         )}
       </div>
 
+      {unread.length > 0 && (
+        <p role="alert" className="tt-alert">
+          Could not read what {unread.map((o) => o.name).join(", ")} already {unread.length === 1 ? "runs" : "run"}, so installing there is off. Reload the page to try again.
+        </p>
+      )}
       {catalog.isPending && <p role="status" className="tt-sub">Loading the catalog…</p>}
       {catalog.isError && (
         <div role="alert" className="tt-alert flex flex-wrap items-center gap-3">
@@ -237,7 +246,7 @@ export function CatalogPage() {
         <div className="tt-grid" aria-label={`Available plugins (${shown.length})`} role="list">
           {shown.map((p) => (
             <div role="listitem" key={p.name} className="flex">
-              <PluginCard name={p.name} versions={p.versions} adminOrgs={adminOrgs} installsIn={installsIn} settled={settled} />
+              <PluginCard name={p.name} versions={p.versions} adminOrgs={installable} installsIn={installsIn} settled={settled} />
             </div>
           ))}
         </div>

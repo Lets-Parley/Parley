@@ -407,6 +407,30 @@ describe("health", () => {
     expect(approve.parentElement).toBe(box.closest("[data-approval]"));
     expect(approve.parentElement?.className).toContain("flex-col");
   });
+
+  it("unticks the approval when the pending upgrade asks for more", async () => {
+    const pending = (added: typeof fetchGrant[]) => ({
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [
+        {
+          id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [],
+          health: { state: "healthy" as const, reason: "" },
+          pending: { version: "1.1.0", grants: added, added, removed: [] },
+        },
+      ],
+    });
+    registry = pending([fetchGrant]);
+    const { queryClient } = render();
+    await manage();
+    const box = () => screen.getByRole("checkbox", { name: /I grant the additional capabilities/ }) as HTMLInputElement;
+    await userEvent.click(await screen.findByRole("checkbox", { name: /I grant the additional capabilities/ }));
+    expect(box().checked).toBe(true);
+    registry = pending([fetchGrant, logGrant]);
+    await queryClient.refetchQueries({ queryKey: ["plugins", "acme"] });
+    await screen.findByText(/Can write lines into this server's log/);
+    expect(box().checked).toBe(false);
+  });
 });
 
 describe("themes", () => {
@@ -1152,10 +1176,10 @@ describe("the upgrade consent", () => {
     await userEvent.click(await chip(/^reporter 1\.0\.0,/));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade reporter to 1.0.0?" });
     // Two labeled lists: what is new, then what was already granted, each grant once.
-    const list = (h: string) => within(dialog).getByRole("heading", { name: h }).nextElementSibling as HTMLElement;
+    const list = (h: string) => within(dialog).getByRole("heading", { name: new RegExp(`^${h}`) }).nextElementSibling as HTMLElement;
     expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(list("New in 1.0.0")).getByText(/Can send anything it holds/)).toBeTruthy();
-    expect(within(list("New in 1.0.0")).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list("New in 1\\.0\\.0")).getByText(/Can send anything it holds/)).toBeTruthy();
+    expect(within(list("New in 1\\.0\\.0")).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list("Already granted")).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list("Already granted")).getByText(/Can write lines into this server's log/)).toBeTruthy();
     expect(within(dialog).getByText("Until you accept, acme keeps running 0.9.0.")).toBeTruthy();
@@ -1168,8 +1192,8 @@ describe("navigation", () => {
     await screen.findByRole("heading", { name: "Theme packs", level: 2 });
     // The same hub header as the other admin tabs.
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
-    // The theme file picker reads as one of the page's pill buttons.
-    expect(screen.getByLabelText(/Theme pack file/).className).toContain("file:rounded-full");
+    // The theme file input sits in the same drop surface as the bundle upload.
+    expect(screen.getByLabelText(/Theme pack file/).closest(".tt-drop")).not.toBeNull();
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("link", { name: "Back to Admin" }).getAttribute("href")).toBe("/o/acme/admin/spaces");

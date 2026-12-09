@@ -22,7 +22,6 @@ import {
   buttonDanger,
   buttonPrimary,
   buttonQuiet,
-  inputClass,
 } from "../components/Modal";
 import { useToast } from "../lib/ui";
 import {
@@ -320,8 +319,8 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
     <section className="tt-card tt-pad">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-xl">Theme packs</h2>
-          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
+          <h2 className="tt-h2">Theme packs</h2>
+          <p className="tt-sub mt-1 max-w-prose text-pretty">
             A theme pack is a value map — sixteen colors and nothing else. It
             runs no code, reads nothing, and asks for no capabilities, so there
             is no grant to make. {installed ? `Applied: ${installed.name} ${installed.version}.` : "None applied."}
@@ -335,22 +334,23 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
         )}
       </div>
 
-      <label htmlFor={fileId} className="tt-field mt-5">
-        Theme pack file (.json)
-      </label>
-      <input
-        id={fileId}
-        type="file"
-        accept="application/json,.json"
-        className="mt-2 block text-sm text-ink-soft file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-line-strong file:bg-transparent file:px-4 file:py-2 file:text-sm file:font-bold file:text-ink-soft file:transition hover:file:bg-felt-deep"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void readFile(f);
-        }}
-      />
+      <div className="tt-drop mt-4">
+        <label htmlFor={fileId} className="tt-field">
+          Theme pack file (.json)
+        </label>
+        <input
+          id={fileId}
+          type="file"
+          accept="application/json,.json"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void readFile(f);
+          }}
+        />
+      </div>
 
       {errors.length > 0 && (
-        <ul role="alert" className="mt-3 space-y-1 text-[13px] font-bold text-stop">
+        <ul role="alert" className="tt-alert mt-3 space-y-1">
           {errors.map((e) => (
             <li key={e}>{e}</li>
           ))}
@@ -358,14 +358,14 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
       )}
 
       {pack && (
-        <div className="mt-4 rounded-chip border border-line-strong p-4">
+        <div className="tt-card tt-pad mt-4">
           <p className="text-sm">
             <strong>{pack.name}</strong> {pack.version} — {Object.keys(pack.modes).length} mode
             {Object.keys(pack.modes).length === 1 ? "" : "s"}
           </p>
           {failures.length > 0 && (
             <div className="mt-3">
-              <p role="alert" className="text-[13px] font-bold text-stop text-pretty">
+              <p role="alert" className="tt-alert text-pretty">
                 This pack fails the contrast gate on {failures.length} pair
                 {failures.length === 1 ? "" : "s"}. Applying it will make some text
                 harder to read, and for some people unreadable.
@@ -551,7 +551,12 @@ function InstalledCard({
     };
   }, [confirming]);
   const approveId = useId();
-  const [approveAck, setApproveAck] = useState(false);
+  // The tick is for this pending version and what it adds: a new pending
+  // upgrade, or the same version asking for more, unticks it.
+  const pendingKey = install.pending ? JSON.stringify([install.pending.version, install.pending.added]) : null;
+  const [approveFor, setApproveFor] = useState<string | null>(null);
+  const approveAck = pendingKey !== null && approveFor === pendingKey;
+  const setApproveAck = (on: boolean) => setApproveFor(on ? pendingKey : null);
   const [dismissedUpgrade, setDismissedUpgrade] = useState("");
 
   const setEnabled = useMutation({
@@ -601,11 +606,9 @@ function InstalledCard({
     <article className="p-1">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-lg">
-            {install.name} <span className="text-ink-faint">{install.version}</span>
-            <span className="ml-2 rounded-chip bg-felt-deep px-2 py-0.5 align-middle font-sans text-xs font-bold text-ink-soft">
-              {install.enabled ? "Enabled" : "Disabled"}
-            </span>
+          <h3 className="tt-h2 flex flex-wrap items-center gap-2">
+            {install.name} <span className="tt-badge">{install.version}</span>
+            <span className={install.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{install.enabled ? "Enabled" : "Disabled"}</span>
           </h3>
           <p className="mt-1 text-[13px] text-ink-soft">
             <HealthBadge health={health} />
@@ -713,7 +716,7 @@ function InstalledCard({
         </p>
       )}
       {blocked && (
-        <p role="alert" className="mt-3 text-[13px] font-bold text-stop text-pretty">
+        <p role="alert" className="tt-alert mt-3 text-pretty">
           {blocked}
         </p>
       )}
@@ -734,8 +737,8 @@ function InstalledCard({
         </div>
       )}
       {install.pending && dismissedUpgrade !== install.pending.version && (
-        <div className="mt-4 rounded-chip border border-line-strong p-4">
-          <h4 className="font-display text-base">
+        <div className="tt-card tt-pad mt-4">
+          <h4 className="tt-h2">
             Version {install.pending.version} is waiting for you
           </h4>
           <p className="mt-1 text-[13px] text-ink-soft text-pretty">
@@ -829,7 +832,7 @@ function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => voi
   if (current.isLoading) return <p className="mt-3 text-[13px] text-ink-faint">Reading the settings…</p>;
   if (!current.data)
     return (
-      <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-[13px] font-bold text-stop">
+      <div role="alert" className="tt-alert mt-3 flex flex-wrap items-center gap-2">
         <span>{errorText(current.error)}</span>
         <button type="button" className={buttonQuiet} disabled={current.isFetching} onClick={() => void current.refetch()}>Retry settings</button>
       </div>
@@ -975,7 +978,7 @@ function SettingsEditor({
                     <input
                       type="password"
                       autoComplete="new-password"
-                      className={inputClass}
+                      className="tt-input touch-hit w-full"
                       placeholder={secret?.set ? "Type to replace it" : "Type to set it"}
                       {...common}
                       value={String(draft[name] ?? "")}
@@ -997,7 +1000,7 @@ function SettingsEditor({
                     )}
                   </div>
                 ) : f.enum ? (
-                  <select className={inputClass} {...common} value={String(draft[name] ?? "")} onChange={(e) => set(e.target.value)}>
+                  <select className="tt-select touch-hit w-full" {...common} value={String(draft[name] ?? "")} onChange={(e) => set(e.target.value)}>
                     {!required.has(name) && <option value="">Default</option>}
                     {required.has(name) && draft[name] === "" && <option value="">Choose one</option>}
                     {f.enum.map((o) => (
@@ -1010,7 +1013,7 @@ function SettingsEditor({
                   <input
                     type={f.type === "string" ? "text" : "number"}
                     step={f.type === "integer" ? 1 : f.type === "number" ? "any" : undefined}
-                    className={inputClass}
+                    className="tt-input touch-hit w-full"
                     {...common}
                     value={String(draft[name] ?? "")}
                     onChange={(e) => set(e.target.value)}

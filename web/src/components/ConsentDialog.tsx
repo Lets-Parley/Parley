@@ -45,8 +45,6 @@ export function ConsentDialog({
     refetchOnWindowFocus: false,
   });
   const p = preview.data;
-  const seen = p ? `${org}\n${JSON.stringify(p)}` : null;
-  const ack = seen !== null && ackFor === seen;
   const grantKey = (g: { capability: string; scope: string }) => `${g.capability}:${g.scope}`;
   const isNew = new Set((p?.upgrade ? p.added : []).map(grantKey));
   const kept = p ? p.grants.filter((g) => !isNew.has(grantKey(g))) : [];
@@ -58,6 +56,10 @@ export function ConsentDialog({
     move0 === "same" && current && (current.bundle?.digest !== bundle.digest || current.bundle?.key_id !== bundle.key_id)
       ? "repin"
       : move0;
+  // The tick is for this org, this preview and this move: a refetch that turns
+  // an install into an upgrade or a rollback unticks it too.
+  const seen = p ? `${org}\n${move}\n${JSON.stringify(p)}` : null;
+  const ack = seen !== null && ackFor === seen;
   const install = useMutation({
     // Going back is a rollback on the server too, never an install.
     mutationFn: () =>
@@ -110,7 +112,7 @@ export function ConsentDialog({
                 </p>
                 {p.added.length > 0 ? (
                   <>
-                    <h3 className="tt-gh">New in {p.version}</h3>
+                    <h3 className="tt-gh"><TtIcon name="plus" size={16} />New in {p.version} · {p.added.length}</h3>
                     <GrantList grants={p.added} tone="add" />
                   </>
                 ) : (
@@ -118,8 +120,8 @@ export function ConsentDialog({
                 )}
                 {kept.length > 0 && (
                   <>
-                    <h3 className="tt-gh">Already granted</h3>
-                    <GrantList grants={kept} />
+                    <h3 className="tt-gh"><TtIcon name="check" size={16} />Already granted · {kept.length}</h3>
+                    <GrantList grants={kept} tone="kept" />
                   </>
                 )}
               </>

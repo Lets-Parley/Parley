@@ -57,7 +57,7 @@ export function AdminFrame({
     }
   }
   return (
-    <div data-world="tabletop" data-home="" data-admin="">
+    <div data-world="tabletop" data-home="" data-admin="" data-page={current}>
       <nav aria-label="Main" data-rail="">
         <Link to="/" aria-label="Parley home" data-logo="">
           <TtIcon name="mark" size={20} />

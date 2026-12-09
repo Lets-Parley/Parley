@@ -3,13 +3,13 @@ import type { DescribedGrant } from "../lib/plugins";
 /**
  * One capability per row, as a consequence. Every sentence comes from the
  * server (internal/plugin/describe.go). `tone="add"` is a list of grants a
- * version would newly gain, set on a quiet wash; `tone="drop"` is one it
+ * version would newly gain, set on a quiet wash; `tone="kept"` is one already granted, muted; `tone="drop"` is one it
  * gives up. The list's own heading says which, so no row needs a color code.
  */
-export function GrantList({ grants, tone }: { grants: DescribedGrant[]; tone?: "add" | "drop" }) {
+export function GrantList({ grants, tone }: { grants: DescribedGrant[]; tone?: "add" | "drop" | "kept" }) {
   if (grants.length === 0) return null;
   return (
-    <ul className="tt-grants" data-new={tone === "add" || undefined} data-drop={tone === "drop" || undefined}>
+    <ul className="tt-grants" data-new={tone === "add" || undefined} data-drop={tone === "drop" || undefined} data-kept={tone === "kept" || undefined}>
       {grants.map((g) => (
         <li key={`${g.capability}:${g.scope}`} className="text-pretty">
           <div className="tt-g-name">{g.limits ? <strong>{g.permits}</strong> : g.permits}</div>

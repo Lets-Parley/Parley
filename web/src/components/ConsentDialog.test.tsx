@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
@@ -68,6 +69,28 @@ describe("ConsentDialog", () => {
     expect(box().checked).toBe(true);
   });
 
+  it("unticks the grant when what this does changes, from an install to an upgrade", async () => {
+    const { rerender } = renderApp(dialog("acme"));
+    await screen.findByRole("dialog", { name: "Install retro 1.0.0?" });
+    await userEvent.click(box());
+    const running = { id: "p1", name: "retro", version: "0.9.0", enabled: true, grants: [log], provides: [], health: { state: "healthy", reason: "" } } as InstalledPlugin;
+    rerender(dialog("acme", [running]));
+    await screen.findByRole("dialog", { name: "Upgrade retro to 1.0.0?" });
+    expect(box().checked).toBe(false);
+  });
+
+  it("does not refetch the preview when the window regains focus", async () => {
+    renderApp(dialog("acme"));
+    await screen.findByRole("dialog", { name: "Install retro 1.0.0?" });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(previewPosts()).toHaveLength(1);
+    focusManager.setFocused(undefined);
+  });
+
   it("offers only Close when the preview fails", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ error: "that bundle is not in the catalog" }), { status: 404 })));
     renderApp(dialog("acme"));
@@ -82,13 +105,16 @@ describe("ConsentDialog", () => {
     const running = { id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [log], provides: [], health: { state: "healthy", reason: "" } } as InstalledPlugin;
     const { container } = renderApp(dialog("acme", [running]));
     const d = await screen.findByRole("dialog", { name: "Upgrade retro to 1.1.0?" });
-    const list = (h: string) => within(d).getByRole("heading", { name: h }).nextElementSibling as HTMLElement;
-    expect(within(list("New in 1.1.0")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Keeps its own notes.")]);
-    expect(list("New in 1.1.0").hasAttribute("data-new")).toBe(true);
+    const list = (h: string) => within(d).getByRole("heading", { name: new RegExp(`^${h}`) }).nextElementSibling as HTMLElement;
+    expect(within(list("New in 1\\.1\\.0")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Keeps its own notes.")]);
+    expect(list("New in 1\\.1\\.0").hasAttribute("data-new")).toBe(true);
     expect(within(list("Already granted")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       expect.stringContaining("Can write lines into this server's log."),
     ]);
     expect(list("Already granted").hasAttribute("data-new")).toBe(false);
+    expect(list("Already granted").hasAttribute("data-kept")).toBe(true);
+    expect(within(d).getByRole("heading", { name: /^New in 1\.1\.0 · 1$/ })).toBeTruthy();
+    expect(within(d).getByRole("heading", { name: /^Already granted · 1$/ })).toBeTruthy();
     expect(document.activeElement).toBe(within(d).getByRole("button", { name: "Not now" }));
     await expectNoViolations(container);
   });

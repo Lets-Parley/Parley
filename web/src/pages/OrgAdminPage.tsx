@@ -360,7 +360,7 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
                       </div>
                     </td>
                     <td data-label="Slug" className="tt-hide-sm tt-mono">{s.slug}</td>
-                    <td data-label="Visibility" className="tt-hide-sm">{s.visibility === "org" ? "Org" : "Private"}</td>
+                    <td data-label="Visibility" className="tt-hide-sm">{s.visibility === "org" ? "Listed" : "Unlisted"}</td>
                     <td data-label="Members" className="tt-num">{s.memberCount}</td>
                     <td data-label="Owners" className="tt-hide-sm">
                       {s.ownerIds.length ? s.ownerIds.map((id) => names.get(id) ?? "Unknown").join(", ") : "None"}

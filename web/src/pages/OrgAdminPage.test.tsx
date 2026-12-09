@@ -109,7 +109,7 @@ describe("org admin hub", () => {
     const { container } = render("/o/acme/admin");
     const row = (await screen.findByText("Design crit")).closest("tr")!;
     expect(within(row).getByText("design")).toBeTruthy();
-    expect(within(row).getByText("Org")).toBeTruthy();
+    expect(within(row).getAllByText("Listed")).toHaveLength(2);
     expect(within(row).getByText("4")).toBeTruthy();
     expect(within(row).getByText("Dana Whitfield, Marcus Okonjo")).toBeTruthy();
     expect(within(container.querySelector("table")!).queryAllByRole("link")).toHaveLength(0);
@@ -739,6 +739,32 @@ describe("org admin hub", () => {
       await userEvent.click(screen.getByRole("button", { name: "Manage Design crit" }));
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText("Hides it from the org's list; you can unarchive it here.")).toBeTruthy();
+    });
+  });
+
+  describe("empty filters", () => {
+    it("clears every members filter at once: search, role and status", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByText("Priya Raman");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Role" }), "admin");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "revoked");
+      await userEvent.type(screen.getByRole("searchbox", { name: "Find a member" }), "zzz");
+      await userEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
+      expect((screen.getByRole("combobox", { name: "Role" }) as HTMLSelectElement).value).toBe("");
+      expect((screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement).value).toBe("all");
+      expect((screen.getByRole("searchbox", { name: "Find a member" }) as HTMLInputElement).value).toBe("");
+      expect(screen.getByText("Priya Raman")).toBeTruthy();
+    });
+
+    it("clears the audit family filter from its empty card", async () => {
+      auditRows = [{ id: "a", createdAt: "2026-05-01T10:00:00Z", actorName: "Kyle", action: "space.rename", spaceSlug: "x", detail: "" }];
+      render("/o/acme/admin/audit");
+      await screen.findByText("Kyle");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "plugins");
+      expect(screen.getByRole("heading", { name: "No records match" })).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect((screen.getByRole("combobox", { name: "Show" }) as HTMLSelectElement).value).toBe("all");
+      expect(screen.getByText("Kyle")).toBeTruthy();
     });
   });
 
