@@ -1,7 +1,8 @@
 import type { Results } from "../lib/api";
 import type { ResultStats } from "../lib/tally";
 import { faceOf } from "./Table";
-import { resultStampsAt } from "../lib/motion";
+import { useEffect, useState } from "react";
+import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
 
 function round(n: number): string {
   return (Math.round(n * 10) / 10).toString();
@@ -129,7 +130,7 @@ export function spreadOf(results: Results, deck: string[]) {
  * weigh, and a quiet line for what the math left out. Screen readers get the
  * one sentence instead of the pieces.
  */
-export function ResultsPanel({ results, deck, still = false, stats }: { results: Results; deck: string[]; still?: boolean; stats?: ResultStats }) {
+export function ResultsPanel({ results, deck, still = false, stats, seats }: { results: Results; deck: string[]; still?: boolean; stats?: ResultStats; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
   const hero = stats ? { ...heroOf(results, deck), label: "", value: stats.card ?? "—" } : heroOf(results, deck);
   const spread = spreadOf(results, deck);
   const max = Math.max(...results.histogram.map((r) => r.count), 1);
@@ -137,7 +138,17 @@ export function ResultsPanel({ results, deck, still = false, stats }: { results:
   // the number lands once every card is face-up. The cards that turn over are
   // exactly the ones counted here, so the histogram total is the seat count
   // the beat sheet needs.
-  const stampAt = resultStampsAt(results.histogram.reduce((n, r) => n + r.count, 0));
+  const seatCount = seats ?? results.histogram.reduce((n, r) => n + r.count, 0);
+  const stampAt = resultStampsAt(seatCount);
+  // The panel would spoil the reveal: it stays hidden (its space held, so
+  // nothing shifts) until the last seat's face has landed, then rises in.
+  const landAt = flipEndsAt(seatCount);
+  const [shown, setShown] = useState(() => still || motionReduced());
+  useEffect(() => {
+    if (shown) return;
+    const id = setTimeout(() => setShown(true), landAt);
+    return () => clearTimeout(id);
+  }, [shown, landAt]);
 
   return (
     // The ground follows the field to DAY so a bright table is not immediately
@@ -150,7 +161,12 @@ export function ResultsPanel({ results, deck, still = false, stats }: { results:
     // but decoration you cannot see is not decoration, it is a gap.
     <section
       className="flex flex-wrap items-center justify-center gap-8 rounded-panel border border-line px-6 py-7 shadow-rest sm:gap-10 sm:px-8"
-      style={{ background: "var(--cue-day)" }}
+      data-results-shown={shown || undefined}
+      style={{
+        background: "var(--cue-day)",
+        visibility: shown ? undefined : "hidden",
+        animation: shown && !still ? "speaker-in 320ms var(--ease-settle) both" : undefined,
+      }}
     >
       <div>
         {hero.label && (

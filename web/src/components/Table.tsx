@@ -22,7 +22,7 @@ import {
   revealSettledAt,
   flipStartsAt,
   hopStartsAt,
-  CARD_FLIP_MS,
+  cardFlipMs,
   CARD_HOP_MS,
   CARD_WOBBLE_MS,
   staggerFor,
@@ -40,9 +40,6 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
-
-/** The first part of a seat's turn-over (CARD_FLIP_MS in all): its back turning out to the edge. */
-const TURN_OUT_MS = 100;
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
@@ -128,8 +125,12 @@ function SeatCard({
     // A card that was face-down turns over in its slot: its back turns out in
     // this seat's stagger slot, then the face turns in from the edge it left.
     // A seat that never voted had no back; its face turns in on the same beat.
+    // Each seat turns at its own pace (cardFlipMs). The back's third and the
+    // face's two thirds scale together, so the halves still meet at one
+    // angular velocity.
     const at = flipStartsAt(index);
-    const flip = `card-turn-in ${CARD_FLIP_MS - TURN_OUT_MS}ms linear ${at + TURN_OUT_MS}ms both`;
+    const turnOut = Math.round(cardFlipMs(index) / 3);
+    const flip = `card-turn-in ${cardFlipMs(index) - turnOut}ms linear ${at + turnOut}ms both`;
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
@@ -154,14 +155,26 @@ function SeatCard({
         {value ? faceOf(value) : "—"}
       </span>
     );
-    if (still || !value) return card;
+    // A seat with no card has nothing to turn over (prototype poker.html: an
+    // empty slot and "no card"): its outline fades out on its beat instead.
+    if (!value)
+      return (
+        <span
+          role="img"
+          aria-label={label}
+          data-no-card
+          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+          style={{ animation: `fade-out ${cardFlipMs(index)}ms ease-in ${still ? -cardFlipMs(index) : at}ms both` }}
+        />
+      );
+    if (still) return card;
     return (
       <span className="inline-grid" style={{ perspective: "600px" }}>
         <span
           aria-hidden
           data-turning-back
           className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest [grid-area:1/1]"
-          style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${TURN_OUT_MS}ms linear ${at}ms both` } as CSSProperties}
+          style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${turnOut}ms linear ${at}ms both` } as CSSProperties}
         >
           <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
         </span>
@@ -667,11 +680,11 @@ export function Table({
             data-testid="waiting-count"
             aria-hidden="true"
             // Kept in the layout through the reveal so the seats do not jump up.
-            style={revealed && !reduced ? { visibility: "hidden" } : undefined}
+            style={revealed ? (reduced ? undefined : { animation: "fade-out 220ms ease-in both" }) : undefined}
             className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
           >
             {votedCount}
-            {!revealed && <span className="text-ink-faint"> / {canVote}</span>}
+            <span className="text-ink-faint"> / {canVote}</span>
             <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
               {revealed ? `${votedCount === 1 ? "vote" : "votes"} on the table` : "voted"}
             </span>

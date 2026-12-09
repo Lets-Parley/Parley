@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { THROW_MS, cancelMotion, flip, motionReduced, throwTo } from "./motion";
+import { THROW_MS, cancelMotion, flip, motionReduced, squash, throwTo } from "./motion";
 
 /** The flip starts this long into a flight, so the card is face-down well before it lands. */
 const FLIP_DELAY_MS = 120;
@@ -91,6 +91,9 @@ export function useCardThrow(round: string, meId: string, revealed = false) {
           if (want.current !== shown.current) replay.current(want.current);
         } else homebound.current.delete(f);
         settle();
+        // The flight's speed goes into the seat's card as it lands: a squash
+        // that springs back, not a dead stop.
+        if (f.out && !slot.dataset.throwing) void squash(slot);
       };
       const launch = (v: string, out: boolean) => {
         const face = card(v);

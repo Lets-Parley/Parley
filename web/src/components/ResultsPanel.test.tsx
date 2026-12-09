@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { ResultsPanel, heroOf } from "./ResultsPanel";
 import type { Results } from "../lib/api";
 
@@ -325,5 +325,36 @@ describe("ResultsPanel most picked", () => {
       />,
     );
     expect(screen.queryByText(/most picked/)).toBeNull();
+  });
+});
+
+describe("ResultsPanel arrival", () => {
+  it("stays hidden until the last of the table's seats has landed, then rises in", () => {
+    vi.useFakeTimers();
+    try {
+      // Six seats, two votes: the clock is the seats'. The last face lands at
+      // 704ms (seat 5: starts 344ms, turns 360ms; see plan.test.ts), not at
+      // the two-vote table's 401ms.
+      const { container } = render(
+        <ResultsPanel results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }] })} deck={fib} seats={6} />,
+      );
+      const panel = container.querySelector("section") as HTMLElement;
+      act(() => {
+        vi.advanceTimersByTime(703);
+      });
+      expect(panel.style.visibility).toBe("hidden");
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(panel.style.visibility).toBe("");
+      expect(panel.style.animation).toBe("speaker-in 320ms var(--ease-settle) both");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows at once when the reveal is already over", () => {
+    const { container } = render(<ResultsPanel results={results({ histogram: [{ value: "3", count: 1 }] })} deck={fib} still />);
+    expect((container.querySelector("section") as HTMLElement).style.visibility).toBe("");
   });
 });

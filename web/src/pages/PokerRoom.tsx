@@ -42,7 +42,7 @@ import {
   useFanReflow,
   useMotionHold,
 } from "../lib/fanMotion";
-import { revealSettledAt } from "../lib/motion";
+import { motionReduced, revealSettledAt } from "../lib/motion";
 import {
   blockerLinks,
   canBeSplit,
@@ -67,6 +67,9 @@ import {
   undoneSentence,
 } from "../lib/splitFan";
 import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
+
+/** The hand sinking out of the dock at the reveal. */
+const HAND_LEAVE_MS = 260;
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
@@ -165,6 +168,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const results = env.revealed ? current?.results : undefined;
   // Revealed before this mount: a reload, so the hero number does not stamp in again.
   const revealedOnLoad = useRef(env.revealed);
+  // At the reveal the hand sinks out of the dock before the strip takes its
+  // place, rather than cutting to it in one frame.
+  const [handGone, setHandGone] = useState(env.revealed);
+  if (!env.revealed && handGone) setHandGone(false);
+  useEffect(() => {
+    if (!env.revealed || handGone) return;
+    const id = setTimeout(() => setHandGone(true), motionReduced() ? 0 : HAND_LEAVE_MS);
+    return () => clearTimeout(id);
+  }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
@@ -181,6 +193,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }
   const pick = selected ?? storedPick;
   const handHadFocus = useRef(false);
+  // Whether a card had focus when the reveal came: the hand is disabled while
+  // it leaves, which drops that focus before the strip mounts to take it.
+  const focusAtReveal = useRef(false);
+  const wasRevealed = useRef(env.revealed);
+  if (env.revealed !== wasRevealed.current) {
+    wasRevealed.current = env.revealed;
+    focusAtReveal.current = env.revealed && handHadFocus.current;
+  }
   // Computed once so the render guard, the click handler and the label can
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
@@ -1180,6 +1200,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               results={results}
               deck={st.deck.values}
               still={revealedOnLoad.current}
+              seats={seated.length}
               stats={resultStats(
                 voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
                 (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
@@ -1195,9 +1216,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
           <div onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed ? "" : " lg:sticky lg:bottom-0")}>
-            {env.revealed ? (
-              <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={handHadFocus.current} />
+            {env.revealed && handGone ? (
+              <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
+                <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
+              </div>
             ) : (
+            <div style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
               values={st.deck.values}
               deckName={st.deck.name}
@@ -1215,6 +1239,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 )
               }
             />
+            </div>
             )}
           </div>
         )}

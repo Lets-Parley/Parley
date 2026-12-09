@@ -478,6 +478,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
 [data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
 [data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
+/* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
+[data-world="tabletop"] [data-seat-slot][data-throwing]::before {
+  content: ""; position: absolute; inset: 0 0 4px; border: 2px dashed var(--color-line); border-radius: var(--radius-chip);
+  animation: fade-out 240ms ease-in both;
+}
 [data-world="tabletop"] [data-flyer=""] {
   display: grid; place-items: center; border: 0; border-radius: var(--radius-chip);
   background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play);

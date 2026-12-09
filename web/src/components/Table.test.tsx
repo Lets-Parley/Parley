@@ -32,14 +32,16 @@ describe("reveal entrance", () => {
 
   it("turns each seat's back out in its own stagger slot, the face following from the edge", () => {
     renderTable({ votedUserIds: ["dana", "marcus"], votes: new Map([["dana", "5"], ["marcus", "8"]]), revealed: true });
-    // Seat 1 (Marcus) starts one 70ms stagger later: back 70ms, face 70 + 100 = 170ms.
+    // Seat 1 (Marcus): his own gap, round(70 * 0.8) = 56ms, and his own turn,
+    // round(300 * 1.15) = 345ms, a third of it (115ms) the back turning out.
     const card = seat("Marcus").getByRole("img", { name: "voted 8" });
-    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 100ms linear 70ms both");
-    expect(card.style.animation).toBe("card-turn-in 200ms linear 170ms both");
-    // Priya never voted: no back to turn, her face turns in on her own beat (140 + 100).
+    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 115ms linear 56ms both");
+    expect(card.style.animation).toBe("card-turn-in 230ms linear 171ms both");
+    // Priya never voted: no card to turn. Her outline fades over her own turn
+    // (round(300 * 0.85) = 255ms) from her start, 56 + round(70 * 1.2) = 140ms.
     const empty = seat("Priya").getByRole("img", { name: "no card" });
     expect(empty.parentElement!.querySelector("[data-turning-back]")).toBeNull();
-    expect(empty.style.animation).toBe("card-turn-in 200ms linear 240ms both");
+    expect(empty.style.animation).toBe("fade-out 255ms ease-in 140ms both");
   });
 });
 
@@ -316,10 +318,10 @@ describe("Table", () => {
     // hop start = seat*70 + 300, duration 420, no fill keyword.
     expect(anim("Dana")).toContain("card-wobble-question 420ms linear 300ms");
     expect(anim("Dana")).toContain("--wobble: 7deg");
-    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 370ms");
+    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 401ms");
     expect(anim("Marcus")).toContain("--wobble: 3.5deg");
     expect(anim("Dana")).not.toMatch(/card-wobble-question 420ms linear 300ms (both|forwards|backwards)/);
-    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 370ms (both|forwards|backwards)/);
+    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 401ms (both|forwards|backwards)/);
     expect(anim("Priya")).not.toContain("card-wobble");
   });
 
@@ -540,8 +542,8 @@ describe("Table", () => {
 
   it("hands the field back to the seats once the votes are up", () => {
     renderTable({ votedUserIds: ["dana"], revealed: true, cueState: "day" });
-    // Hidden but still holding its height, so the seats do not rise at the reveal.
-    expect(screen.getByTestId("waiting-count").style.visibility).toBe("hidden");
+    // Fades out but still holds its height, so the seats do not rise at the reveal.
+    expect(screen.getByTestId("waiting-count").style.animation).toBe("fade-out 220ms ease-in both");
     // The seats stay put on reveal — this test's name promises exactly that.
     expect(screen.getByTestId("seat-ranks").children.length).toBe(3);
     // After reveal the count is spoken only: the results panel prints the
@@ -563,15 +565,15 @@ describe("celebrationBeats", () => {
   /* Literal, for the same reason as lib/motion/plan.test.ts: asserting that
      start (defined as cardsLand + 60) exceeds cardsLand is trivially true for
      any value of CARD_HOP_MS, negative ones included. The numbers below are
-     (n-1)*70 + 780, worked out by hand. */
+     the latest landing among the first n seats (plan.test.ts lists them) + 480, worked out by hand. */
   it("waits out the slowest card at every table size", () => {
     expect(celebrationBeats(1, 1).start).toBe(780);
-    expect(celebrationBeats(2, 1).start).toBe(850);
-    expect(celebrationBeats(6, 3).start).toBe(1130);
-    expect(celebrationBeats(15, 8).start).toBe(1760);
+    expect(celebrationBeats(2, 1).start).toBe(881);
+    expect(celebrationBeats(6, 3).start).toBe(1184);
+    expect(celebrationBeats(15, 8).start).toBe(1762);
     // ...and it is always after the last card has stopped bouncing.
     for (const n of [1, 2, 6, 15]) {
-      const cardsLand = hopStartsAt(n - 1) + CARD_HOP_MS;
+      const cardsLand = Math.max(...Array.from({ length: n }, (_, i) => hopStartsAt(i))) + CARD_HOP_MS;
       expect(celebrationBeats(n, Math.ceil(n / 2)).start).toBeGreaterThan(cardsLand);
     }
   });

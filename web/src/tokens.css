@@ -300,6 +300,8 @@ a {
    (94deg in 150ms, entry slope .359/.25 = 1.436, so 94 * 1.436 / 150 = 0.9),
    swings 4deg past flat as it lands, and settles. 300ms in all, so the beat
    sheet's CARD_FLIP_MS still holds. */
+@keyframes fade-out { to { opacity: 0 } }
+@keyframes hand-leave { to { opacity: 0; transform: translateY(24px) } }
 @keyframes card-turn-out {
   0%   { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0);
          animation-timing-function: cubic-bezier(.4, 0, .6, .6) }

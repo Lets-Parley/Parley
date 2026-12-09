@@ -1332,7 +1332,8 @@ describe("PokerRoom · the card you played", () => {
 
   const card = (face: string) => screen.getByRole("button", { name: face });
 
-  const strip = (text: string) => expect(screen.getByText(text)).toBeTruthy();
+  // The strip takes the dock once the hand has sunk out (HAND_LEAVE_MS).
+  const strip = async (text: string) => expect(await screen.findByText(text)).toBeTruthy();
 
   it("collapses the hand to a strip naming the card you played once revealed", async () => {
     const fetchSpy = vi
@@ -1351,7 +1352,7 @@ describe("PokerRoom · the card you played", () => {
     );
     // The reveal clears the optimistic pick, so the strip has to read the
     // server's vote list or it names nothing.
-    strip("You played 3 · votes revealed");
+    await strip("You played 3 · votes revealed");
     expect(screen.queryByRole("button", { name: "3" })).toBeNull();
     fetchSpy.mockRestore();
   });
@@ -1364,11 +1365,12 @@ describe("PokerRoom · the card you played", () => {
     await userEvent.click(card("3"));
     expect(document.activeElement).toBe(card("3"));
     rerender(<PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />);
-    expect(document.activeElement).toBe(screen.getByText("You played 3 · votes revealed"));
+    const stripEl = await screen.findByText("You played 3 · votes revealed");
+    expect(document.activeElement).toBe(stripEl);
     fetchSpy.mockRestore();
   });
 
-  it("still knows your card on a fresh mount after the reveal", () => {
+  it("still knows your card on a fresh mount after the reveal", async () => {
     renderApp(
       <PokerRoom
         env={revealed([
@@ -1378,19 +1380,19 @@ describe("PokerRoom · the card you played", () => {
         me={me}
       />,
     );
-    strip("You played 8 · votes revealed");
+    await strip("You played 8 · votes revealed");
   });
 
-  it("says you did not vote for someone who never voted", () => {
+  it("says you did not vote for someone who never voted", async () => {
     renderApp(<PokerRoom env={revealed([{ userId: "dana", value: "5" }])} me={me} />);
-    strip("You did not vote · votes revealed");
+    await strip("You did not vote · votes revealed");
   });
 
-  it("brings the full hand back when the round is reset", () => {
+  it("brings the full hand back when the round is reset", async () => {
     const { rerender } = renderApp(
       <PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />,
     );
-    strip("You played 3 · votes revealed");
+    await strip("You played 3 · votes revealed");
     rerender(<PokerRoom env={envelope({ version: 3 })} me={me} />);
     expect(card("3").getAttribute("data-played")).toBeNull();
   });
