@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { AppShell } from "./AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
@@ -125,3 +125,28 @@ export const PhoneInteraction: Story = {
     await expect(trigger).toHaveFocus();
   },
 };
+
+/** The Rooms "+" for a caller that can open a room, with its tooltip. */
+export const NewRoom: Story = { args: { onNewRoom: fn() } };
+export const NewRoomInteraction: Story = {
+  ...NewRoom,
+  play: async ({ canvasElement, args }) => {
+    const plus = within(canvasElement).getByRole("button", { name: "New room" });
+    await userEvent.hover(plus);
+    await expect(plus).toHaveAttribute("data-tip", "New room");
+    await userEvent.click(plus);
+    await expect(args.onNewRoom).toHaveBeenCalledOnce();
+  },
+};
+
+/** The org menu open inside the crumb. */
+export const OrgMenuInteraction: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Acme, switch organization" }));
+    await expect(await within(canvasElement.ownerDocument.body).findByRole("link", { name: "Platform Guild" })).toBeVisible();
+  },
+};
+
+/** One member away: a hollow ring and the word "away". */
+export const MemberAway: Story = { args: { presence: ["dana"] } };
+export const MemberAwayDark: Story = { ...MemberAway, globals: { theme: "dark" } };

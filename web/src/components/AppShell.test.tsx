@@ -965,13 +965,69 @@ describe("AppShell Tabletop frame, round 1", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("holds the page inert behind the open drawer and ignores an Escape from outside it", async () => {
+  it("holds the page inert behind the open drawer and closes on Escape from a header control", async () => {
     stubAuthMode("open");
     controlWidth(false);
-    renderShell({ tabletop: true });
+    const { container } = renderShell({ tabletop: true });
     await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
     expect(document.getElementById("main")!.hasAttribute("inert")).toBe(true);
+    expect(container.querySelector("[data-rail]")!.hasAttribute("inert")).toBe(true);
+    expect(container.querySelector("[data-tabbar]")!.hasAttribute("inert")).toBe(true);
     fireEvent.keyDown(screen.getByRole("button", { name: /Switch to/ }), { key: "Escape" });
-    expect(screen.getByRole("navigation", { name: "Space" }).hasAttribute("inert")).toBe(false);
+    expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(true);
+  });
+
+  it("ignores an Escape from outside the drawer and the top bar", async () => {
+    stubAuthMode("open");
+    controlWidth(false);
+    const { container } = renderShell({ tabletop: true });
+    await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
+    fireEvent.keyDown(screen.getByText("table"), { key: "Escape" });
+    expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("closes the phone drawer when a row is tapped", async () => {
+    stubAuthMode("open");
+    controlWidth(false);
+    const { container } = renderShell({
+      tabletop: true,
+      sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
+    await userEvent.click(screen.getByRole("link", { name: /Sprint 34/ }));
+    expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(true);
+  });
+
+  it("shows the desktop nav again after narrowing and widening, even with sidebarDefault off", () => {
+    stubAuthMode("open");
+    const setWide = controlWidth(true);
+    const { container } = renderShell({ tabletop: true, sidebarDefault: false });
+    const nav = container.querySelector("#space-nav")!;
+    expect(nav.hasAttribute("inert")).toBe(false);
+    setWide(false);
+    setWide(true);
+    expect(nav.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("open");
+  });
+
+  it("switches to desktop at 761px, not at the legacy 768px", () => {
+    stubAuthMode("open");
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: q === "(min-width: 761px)", media: q, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+    );
+    const { container } = renderShell({ tabletop: true });
+    expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("switches the theme and remembers the choice", async () => {
+    stubAuthMode("open");
+    localStorage.setItem("parley:theme", "light");
+    renderShell({ tabletop: true });
+    await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(localStorage.getItem("parley:theme")).toBe("dark");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy();
+    localStorage.removeItem("parley:theme");
+    document.documentElement.removeAttribute("data-theme");
   });
 });

@@ -316,3 +316,35 @@ describe("ActionMenu as a disclosure", () => {
     expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
   });
 });
+
+describe("ActionMenu, round 2", () => {
+  function renderLinks() {
+    return renderApp(
+      <ActionMenu label="Orgs" trigger="Orgs" triggerClassName="">
+        {() => (
+          <>
+            <a href="#a">Acme</a>
+            <a href="#b">Beta</a>
+            <a href="#c">Guild</a>
+          </>
+        )}
+      </ActionMenu>,
+    );
+  }
+
+  it("keeps the list open through a scroll inside it, even when the trigger moved", async () => {
+    renderLinks();
+    await userEvent.click(screen.getByRole("button", { name: "Orgs" }));
+    vi.spyOn(screen.getByRole("button", { name: "Orgs" }), "getBoundingClientRect").mockReturnValue({ top: 40, left: 0 } as DOMRect);
+    fireEvent.scroll(screen.getByRole("group", { name: "Orgs" }));
+    expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
+  });
+
+  it("lands ArrowUp on the last item when no item holds focus", async () => {
+    renderLinks();
+    await userEvent.click(screen.getByRole("button", { name: "Orgs" }));
+    screen.getByRole("button", { name: "Orgs" }).focus();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Orgs" }), { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Guild" }));
+  });
+});

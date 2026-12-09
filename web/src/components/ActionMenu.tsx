@@ -101,7 +101,7 @@ export function ActionMenu({
     e.preventDefault();
     const items = enabledItems(e.currentTarget);
     const i = items.indexOf(document.activeElement as HTMLElement);
-    const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    const n = e.key === "Home" || (i < 0 && e.key === "ArrowDown") ? 0 : e.key === "End" || i < 0 ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[n]?.focus();
   };
 

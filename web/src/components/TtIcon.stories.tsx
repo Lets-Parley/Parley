@@ -7,12 +7,12 @@ const names: TtIconName[] = [
 ];
 
 const tabletop: Decorator = (Story) => (
-  <div data-world="tabletop" style={{ background: "var(--tt-surface)", color: "var(--tt-ink)", padding: "var(--tt-s6)" }}>
+  <div data-world="tabletop" style={{ background: "var(--tt-ground)", color: "var(--tt-ink)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
     <Story />
   </div>
 );
 
-const meta = { component: TtIcon, decorators: [tabletop], args: { name: "spaces" } } satisfies Meta<typeof TtIcon>;
+const meta = { component: TtIcon, decorators: [tabletop], parameters: { layout: "fullscreen" }, args: { name: "spaces" } } satisfies Meta<typeof TtIcon>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

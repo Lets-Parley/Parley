@@ -309,7 +309,7 @@ export function AppShell({
   // ponytail: one open flag for both presentations — resizing across the
   // breakpoint while it is open swaps rail for sheet, which is a shrug.
   const wide = useMediaQuery(tabletop ? TT_WIDE_QUERY : SIDEBAR_RAIL_QUERY);
-  const [sideOpen, setSideOpen] = useState(() => sidebarDefault && wide);
+  const [sideOpen, setSideOpen] = useState(() => !tabletop && sidebarDefault && wide);
   const [who, setWho] = useState<string | null>(null);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -326,6 +326,7 @@ export function AppShell({
   const { pathname } = useLocation();
   const navTrigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
+  const header = useRef<HTMLElement>(null);
   const myOrgs = useQuery({
     queryKey: ["my-orgs"],
     queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
@@ -544,7 +545,9 @@ export function AppShell({
   );
 
   if (tabletop) {
-    const navShown = !guest && sideOpen;
+    // Desktop always shows the nav (there is no toggle there); sideOpen is
+    // the phone drawer only.
+    const navShown = !guest && (wide || sideOpen);
     const here: "spaces" | "catalog" | "admin" = pathname.startsWith(catalogPath)
       ? "catalog"
       : pathname.startsWith(adminPath(orgSlug))
@@ -562,11 +565,11 @@ export function AppShell({
         data-guest={guest ? "" : undefined}
         data-nav={navShown ? "open" : "closed"}
         onKeyDown={(e) => {
-          // Only from inside the drawer or its trigger: an Escape bubbling up
+          // Only from inside the drawer or the top bar: an Escape bubbling up
           // from a dialog portal belongs to the dialog.
           const t = e.target as Node;
           if (e.key !== "Escape" || !drawerOpen) return;
-          if (!drawer.current?.contains(t) && t !== navTrigger.current) return;
+          if (!drawer.current?.contains(t) && !header.current?.contains(t)) return;
           e.stopPropagation();
           setSideOpen(false);
         }}
@@ -594,7 +597,7 @@ export function AppShell({
             )}
           </nav>
         )}
-        <header data-top="">
+        <header ref={header} data-top="">
           {!guest && (
             <button
               ref={navTrigger}
@@ -628,7 +631,17 @@ export function AppShell({
           </div>
         )}
         {!guest && (
-          <nav ref={drawer} id="space-nav" aria-label="Space" data-space-nav="" inert={!sideOpen}>
+          <nav
+            ref={drawer}
+            id="space-nav"
+            aria-label="Space"
+            data-space-nav=""
+            inert={!navShown}
+            onClick={(e) => {
+              // A row on the phone drawer is a destination: get out of its way.
+              if (!wide && (e.target as Element).closest("a[href], button")) setSideOpen(false);
+            }}
+          >
             <div data-nav-head="">
               Rooms
               {onNewRoom && (
@@ -666,7 +679,9 @@ export function AppShell({
                 <div data-nav-head="">People · {members.length}</div>
                 {members.map((m) => (
                   <button key={m.userId} type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
-                    <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                    <span data-presence={online.has(m.userId) ? "on" : "away"}>
+                      <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                    </span>
                     <span>
                       {safeDisplayName(m.name)}
                       {m.guest && ` ${GUEST_TELL}`}
@@ -931,7 +946,7 @@ function TtThemeToggle() {
   const { isDark, set } = useTheme();
   const next = isDark ? "light" : "dark";
   return (
-    <button type="button" data-theme-toggle="" data-tip="Theme" aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
+    <button type="button" data-theme-toggle="" data-tip={`Switch to ${next} theme`} aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
       <TtIcon name={isDark ? "sun" : "moon"} />
     </button>
   );

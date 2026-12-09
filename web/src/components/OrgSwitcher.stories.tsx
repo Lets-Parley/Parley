@@ -5,7 +5,7 @@ import { OrgSwitcher } from "./OrgSwitcher";
 
 const frame: Decorator = (Story) => (
   <MemoryRouter>
-    <div data-world="tabletop" data-crumb-lead="" style={{ background: "var(--tt-surface)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
+    <div data-world="tabletop" data-crumb-lead="" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
       <Story />
     </div>
   </MemoryRouter>
@@ -14,6 +14,7 @@ const frame: Decorator = (Story) => (
 const meta = {
   component: OrgSwitcher,
   decorators: [frame],
+  parameters: { layout: "fullscreen" },
   args: {
     current: "acme",
     orgs: [

@@ -5,7 +5,7 @@ import { BackCrumb } from "./BackCrumb";
 
 const frame: Decorator = (Story) => (
   <MemoryRouter initialEntries={["/session/s1"]}>
-    <div data-world="tabletop" style={{ background: "var(--tt-surface)", padding: "var(--tt-s4)" }}>
+    <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
       <Story />
     </div>
   </MemoryRouter>
@@ -14,6 +14,7 @@ const frame: Decorator = (Story) => (
 const meta = {
   component: BackCrumb,
   decorators: [frame],
+  parameters: { layout: "fullscreen" },
   args: {
     items: [
       { label: "Platform Team", to: "/o/acme/s/platform-team" },
