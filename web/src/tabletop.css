@@ -469,7 +469,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-felt] {
   --color-ink-soft: var(--tt-felt-ink);
   --color-ink-faint: var(--tt-felt-ink-soft);
-  --color-line: rgb(255 255 255 / 0.3);
+  --color-line: rgb(255 255 255 / 0.6);
   padding: 8px 12px 16px;
 }
 [data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
@@ -661,10 +661,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    above the hand dock, the seats sit on an ellipse with you at the bottom
    (Table sets --seat-a), each card beside its avatar on the side facing the
    center (Table sets data-seat-side), and a center well holds the count.
-   Shorter screens and anything below lg keep the wrapped ranks. */
-@media (min-width: 1024px) and (min-height: 800px) {
+   The y radius keeps half a slot plus the rail clear of the rim. Below
+   880px tall (a 1280x800 laptop) the field would be under 300px, too
+   cramped for six seats, so shorter screens and anything below lg keep
+   the wrapped ranks. */
+@media (min-width: 1024px) and (min-height: 880px) {
   [data-world="tabletop"] [data-felt] { padding: 0; }
-  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(270px, calc(100vh - 525px), 640px); padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(360px, calc(100vh - 525px), 640px); padding: 0; }
   [data-world="tabletop"] [data-felt] [data-testid="table-field"]::before {
     content: ""; position: absolute; inset: 36% 30%; border-radius: 50%;
     background: radial-gradient(closest-side, rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.08) 70%, transparent);
@@ -675,7 +678,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-seat-user] {
     position: absolute; translate: -50% -50%;
     left: calc(50% + cos(var(--seat-a)) * (50% - 72px));
-    top: calc(50% + sin(var(--seat-a)) * (50% - 36px) - max(0, sin(var(--seat-a))) * 16px);
+    top: calc(50% + sin(var(--seat-a)) * (50% - 66px));
   }
   [data-world="tabletop"] [data-felt] [data-seat-user] { width: max-content; }
   [data-world="tabletop"] [data-felt] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
