@@ -26,7 +26,7 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, fallFrames, launchOff, motionReduced, slideIn, springSettle } from "../lib/motion";
+import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../lib/motion";
 
 export type StandupEntry = {
   userId: string;
@@ -874,6 +874,19 @@ export function StandupRoom({
     // The side queue's highlight moves on the catch, not on the click.
     roomRoot.current?.style.setProperty("--tt-catch", `${Math.round(ms)}ms`);
   };
+  // The side queue follows the piece: it names the new speaker on the catch.
+  // Effects run after the circle's layout effect has reported the flight.
+  const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
+  useEffect(() => {
+    const id = st.currentSpeakerId;
+    if (!catchMs.current) return setCaughtId(id);
+    const t = setTimeout(() => setCaughtId(id), catchMs.current);
+    return () => clearTimeout(t);
+  }, [st.currentSpeakerId]);
+  const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
+  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  const caughtAt = speakers.findIndex((p) => p.userId === caughtId);
+  const caughtSpoken = Math.max(0, Math.min(caughtAt < 0 ? speakers.length : caughtAt + 1, Math.max(speakers.length, 1)) - 1);
   const sideOfIn = (felt: HTMLElement, id: string) => {
     const f = felt.getBoundingClientRect();
     const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
@@ -883,8 +896,8 @@ export function StandupRoom({
   // The update on the felt: every entry is stacked in one grid cell, so the
   // card is always as tall as the longest update and a turn change never
   // moves the speaker block. Only the shown one is visible. On a turn change
-  // on the catch the old card is pushed off past the rim as the new one
-  // starts in from its speaker's side, so the felt is never empty.
+  // on the catch the new card enters from its speaker's side and pushes the
+  // old one off the other side, so the felt is never empty.
   const sayStack = useRef<HTMLDivElement>(null);
   const prevShown = useRef(shownId);
   useLayoutEffect(() => {
@@ -904,25 +917,19 @@ export function StandupRoom({
       const r = el.getBoundingClientRect();
       return (dir > 0 ? f.right - r.left : r.right - f.left) + 16;
     };
-    const outDir = sideOfIn(felt, from);
-    const off = launchOff(clearance(oldEl, outDir), CARD_MU, 520, 9000);
+    // One body: the new card pushes the old one out the far side, the two a
+    // full travel apart, which is never less than a card width.
+    const inDir = sideOfIn(felt, shownId);
+    const d = Math.max(clearance(newEl, inDir), clearance(oldEl, -inDir));
+    const xs = slideIn(d, CARD_MU);
+    const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;
     oldEl.style.visibility = "visible";
-    const out = oldEl.animate(
-      off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px) rotate(${(x * outDir * 0.006).toFixed(2)}deg)` })),
-      { duration: (off.xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear", fill: "both" },
-    );
+    const out = oldEl.animate(xs.map((x) => ({ transform: `translateX(${((x - d) * inDir).toFixed(1)}px)` })), { ...timing, fill: "both" });
     out.finished.then(() => {
       oldEl.style.visibility = "";
       out.cancel();
     }, () => {});
-    const inDir = sideOfIn(felt, shownId);
-    const xs = slideIn(clearance(newEl, inDir), CARD_MU);
-    newEl.animate(xs.map((x) => ({ transform: `translateX(${(x * inDir).toFixed(1)}px)` })), {
-      duration: (xs.length - 1) * FRAME_MS,
-      delay: catchMs.current,
-      easing: "linear",
-      fill: "backwards",
-    });
+    newEl.animate(xs.map((x) => ({ transform: `translateX(${(x * inDir).toFixed(1)}px)` })), { ...timing, fill: "backwards" });
   }, [shownId]);
 
   // The speaker head (avatar, name, clock) is handed over with the piece: on
@@ -996,7 +1003,7 @@ export function StandupRoom({
       ? "Updates are written before the round"
       : `${nameOf(env.facilitatorId ?? "")} starts the round`
     : speaking
-      ? `${Math.max(0, position - 1)} of ${speakers.length} spoken · ${st.secondsPerPerson} seconds each`
+      ? `${caughtSpoken} of ${speakers.length} spoken · ${st.secondsPerPerson} seconds each`
       : !isAsync && done
         ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
         : "";
@@ -1521,13 +1528,13 @@ export function StandupRoom({
             <section className="tt-su-aside-sec" aria-labelledby="standup-queue">
               <div className="tt-su-aside-head">
                 <h3 id="standup-queue">The round</h3>
-                <span className="tt-su-mute">{Math.max(0, position - 1)} of {speakers.length} spoken</span>
+                <span className="tt-su-mute">{caughtSpoken} of {speakers.length} spoken</span>
               </div>
               <ol className="tt-su-queue">
                 {st.entries.map((e, i) => {
                   const p = personOf(e.userId);
-                  const isCurrent = e.userId === st.currentSpeakerId;
-                  const hasSpoken = !e.skipped && !isCurrent && i < orderIndex;
+                  const isCurrent = e.userId === caughtId;
+                  const hasSpoken = !e.skipped && !isCurrent && i < caughtIndex;
                   return (
                     <li key={e.userId} aria-current={isCurrent ? "true" : undefined}>
                       <button
@@ -1544,7 +1551,7 @@ export function StandupRoom({
                           {p?.guest && <span className="font-normal text-ink-faint"> · guest</span>}
                         </span>
                         <span className="tt-su-q-end" aria-hidden="true">
-                          {e.skipped ? "Skipped" : isCurrent ? <span className="tt-su-badge" data-tone={e.userId === me.id ? "me" : undefined}>{e.userId === me.id ? "Your turn" : "Speaking"}</span> : hasSpoken ? <span data-testid="seat-done"><Check />Spoke</span> : nextUp?.userId === e.userId ? "Up next" : ""}
+                          {e.skipped ? "Skipped" : isCurrent ? <span className="tt-su-badge" data-tone={e.userId === me.id ? "me" : undefined}>{e.userId === me.id ? "Your turn" : "Speaking"}</span> : hasSpoken ? <span data-testid="seat-done"><Check />Spoke</span> : caughtNext?.userId === e.userId ? "Up next" : ""}
                         </span>
                       </button>
                       {isCurrent && <span className="sr-only"> — speaking now</span>}

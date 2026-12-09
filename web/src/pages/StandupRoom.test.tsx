@@ -18,6 +18,23 @@ vi.mock("../components/AwayDays", async (importOriginal) => {
   return { AwayDays: () => (awayPanel.real ? <m.AwayDays /> : <div data-testid="away-days" />) };
 });
 
+// The circle reports how long its throw flies; jsdom has no layout, so the
+// real one always reports 0. The catch suite sets a flight time here.
+const circleThrow = vi.hoisted(() => ({ ms: null as number | null }));
+vi.mock("../components/StandupCircle", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../components/StandupCircle")>();
+  const { useLayoutEffect } = await import("react");
+  return {
+    ...m,
+    StandupCircle: ({ onThrow, ...rest }: Parameters<typeof m.StandupCircle>[0]) => {
+      useLayoutEffect(() => {
+        if (circleThrow.ms !== null) onThrow?.(circleThrow.ms);
+      });
+      return <m.StandupCircle {...rest} onThrow={circleThrow.ms === null ? onThrow : undefined} />;
+    },
+  };
+});
+
 afterEach(() => window.dispatchEvent(new Event("parley:session-cleared")));
 
 function roomCalls(spy: { mock: { calls: unknown[][] } }) {
@@ -3339,6 +3356,24 @@ describe("StandupRoom Tabletop rebuild", () => {
       expect(within(screen.getByTestId("round-bar")).getAllByText("Marcus Okonjo").length).toBeGreaterThan(0);
     } finally {
       delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it("moves the side queue to the new speaker on the catch, not on the click", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      const now = () => document.querySelector(".tt-su-queue li[aria-current]")!.textContent;
+      expect(now()).toContain("Dana Whitfield");
+      rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      act(() => vi.advanceTimersByTime(699));
+      expect(now()).toContain("Dana Whitfield");
+      act(() => vi.advanceTimersByTime(1));
+      expect(now()).toContain("Marcus Okonjo");
+    } finally {
+      circleThrow.ms = null;
+      vi.useRealTimers();
     }
   });
 

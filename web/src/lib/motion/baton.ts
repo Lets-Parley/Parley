@@ -139,22 +139,3 @@ export function slideIn(d: number, mu: number): number[] {
     return d - (v0 * t - 0.5 * mu * t * t);
   });
 }
-
-/**
- * Pushed from rest with acceleration `a` (px/s²), let go, and slid on under
- * friction `mu` until it crosses `d` still moving at `exit` px/s. The release
- * speed v0 satisfies d = v0²/2a + (v0² − exit²)/2mu. Frames are x offsets.
- */
-export function launchOff(d: number, mu: number, exit: number, a: number): { xs: number[]; ms: number } {
-  const v0 = Math.sqrt((exit * exit + 2 * mu * d) / (1 + mu / a));
-  const t1 = v0 / a;
-  const T = t1 + (v0 - exit) / mu;
-  const d1 = (v0 * v0) / (2 * a);
-  const n = Math.max(2, Math.ceil(T / DT));
-  const xs: number[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = (i / n) * T;
-    xs.push(t <= t1 ? 0.5 * a * t * t : d1 + v0 * (t - t1) - 0.5 * mu * (t - t1) * (t - t1));
-  }
-  return { xs, ms: T * 1000 };
-}
