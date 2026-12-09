@@ -141,7 +141,7 @@ export function Modal({
         <>
           {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
               content passes under, rather than scrolling away. */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
             <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
               {title}
             </h2>

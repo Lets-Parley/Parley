@@ -120,6 +120,7 @@ export function CodeInput({
     setChars(next);
     cells.current[Math.min(code.length, length - 1)]?.focus();
     if (code.length === length || acceptLengths.includes(code.length)) submit(code);
+    else fired.current = "";
   };
 
   const onKeyDown = (i: number, e: KeyboardEvent<HTMLInputElement>) => {

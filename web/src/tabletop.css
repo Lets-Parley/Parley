@@ -226,6 +226,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] dialog[data-modal]::backdrop { background: rgb(10 12 16 / 0.45); backdrop-filter: none; }
 [data-world="tabletop"] dialog[data-modal="opaque"]::backdrop { background: var(--tt-ground, #F3F4F6); }
+/* The side panel's sticky header paints itself; match the panel. */
+[data-world="tabletop"] dialog[data-modal] [data-dialog-head] { background: var(--tt-raised); }
 [data-world="tabletop"] dialog[data-modal] h2 {
   font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading);
 }

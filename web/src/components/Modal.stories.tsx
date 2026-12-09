@@ -50,6 +50,8 @@ export const TabletopSide: Story = {
     const s = getComputedStyle(canvasElement.ownerDocument.querySelector("dialog")!);
     await expect(s.borderTopWidth).toBe("1px");
     await expect(s.borderTopLeftRadius).not.toBe("16px");
+    const head = canvasElement.ownerDocument.querySelector<HTMLElement>("[data-dialog-head]")!;
+    await expect(getComputedStyle(head).backgroundColor).toBe(s.backgroundColor);
   },
 };
-export const TabletopSideDark: Story = { ...TabletopSide, globals: { theme: "dark" }, play: undefined };
+export const TabletopSideDark: Story = { ...TabletopSide, globals: { theme: "dark" } };

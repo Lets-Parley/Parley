@@ -46,4 +46,4 @@ export const Found: Story = {
     await expect(within(canvasElement).getByLabelText("Character 8 of 8")).toHaveValue("C");
   },
 };
-export const FoundDark: Story = { ...Found, ...dark, play: undefined };
+export const FoundDark: Story = { ...Found, ...dark };

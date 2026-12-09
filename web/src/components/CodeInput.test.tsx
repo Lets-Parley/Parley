@@ -189,4 +189,36 @@ describe("CodeInput", () => {
     paste("K7QM4PAC");
     expect(done).toHaveBeenCalledTimes(2);
   });
+
+  it("sends the same code again after a short paste emptied the tail", async () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("K7QM4PAC");
+    paste("K7Q");
+    await userEvent.click(cell(4));
+    await userEvent.keyboard("M4PAC");
+    expect(done).toHaveBeenCalledTimes(2);
+    expect(done).toHaveBeenLastCalledWith("K7QM4PAC");
+  });
+
+  it("sends the same code again after Backspace from an empty cell cleared the one before", async () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" acceptLengths={[6, 8]} onComplete={done} />);
+    paste("K7QM4P");
+    // Cell 7 is empty: Backspace there clears cell 6 without an input event.
+    await userEvent.click(cell(7));
+    await userEvent.keyboard("{Backspace}");
+    expect(cell(6).value).toBe("");
+    paste("K7QM4P");
+    expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a scheme-less path with no join code", () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("parley.example/o/a/s/x");
+    expect(done).not.toHaveBeenCalled();
+    expect(cell(1).value).toBe("");
+    expect(screen.getByRole("alert").textContent).toBe("That link has no join code in it. Paste the code or the invite link.");
+  });
 });

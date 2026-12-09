@@ -273,6 +273,7 @@ Controls 8px, cards 12px, dialogs 16px, the table 28px (slim 20px, flat 12px), b
 - **Shape:** 8px radius, 36px high (30px small, 46px large), 14px side padding, UI type 14px 600.
 - **Piece (primary):** ink fill, white text. **Signal:** marigold fill, ink text, for Join and your turn. **Go:** felt fill. **Danger solid:** stop fill, white text; plain danger is red text on wash hover. **Quiet:** sunken fill. **Ghost:** transparent, sunken on hover.
 - **Press:** active translates down 2px. Disabled drops to sunken with muted text and no shadow (must look disabled, including destructive).
+- **Disabled vs quiet:** a disabled destructive button and a quiet button share the sunken fill on purpose; they differ by text color (muted for disabled, ink for quiet).
 - Icon plus a short label on every non-universal action; icon-only only for universal verbs, with `aria-label` and `data-tip`.
 
 ### Cards / Containers
