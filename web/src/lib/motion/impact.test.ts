@@ -183,20 +183,75 @@ describe("throwTo", () => {
     expect(calls[0].frames[0]).toMatchObject({ rotate: "20deg" });
   });
 
-  it("a retarget at u = 0.4 continues the old vertical velocity instead of relaunching", async () => {
+  // Gravity g = 8*120/620² = 0.0024974 px/ms². A retarget solves dy' = vy*T' + g*T'²/2 for T'
+  // (clamped to 200ms) and sets arc' = (dy' - vy*T') / 4.
+  function retarget(el: HTMLElement, left: number, top: number, t: number) {
+    const to = document.createElement("div");
+    at(to, left, top);
+    vi.mocked(performance.now).mockReturnValue(t);
+    void throwTo(el, to, { reduced: false });
+  }
+
+  it("a retarget at u = 0.4 continues the old vertical velocity at normal gravity", async () => {
     hold = true;
     const { el, target } = pair(); // dy = 0, arc 120, 620ms
-    const back = document.createElement("div");
-    at(back, -100, 0);
-    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    vi.spyOn(performance, "now").mockReturnValue(1000);
     void throwTo(el, target, { reduced: false });
-    now.mockReturnValue(1248); // u = 248 / 620 = 0.4
-    void throwTo(el, back, { reduced: false });
-    // old vy = (0 - 480 * (1 - 0.8)) / 620 = -96/620 = -0.1548 px/ms, so arc' = 96/4 = 24;
-    // first sample u = 1/30: y = -96 * (1/30) * (29/30) = -3.09px over 620/30 ms
-    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -3.09px" });
-    const vy = -3.09 / (620 / 30);
-    expect(Math.abs(vy - -96 / 620)).toBeLessThan(0.01);
+    // vy = (0 - 480 * (1 - 0.8)) / 620 = -0.15484; dy' = 100: T' = (0.15484 + sqrt(0.023975 + 0.49948)) / g = 351.70ms,
+    // arc' = (100 + 0.15484 * 351.70) / 4 = 38.61; u = 1/30: y = 3.33 - 4 * 38.61 * 29/900 = -1.64px
+    retarget(el, -100, 100, 1248);
+    expect(calls[1].opts.duration).toBeCloseTo(351.70, 1);
+    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -1.64px" });
+    expect(Math.abs(-1.64 / (351.70 / 30) - -96 / 620)).toBeLessThan(0.02);
+  });
+
+  it("the brief's case: vy = -0.102 px/ms and dy' = 112.6 fly for 343.90ms", async () => {
+    hold = true;
+    const { el, target } = pair();
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    void throwTo(el, target, { reduced: false });
+    // u = (1 - 0.102 * 620 / 480) / 2 = 0.434125, at 269.1575ms. T' = (0.102 + sqrt(0.010404 + 0.562414)) / g = 343.90ms,
+    // arc' = (112.6 + 0.102 * 343.90) / 4 = 36.92; u = 1/30: y = 3.7533 - 4 * 36.92 * 29/900 = -1.01px
+    retarget(el, 100, 112.6, 1269.1575);
+    expect(calls[1].opts.duration).toBeCloseTo(343.9, 1);
+    expect(calls[1].frames[1]).toMatchObject({ translate: "3.33px -1.01px" });
+  });
+
+  it("clamps a retarget's flight to 200ms", async () => {
+    hold = true;
+    const { el, target } = pair();
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    void throwTo(el, target, { reduced: false });
+    // dy' = 0: T' = 2 * 0.15484 / g = 124.0ms, clamped to 200; arc' = 0.15484 * 200 / 4 = 7.74; y(1/30) = -1px
+    retarget(el, -100, 0, 1248);
+    expect(calls[1].opts.duration).toBe(200);
+    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -1px" });
+  });
+
+  it("a chained retarget A to B to C continues B's flight, not a fresh throw", async () => {
+    hold = true;
+    const { el, target } = pair();
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    void throwTo(el, target, { reduced: false });
+    retarget(el, -100, 100, 1248); // B: T' 351.70, arc' 38.61
+    await flush(); // A's cancellation settles
+    // 100ms into B: u = 0.28433, vy = (100 - 154.457 * 0.43134) / 351.70 = 0.09490 down; dy' = 50:
+    // T' = (-0.0949 + sqrt(0.009006 + 0.24974)) / g = 165.7ms, clamped to 200; arc' = (50 - 18.98) / 4 = 7.75;
+    // y(1/30) = 1.6667 - 4 * 7.75 * 29/900 = 0.67px
+    retarget(el, 0, 50, 1348);
+    expect(calls[2].opts.duration).toBe(200);
+    expect(calls[2].frames[1]).toMatchObject({ translate: "0px 0.67px" });
+  });
+
+  it("a fresh throw after landing keeps the full 120px arc over 620ms", async () => {
+    const { el, target } = pair();
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    await throwTo(el, target, { reduced: false });
+    vi.mocked(performance.now).mockReturnValue(5000);
+    await throwTo(el, target, { reduced: false });
+    const second = calls.filter((c) => c.el === el)[1];
+    expect(second.opts.duration).toBe(620);
+    expect(second.frames[15]).toMatchObject({ translate: "50px -120px" });
   });
 
   it("without WAAPI, jumps to the landing and resolves", async () => {

@@ -20,6 +20,9 @@ export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
 /** Prototype throw: 120px arc above the chord, 620ms, 36deg of spin over the flight. */
 export const THROW_ARC_PX = 120;
 export const THROW_MS = 620;
+/** A normal throw's gravity, px/ms²; a retarget keeps it. */
+const THROW_G = (8 * THROW_ARC_PX) / THROW_MS ** 2;
+const RETARGET_MIN_MS = 200;
 const THROW_SPIN_DEG = 36;
 const THROW_SAMPLES = 30;
 /** Above the seats and cards it lands on; restored after landing. */
@@ -80,7 +83,7 @@ function raise(el: HTMLElement): () => void {
 }
 
 /** The live flight per element, so a retarget can continue its vertical motion. */
-const flights = new WeakMap<HTMLElement, { t0: number; dy: number; arc: number }>();
+const flights = new WeakMap<HTMLElement, { t0: number; dy: number; arc: number; ms: number }>();
 
 /** Compress along the hit axis, then rebound on a damped spring to rest. */
 export async function squash(el: Element, { amount = 0.14, reduced = motionReduced() }: MotionOptions & { amount?: number } = {}): Promise<MotionStatus> {
@@ -131,11 +134,15 @@ export async function throwTo(
   const dir = dx < 0 ? -1 : 1;
   const rot0 = Number.isFinite(angle) ? angle : (Math.random() * 6 - 3) * dir;
   const spin = THROW_SPIN_DEG * dir;
+  let ms = THROW_MS;
   if (prev && !reduced) {
-    // Start at the old flight's vertical velocity, vy = (dy - 4*arc*(1 - 2u)) / T, so a retarget never hops.
-    const u = Math.min(1, Math.max(0, (performance.now() - prev.t0) / THROW_MS));
-    const vy = (prev.dy - 4 * prev.arc * (1 - 2 * u)) / THROW_MS;
-    arc = Math.max(0, (dy - vy * THROW_MS) / 4);
+    // Start at the old flight's vertical velocity, vy = (dy - 4*arc*(1 - 2u)) / T, so a retarget never hops,
+    // and fall at the same gravity: dy = vy*T + g*T²/2. A target above the reachable apex keeps 620ms.
+    const u = Math.min(1, Math.max(0, (performance.now() - prev.t0) / prev.ms));
+    const vy = (prev.dy - 4 * prev.arc * (1 - 2 * u)) / prev.ms;
+    const disc = vy * vy + 2 * THROW_G * dy;
+    if (disc >= 0) ms = Math.max(RETARGET_MIN_MS, (-vy + Math.sqrt(disc)) / THROW_G);
+    arc = Math.max(0, (dy - vy * ms) / 4);
   }
   const at = (u: number) => ({
     translate: `${+(sx + dx * u).toFixed(2)}px ${+(sy + dy * u - 4 * arc * u * (1 - u)).toFixed(2)}px`,
@@ -145,8 +152,8 @@ export async function throwTo(
   const restore = raise(el);
 
   const frames = reduced ? [end] : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), offset: i / THROW_SAMPLES }));
-  const run = track(el, "throw", frames, { duration: reduced ? 1 : THROW_MS, easing: "linear", fill: "forwards" });
-  const flight = { t0: performance.now(), dy, arc };
+  const run = track(el, "throw", frames, { duration: reduced ? 1 : ms, easing: "linear", fill: "forwards" });
+  const flight = { t0: performance.now(), dy, arc, ms };
   if (run) flights.set(el, flight);
   const status = run ? await run.status : "finished";
   if (flights.get(el) === flight) flights.delete(el);
