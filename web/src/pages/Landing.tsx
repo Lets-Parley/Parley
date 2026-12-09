@@ -107,7 +107,8 @@ const DEAL_FROM = { x: 50, y: 96 };
 /**
  * A card slid across cloth slows at a constant rate, so the time to stop
  * grows with the square root of the distance: t = k * sqrt(d), d in felt
- * percent. Dana's own card (16) takes 320ms, a far corner (about 80) about 715.
+ * percent. Dana's own card leaves her hand (32 away) and takes 453ms; a far corner
+ * (about 80) takes about 715.
  */
 const DEAL_K = 80;
 /** Dana's own card leaves from her hand, docked under the felt's edge. */
@@ -118,7 +119,8 @@ function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
 /** Constant deceleration: position is quadratic in time (ease-out quad). */
 const SLIDE_EASE = "cubic-bezier(0.5, 1, 0.89, 1)";
 const DEALS = DEMO_SEATS.map((seat) => {
-  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS;
+  // Dana's card waits for her hand 5 to turn edge-on before it lifts.
+  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS + (seat.id === "dana" ? TURN_OFF_MS : 0);
   const ms = seat.id === "dana" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
   return { id: seat.id, start, ms, lands: start + ms };
 });
@@ -220,24 +222,29 @@ function FeltDemo() {
       </div>
       {/* Dana's hand, docked under the table like the real room; her 5 goes down with her deal. */}
       <div key={`hand-${run}`} data-dhand aria-hidden>
-        {HAND.map((v, i) => (
-          <span
-            key={v}
-            ref={v === "5" ? handFive : undefined}
-            data-pcard="face"
-            data-mine={v === "5" ? "" : undefined}
-            data-played={v === "5" && calm ? "" : undefined}
-            style={
-              {
-                "--r": `${(i - 2.5) * 5}deg`,
-                "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px`,
-                ...(v === "5" ? anim(`tt-hand-play ${Math.round(dana.ms * 0.18)}ms linear ${dana.start}ms forwards`) : undefined),
-              } as CSSProperties
-            }
-          >
-            {v}
-          </span>
-        ))}
+        {HAND.map((v, i) => {
+          const fan = { "--r": `${(i - 2.5) * 5}deg`, "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px` } as CSSProperties;
+          if (v !== "5")
+            return (
+              <span key={v} data-pcard="face" style={fan}>
+                {v}
+              </span>
+            );
+          // The 5 turns edge-on in place; the dashed slot it leaves stays put.
+          return (
+            <span key={v} data-hand-slot style={fan}>
+              <span
+                ref={handFive}
+                data-pcard="face"
+                data-mine=""
+                data-played={calm ? "" : undefined}
+                style={anim(`tt-hand-play ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${dana.start - TURN_OFF_MS}ms forwards`)}
+              >
+                {v}
+              </span>
+            </span>
+          );
+        })}
       </div>
       <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
         <TtIcon name="k-poker" size={16} />
@@ -1095,6 +1102,10 @@ export function Landing() {
                       if (needle && rows.length === 0) return null;
                       const title = orgName(slug);
                       const headingId = `${panelIdBase}-${slug}`;
+                      const named = multiOrg || org?.role === "admin";
+                      // Without a visible name or a list there is no header
+                      // row; Browse sits in the body copy instead.
+                      const header = named || rows.length > 0;
                       return (
                         <section
                           key={slug}
@@ -1102,17 +1113,17 @@ export function Landing() {
                           data-spaces-panel
                           className="rounded-panel border border-line bg-surface"
                         >
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-5 py-3">
+                          <div className={header ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-3" : "sr-only"}>
                             {/* On a one-org instance with no admin the org's
                                 name tells a member nothing ("Default"), so it
                                 names the panel for a screen reader only. */}
                             <h2
                               id={headingId}
-                              className={"font-display text-[15px] font-bold" + (multiOrg || org?.role === "admin" ? "" : " sr-only")}
+                              className={"font-display text-[15px] font-bold" + (named ? "" : " sr-only")}
                             >
                               {title}
                             </h2>
-                            {org && (
+                            {org && header && (
                               <span className="ml-auto flex items-center gap-4 text-sm">
                                 <Link
                                   to={orgPath(slug)}
@@ -1198,7 +1209,19 @@ export function Landing() {
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
                             !mine.isError && <p className="px-5 py-4 text-sm text-ink-soft">
-                              No tables of yours here yet. Browse to find your team's, or name one.
+                              No tables of yours here yet.{" "}
+                              {org && !header ? (
+                                <Link
+                                  to={orgPath(slug)}
+                                  aria-label={`Browse ${title}`}
+                                  className="text-ink underline underline-offset-2"
+                                >
+                                  Browse
+                                </Link>
+                              ) : (
+                                "Browse"
+                              )}{" "}
+                              to find your team's, or name one.
                             </p>
                           )}
                         </section>

@@ -972,6 +972,8 @@ describe("Landing across orgs", () => {
 
     const browse = await screen.findByRole("link", { name: /browse acme/i });
     expect(browse.getAttribute("href")).toBe("/o/acme");
+    // No header bar for an unnamed, empty panel: the door is in the copy.
+    expect(browse.closest("p")?.textContent).toMatch(/^No tables of yours here yet\. Browse to find/);
   });
 
   it("offers a directory door for every org, and narrows with the switcher", async () => {
