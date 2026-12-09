@@ -48,6 +48,8 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { ActionMenu } from "../components/ActionMenu";
+import { TtIcon } from "../components/TtIcon";
 import { Pending } from "../components/Pending";
 
 /**
@@ -486,6 +488,12 @@ export function SpacePage() {
     <>
     <AppShell
       tabletop
+      // The one invite, in the header: the link with the room code built in.
+      actions={
+        <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>
+          {() => <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />}
+        </ActionMenu>
+      }
       orgSlug={org}
       spaceSlug={sp.slug}
       spaceName={sp.name}
@@ -517,7 +525,6 @@ export function SpacePage() {
       ) : (
       <div data-space className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
         <div className="min-w-0">
-        <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />
 
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 className="text-[22px] font-bold tracking-tight">
@@ -1144,7 +1151,7 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
     <div
       data-testid="invite-strip"
       data-invite
-      className="mb-5 flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line pb-3"
+      className="flex w-[340px] max-w-full flex-wrap items-end gap-x-3 gap-y-2 p-2"
     >
       {/* The one link, with the room code built in. */}
       <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">

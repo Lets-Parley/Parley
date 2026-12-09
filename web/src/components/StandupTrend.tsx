@@ -86,7 +86,8 @@ export function StandupTrend({ org, slug }: { org: string; slug: string }) {
             <span style={{ top: "100%" }}>0</span>
           </div>
           <ul data-rhythm-plot>
-            {weeks.map((w) => {
+            {/* The latest six weeks: twelve columns do not fit the card's width. */}
+            {weeks.slice(-6).map((w) => {
               const pct = w.suppressed || w.ratio === undefined ? null : Math.round(w.ratio * 100);
               return (
                 <li key={w.weekStart} data-rhythm-week={pct === null ? "miss" : undefined}>

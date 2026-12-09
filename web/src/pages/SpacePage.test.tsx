@@ -1152,6 +1152,7 @@ describe("SpacePage invite strip", () => {
     const writeText = clipboard();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
 
     expect(writeText).toHaveBeenCalledWith(
@@ -1172,6 +1173,7 @@ describe("SpacePage invite strip", () => {
     });
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
 
     expect(await screen.findByText("Could not copy — copy it by hand.")).toBeTruthy();
@@ -1183,6 +1185,7 @@ describe("SpacePage invite strip", () => {
     const writeText = clipboard();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
 
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
@@ -1194,6 +1197,7 @@ describe("SpacePage invite strip", () => {
     const writeText = clipboard();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
     expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/room code/i);
     await userEvent.click(strip.getByRole("button", { name: "Copy room code" }));
@@ -1204,6 +1208,7 @@ describe("SpacePage invite strip", () => {
     view = { ...space, protected: false, passcode: undefined } as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
     expect(strip.queryByText(/Send the link/)).toBe(null);
     expect(strip.queryByRole("button", { name: "Copy room code" })).toBe(null);
@@ -1950,6 +1955,7 @@ describe("SpacePage expired-session remint", () => {
       route: "/o/acme/s/platform-team",
       path: "/o/:org/s/:slug",
     });
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     expect(await screen.findByText("TEAM49")).toBeTruthy();
 
     signedIn = false;
@@ -2599,6 +2605,13 @@ describe("SpacePage standup participation trend", () => {
     await expectNoViolations(container);
   });
 
+  it("draws the latest six of the twelve weeks", async () => {
+    trend = { weeks: Array.from({ length: 12 }, (_, i) => ({ weekStart: `2026-09-${String(i + 1).padStart(2, "0")}`, ratio: 0.5 })) };
+    const { region } = await open();
+    await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(6));
+    expect(within(region).getAllByRole("listitem")[0].textContent).toContain("Sep 7");
+  });
+
   it("explains the threshold when no week can be shown", async () => {
     trend = { weeks: [{ weekStart: "2026-09-07", suppressed: true }, { weekStart: "2026-09-14", suppressed: true }] };
     const { region } = await open();
@@ -2949,6 +2962,7 @@ describe("SpacePage first run", () => {
     Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
     const { queryClient } = renderApp(<SpacePage />, route);
     await screen.findByText("Nothing on the table yet");
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const [strip, empty] = screen.getAllByRole("button", { name: "Copy invite link" });
     fireEvent.click(strip);
     fireEvent.click(empty);
@@ -2959,6 +2973,8 @@ describe("SpacePage first run", () => {
     expect(screen.queryByText("Invite link copied — it seats them in one click")).toBeNull();
     await userEvent.click(empty);
     expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=NEW123`);
+    // Focus left the popover, so it closed; reopened, it shares the feedback.
+    if (!screen.queryByTestId("invite-strip")) await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(screen.getAllByRole("button", { name: "Copied" })).toHaveLength(2);
   });
 
