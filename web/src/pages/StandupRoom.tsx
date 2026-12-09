@@ -931,9 +931,9 @@ export function StandupRoom({
     const newEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(shownId)}"]`);
     if (!felt || !oldEl || !newEl || typeof oldEl.animate !== "function") return;
     // Head and card share one clip box, the stage, so neither flies over the
-    // seats or without the other. Both travel past its width plus the margin.
+    // seats or without the other. Both travel past its width plus its 32px clip margin.
     const inDir = sideOfIn(felt, shownId);
-    const d = (stack.closest<HTMLElement>(".tt-su-stage")?.clientWidth ?? felt.clientWidth) + 24;
+    const d = (stack.closest<HTMLElement>(".tt-su-stage")?.clientWidth ?? felt.clientWidth) + 40;
     travel.current = d;
     const xs = slideIn(d, CARD_MU);
     const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;

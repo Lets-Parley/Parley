@@ -66,7 +66,7 @@ const LET_GO_MS = 600;
 const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-flip)_both]";
 
 /** "Done" is the go-green answer, as the Tabletop prototype draws it. */
-const buttonGoOutline =
+const buttonGo =
   "touch-hit inline-flex items-center gap-1.5 rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink transition hover:brightness-110 disabled:opacity-50";
 
 const glyph = (d: string) => () => (
@@ -514,7 +514,7 @@ function CommitmentRow({
                     text before the operative word, three times per row. */}
                 <button
                   type="button"
-                  className={buttonGoOutline}
+                  className={buttonGo}
                   disabled={busy}
                   aria-describedby={textId}
                   onClick={() => answered("landed")}

@@ -1244,6 +1244,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-recap { flex-direction: column; align-items: stretch; gap: var(--tt-s4); padding: var(--tt-s5) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-recap-seats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-recap-seats .tt-su-spot { width: auto; }
+  [data-world="tabletop"] .tt-su-recap-seats [data-seat-name] { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [data-world="tabletop"] .tt-su-sum { grid-template-columns: minmax(0, 1fr); }
   [data-world="tabletop"] .tt-su-upd { grid-template-columns: 40px minmax(0, 1fr); }
   [data-world="tabletop"] .tt-su-upd > :first-child { grid-row: span 3; }
@@ -1265,7 +1266,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] :is(.tt-su-summary-head h1, [data-phase-heading]):focus-visible { box-shadow: none; }
 /* The speaker head hands over inside its own box: the outgoing copy leaves by
    crossing the clipped edge, never by fading. */
-[data-world="tabletop"] .tt-su-stage { overflow: clip; overflow-clip-margin: 8px; }
+/* Wide enough for the card's 0 10px 22px ambient shadow. */
+[data-world="tabletop"] .tt-su-stage { overflow: clip; overflow-clip-margin: 32px; }
 [data-world="tabletop"] .tt-su-digits { transition: color var(--tt-dur-move); }
 [data-world="tabletop"] .tt-trend { min-width: 0; overflow: clip; }
 [data-world="tabletop"] .tt-trend-pct { white-space: nowrap; }
@@ -1583,5 +1585,3 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-gh { display: flex; align-items: center; gap: 6px; }
 [data-world="tabletop"] .tt-grants[data-new] li { box-shadow: inset 3px 0 0 var(--tt-ink); }
 [data-world="tabletop"] .tt-grants[data-kept] .tt-g-name, [data-world="tabletop"] .tt-grants[data-kept] .tt-g-desc { color: var(--tt-ink-soft); font-weight: 500; }
-/* A held clock keeps its reading, faded: stale shown as stale. */
-[data-world="tabletop"] .tt-su-turn[data-held] .tt-su-digits { opacity: 0.5; }
