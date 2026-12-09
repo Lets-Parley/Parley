@@ -4,8 +4,9 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
 import type { Catalog, CatalogVersion, DescribedGrant, InstalledPlugin } from "../lib/plugins";
 import { direction } from "../lib/plugins";
-import { catalogApi, pluginsApi } from "../lib/paths";
-import { buttonPrimary, buttonQuiet, inputClass, labelClass } from "../components/Modal";
+import { catalogApi, pluginsApi, pluginsPath } from "../lib/paths";
+import { Link } from "react-router-dom";
+import { Modal, buttonPrimary, buttonQuiet } from "../components/Modal";
 import { GrantList } from "../components/GrantList";
 import { AdminFrame } from "../components/AdminFrame";
 import { ConsentDialog } from "../components/ConsentDialog";
@@ -74,7 +75,7 @@ function BundleIcon({ drag }: { drag: Drag }) {
       <path d="M4 11l8-4 8 4" className={`${move} ${open ? "-translate-y-[3px]" : ""}`} />
       <path
         d="M12 1v6m-3-3 3 3 3-3"
-        className={`${move} ${open ? "translate-y-[4px] text-accent" : drag === "many" ? "opacity-0" : "opacity-60"}`}
+        className={`${move} ${open ? "translate-y-[4px]" : drag === "many" ? "opacity-0" : "opacity-60"}`}
       />
     </svg>
   );
@@ -93,7 +94,7 @@ function CopyDigest({ digest }: { digest: string }) {
   return (
     <button
       type="button"
-      className="rounded-chip px-2 py-1 text-xs font-bold text-ink-soft underline underline-offset-2 hover:text-ink"
+      className="tt-sub underline underline-offset-2"
       onClick={() => {
         void navigator.clipboard?.writeText(digest).then(() => setCopied(true));
       }}
@@ -104,12 +105,155 @@ function CopyDigest({ digest }: { digest: string }) {
 }
 
 /**
- * The instance plugin catalog. Everyone in an org can browse it; only the
- * default org's admins are offered the upload, and the server refuses it to
- * anyone else regardless. Capability copy is the server's, never written here.
+ * The instance plugin catalog (catalog.html). Everyone in an org can browse
+ * it; only the default org's admins are offered the upload, and the server
+ * refuses it to anyone else regardless. Capability copy is the server's,
+ * never written here.
  */
 export function CatalogPage() {
   useDocumentTitle("Plugin catalog - Parley");
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<"" | "kinds" | "other">("");
+  const catalog = useQuery({
+    queryKey: ["catalog"],
+    queryFn: () => api<Catalog>("GET", catalogApi),
+    retry: false,
+  });
+
+  const plugins = catalog.data?.plugins ?? [];
+  // The orgs this person administers, each a place a version can be installed.
+  const myOrgs = useQuery({
+    queryKey: ["my-orgs"],
+    queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
+    retry: false,
+  });
+  const adminOrgs = Array.isArray(myOrgs.data) ? myOrgs.data.filter((o) => o.role === "admin") : [];
+  // What each of those orgs already runs, so a card can say Install, Upgrade
+  // or Installed instead of leaving that to a click-through.
+  const installed = useQueries({
+    queries: adminOrgs.map((o) => ({
+      queryKey: ["catalog-installs", o.slug],
+      queryFn: () => api<{ installs?: InstalledPlugin[] }>("GET", pluginsApi(o.slug)),
+      retry: false,
+    })),
+  });
+  const installsIn = Object.fromEntries(adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs ?? []]));
+  const orgs = Array.isArray(myOrgs.data) ? myOrgs.data : [];
+  const settled = installed.every((q) => !q.isPending);
+  const noAdmin = myOrgs.isSuccess && adminOrgs.length === 0;
+  const q = query.trim().toLowerCase();
+  const latestOf = (p: { versions: CatalogVersion[] }) => [...p.versions].sort(byVersionDesc)[0];
+  const shown = plugins.filter((p) => {
+    const kinds = (latestOf(p)?.provides ?? []).length > 0;
+    return (!q || p.name.toLowerCase().includes(q)) && (!type || (type === "kinds") === kinds);
+  });
+  const filtered = !!q || !!type;
+
+  return (
+    <AdminFrame current="catalog" crumbs={[{ label: "Catalog" }]}>
+      <div data-admin-head="">
+        <h1>Catalog</h1>
+        {catalog.data?.can_upload && (
+          <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setAdding(true)}>
+            <TtIcon name="upload" size={16} />
+            Add a bundle
+          </button>
+        )}
+      </div>
+      <p className="tt-sub -mt-2 max-w-prose">
+        Signed plugin bundles this instance holds, for any org to install. Every bundle was verified against a key this instance trusts.
+      </p>
+      <div className="tt-toolbar">
+        <div className="tt-search">
+          <TtIcon name="search" size={16} />
+          <input className="tt-input touch-hit" type="search" placeholder="Find a plugin" aria-label="Find a plugin" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <label className="tt-field">
+          Type
+          <select className="tt-select touch-hit" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+            <option value="">All plugins</option>
+            <option value="kinds">Room kinds</option>
+            <option value="other">Other plugins</option>
+          </select>
+        </label>
+        <span className="tt-sp" />
+        {plugins.length > 0 && noAdmin && (
+          <span role="note" className="tt-sub">
+            Installing needs org admin rights. Ask an admin of{" "}
+            {orgs.length === 0 ? "an org" : orgs.length === 1 ? orgs[0].name : "your org"} to install from here.
+          </span>
+        )}
+        {adminOrgs[0] && (
+          <Link to={pluginsPath(adminOrgs[0].slug)} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
+            <TtIcon name="admin" size={16} />
+            Installed plugins
+          </Link>
+        )}
+      </div>
+
+      {catalog.isPending && <p role="status" className="tt-sub">Loading the catalog…</p>}
+      {catalog.isError && (
+        <div role="alert" className="tt-alert flex flex-wrap items-center gap-3">
+          <p>{errorText(catalog.error)}</p>
+          <button type="button" className={buttonQuiet} onClick={() => void catalog.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {catalog.data && shown.length === 0 && (
+        <div className="tt-card" data-empty="">
+          <div className="tt-empty">
+            {filtered && plugins.length > 0 ? (
+              <>
+                <h2>No plugins match</h2>
+                <p>Nothing in the catalog matches that search and type.</p>
+                <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => { setQuery(""); setType(""); }}>
+                  <TtIcon name="x" size={16} />
+                  Clear search
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>The catalog is empty</h2>
+                <p>
+                  {catalog.data.can_upload
+                    ? "Add the first signed bundle, and every org on this instance can install it."
+                    : "An admin of the default org adds bundles here. Once one does, your org can install it."}
+                </p>
+                {catalog.data.can_upload && (
+                  <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setAdding(true)}>
+                    <TtIcon name="upload" size={16} />
+                    Add a bundle
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div className="tt-grid" aria-label={`Available plugins (${shown.length})`} role="list">
+          {shown.map((p) => (
+            <div role="listitem" key={p.name} className="flex">
+              <PluginCard name={p.name} versions={p.versions} adminOrgs={adminOrgs} installsIn={installsIn} settled={settled} />
+            </div>
+          ))}
+        </div>
+      )}
+      {adding && <AddBundle onClose={() => setAdding(false)} />}
+    </AdminFrame>
+  );
+}
+
+/**
+ * "Add a bundle": one labeled file input inside a drop zone. Choosing files is
+ * the upload: each is checked and sent in turn, one result per file, and the
+ * input empties at the end whatever the answers. A success is only claimed
+ * once the server has verified the bundle.
+ */
+function AddBundle({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const fileId = useId();
   const hintId = useId();
@@ -120,18 +264,6 @@ export function CatalogPage() {
   // them so it only goes idle when the pointer has really left it.
   const depth = useRef(0);
   const [results, setResults] = useState<Result[]>([]);
-  const catalog = useQuery({
-    queryKey: ["catalog"],
-    queryFn: () => api<Catalog>("GET", catalogApi),
-    retry: false,
-  });
-
-  const clearInput = () => {
-    if (input.current) input.current.value = "";
-  };
-  // Choosing files is the upload: each is checked and sent in turn, one
-  // result per file, and the zone empties at the end whatever the answers. A
-  // drop while a batch is in flight is ignored.
   const choose = async (files: File[]) => {
     if (files.length === 0 || uploading) return;
     setResults([]);
@@ -155,7 +287,7 @@ export function CatalogPage() {
       }
     }
     setUploading("");
-    clearInput();
+    if (input.current) input.current.value = "";
     await qc.invalidateQueries({ queryKey: ["catalog"] });
   };
   const onDrop = (e: DragEvent) => {
@@ -164,174 +296,77 @@ export function CatalogPage() {
     setDrag("idle");
     void choose(Array.from(e.dataTransfer.files ?? []));
   };
-
-  const plugins = catalog.data?.plugins ?? [];
-  // The orgs this person administers, each a place a version can be installed.
-  const myOrgs = useQuery({
-    queryKey: ["my-orgs"],
-    queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
-    retry: false,
-  });
-  const adminOrgs = Array.isArray(myOrgs.data) ? myOrgs.data.filter((o) => o.role === "admin") : [];
-  // What each of those orgs already runs, so a row can say Install, Upgrade or
-  // Installed instead of leaving that to a click-through. A refused or failed
-  // read just leaves the plain Install link.
-  const installed = useQueries({
-    queries: adminOrgs.map((o) => ({
-      queryKey: ["catalog-installs", o.slug],
-      queryFn: () => api<{ installs?: InstalledPlugin[] }>("GET", pluginsApi(o.slug)),
-      retry: false,
-    })),
-  });
-  const installsIn = Object.fromEntries(adminOrgs.map((o, i) => [o.slug, installed[i]?.data?.installs ?? []]));
-  const runningIn = (name: string): Record<string, InstalledPlugin | undefined> =>
-    Object.fromEntries(adminOrgs.map((o) => [o.slug, installsIn[o.slug].find((p) => p.name === name)]));
-  const orgs = Array.isArray(myOrgs.data) ? myOrgs.data : [];
-  const settled = installed.every((q) => !q.isPending);
-  const noAdmin = myOrgs.isSuccess && adminOrgs.length === 0;
-
   return (
-    <AdminFrame current="catalog" crumb="Catalog">
-      <h1 className="font-display text-3xl">Plugin catalog</h1>
-      <p className="mt-2 max-w-prose text-sm text-ink-soft text-pretty">
-        Signed plugin bundles this instance holds, for any org to install.
-        Every bundle was verified against a key this instance trusts.
-      </p>
-
-      {catalog.data?.can_upload && (
-        <section aria-labelledby={`${fileId}-h`} className="mt-10">
-          <h2 id={`${fileId}-h`} className="font-display text-xl">
-            Add a bundle
-          </h2>
-          {/* The file input is the control; the zone around it only takes a drop. */}
-          <div
-            data-drop-zone=""
-            aria-busy={!!uploading}
-            data-drag={drag}
-            onDragEnter={(e) => {
-              e.preventDefault();
-              depth.current += 1;
-              setDrag((e.dataTransfer?.items?.length ?? 1) > 1 ? "many" : "over");
-            }}
-            onDragOver={(e) => e.preventDefault()}
-            onDragLeave={() => {
-              depth.current = Math.max(0, depth.current - 1);
-              if (depth.current === 0) setDrag("idle");
-            }}
-            onDrop={onDrop}
-            className={
-              "mt-3 flex aria-busy:cursor-progress flex-col items-center gap-2 rounded-panel border-2 border-dashed px-6 py-9 text-center " +
-              "transition-[background-color,border-color] duration-[var(--dur-lift)] ease-[var(--ease-settle)] motion-reduce:transition-none " +
-              (drag !== "idle" ? "border-solid border-ink bg-felt-deep" : "border-line-strong bg-surface")
-            }
-          >
-            {uploading ? (
-              <>
-                <span className="text-accent">
-                  <Spinner />
-                </span>
-                <span className="font-bold">Uploading {uploading}…</span>
-              </>
-            ) : (
-              <>
-                <span className="pointer-events-none text-ink-soft">
-                  <BundleIcon drag={drag} />
-                </span>
-                <span className="pointer-events-none font-bold">
-                  {drag === "over"
-                    ? "Release to add it to the catalog"
-                    : drag === "many"
-                      ? "Release to add them to the catalog"
-                      : "Drop .parley bundles here, or choose them"}
-                </span>
-              </>
-            )}
-            <label htmlFor={fileId} className="text-sm font-bold">
-              A signed .parley file
-            </label>
-            <input
-              ref={input}
-              id={fileId}
-              type="file"
-              accept=".parley"
-              aria-describedby={hintId}
-              className="max-w-full text-sm text-ink-soft file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-line-strong file:bg-transparent file:px-4 file:py-2 file:text-sm file:font-bold file:text-ink"
-              disabled={!!uploading}
-              multiple
-              onChange={(e) => void choose(Array.from(e.target.files ?? []))}
-            />
-            <span id={hintId} className="text-xs text-ink-faint">
-              Signed bundles only, up to 16 MiB each. Several at once is fine; they upload as soon as you choose them.
-            </span>
-          </div>
-          {/* Always rendered at a fixed height, so a result never moves the page. */}
-          <div data-upload-result className="mt-3 min-h-[3rem] max-h-48 overflow-y-auto text-sm">
-            {/* One polite region carries progress, the summary and every row. */}
-            <div role="status" aria-live="polite">
-              <p className="font-bold text-ink-soft">{uploading ? `Uploading ${uploading}…` : summary(results)}</p>
-              {results.length > 0 && (
-                <ul className="mt-1 flex flex-col gap-1">
-                  {results.map((r, i) => (
-                    <li key={i} className="flex items-baseline gap-2">
-                      <span
-                        className={
-                          "shrink-0 rounded-chip px-1.5 text-[11px] font-bold " +
-                          (r.ok ? "bg-go/15 text-go" : "bg-stop/10 text-stop")
-                        }
-                      >
-                        {r.ok ? "Done" : "Refused"}
-                      </span>
-                      <span className={"min-w-0 break-words font-bold " + (r.ok ? "text-ink" : "text-stop")}>
-                        {r.ok || r.text.includes(r.file) ? "" : <span className="font-normal text-ink-soft">{r.file}: </span>}
-                        {r.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {catalog.isPending && <p className="mt-10 text-ink-soft">Loading the catalog…</p>}
-      {catalog.isError && (
-        <div role="alert" className="mt-10 flex flex-wrap items-center gap-3 font-bold text-stop">
-          <p>{errorText(catalog.error)}</p>
-          <button type="button" className={buttonQuiet} onClick={() => void catalog.refetch()}>
-            Try again
-          </button>
+    <Modal title="Add a bundle" onClose={onClose} width="32rem">
+      {/* The file input is the control; the zone around it only takes a drop. */}
+      <div
+        data-drop-zone=""
+        className="tt-drop mt-3"
+        aria-busy={!!uploading}
+        data-drag={drag}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          depth.current += 1;
+          setDrag((e.dataTransfer?.items?.length ?? 1) > 1 ? "many" : "over");
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onDragLeave={() => {
+          depth.current = Math.max(0, depth.current - 1);
+          if (depth.current === 0) setDrag("idle");
+        }}
+        onDrop={onDrop}
+      >
+        <span aria-hidden className="pointer-events-none">
+          {uploading ? <Spinner /> : <BundleIcon drag={drag} />}
+        </span>
+        {drag !== "idle" && (
+          <span className="tt-nm pointer-events-none">
+            {drag === "over" ? "Release to add it to the catalog" : "Release to add them to the catalog"}
+          </span>
+        )}
+        <label htmlFor={fileId} className="tt-field items-center">
+          A signed .parley file
+        </label>
+        <span id={hintId} className="tt-hint">
+          Drop it here or choose it. Up to 16 MiB each; several at once upload as soon as you choose them.
+        </span>
+        <input
+          ref={input}
+          id={fileId}
+          type="file"
+          accept=".parley"
+          aria-describedby={hintId}
+          disabled={!!uploading}
+          multiple
+          onChange={(e) => void choose(Array.from(e.target.files ?? []))}
+        />
+      </div>
+      {/* Always rendered at a fixed height, so a result never moves the dialog. */}
+      <div data-upload-result className="mt-3 min-h-[3rem] max-h-48 overflow-y-auto">
+        {/* One polite region carries progress, the summary and every row. */}
+        <div role="status" aria-live="polite">
+          <p className="tt-nm">{uploading ? `Uploading ${uploading}…` : summary(results)}</p>
+          {results.length > 0 && (
+            <ul className="mt-1 flex flex-col gap-1">
+              {results.map((r, i) => (
+                <li key={i} className="flex items-baseline gap-2">
+                  <span className={r.ok ? "tt-badge tt-badge-go" : "tt-badge tt-badge-stop"}>{r.ok ? "Done" : "Refused"}</span>
+                  <span className={"min-w-0 break-words " + (r.ok ? "tt-nm" : "tt-alert")}>
+                    {r.ok || r.text.includes(r.file) ? "" : <span className="tt-sub">{r.file}: </span>}
+                    {r.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
-      {catalog.data && plugins.length === 0 && (
-        <div className="mt-10 rounded-panel border border-line bg-surface px-6 py-8">
-          <p className="font-display text-lg">The catalog is empty.</p>
-          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
-            {catalog.data.can_upload
-              ? "Add the first signed bundle above, and every org on this instance can install it."
-              : "An admin of the default org adds bundles here. Once one does, your org can install it."}
-          </p>
-        </div>
-      )}
-
-      {plugins.length > 0 && noAdmin && (
-        <p role="note" className="mt-10 max-w-prose text-sm text-ink-soft text-pretty">
-          Installing needs org admin rights. Ask an admin of{" "}
-          {orgs.length === 0 ? "an org" : orgs.length === 1 ? orgs[0].name : "your org"} to install from here.
-        </p>
-      )}
-
-      {plugins.length > 0 && (
-        <div className={(noAdmin ? "mt-6" : "mt-10") + " flex flex-col gap-6"}>
-          <h2 className="font-display text-xl">
-            Available plugins <span className="text-ink-faint tabular-nums">({plugins.length})</span>
-          </h2>
-          {plugins.map((p) => (
-            <PluginCard key={p.name} name={p.name} versions={p.versions} adminOrgs={adminOrgs} running={runningIn(p.name)} installsIn={installsIn} settled={settled} />
-          ))}
-        </div>
-      )}
-    </AdminFrame>
+      </div>
+      <div className="mt-4 flex justify-end">
+        <button type="button" className={buttonQuiet} onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -358,156 +393,223 @@ function changes(v: CatalogVersion, before: CatalogVersion | undefined): string 
 const signer = (keyId: string) => (keyId ? `key ${keyId.slice(0, 8)}` : "Unsigned");
 
 /**
- * One plugin: who signed it, what it provides and what its latest version may
- * do, said once, then every version as a row that flags only what changed.
+ * One plugin as a card: neutral art, name and latest version, who signed it,
+ * what it provides and how much it asks for; Details opens every version and
+ * its grants, and the action opens Install, which picks the org explicitly.
  */
 function PluginCard({
   name,
   versions,
   adminOrgs,
-  running,
   installsIn,
   settled,
 }: {
   name: string;
   versions: CatalogVersion[];
   adminOrgs: OrgMembership[];
-  running: Record<string, InstalledPlugin | undefined>;
   installsIn: Record<string, InstalledPlugin[]>;
   settled: boolean;
 }) {
   const headId = useId();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [consent, setConsent] = useState(false);
-  const [chosenOrg, setChosenOrg] = useState("");
-  const [chosenVersion, setChosenVersion] = useState("");
+  const [open, setOpen] = useState<"details" | "install" | null>(null);
   const sorted = [...versions].sort(byVersionDesc);
   const latest = sorted[0];
-  const selectedOrg = adminOrgs.find((o) => o.slug === chosenOrg) ?? adminOrgs[0];
-  const selectedVersion = sorted.find((v) => `${v.digest}/${v.key_id}` === chosenVersion) ?? latest;
-  const current = selectedOrg ? running[selectedOrg.slug] : undefined;
-  const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
-  const move = current ? direction(selectedVersion.version, current.version) : "install";
-  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
-  const action = selectedOrg ? current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}` : "";
-  const verbIcon = move === "install" ? "download" : "refresh";
   const provides = latest.provides ?? [];
+  // Where it already runs, among the orgs this person administers.
+  const where = adminOrgs.filter((o) => installsIn[o.slug]?.some((p) => p.name === name));
+  const first = adminOrgs[0];
+  const running = first ? installsIn[first.slug]?.find((p) => p.name === name) : undefined;
+  const upgradable = running && direction(latest.version, running.version) === "upgrade";
   return (
-    <section aria-labelledby={headId} className="rounded-panel border border-line bg-surface">
-      <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-4 py-4 sm:px-5">
-        <h3 id={headId} className="font-display text-xl break-words">
-          {name}
-        </h3>
-        <p className="text-sm text-ink-soft">
-          Latest <span className="font-bold text-ink tabular-nums">{latest.version}</span>
-          {" · "}
-          <span className="tabular-nums">
-            {sorted.length} {sorted.length === 1 ? "version" : "versions"}
-          </span>
-          {" · "}
-          {latest.key_id ? <>Signed by {signer(latest.key_id)}</> : "Unsigned"}
+    <section aria-labelledby={headId} className="tt-card tt-plug w-full">
+      <div className="tt-plug-head">
+        <span className="tt-art" aria-hidden>
+          <TtIcon name="catalog" />
+        </span>
+        <h2 id={headId}>
+          {name} <span className="tt-badge">{latest.version}</span>
+        </h2>
+      </div>
+      <p className="tt-sub">
+        {latest.key_id ? `Signed by ${signer(latest.key_id)}` : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
+        {sorted.length} {sorted.length === 1 ? "version" : "versions"}
+      </p>
+      {provides.length > 0 && (
+        <p className="tt-sub">
+          Provides <strong>{provides.join(", ")}</strong>
         </p>
-        {provides.length > 0 && (
-          <p className="w-full text-sm text-ink-soft">
-            Provides <span className="font-bold text-ink">{provides.join(", ")}</span>
-          </p>
-        )}
-      </header>
-      <div className="px-4 py-4 sm:px-5">
-        {selectedOrg && (
-          <div className="mb-5 flex flex-wrap items-end gap-3">
-            <label className="min-w-[min(100%,12rem)] flex-1">
-              <span className={labelClass + " mt-0"}>Organization</span>
-              <select className={inputClass} aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
-                {adminOrgs.map((o) => <option key={o.slug} value={o.slug}>{o.name}</option>)}
-              </select>
-            </label>
-            <label className="min-w-[min(100%,12rem)] flex-1">
-              <span className={labelClass + " mt-0"}>Version</span>
-              <select className={inputClass} aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
-                {sorted.map((v) => <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>{v.version}{v === latest ? " (latest)" : ""} · {signer(v.key_id)}</option>)}
-              </select>
-            </label>
-            {!settled ? <span className="text-sm text-ink-faint">Checking…</span> : installed ? (
-              <span className="text-sm font-bold text-ink-soft">Selected version installed</span>
-            ) : (
-              <button type="button" onClick={() => setConsent(true)} aria-label={`${action} (${name} ${selectedVersion.version})`} className={buttonPrimary + " inline-flex items-center gap-1.5"}>
-                <TtIcon name={verbIcon} size={16} />
-                {action}
-              </button>
-            )}
-            {consent && (
-              <ConsentDialog
-                org={selectedOrg.slug}
-                orgName={selectedOrg.name}
-                bundle={{ digest: selectedVersion.digest, key_id: selectedVersion.key_id }}
-                installs={installsIn[selectedOrg.slug] ?? []}
-                onClose={() => setConsent(false)}
-                onDone={(said) => {
-                  setConsent(false);
-                  toast(`${selectedOrg.name}: ${said}`);
-                  void qc.invalidateQueries({ queryKey: ["catalog-installs", selectedOrg.slug] });
-                  void qc.invalidateQueries({ queryKey: ["plugins", selectedOrg.slug] });
-                }}
-              />
-            )}
-            {settled && current && <p className="w-full text-sm text-ink-soft"><span>Installed in {selectedOrg.name}</span> · {current.version}</p>}
-          </div>
-        )}
-        <p className="text-[13px] font-bold text-ink-soft">What {selectedVersion.version} may do</p>
-        {selectedVersion.grants.length > 0 ? (
-          <GrantList grants={selectedVersion.grants} />
-        ) : (
-          <p className="mt-2 text-sm text-ink-soft">Asks for no capabilities.</p>
+      )}
+      <p className="tt-sub">
+        {latest.grants.length === 0 ? "Asks for no capabilities." : `Asks for ${latest.grants.length} ${latest.grants.length === 1 ? "capability" : "capabilities"}.`}
+      </p>
+      {settled && where.length > 0 && (
+        <div className="tt-badges">
+          {where.map((o) => (
+            <span key={o.slug} className="tt-badge tt-badge-go">
+              Installed in {o.name}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="tt-plug-foot">
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("details")} aria-label={`Details for ${name}`}>
+          <TtIcon name="info" size={16} />
+          Details
+        </button>
+        <span className="flex-1" />
+        {first && !settled && <span className="tt-sub">Checking…</span>}
+        {first && settled && (
+          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${name}`}>
+            <TtIcon name={upgradable ? "refresh" : "download"} size={16} />
+            {upgradable ? "Upgrade" : "Install"}
+          </button>
         )}
       </div>
-      <details className="border-t border-line">
-        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-bold text-ink-soft sm:px-5">Version history and verification ({sorted.length})</summary>
+      {open === "details" && <Details name={name} sorted={sorted} onClose={() => setOpen(null)} />}
+      {open === "install" && <Install name={name} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
+
+/** Every version, what it changes, its signer and digest, and what the latest may do. */
+function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersion[]; onClose: () => void }) {
+  const latest = sorted[0];
+  return (
+    <Modal title={name} onClose={onClose} width="40rem">
+      <h3 className="tt-gh">What {latest.version} may do</h3>
+      {latest.grants.length > 0 ? <GrantList grants={latest.grants} /> : <p className="tt-sub mt-2">Asks for no capabilities.</p>}
+      <h3 className="tt-gh">Versions</h3>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="tt-table">
           <caption className="sr-only">Versions of {name}</caption>
-          <thead className="text-[11px] uppercase tracking-wide text-ink-faint">
+          <thead>
             <tr>
-              <th scope="col" className="px-4 py-2 font-bold sm:pl-5">Version</th>
-              <th scope="col" className="px-2 py-2 font-bold">Signer</th>
-              <th scope="col" className="px-2 py-2 font-bold">Digest</th>
-              <th scope="col" className="hidden px-2 py-2 font-bold sm:table-cell">Published</th>
+              <th scope="col">Version</th>
+              <th scope="col">Signer</th>
+              <th scope="col">Digest</th>
+              <th scope="col" className="tt-hide-sm">Published</th>
             </tr>
           </thead>
           <tbody>
             {sorted.map((v, i) => {
               const diff = changes(v, sorted[i + 1]);
               return (
-                <tr key={`${v.digest}/${v.key_id}`} className="border-t border-line align-top">
-                  <td className="px-4 py-3 sm:pl-5">
-                    <span className="font-bold tabular-nums">{v.version}</span>
-                    {diff && <p className="mt-0.5 text-xs text-ink-soft">{diff}</p>}
+                <tr key={`${v.digest}/${v.key_id}`}>
+                  <td>
+                    <span className="tt-nm tabular-nums">{v.version}</span>
+                    {diff && <span className="tt-sub block">{diff}</span>}
                   </td>
-                  <td className="px-2 py-3">
-                    <span className="rounded-chip bg-felt-deep px-2 py-0.5 text-xs text-ink-soft whitespace-nowrap">
-                      {signer(v.key_id)}
-                    </span>
+                  <td>
+                    <span className="tt-badge">{signer(v.key_id)}</span>
                   </td>
-                  <td className="px-2 py-3">
+                  <td>
                     <details>
-                      <summary className="cursor-pointer text-xs font-bold text-ink-soft">Verify</summary>
-                      <span className="block font-mono text-xs text-ink-faint" title={v.digest}>
+                      <summary className="tt-sub cursor-pointer">Verify</summary>
+                      <span className="tt-mono block" title={v.digest}>
                         {shortDigest(v.digest)}
                       </span>
                       <CopyDigest digest={v.digest} />
                     </details>
                   </td>
-                  <td className="hidden px-2 py-3 text-xs text-ink-soft tabular-nums sm:table-cell">
-                    {v.published_at ? new Date(v.published_at).toLocaleDateString() : ""}
-                  </td>
+                  <td className="tt-hide-sm tt-sub tabular-nums">{v.published_at ? new Date(v.published_at).toLocaleDateString() : ""}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      </details>
-    </section>
+      <div className="mt-4 flex justify-end">
+        <button type="button" className={buttonQuiet} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Install picks the org and the version explicitly and says what that org
+ * runs now; the action then opens the consent for exactly that org.
+ */
+function Install({
+  name,
+  sorted,
+  adminOrgs,
+  installsIn,
+  onClose,
+}: {
+  name: string;
+  sorted: CatalogVersion[];
+  adminOrgs: OrgMembership[];
+  installsIn: Record<string, InstalledPlugin[]>;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [chosenOrg, setChosenOrg] = useState(adminOrgs[0].slug);
+  const [chosenVersion, setChosenVersion] = useState(`${sorted[0].digest}/${sorted[0].key_id}`);
+  const [consent, setConsent] = useState(false);
+  const selectedOrg = adminOrgs.find((o) => o.slug === chosenOrg) ?? adminOrgs[0];
+  const selectedVersion = sorted.find((v) => `${v.digest}/${v.key_id}` === chosenVersion) ?? sorted[0];
+  const current = installsIn[selectedOrg.slug]?.find((p) => p.name === name);
+  const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
+  const move = current ? direction(selectedVersion.version, current.version) : "install";
+  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
+  const action = current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}`;
+  if (consent)
+    return (
+      <ConsentDialog
+        org={selectedOrg.slug}
+        orgName={selectedOrg.name}
+        bundle={{ digest: selectedVersion.digest, key_id: selectedVersion.key_id }}
+        installs={installsIn[selectedOrg.slug] ?? []}
+        onClose={() => setConsent(false)}
+        onDone={(said) => {
+          onClose();
+          toast(`${selectedOrg.name}: ${said}`);
+          void qc.invalidateQueries({ queryKey: ["catalog-installs", selectedOrg.slug] });
+          void qc.invalidateQueries({ queryKey: ["plugins", selectedOrg.slug] });
+        }}
+      />
+    );
+  return (
+    <Modal title={`Install ${name}`} onClose={onClose} width="32rem">
+      <div className="tt-sel-row mt-3">
+        <label className="tt-field">
+          Organization
+          <select className="tt-select touch-hit" aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
+            {adminOrgs.map((o) => (
+              <option key={o.slug} value={o.slug}>{o.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="tt-field">
+          Version
+          <select className="tt-select touch-hit" aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
+            {sorted.map((v, i) => (
+              <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>
+                {v.version}
+                {i === 0 ? " (latest)" : ""} · {signer(v.key_id)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p role="status" className="tt-note mt-3">
+        {current ? `Installed in ${selectedOrg.name} · ${current.version}` : `Not installed in ${selectedOrg.name}`}
+        {installed ? ". The selected version is the one running." : ""}
+      </p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2.5">
+        <button type="button" className={buttonQuiet} data-autofocus onClick={onClose}>
+          Cancel
+        </button>
+        {!installed && (
+          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${name} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
+            <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />
+            {action}
+          </button>
+        )}
+      </div>
+    </Modal>
   );
 }

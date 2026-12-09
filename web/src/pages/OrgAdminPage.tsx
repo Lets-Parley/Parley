@@ -9,7 +9,8 @@ import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { AdminTabs } from "../components/AdminTabs";
-import { buttonDanger, buttonQuiet, inputClass, labelClass, labelText, Modal } from "../components/Modal";
+import { buttonDanger, buttonQuiet, inputClass, Modal } from "../components/Modal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useMe } from "../components/NameGate";
 import { NotFoundPage } from "./NotFoundPage";
 
@@ -39,17 +40,11 @@ type AuditEntry = {
 // The server's default page size; a shorter page is the end of the log.
 const auditPage = 50;
 
-const cell = "px-3 py-2";
-const head = "px-3 py-2 font-bold";
-/* Below sm each row is a stacked card: the name on top, then every other cell
-   as "Header  value" from its data-label, so nothing scrolls sideways. */
-const table = "w-full text-left text-sm max-sm:block";
-const thead = "text-[11px] uppercase tracking-wide text-ink-faint max-sm:sr-only";
-const row = "border-t border-line max-sm:block max-sm:py-2";
-const field = `${cell} max-sm:empty:hidden max-sm:flex max-sm:gap-3 max-sm:py-0.5 max-sm:[overflow-wrap:anywhere] max-sm:before:w-24 max-sm:before:shrink-0 max-sm:before:text-[11px] max-sm:before:uppercase max-sm:before:tracking-wide max-sm:before:text-ink-faint max-sm:before:content-[attr(data-label)]`;
 const quiet = `${TOUCH_HIT} ${buttonQuiet}`;
 const field44 = `${TOUCH_HIT} ${inputClass}`;
 const danger = `${TOUCH_HIT} ${buttonDanger}`;
+/* Panel field labels: plain sans, as in the prototype, never mono capitals. */
+const fieldLabel = "mb-2 mt-4 block text-[13px] font-semibold";
 /** A table's sideways-scroll box, reachable by keyboard and named by its caption. */
 function Scroll({ id, children }: { id: string; children: ReactNode }) {
   // A tab stop only while it actually scrolls: the phone cards never do.
@@ -66,7 +61,7 @@ function Scroll({ id, children }: { id: string; children: ReactNode }) {
   return (
     <div
       ref={ref}
-      className="mt-4 overflow-x-auto max-sm:overflow-visible"
+      className="overflow-x-auto"
       {...(scrolls ? { tabIndex: 0, role: "region", "aria-labelledby": id } : {})}
     >
       {children}
@@ -96,47 +91,84 @@ function SortHead<K extends string>({
   sort,
   onSort,
   first = 1,
-  hideSm = false,
+  className,
 }: {
   k: K;
   label: string;
   sort: Sort<K>;
   onSort: (s: Sort<K>) => void;
   first?: 1 | -1;
-  hideSm?: boolean;
+  className?: string;
 }) {
   const on = sort.key === k;
   return (
-    <th
-      scope="col"
-      role="columnheader"
-      aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-      className={`${head} ${hideSm ? "max-sm:hidden" : ""}`}
-    >
-      <button
-        type="button"
-        data-sort={on ? (sort.dir === 1 ? "asc" : "desc") : undefined}
-        className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wide hover:text-ink ${on ? "text-ink" : ""}`}
-        onClick={() => onSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : first })}
-      >
+    <th scope="col" aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={className}>
+      <button type="button" onClick={() => onSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : first })}>
         {label}
-        <span className={on ? (sort.dir === -1 ? "-scale-y-100" : "") : "opacity-40"}>
-          <TtIcon name="sort" size={16} />
-        </span>
+        <TtIcon name="sort" size={16} />
       </button>
     </th>
   );
 }
 
-/** An access badge: a word, and an icon where the word alone reads as neutral. */
-function Badge({ children, lock = false }: { children: ReactNode; lock?: boolean }) {
+/** One toolbar per tab: search first, then inline filters, then actions. */
+function Toolbar({ children }: { children: ReactNode }) {
+  return <div className="tt-toolbar">{children}</div>;
+}
+
+function Search({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
-    <span data-badge="" className="inline-flex items-center gap-1 rounded-chip border border-line-strong px-1.5 py-px text-[11px] font-bold text-ink-soft">
-      {lock && <TtIcon name="lock" size={16} />}
-      {children}
-    </span>
+    <div className="tt-search">
+      <TtIcon name="search" size={16} />
+      <input className={`tt-input ${TOUCH_HIT}`} type="search" placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
   );
 }
+
+function Pick<V extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  disabled,
+}: {
+  label: string;
+  value: V;
+  onChange: (v: V) => void;
+  options: [V, string][];
+  disabled?: boolean;
+}) {
+  return (
+    <label className="tt-field">
+      {label}
+      <select className={`tt-select ${TOUCH_HIT}`} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as V)}>
+        {options.map(([v, t]) => (
+          <option key={v} value={v}>{t}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** The empty state: a card, a heading, one line, and the way back to rows. */
+function EmptyCard({ title, line, onClear }: { title: string; line: string; onClear?: () => void }) {
+  return (
+    <div className="tt-card" data-empty="">
+      <div className="tt-empty">
+        <h2>{title}</h2>
+        <p>{line}</p>
+        {onClear && (
+          <button type="button" className={`${quiet} inline-flex items-center gap-1.5`} onClick={onClear}>
+            <TtIcon name="x" size={16} />
+            Clear filters
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // "Mar 4, 2026", never 3/4/2026: which is the month depends on who is reading.
 const date = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -188,50 +220,54 @@ export function OrgAdminPage() {
   const error = active.error ?? members.error;
   // A foreign or unknown org answers 404, a non-admin 403; both read the same.
   const refused = error instanceof ApiError && (error.status === 403 || error.status === 404);
+  const tryAgain = () => {
+    if (active.error) void active.refetch();
+    if (members.error) void members.refetch();
+  };
 
   return (
-    <AdminFrame org={org} current="admin" crumb={tab === "spaces" ? "Spaces" : tab === "audit" ? "Audit log" : "Members"}>
-      <h1 className="font-display text-3xl">Org admin</h1>
+    <AdminFrame
+      org={org}
+      current="admin"
+      crumbs={[
+        { label: "Spaces", to: orgPath(org) },
+        { label: "Admin", to: adminPath(org, "spaces") },
+        { label: tab === "spaces" ? "Spaces" : tab === "audit" ? "Audit log" : "Members" },
+      ]}
+    >
+      <div data-admin-head="">
+        <h1>Admin</h1>
+      </div>
       {refused ? (
-        <p role="status" className="mt-6 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-          You are not an administrator of {org}, so this page is not available to you. Ask an
-          administrator of {org}, or{" "}
-          <Link to={orgPath(org)} className="font-bold text-accent hover:underline">go back to {org}</Link>.
+        <p role="status" className="tt-note">
+          <span>
+            You are not an administrator of {org}, so this page is not available to you. Ask an administrator of {org}, or{" "}
+            <Link to={orgPath(org)} className="font-bold underline underline-offset-2">go back to {org}</Link>.
+          </span>
         </p>
       ) : (
         <>
           <AdminTabs org={org} />
           {!!error && !!active.data && !!members.data && tab !== "audit" && (
-            <div role="alert" className="mt-4 flex flex-wrap items-center gap-2 text-sm text-stop">
+            <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
               <span>{errorText(error)}</span>
-              <button type="button" className={quiet} disabled={active.isFetching || members.isFetching} onClick={() => {
-                if (active.error) void active.refetch();
-                if (members.error) void members.refetch();
-              }}>Try again</button>
+              <button type="button" className={quiet} disabled={active.isFetching || members.isFetching} onClick={tryAgain}>Try again</button>
             </div>
           )}
           {error && (!active.data || (members.error && !members.data)) ? (
-            <div role="alert" className="mt-6 text-sm font-bold text-stop">
+            <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
               {errorText(error)}{" "}
-              <button
-                type="button"
-                className="underline hover:no-underline"
-                onClick={() => {
-                  if (active.error) void active.refetch();
-                  if (members.error) void members.refetch();
-                }}
-              >
+              <button type="button" className={quiet} onClick={tryAgain}>
                 Try again
               </button>
             </div>
           ) : active.isLoading || members.isLoading ? (
-            <p role="status" className="mt-6 text-sm text-ink-faint">Loading…</p>
+            <p role="status" className="tt-sub">Loading…</p>
           ) : tab === "spaces" ? (
             <SpacesTable org={org} spaces={spaces.data ?? []} members={members.data ?? []} />
           ) : tab === "audit" ? (
-            <>
-            <RetentionSetting org={org} />
             <AuditTable
+              org={org}
               members={members.data ?? []}
               entries={audit.data?.pages.flat() ?? []}
               more={audit.hasNextPage}
@@ -239,7 +275,6 @@ export function OrgAdminPage() {
               error={audit.error}
               onMore={() => void audit.fetchNextPage()}
             />
-            </>
           ) : (
             <MembersTable org={org} members={members.data ?? []} />
           )}
@@ -261,64 +296,85 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
   const names = new Map(members.map((m) => [m.userId, m.name]));
   const archived = spaces.filter((s) => s.archivedAt !== null).length;
   const q = query.trim().toLowerCase();
+  const shown = spaces.filter((s) => (show === "archived") === (s.archivedAt !== null));
   const rows = sortRows(
-    spaces.filter((s) => (show === "archived") === (s.archivedAt !== null) && (!q || s.name.toLowerCase().includes(q))),
+    shown.filter((s) => !q || s.name.toLowerCase().includes(q)),
     sort,
     { name: (s) => s.name.toLowerCase(), members: (s) => s.memberCount },
   );
+  const filtered = !!q;
   return (
     <>
-      <div className="mt-6 flex flex-wrap gap-4">
-        <label className="flex flex-col gap-1">
-          <span className={labelText}>Filter by name</span>
-          <input type="search" className={field44} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className={labelText}>Show</span>
-          <select className={field44} value={show} onChange={(e) => setShow(e.target.value as "active" | "archived")}>
-            <option value="active">Active ({spaces.length - archived})</option>
-            <option value="archived">Archived ({archived})</option>
-          </select>
-        </label>
-      </div>
-      <Scroll id="spaces-caption">
-        <table role="table" className={table}>
-          <caption id="spaces-caption" className="sr-only">Spaces in this org</caption>
-          <thead role="rowgroup" className={thead}>
-            <tr role="row">
-              <SortHead k="name" label="Name" sort={sort} onSort={setSort} />
-              <th scope="col" role="columnheader" className={head}>Slug</th>
-              <th scope="col" role="columnheader" className={`${head} max-sm:hidden`}>Visibility</th>
-              <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} />
-              <th scope="col" role="columnheader" className={head}>Owners</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {rows.map((s) => (
-              <tr key={s.id} role="row" className={`${row} ${s.id === openId ? "bg-felt-deep" : ""}`}>
-                <td role="cell" className={cell}>
-                  <button type="button" data-row-open aria-current={s.id === openId || undefined} className={`${TOUCH_HIT} text-left font-bold text-accent hover:underline [overflow-wrap:anywhere]`} onClick={() => setOpenId(s.id)}>
-                    <span className="sr-only">Manage</span>{" "}
-                    <span>{s.name}</span>
-                  </button>
-                  {/* The phone card drops the Visibility column, so its badge rides under the name. */}
-                  <span data-subline="" className="mt-1 flex flex-wrap gap-1.5 sm:hidden">
-                    {s.visibility === "org" ? <Badge>Listed</Badge> : <Badge lock>Unlisted</Badge>}
-                    {s.archivedAt && <Badge>Archived</Badge>}
-                  </span>
-                </td>
-                <td role="cell" data-label="Slug" className={`${field} font-mono`}>{s.slug}</td>
-                <td role="cell" data-label="Visibility" className={`${field} max-sm:hidden!`}>{s.visibility === "org" ? "Org" : "Private"}</td>
-                <td role="cell" data-label="Members" className={field}>{s.memberCount}</td>
-                <td role="cell" data-label="Owners" className={field}>
-                  {s.ownerIds.length ? s.ownerIds.map((id) => names.get(id) ?? "Unknown").join(", ") : "None"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <p className="mt-4 text-sm text-ink-faint">{spaces.length === 0 ? "This org has no spaces yet." : "No spaces match."}</p>}
-      </Scroll>
+      <Toolbar>
+        <Search label="Find a space" value={query} onChange={setQuery} />
+        <Pick
+          label="Show"
+          value={show}
+          onChange={setShow}
+          options={[
+            ["active", `Active (${spaces.length - archived})`],
+            ["archived", `Archived (${archived})`],
+          ]}
+        />
+      </Toolbar>
+      {rows.length === 0 ? (
+        filtered ? (
+          <EmptyCard title="No spaces match" line={`Nothing in ${show === "archived" ? "Archived" : "Active"} is named like “${query.trim()}”.`} onClear={() => setQuery("")} />
+        ) : spaces.length === 0 ? (
+          <EmptyCard title="This org has no spaces yet" line="A space appears here once somebody in the org starts one." />
+        ) : (
+          <EmptyCard
+            title={show === "archived" ? "Nothing is archived" : "Every space is archived"}
+            line={show === "archived" ? "Archived spaces land here, and can be unarchived." : "Switch Show to Archived to see them."}
+          />
+        )
+      ) : (
+        <div className="tt-card tt-tcard">
+          <Scroll id="spaces-caption">
+            <table className="tt-table">
+              <caption id="spaces-caption" className="sr-only">Spaces in this org</caption>
+              <thead>
+                <tr>
+                  <SortHead k="name" label="Space" sort={sort} onSort={setSort} />
+                  <th scope="col" className="tt-hide-sm">Slug</th>
+                  <th scope="col" className="tt-hide-sm">Visibility</th>
+                  <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} className="tt-num" />
+                  <th scope="col" className="tt-hide-sm">Owners</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((s) => (
+                  <tr key={s.id} aria-current={s.id === openId || undefined}>
+                    <td>
+                      <div className="tt-who">
+                        <div>
+                          <button type="button" data-row-open className={`tt-nm ${TOUCH_HIT}`} onClick={() => setOpenId(s.id)}>
+                            <span className="sr-only">Manage</span> <span>{s.name}</span>
+                          </button>
+                          {/* On a phone the Visibility column folds into this line. */}
+                          <div data-subline="" className="tt-badges tt-only-sm">
+                            <span className="tt-badge">{s.visibility === "org" ? "Listed" : "Unlisted"}</span>
+                            {s.archivedAt && <span className="tt-badge">Archived</span>}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Slug" className="tt-hide-sm tt-mono">{s.slug}</td>
+                    <td data-label="Visibility" className="tt-hide-sm">{s.visibility === "org" ? "Org" : "Private"}</td>
+                    <td data-label="Members" className="tt-num">{s.memberCount}</td>
+                    <td data-label="Owners" className="tt-hide-sm">
+                      {s.ownerIds.length ? s.ownerIds.map((id) => names.get(id) ?? "Unknown").join(", ") : "None"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+          <div className="tt-foot-row">
+            {rows.length === shown.length ? plural(rows.length, "space") : `${rows.length} of ${plural(shown.length, "space")}`}
+          </div>
+        </div>
+      )}
       {opened && <SpacePanel org={org} space={opened} members={members} onClose={() => setOpenId(null)} />}
     </>
   );
@@ -347,10 +403,6 @@ function RetentionSetting({ org }: { org: string }) {
     },
   });
   const [pending, setPending] = useState<number | undefined>();
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (pending !== undefined) cancel.current?.focus();
-  }, [pending]);
   const current = saved.data?.retentionDays ?? null;
   const choose = (v: string) => {
     const days = v === "forever" ? null : Number(v);
@@ -358,43 +410,36 @@ function RetentionSetting({ org }: { org: string }) {
     else save.mutate(days);
   };
   return (
-    <div className="mt-6">
-      <label className="flex w-fit flex-col gap-1">
-        <span className={labelText}>Keep records for</span>
-        <select
-          className={field44}
-          value={current === null ? "forever" : String(current)}
-          disabled={!saved.data || save.isPending}
-          onChange={(e) => choose(e.target.value)}
-        >
-          {retentionChoices.map(([v, label]) => (
-            <option key={v} value={v}>{label}</option>
-          ))}
-        </select>
-      </label>
+    <>
+      <Pick
+        label="Keep records for"
+        value={current === null ? "forever" : String(current)}
+        disabled={!saved.data || save.isPending}
+        onChange={choose}
+        options={retentionChoices}
+      />
       {pending !== undefined && (
-        <div className="mt-3 rounded-card border border-stop p-4">
-          <p className="text-sm">
-            Records older than {pending} days will be deleted and cannot be recovered.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={danger} disabled={save.isPending} onClick={() => save.mutate(pending)}>
-              Delete older records
-            </button>
-            <button type="button" ref={cancel} className={quiet} onClick={() => setPending(undefined)}>Cancel</button>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete older records?"
+          action="Delete older records"
+          onCancel={() => setPending(undefined)}
+          onConfirm={() => save.mutate(pending)}
+          blocked={save.isPending}
+        >
+          Records older than {pending} days will be deleted and cannot be recovered.
+        </ConfirmDialog>
       )}
       {(saved.error || save.error) && (
-        <p role="alert" className="mt-3 text-sm font-bold text-stop">{errorText(saved.error ?? save.error)}</p>
+        <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
       )}
-    </div>
+    </>
   );
 }
 
 // The family filter is client-side over the pages loaded so far;
 // move it to a server param if a busy log makes "Load older" tedious.
 function AuditTable({
+  org,
   members,
   entries,
   more,
@@ -402,6 +447,7 @@ function AuditTable({
   onMore,
   error,
 }: {
+  org: string;
   members: OrgMember[];
   entries: AuditEntry[];
   more: boolean;
@@ -420,110 +466,172 @@ function AuditTable({
   });
   return (
     <>
-      <label className="mt-6 flex w-fit flex-col gap-1">
-        <span className={labelText}>Show</span>
-        <select className={field44} value={family} onChange={(e) => setFamily(e.target.value as Family)}>
-          <option value="all">Everything</option>
-          <option value="spaces">Spaces</option>
-          <option value="members">Members</option>
-          <option value="plugins">Plugins</option>
-        </select>
-      </label>
-      <Scroll id="audit-caption">
-        <table role="table" className={table}>
-          <caption id="audit-caption" className="sr-only">Audit log for this org</caption>
-          <thead role="rowgroup" className={thead}>
-            <tr role="row">
-              <SortHead k="when" label="When" sort={sort} onSort={setSort} first={-1} />
-              <SortHead k="who" label="Who" sort={sort} onSort={setSort} />
-              <SortHead k="action" label="Action" sort={sort} onSort={setSort} />
-              <th scope="col" role="columnheader" className={head}>Space</th>
-              <th scope="col" role="columnheader" className={head}>Detail</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {rows.map((e) => (
-              <tr key={e.id} role="row" className={row}>
-                <td role="cell" className={`${cell} whitespace-nowrap max-sm:block max-sm:font-bold`}>{new Date(e.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
-                <td role="cell" data-label="Who" className={field}>{e.actorName ?? <span className="text-ink-soft">Unknown or removed account</span>}</td>
-                <td role="cell" data-label="Action" className={field}>
-                  {actionText[e.action] ?? e.action}
-                  {actionText[e.action] && <span className="sr-only"> (code: {e.action})</span>}
-                </td>
-                <td role="cell" data-label="Space" className={`${field} font-mono`}>{e.spaceSlug}</td>
-                <td role="cell" data-label="Detail" className={field}>
-                  {familyOf(e.action) === "members" ? memberDetail(e.detail, names) : e.detail}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && (
-          <p className="mt-4 text-sm text-ink-faint">
-            {more ? "No matches in the records loaded so far" : "No records match."}
-          </p>
-        )}
-      </Scroll>
-      {more && (
-        <button type="button" className={`${quiet} mt-4`} disabled={loading} onClick={onMore}>
+      <Toolbar>
+        <Pick
+          label="Show"
+          value={family}
+          onChange={setFamily}
+          options={[
+            ["all", "Everything"],
+            ["spaces", "Spaces"],
+            ["members", "Members"],
+            ["plugins", "Plugins"],
+          ]}
+        />
+        <span className="tt-sp" />
+        <RetentionSetting org={org} />
+      </Toolbar>
+      {rows.length === 0 ? (
+        <EmptyCard
+          title={entries.length === 0 ? "Nothing recorded yet" : "No records match"}
+          line={
+            entries.length === 0
+              ? "Changes to spaces, members and plugins are recorded here."
+              : more
+                ? "No matches in the records loaded so far"
+                : "No records match."
+          }
+          onClear={family === "all" ? undefined : () => setFamily("all")}
+        />
+      ) : (
+        <div className="tt-card tt-tcard">
+          <Scroll id="audit-caption">
+            <table className="tt-table">
+              <caption id="audit-caption" className="sr-only">Audit log for this org</caption>
+              <thead>
+                <tr>
+                  <SortHead k="when" label="When" sort={sort} onSort={setSort} first={-1} />
+                  <SortHead k="who" label="Who" sort={sort} onSort={setSort} />
+                  <SortHead k="action" label="Action" sort={sort} onSort={setSort} />
+                  <th scope="col" className="tt-hide-sm">Space</th>
+                  <th scope="col" className="tt-hide-sm">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((e) => (
+                  <tr key={e.id}>
+                    <td className="whitespace-nowrap tabular-nums">
+                      {new Date(e.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                    </td>
+                    <td data-label="Who">{e.actorName ?? <span className="tt-sub">Unknown or removed account</span>}</td>
+                    <td data-label="Action">
+                      {actionText[e.action] ?? e.action}
+                      {actionText[e.action] && <span className="sr-only"> (code: {e.action})</span>}
+                    </td>
+                    <td data-label="Space" className="tt-hide-sm tt-mono">{e.spaceSlug}</td>
+                    <td data-label="Detail" className="tt-hide-sm">
+                      {familyOf(e.action) === "members" ? memberDetail(e.detail, names) : e.detail}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+          <div className="tt-foot-row">
+            <span>{plural(rows.length, "record")}{more ? " loaded" : ""}</span>
+            {more && (
+              <button type="button" className={`${quiet} ml-auto`} disabled={loading} onClick={onMore}>
+                {loading ? "Loading older…" : error ? "Retry older records" : "Load older"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {rows.length === 0 && more && (
+        <button type="button" className={`${quiet} self-start`} disabled={loading} onClick={onMore}>
           {loading ? "Loading older…" : error ? "Retry older records" : "Load older"}
         </button>
       )}
-      {!!error && <p role="alert" className="mt-2 text-sm text-stop">{errorText(error)}</p>}
+      {!!error && <p role="alert" className="tt-alert">{errorText(error)}</p>}
     </>
   );
 }
 
 function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState<"" | "admin" | "member">("");
+  const [status, setStatus] = useState<"all" | "active" | "revoked">("all");
   const [sort, setSort] = useState<Sort<"name" | "role" | "status">>({ key: "name", dir: 1 });
   const me = useMe().data;
   const opened = members.find((m) => m.userId === openId);
+  const q = query.trim().toLowerCase();
+  const filtered = !!q || role !== "" || status !== "all";
   // Active sorts before every revoked member; revoked ones by when they were revoked.
-  const rows = sortRows(members, sort, {
-    name: (m) => m.name.toLowerCase(),
-    role: (m) => m.role,
-    status: (m) => (m.revokedAt ? Date.parse(m.revokedAt) : 0),
-  });
+  const rows = sortRows(
+    members.filter(
+      (m) =>
+        (!q || m.name.toLowerCase().includes(q)) &&
+        (!role || m.role === role) &&
+        (status === "all" || (status === "revoked") === !!m.revokedAt),
+    ),
+    sort,
+    {
+      name: (m) => m.name.toLowerCase(),
+      role: (m) => m.role,
+      status: (m) => (m.revokedAt ? Date.parse(m.revokedAt) : 0),
+    },
+  );
+  const roleText = (m: OrgMember) => (m.role === "admin" ? "Admin" : "Member");
+  const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active");
   return (
-    <div className="mt-6">
-      <Scroll id="members-caption">
-      <table role="table" className={table}>
-        <caption id="members-caption" className="sr-only">Members of this org</caption>
-        <thead role="rowgroup" className={thead}>
-          <tr role="row">
-            <SortHead k="name" label="Name" sort={sort} onSort={setSort} />
-            <SortHead k="role" label="Role" sort={sort} onSort={setSort} hideSm />
-            <SortHead k="status" label="Status" sort={sort} onSort={setSort} hideSm />
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {rows.map((m) => (
-            <tr
-              key={m.userId}
-              role="row"
-              className={`${row} ${m.revokedAt ? "text-ink-faint" : ""} ${m.userId === openId ? "bg-felt-deep" : ""}`}
-            >
-              <td role="cell" className={cell}>
-                <button type="button" data-row-open aria-current={m.userId === openId || undefined} className={`${TOUCH_HIT} text-left font-bold hover:underline [overflow-wrap:anywhere] ${m.revokedAt ? "text-ink-soft" : "text-accent"}`} onClick={() => setOpenId(m.userId)}>
-                  <span className="sr-only">Manage</span>{" "}
-                  <span>{m.name}</span>
-                </button>
-                {m.userId === me?.id && <span className="ml-2 text-[13px] text-ink-soft">(you)</span>}
-                <span data-subline="" className="mt-1 flex flex-wrap gap-1.5 sm:hidden">
-                  <Badge>{m.role === "admin" ? "Admin" : "Member"}</Badge>
-                  <Badge lock={!!m.revokedAt}>{m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active"}</Badge>
-                </span>
-              </td>
-              <td role="cell" data-label="Role" className={`${field} max-sm:hidden!`}>{m.role === "admin" ? "Admin" : "Member"}</td>
-              <td role="cell" data-label="Status" className={`${field} max-sm:hidden!`}>{m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </Scroll>
+    <>
+      <Toolbar>
+        <Search label="Find a member" value={query} onChange={setQuery} />
+        <Pick label="Role" value={role} onChange={setRole} options={[["", "Everyone"], ["admin", "Admins"], ["member", "Members"]]} />
+        <Pick label="Status" value={status} onChange={setStatus} options={[["all", "All"], ["active", "Active"], ["revoked", "Revoked"]]} />
+      </Toolbar>
+      {rows.length === 0 ? (
+        <EmptyCard
+          title="No members match"
+          line="Clear the filters to see everyone in this org."
+          onClear={() => {
+            setQuery("");
+            setRole("");
+            setStatus("all");
+          }}
+        />
+      ) : (
+        <div className="tt-card tt-tcard">
+          <Scroll id="members-caption">
+            <table className="tt-table">
+              <caption id="members-caption" className="sr-only">Members of this org</caption>
+              <thead>
+                <tr>
+                  <SortHead k="name" label="Member" sort={sort} onSort={setSort} />
+                  <SortHead k="role" label="Role" sort={sort} onSort={setSort} className="tt-hide-sm" />
+                  <SortHead k="status" label="Status" sort={sort} onSort={setSort} className="tt-hide-sm" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((m) => (
+                  <tr key={m.userId} data-dim={m.revokedAt ? "" : undefined} aria-current={m.userId === openId || undefined}>
+                    <td>
+                      <div className="tt-who">
+                        <div>
+                          <button type="button" data-row-open className={`tt-nm ${TOUCH_HIT}`} onClick={() => setOpenId(m.userId)}>
+                            <span className="sr-only">Manage</span> <span>{m.name}</span>
+                          </button>
+                          {m.userId === me?.id && <span className="tt-sub ml-2">(you)</span>}
+                          <div data-subline="" className="tt-badges tt-only-sm">
+                            <span className="tt-badge">{roleText(m)}</span>
+                            <span className={m.revokedAt ? "tt-badge tt-badge-stop" : "tt-badge"}>{statusText(m)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Role" className="tt-hide-sm">{roleText(m)}</td>
+                    <td data-label="Status" className="tt-hide-sm">{statusText(m)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+          <div className="tt-foot-row">{filtered ? `${rows.length} of ${plural(members.length, "member")}` : plural(rows.length, "member")}</div>
+        </div>
+      )}
       {opened && <MemberPanel org={org} member={opened} onClose={() => setOpenId(null)} />}
-    </div>
+    </>
   );
 }
 
@@ -591,7 +699,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
                       type="button"
                       className="font-bold text-accent underline hover:no-underline"
                       aria-label={`Open ${spaceName(slug)} on the Spaces tab`}
-                      onClick={() => navigate(adminPath(org, "spaces"), { state: { open: slug } })}
+                      onClick={() => void navigate(adminPath(org, "spaces"), { state: { open: slug } })}
                     >
                       Open on Spaces
                     </button>
@@ -743,7 +851,7 @@ function SpacePanel({
           act.mutate({ method: "PATCH", body: { name: name.trim() }, done: `Renamed to ${name.trim()}` });
         }}
       >
-        <label className={labelClass} htmlFor="space-name">Name</label>
+        <label className={fieldLabel} htmlFor="space-name">Name</label>
         <div className="flex gap-2">
           <input id="space-name" autoComplete="off" data-1p-ignore data-lpignore="true" className={`${field44} min-w-0`} value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className={`${quiet} shrink-0 whitespace-nowrap`} disabled={busy}>Rename</button>
@@ -772,7 +880,7 @@ function SpacePanel({
       )}
       {space.memberCount - space.ownerIds.length <= 0 || candidates.length === 0 ? (
         <>
-          <h3 className={labelClass}>Add owner</h3>
+          <h3 className={fieldLabel}>Add owner</h3>
           <p className="text-sm">
             Owners are chosen from a space's existing members, and everyone in this one already owns it or nobody is left.
           </p>
@@ -785,7 +893,7 @@ function SpacePanel({
             if (owner) act.mutate({ method: "POST", path: "/owners", body: { userId: owner }, done: `${who} is now an owner` });
           }}
         >
-          <label className={labelClass} htmlFor="space-owner">Add owner</label>
+          <label className={fieldLabel} htmlFor="space-owner">Add owner</label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <select
               id="space-owner"
@@ -874,7 +982,7 @@ function SpacePanel({
         <p className="mt-4 text-sm">
           Deleting removes every session in this space and its history too. This cannot be undone.
         </p>
-        <label className={labelClass} htmlFor="space-delete">
+        <label className={fieldLabel} htmlFor="space-delete">
           Type <span className="select-all whitespace-pre-wrap font-mono normal-case tracking-normal text-ink">{space.name}</span> to confirm
         </label>
         <input

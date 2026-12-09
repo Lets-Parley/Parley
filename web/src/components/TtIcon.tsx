@@ -122,6 +122,19 @@ const PATHS = {
     </>
   ),
   sort: <path d="M7 4v12M4 7l3-3 3 3M13 16V4M10 13l3 3 3-3" />,
+  search: (
+    <>
+      <circle cx="9" cy="9" r="4.75" />
+      <path d="m12.5 12.5 3.5 3.5" />
+    </>
+  ),
+  x: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
+  info: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 9.5v4M10 6.8v.1" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type TtIconName = keyof typeof PATHS;

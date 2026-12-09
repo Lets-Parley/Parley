@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
@@ -11,17 +11,18 @@ import type {
   PluginSettings,
 } from "../lib/plugins";
 import { direction, normalizePluginRegistry, outcome } from "../lib/plugins";
-import { catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
+import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
+import { TtIcon } from "../components/TtIcon";
 import { AdminFrame } from "../components/AdminFrame";
 import { ConsentDialog } from "../components/ConsentDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
+  Modal,
   buttonDanger,
   buttonPrimary,
   buttonQuiet,
   inputClass,
-  labelText,
 } from "../components/Modal";
 import { useToast } from "../lib/ui";
 import {
@@ -66,81 +67,173 @@ export function PluginsPage() {
     queryFn: async () => normalizePluginRegistry(await api<PluginRegistry>("GET", base)),
     retry: false,
   });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["plugins", org] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["plugins", org] });
   const refused = registry.error instanceof ApiError && registry.error.status === 403;
 
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const installs = registry.data?.installs ?? [];
+  const q = query.trim().toLowerCase();
+  const rows = installs.filter((p) => !q || p.name.toLowerCase().includes(q));
+
   return (
-    <AdminFrame org={org} current="admin" crumb="Plugins">
-      {refused ? (
-        <h1 className="font-display text-3xl">Plugins</h1>
-      ) : (
-        <>
-          <h1 className="font-display text-3xl">Org admin</h1>
-          <AdminTabs org={org} />
-          <h2 className="mt-6 font-display text-xl">Plugins and themes</h2>
-        </>
+    <AdminFrame
+      org={org}
+      current="admin"
+      crumbs={[
+        { label: "Spaces", to: orgPath(org) },
+        { label: "Admin", to: adminPath(org, "spaces") },
+        { label: "Plugins" },
+      ]}
+    >
+      <div data-admin-head="">
+        <h1>{refused ? "Plugins" : "Admin"}</h1>
+      </div>
+      {!refused && <AdminTabs org={org} />}
+
+      {registry.data?.hostRunning === false && (
+        <p className="tt-note">
+          <TtIcon name="info" size={20} />
+          <span>
+            No plugin host is running on this instance (<code>PLUGIN_DIR</code> is unset), so nothing here will execute and no health can be observed.
+          </span>
+        </p>
       )}
-      <p className="mt-2 max-w-prose text-sm text-ink-soft text-pretty">
-        Plugins installed in {org}, and what you have allowed them to do.
-        Only an administrator of this org can manage them.
-      </p>
 
-      {!refused && <ThemePanel org={org} onSay={say} />}
+      {refused && (
+        <p role="status" className="tt-note">
+          <span>
+            You are not an administrator of {org}, so plugins are not available to you here. Ask an administrator of {org} to manage them, or{" "}
+            <Link to={orgPath(org)} className="font-bold underline underline-offset-2">go back to {org}</Link>.
+          </span>
+        </p>
+      )}
 
-      <section className="mt-10">
-        <h2 className="font-display text-xl">Plugins that run code</h2>
-        {!refused && (
-          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
-          A plugin runs inside a sandbox with no network, no disk and no
-          database of its own. Everything it can reach, it can only reach
-          because you granted it — so read the list before you do.
-          </p>
-        )}
-
-        {registry.data?.hostRunning === false && (
-          <p className="mt-4 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-            No plugin host is running on this instance (<code>PLUGIN_DIR</code>{" "}
-            is unset), so nothing here will execute and no health can be
-            observed.
-          </p>
-        )}
-
-        {/* The server is the enforcer, not this check — a refused GET still
-            means every write below would 403 too. But showing a live file
-            input and an "install" button above the refusal notice reads as
-            actionable when it cannot do anything, so a viewer the server has
-            already refused does not see controls that only exist to fail. */}
-        {!registry.isLoading && !refused && (
-          <InstallPanel org={org} installs={registry.data?.installs ?? []} onDone={refresh} onSay={say} />
-        )}
-
-        {registry.isLoading && <p className="mt-6 text-sm text-ink-faint">Loading installed plugins…</p>}
-        {refused && (
-          <p role="status" className="mt-6 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-            You are not an administrator of {org}, so plugins are not available to you here. Ask an
-            administrator of {org} to manage them, or{" "}
-            <Link to={orgPath(org)} className="font-bold text-accent hover:underline">go back to {org}</Link>.
-          </p>
-        )}
-        {registry.error && !refused && (
-          <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-sm font-bold text-stop">
-            <p>{errorText(registry.error)}</p>
-            <button type="button" className={buttonQuiet} disabled={registry.isFetching} onClick={() => void registry.refetch()}>
-              {registry.isFetching ? "Trying again…" : "Try again"}
-            </button>
+      {/* The server is the enforcer, not this check — a refused GET still
+          means every write would 403 too. A viewer the server has already
+          refused does not see controls that only exist to fail. */}
+      {!registry.isLoading && !refused && (
+        <div className="tt-toolbar">
+          <div className="tt-search">
+            <TtIcon name="search" size={16} />
+            <input className="tt-input touch-hit" type="search" placeholder="Find a plugin" aria-label="Find a plugin" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-        )}
-        {registry.data?.installs.length === 0 && (
-          <p className="mt-6 text-sm text-ink-faint">Nothing is installed.</p>
-        )}
-        <ul className="mt-6 space-y-5">
-          {registry.data?.installs.map((p) => (
-            <li key={p.id}>
-              <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
-            </li>
-          ))}
-        </ul>
-      </section>
+          <span className="tt-sp" />
+          <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
+            <TtIcon name="catalog" size={16} />
+            Browse catalog
+          </Link>
+          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} />
+        </div>
+      )}
+
+      {registry.isLoading && <p role="status" className="tt-sub">Loading installed plugins…</p>}
+      {registry.error && !refused && (
+        <div role="alert" className="tt-alert flex flex-wrap items-center gap-3">
+          <p>{errorText(registry.error)}</p>
+          <button type="button" className={buttonQuiet} disabled={registry.isFetching} onClick={() => void registry.refetch()}>
+            {registry.isFetching ? "Trying again…" : "Try again"}
+          </button>
+        </div>
+      )}
+      {registry.data && rows.length === 0 && (
+        <div className="tt-card" data-empty="">
+          <div className="tt-empty">
+            {q && installs.length > 0 ? (
+              <>
+                <h2>No plugins match</h2>
+                <p>Nothing installed in {org} is named like “{query.trim()}”.</p>
+                <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setQuery("")}>
+                  <TtIcon name="x" size={16} />
+                  Clear search
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>Nothing is installed</h2>
+                <p>Add a room kind or another plugin from the catalog.</p>
+                <Link to={catalogPath} className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                  <TtIcon name="catalog" size={16} />
+                  Browse catalog
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="tt-card tt-tcard">
+          <div className="overflow-x-auto">
+            <table className="tt-table">
+              <caption className="sr-only">Plugins installed in this org</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Plugin</th>
+                  <th scope="col" className="tt-hide-sm">Version</th>
+                  <th scope="col" className="tt-hide-sm">Health</th>
+                  <th scope="col">On</th>
+                  <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <Fragment key={p.id}>
+                    <tr aria-current={open.has(p.id) || undefined}>
+                      <td>
+                        <div className="tt-nm">{p.name}</div>
+                        {p.provides.length > 0 && <div className="tt-sub">Provides {p.provides.join(", ")}</div>}
+                        <div className="tt-badges tt-only-sm">
+                          <span className="tt-badge">{p.version}</span>
+                        </div>
+                      </td>
+                      <td className="tt-hide-sm tabular-nums">{p.version}</td>
+                      <td className="tt-hide-sm">
+                        <HealthBadge health={p.health} />
+                      </td>
+                      <td>
+                        <span className={p.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{p.enabled ? "On" : "Off"}</span>
+                      </td>
+                      <td className="tt-act">
+                        <button
+                          type="button"
+                          className={buttonQuiet + " inline-flex items-center gap-1.5"}
+                          aria-expanded={open.has(p.id)}
+                          aria-controls={`manage-${p.id}`}
+                          aria-label={`Manage ${p.name}`}
+                          onClick={() => toggle(p.id)}
+                        >
+                          <TtIcon name="sliders" size={16} />
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                    {open.has(p.id) && (
+                      <tr id={`manage-${p.id}`}>
+                        <td colSpan={5}>
+                          <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="tt-foot-row">
+            {rows.length === installs.length ? `${installs.length} installed` : `${rows.length} of ${installs.length} installed`}
+          </div>
+        </div>
+      )}
+
+      {/* Theme packs run nothing and never reach the server's catalog, so
+          they keep their own card rather than rows in the table above. */}
+      {!refused && !registry.isLoading && <ThemePanel org={org} onSay={say} />}
     </AdminFrame>
   );
 }
@@ -224,7 +317,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
   }
 
   return (
-    <section className="mt-8 rounded-card border border-line bg-surface p-5">
+    <section className="tt-card tt-pad">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-xl">Theme packs</h2>
@@ -242,7 +335,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
         )}
       </div>
 
-      <label htmlFor={fileId} className={"mt-5 block " + labelText}>
+      <label htmlFor={fileId} className="tt-field mt-5">
         Theme pack file (.json)
       </label>
       <input
@@ -323,8 +416,8 @@ function InstallPanel({
   onDone: () => void;
   onSay: (m: string) => void;
 }) {
-  const headId = useId();
   const [params] = useSearchParams();
+  const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<BundleRef | null>(null);
   const catalog = useQuery({
     queryKey: ["catalog"],
@@ -342,72 +435,73 @@ function InstallPanel({
   const active = chosen ?? (linked ? { digest: linked.digest, key_id: linked.key_id } : null);
   const choose = (ref: BundleRef | null) => {
     setLinkSpent(true);
+    setPicking(false);
     setChosen(ref);
   };
 
   const plugins = catalog.data?.plugins ?? [];
-  const isChosen = (v: BundleRef) => active?.digest === v.digest && active?.key_id === v.key_id;
 
   return (
-    <section aria-labelledby={headId} className="mt-5 rounded-panel border border-line bg-surface">
-      <h3 id={headId} className="border-b border-line px-4 py-3 font-display text-lg">
-        Install from the catalog
-      </h3>
-      {catalog.isLoading && <p className="px-4 py-4 text-sm text-ink-faint">Reading the catalog…</p>}
-      {catalog.error && (
-        <p role="alert" className="px-4 py-4 text-[13px] font-bold text-stop">
-          {errorText(catalog.error)}
-        </p>
-      )}
-      {catalog.data && plugins.length === 0 && (
-        <p className="px-4 py-4 text-sm text-ink-soft text-pretty">
-          No plugins are available to install yet. An instance administrator adds them on the{" "}
-          <Link to={catalogPath} className="font-bold text-accent underline underline-offset-2">
-            plugin catalog
-          </Link>{" "}
-          page.
-        </p>
-      )}
-      {plugins.length > 0 && (
-        <div className="divide-y divide-line">
-          {plugins.map((p) => (
-            <div key={p.name} role="group" aria-label={p.name} className="px-4 py-4">
-              <p className="mb-2 font-bold break-words">{p.name}</p>
-              <div data-versions className="flex flex-wrap gap-2">
-                {p.versions.map((v) => {
-                  const key = `${v.digest}/${v.key_id}`;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={isChosen(v)}
-                      aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
-                      onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
-                      className={
-                        "flex min-w-0 flex-col items-start gap-0.5 rounded-card border px-3 py-2 text-left " +
-                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-                        (isChosen(v) ? "border-ink bg-felt-deep" : "border-line bg-surface hover:border-ink-faint")
-                      }
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="font-bold tabular-nums">{v.version}</span>
-                        {running.has(key) && (
-                          <span className="rounded-chip bg-go/15 px-1.5 text-[11px] font-bold text-go">Running</span>
-                        )}
-                      </span>
-                      <span className="text-[11px] text-ink-soft">
-                        {v.key_id ? `Signed · key ${v.key_id.slice(0, 8)}` : "Unsigned"}
-                      </span>
-                      <span className="font-mono text-[11px] text-ink-faint" title={v.digest}>
-                        {v.digest.slice(0, 12)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+    <>
+      <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
+        <TtIcon name="plus" size={16} />
+        Install
+      </button>
+      {picking && (
+        <Modal title="Install from the catalog" onClose={() => setPicking(false)} width="36rem">
+          {catalog.isLoading && <p className="tt-sub mt-2">Reading the catalog…</p>}
+          {catalog.error && (
+            <p role="alert" className="tt-alert mt-2">
+              {errorText(catalog.error)}
+            </p>
+          )}
+          {catalog.data && plugins.length === 0 && (
+            <p className="tt-sub mt-2 text-pretty">
+              No plugins are available to install yet. An instance administrator adds them on the{" "}
+              <Link to={catalogPath} className="font-bold underline underline-offset-2">
+                plugin catalog
+              </Link>{" "}
+              page.
+            </p>
+          )}
+          {plugins.length > 0 && (
+            <div className="mt-2 flex flex-col gap-4">
+              {plugins.map((p) => (
+                <div key={p.name} role="group" aria-label={p.name}>
+                  <p className="tt-nm mb-2 break-words">{p.name}</p>
+                  <div data-versions className="flex flex-wrap gap-2">
+                    {p.versions.map((v) => {
+                      const key = `${v.digest}/${v.key_id}`;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
+                          onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
+                          className="tt-card flex min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left"
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="tt-nm tabular-nums">{v.version}</span>
+                            {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
+                          </span>
+                          <span className="tt-sub">{v.key_id ? `Signed · key ${v.key_id.slice(0, 8)}` : "Unsigned"}</span>
+                          <span className="tt-mono" title={v.digest}>
+                            {v.digest.slice(0, 12)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+          <div className="mt-4 flex justify-end">
+            <button type="button" className={buttonQuiet} onClick={() => setPicking(false)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
       {active && (
         <ConsentDialog
@@ -422,7 +516,7 @@ function InstallPanel({
           }}
         />
       )}
-    </section>
+    </>
   );
 }
 
@@ -504,7 +598,7 @@ function InstalledCard({
 
   const health = install.health;
   return (
-    <article className="rounded-card border border-line bg-surface p-5">
+    <article className="p-1">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-display text-lg">
@@ -862,7 +956,7 @@ function SettingsEditor({
               </label>
             ) : (
               <>
-                <label htmlFor={id} className={`mb-1 block ${labelText}`}>
+                <label htmlFor={id} className="tt-field mb-1">
                   {label}
                   {f.format === "secret" && (
                     <span className="ml-2 normal-case tracking-normal">
@@ -960,13 +1054,7 @@ function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
           ? "Not observable"
           : "Disabled";
   const tone =
-    health.state === "healthy"
-      ? "text-go"
-      : health.state === "degraded"
-        ? "text-brass"
-        : health.state === "unknown"
-          ? "text-ink-faint"
-          : "text-stop";
+    health.state === "healthy" ? "tt-badge tt-badge-go" : health.state === "disabled" ? "tt-badge tt-badge-stop" : "tt-badge";
   return (
     <>
       <strong className={tone}>{word}</strong>

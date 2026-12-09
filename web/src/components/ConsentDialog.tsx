@@ -32,7 +32,9 @@ export function ConsentDialog({
 }) {
   const ackId = useId();
   const base = pluginsApi(org);
-  const [ack, setAck] = useState(false);
+  // The tick belongs to the exact preview and org it was given against: a
+  // refetch that changes what is asked for, or another org, unticks it.
+  const [ackFor, setAckFor] = useState<string | null>(null);
   // The server describes what it will permit; asking it, rather than reading
   // the manifest here, is what stops this dialog and the guard drifting apart.
   const preview = useQuery({
@@ -40,8 +42,14 @@ export function ConsentDialog({
     queryFn: async () => normalizePluginPreview(await api<PluginPreview>("POST", `${base}/preview`, bundle)),
     retry: false,
     gcTime: 0,
+    refetchOnWindowFocus: false,
   });
   const p = preview.data;
+  const seen = p ? `${org}\n${JSON.stringify(p)}` : null;
+  const ack = seen !== null && ackFor === seen;
+  const grantKey = (g: { capability: string; scope: string }) => `${g.capability}:${g.scope}`;
+  const isNew = new Set((p?.upgrade ? p.added : []).map(grantKey));
+  const kept = p ? p.grants.filter((g) => !isNew.has(grantKey(g))) : [];
   const current = installs.find((i) => i.name === p?.name);
   const move0 = p ? direction(p.version, current?.version) : "install";
   // The same version from another bundle, or onto a pin for an unpinned
@@ -80,49 +88,65 @@ export function ConsentDialog({
   return (
     <Modal title={title} onClose={onClose} width="30rem">
       <div data-consent="">
-        {preview.isPending && <p className="mt-2 text-sm text-ink-soft">Asking the server what it may do…</p>}
+        {preview.isPending && <p className="tt-sub mt-2">Asking the server what it may do…</p>}
         {preview.error && (
-          <p role="alert" className="mt-2 text-[13px] font-bold text-stop">
+          <p role="alert" className="tt-alert mt-2">
             {errorText(preview.error)}
           </p>
         )}
         {p && (
           <>
             {p.kinds.length > 0 && (
-              <p className="mt-2 text-sm text-ink-soft">Provides: {p.kinds.map((k) => k.display).join(", ")}</p>
+              <p className="tt-sub mt-2">Provides: {p.kinds.map((k) => k.display).join(", ")}</p>
             )}
             {p.grants.length === 0 ? (
-              <p className="mt-2 text-sm text-ink-soft">
-                In <strong className="text-ink">{orgName}</strong>, it asks for no capabilities at all.
+              <p className="tt-sub mt-2">
+                In <strong>{orgName}</strong>, it asks for no capabilities at all.
               </p>
+            ) : p.upgrade ? (
+              <>
+                <p className="tt-sub mt-2">
+                  In <strong>{orgName}</strong>:
+                </p>
+                {p.added.length > 0 ? (
+                  <>
+                    <h3 className="tt-gh">New in {p.version}</h3>
+                    <GrantList grants={p.added} tone="add" />
+                  </>
+                ) : (
+                  <p className="tt-sub mt-2">This version asks for nothing beyond what you have already granted.</p>
+                )}
+                {kept.length > 0 && (
+                  <>
+                    <h3 className="tt-gh">Already granted</h3>
+                    <GrantList grants={kept} />
+                  </>
+                )}
+              </>
             ) : (
               <>
-                <p className="mt-2 text-sm text-ink-soft">
-                  In <strong className="text-ink">{orgName}</strong>, it can
-                  {p.upgrade && p.added.length > 0 ? ` (${p.added.length} new)` : ""}:
+                <p className="tt-sub mt-2">
+                  In <strong>{orgName}</strong>, it can:
                 </p>
-                <GrantList grants={p.grants} added={p.upgrade ? p.added : []} />
+                <GrantList grants={p.grants} />
               </>
-            )}
-            {p.upgrade && p.added.length === 0 && (
-              <p className="mt-3 text-[13px] text-ink-soft">This version asks for nothing beyond what you have already granted.</p>
             )}
             {p.upgrade && p.removed.length > 0 && (
               <>
-                <p className="mt-4 text-[13px] font-bold">Given up:</p>
+                <h3 className="tt-gh">Given up</h3>
                 <GrantList grants={p.removed} tone="drop" />
               </>
             )}
             {p.upgrade && p.added.length > 0 && current && (
-              <p className="mt-3 text-[13px] text-ink-soft">
+              <p className="tt-sub mt-3">
                 Until you accept, {orgName} keeps running {current.version}.
               </p>
             )}
             {move === "same" ? (
-              <p className="mt-4 text-sm font-bold text-ink-soft">This version is already running.</p>
+              <p className="tt-sub mt-4">This version is already running.</p>
             ) : (
-              <label htmlFor={ackId} className="mt-4 flex items-start gap-2 text-[13px] text-pretty">
-                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+              <label htmlFor={ackId} className="tt-field mt-4 flex-row! items-start gap-2 text-pretty">
+                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAckFor(e.target.checked ? seen : null)} />
                 <span>I have read what this plugin will be able to do, and I grant it.</span>
               </label>
             )}
@@ -130,7 +154,7 @@ export function ConsentDialog({
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2.5">
           <button type="button" className={buttonQuiet} data-autofocus onClick={onClose}>
-            {move === "same" ? "Close" : "Not now"}
+            {!p || move === "same" ? "Close" : "Not now"}
           </button>
           {p && move !== "same" && (
             <button
@@ -147,7 +171,7 @@ export function ConsentDialog({
         </div>
         {/* Beside the action it answers. */}
         {install.error && (
-          <p role="alert" className="mt-3 text-[13px] font-bold text-stop text-pretty">
+          <p role="alert" className="tt-alert mt-3 text-pretty">
             {errorText(install.error)}
           </p>
         )}
