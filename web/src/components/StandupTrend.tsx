@@ -1,3 +1,4 @@
+import { TOUCH_HIT } from "../lib/breakpoints";
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -83,8 +84,13 @@ export function StandupTrend({ org, slug }: { org: string; slug: string }) {
         </>
       )}
       {/* The full rule is a click away: it is read once. */}
-      <details data-aside-details="">
-        <summary>How it is counted</summary>
+      <details data-aside-details="" className="group">
+        <summary className={`${TOUCH_HIT} inline-flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden`}>
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none">
+            <path d="M4.5 2.5 8 6l-3.5 3.5" />
+          </svg>
+          How it is counted
+        </summary>
         <p>
           The share of the team who answered each week, to the nearest 10%. Only scheduled
           standups count, and a week shows once a day in it had at least four people who could

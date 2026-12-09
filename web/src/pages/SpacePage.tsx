@@ -1,3 +1,4 @@
+import { TOUCH_HIT } from "../lib/breakpoints";
 import { progressText } from "../lib/derive";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -27,8 +28,6 @@ import {
   buttonPrimary,
   buttonQuiet,
   inputClass,
-  labelClass,
-  labelText,
 } from "../components/Modal";
 import { useCopy, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
@@ -524,22 +523,24 @@ export function SpacePage() {
             />
           ) : (
             <>
+              <div data-space-open="">
               {live.length > 0 && (
                 <section aria-labelledby="live-now" data-space-section="">
                   <h2 id="live-now">Live now</h2>
                   <ul data-live-grid="">
-                    {live.map((s) => <LiveRoom key={s.id} s={s} members={sp.members ?? []} />)}
+                    {live.map((s) => <LiveRoom key={s.id} s={s} members={sp.members ?? []} onManage={canManage ? setManaging : undefined} />)}
                   </ul>
                 </section>
               )}
               {idle.length > 0 && (
                 <ul aria-label="Open rooms" data-idle-rows="">
-                  {idle.map((s) => <IdleRow key={s.id} s={s} />)}
+                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? setManaging : undefined} />)}
                 </ul>
               )}
               {q && open.length === 0 && (
                 <p data-space-quiet="">No room here matches. The logbook below keeps ended rooms.</p>
               )}
+              </div>
               {/* Sighted viewers see the rooms narrow; this says how far. */}
               <p role="status" aria-live="polite" className="sr-only">
                 {q ? `${open.length} ${open.length === 1 ? "room matches" : "rooms match"}` : ""}
@@ -557,7 +558,7 @@ export function SpacePage() {
                     onRunAgain={runAgain}
                     onManage={canManage ? setManaging : undefined}
                     foot={
-                      <Link to="?state=history" data-logbook-all="">
+                      <Link to="?state=history" data-logbook-all="" className={TOUCH_HIT}>
                         <TtIcon name="clock" size={16} />
                         {`All ${ended.length} ended rooms`}
                         <TtIcon name="chev" size={16} />
@@ -613,6 +614,23 @@ export function SpacePage() {
 /** Ended rooms the space page shows before "All N ended rooms". */
 const LOGBOOK_ROWS = 4;
 
+/** A form label in sentence case, not the mono caps of the old panels. */
+const plainLabel = "mb-2 mt-4 block text-sm font-semibold text-ink";
+
+/** The owner's ⋯ on an open room: the same Rename or delete the logbook has. */
+function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSummary) => void }) {
+  if (!onManage) return null;
+  return (
+    <span data-room-menu="">
+      <ActionMenu label={`Actions for ${s.title}`} triggerTip="Room actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
+        {(close) => (
+          <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onManage(s))}>Rename or delete…</button>
+        )}
+      </ActionMenu>
+    </span>
+  );
+}
+
 function KindGlyph({ s }: { s: SessionSummary }) {
   return <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />;
 }
@@ -621,7 +639,7 @@ function KindGlyph({ s }: { s: SessionSummary }) {
  * A live room: a felt card the whole of which is the link in, with what is
  * happening, who is there and a signal Join.
  */
-function LiveRoom({ s, members }: { s: SessionSummary; members: Person[] }) {
+function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person[]; onManage?: (s: SessionSummary) => void }) {
   const progress = progressText(s.progress);
   const who = whoIsIn(s);
   const more = s.here - s.present.length;
@@ -650,12 +668,13 @@ function LiveRoom({ s, members }: { s: SessionSummary; members: Person[] }) {
           </span>
         </span>
       </Link>
+      <OpenRoomMenu s={s} onManage={onManage} />
     </li>
   );
 }
 
 /** A room still open with nobody in it: one quiet row, Join at its end. */
-function IdleRow({ s }: { s: SessionSummary }) {
+function IdleRow({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSummary) => void }) {
   const meta = [kindLabel(s.kind, s.kindDisplay), progressText(s.progress), "nobody here"].filter(Boolean).join(" · ");
   return (
     <li>
@@ -668,6 +687,7 @@ function IdleRow({ s }: { s: SessionSummary }) {
           <TtIcon name="arrow-r" size={16} />
         </span>
       </Link>
+      <OpenRoomMenu s={s} onManage={onManage} />
     </li>
   );
 }
@@ -687,12 +707,10 @@ function Agreement({ text, part, of }: { text: string; part: number; of: number 
 /** What a room produced, as a big number and its unit. */
 function Outcome({ s }: { s: SessionSummary }) {
   const p = s.progress;
-  if (!p || p.total === 0) return <span data-outcome-none="">–</span>;
-  return p.kind === "poker" ? (
-    <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>
-  ) : (
-    <span><b data-outcome="">{`${p.answered}/${p.total}`}</b> <span>answered</span></span>
-  );
+  if (p?.kind === "poker" && p.total > 0)
+    return <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>;
+  if (p?.kind === "standup" && p.answered > 0) return <span><b data-outcome="">{p.answered}</b> <span>spoke</span></span>;
+  return <span data-outcome-none="">–</span>;
 }
 
 function Details({ s }: { s: SessionSummary }) {
@@ -745,7 +763,7 @@ function Logbook({
               <tr key={s.id}>
                 <td><span role="img" aria-label={label}><KindGlyph s={s} /></span></td>
                 <td>
-                  <Link to={`/session/${s.id}`} data-logbook-room="">{s.title}</Link>
+                  <Link to={`/session/${s.id}`} data-logbook-room="" className={TOUCH_HIT}>{s.title}</Link>
                   <div data-logbook-sub="">{`${sessionDate(s.endedAt!)} · ${ranFor(s)}`}</div>
                 </td>
                 <td>
@@ -819,7 +837,7 @@ function History({
   return (
     <div data-space="" data-history="">
       <div data-space-col="">
-        <Link to={back} data-history-back="">
+        <Link to={back} data-history-back="" className={TOUCH_HIT}>
           <TtIcon name="chev-l" size={16} />
           {name}
         </Link>
@@ -900,7 +918,7 @@ function Gate({
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={labelText + " mb-1.5 mt-4 block text-left"}>
+            <label htmlFor={codeFieldId} className={plainLabel + " mb-1.5 text-left"}>
               Room code
             </label>
             <form
@@ -1030,7 +1048,7 @@ function RoomManageModal({
       say("Session renamed");
       onClose();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not rename this session.");
+      onError(err instanceof Error ? err.message : "Could not rename this room.");
       setBusy(false);
     }
   }
@@ -1043,17 +1061,17 @@ function RoomManageModal({
       say(`${room.title} is gone`);
       onClose();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete this session.");
+      onError(err instanceof Error ? err.message : "Could not delete this room.");
       setBusy(false);
       setConfirming(false);
     }
   }
 
   return (
-    <Modal title={`Manage ${room.title}`} onClose={onClose} width="26rem">
+    <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
       <form onSubmit={rename} className="mt-2">
-        <label htmlFor={titleFieldId} className={labelText + " mb-2 block"}>
-          Session title
+        <label htmlFor={titleFieldId} className={plainLabel}>
+          Room name
         </label>
         <input
           id={titleFieldId}
@@ -1098,7 +1116,7 @@ function RoomManageModal({
         </div>
       ) : (
         <button className={buttonQuiet} onClick={() => setConfirming(true)}>
-          Delete this session
+          Delete this room
         </button>
       )}
     </Modal>
@@ -1260,7 +1278,7 @@ function NewSessionModal({
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">
-          <legend className={labelClass}>Kind</legend>
+          <legend className={plainLabel}>Kind</legend>
           <div className="flex flex-wrap gap-2">
             {kinds.map((k) => (
               <label
@@ -1268,7 +1286,7 @@ function NewSessionModal({
                 className={
                   "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-chip px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
                   (kind.id === k.id
-                    ? "border-2 border-accent bg-accent-soft font-bold"
+                    ? "border border-transparent bg-felt-deep font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]"
                     : "border border-line-strong font-semibold text-ink-soft hover:bg-felt-deep")
                 }
               >
@@ -1291,7 +1309,7 @@ function NewSessionModal({
         </fieldset>
         )}
 
-        <label className={labelClass} htmlFor="session-title">
+        <label className={plainLabel} htmlFor="session-title">
           Title
         </label>
         <input
@@ -1315,7 +1333,7 @@ function NewSessionModal({
             so it keeps its place in the tab order. */}
         {(kind.fields ?? []).map((f) => (
           <fieldset key={f.key} className="mt-4 border-0 p-0">
-            <legend className={labelClass}>{f.label}</legend>
+            <legend className={plainLabel}>{f.label}</legend>
             <div className="grid grid-cols-2 gap-2">
               {fieldOptions(f, decks.data ?? []).map((d) => (
                 <label
@@ -1323,7 +1341,7 @@ function NewSessionModal({
                   className={
                     "cursor-pointer rounded-chip px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
                     (isChosen(config[f.key], d)
-                      ? "border-2 border-accent bg-accent-soft"
+                      ? "border border-transparent bg-felt-deep shadow-[inset_0_0_0_2px_var(--color-ink)]"
                       : "border border-line-strong hover:bg-felt-deep")
                   }
                 >
@@ -1363,7 +1381,7 @@ function NewSessionModal({
           .filter((spec) => stepperShown(spec, config))
           .map((spec) => (
             <div key={spec.key}>
-              <label className={labelClass} htmlFor={`${groupName}-${spec.key}`}>
+              <label className={plainLabel} htmlFor={`${groupName}-${spec.key}`}>
                 {spec.label}
               </label>
               <input
@@ -1401,7 +1419,7 @@ function NewSessionModal({
           .filter((spec) => instantShown(spec, config))
           .map((spec) => (
             <div key={spec.key}>
-              <label className={labelClass} htmlFor={`${groupName}-${spec.key}`}>
+              <label className={plainLabel} htmlFor={`${groupName}-${spec.key}`}>
                 {spec.label}
               </label>
               <input
@@ -1445,7 +1463,8 @@ function NewSessionModal({
           </p>
         )}
 
-        <div className="mt-6 flex justify-end gap-2.5">
+        {/* Pinned: the body scrolls under it, so Start room is always in reach. */}
+        <div data-modal-foot="" className="sticky -bottom-6 -mx-6 -mb-6 mt-6 flex justify-end gap-2.5 border-t border-line bg-surface px-6 py-4">
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>

@@ -1042,7 +1042,35 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-history-back] { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; margin-bottom: calc(var(--tt-s4) * -1); color: var(--tt-ink-soft); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: none; }
 [data-world="tabletop"] [data-history-back]:hover { color: var(--tt-ink); text-decoration: underline; }
 /* Kudos sits in the team aside as a section, not a second panel. */
-[data-world="tabletop"] [data-space-aside] [data-kudos] { padding: var(--tt-s5) 0 0; border: 0; border-top: 1px solid var(--tt-line); border-radius: 0; background: none; }
+[data-world="tabletop"] [data-space-aside] [data-kudos] { padding: 0; border: 0; border-radius: 0; background: none; }
 [data-world="tabletop"] [data-space-aside] [data-kudos] > h2 { font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); color: var(--tt-ink); }
 /* A row with Thank keeps the name; where they are shows on the live card. */
 [data-world="tabletop"] [data-nav-person]:has([data-nav-thank]) [data-end] { display: none; }
+
+/* Round 3: owner menus on open rooms, phone hit areas, the wide layout. */
+[data-world="tabletop"] [data-space-open] { display: flex; flex-direction: column; gap: var(--tt-s6); min-width: 0; }
+[data-world="tabletop"] [data-space-open]:empty { display: none; }
+[data-world="tabletop"] [data-live-grid] > li { position: relative; }
+[data-world="tabletop"] [data-live-grid] [data-room-menu] { position: absolute; top: var(--tt-s3); right: var(--tt-s3); }
+[data-world="tabletop"] [data-live-grid] [data-room-menu] .tt-btn { color: var(--tt-felt-ink, #fff); }
+[data-world="tabletop"] [data-idle-rows] > li { display: flex; align-items: center; }
+[data-world="tabletop"] [data-idle-rows] > li > [data-idle-row] { flex: 1; min-width: 0; }
+[data-world="tabletop"] [data-idle-rows] [data-room-menu] { padding-right: var(--tt-s3); }
+[data-world="tabletop"] [data-aside-details] summary { min-height: 0; }
+[data-world="tabletop"] [data-aside-sec] [data-aside-details] + [data-aside-away] { margin-top: calc(var(--tt-s3) * -1); }
+/* touch-hit is 44px everywhere; on a desk these stay their drawn size. */
+@media (min-width: 761px) {
+  [data-world="tabletop"] :is([data-nav-thank], [data-logbook-all], [data-history-back], [data-logbook-room], [data-aside-details] summary).touch-hit { min-height: 0; min-width: 0; }
+}
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-logbook-room], [data-world="tabletop"] [data-history-back] { display: inline-flex; align-items: center; }
+  [data-world="tabletop"] [data-logbook-all] { height: auto; }
+}
+/* At 2560 the open rooms and the logbook sit side by side, not 1100px apart. */
+@media (min-width: 1800px) {
+  [data-world="tabletop"] [data-space-col]:has([data-space-open] > *) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: var(--tt-s8, 32px); }
+  [data-world="tabletop"] [data-space-col]:has([data-space-open] > *) > * { grid-column: 1 / -1; }
+  [data-world="tabletop"] [data-space-col]:has([data-space-open] > *) > [data-space-open] { grid-column: 1; grid-row: 2; }
+  [data-world="tabletop"] [data-space-col]:has([data-space-open] > *) > section[aria-labelledby="logbook"] { grid-column: 2; grid-row: 2; }
+}
+[data-world="tabletop"] [data-live-grid] [data-live-title] { padding-right: 40px; }

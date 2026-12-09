@@ -709,6 +709,7 @@ export function AppShell({
                     <button
                       type="button"
                       data-nav-thank=""
+                      className={TOUCH_HIT}
                       aria-label={`Thank ${safeDisplayName(m.name)}`}
                       onClick={() => {
                         // The drawer covers the page; the form it opens has to be seen.

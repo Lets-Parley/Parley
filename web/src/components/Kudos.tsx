@@ -15,7 +15,7 @@ import {
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { api, ApiError, errorText, type Kudo, type Membership, type Person } from "../lib/api";
 import { Avatar } from "./Avatar";
-import { buttonPrimary, buttonQuiet, inputClass, labelText } from "./Modal";
+import { buttonPrimary, buttonQuiet, inputClass } from "./Modal";
 import { kudoAnswerApi, kudoSeenApi, kudosApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
@@ -822,7 +822,7 @@ export function Kudos({
           {/* Real radios, one tab stop and arrow keys from the platform; the
               input stays focusable and its ring lands on the face. */}
           <fieldset ref={toRef} data-who-pick className="m-0 min-w-0 border-0 p-0">
-            <legend className={labelText}>To</legend>
+            <legend className="text-sm font-semibold text-ink">To</legend>
             <div className="mt-1 flex flex-wrap gap-2">
               {candidates.map((m) => (
                 <label key={m.userId} data-who>
@@ -841,7 +841,7 @@ export function Kudos({
             </div>
           </fieldset>
           <label className="flex flex-col gap-1">
-            <span className={labelText}>For what</span>
+            <span className="text-sm font-semibold text-ink">For what</span>
             <KudoMessageField
               value={text}
               onChange={setText}

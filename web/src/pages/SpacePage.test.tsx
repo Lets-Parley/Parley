@@ -739,6 +739,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     ended("e2", "standup", "Morning", "2026-08-18T09:30:00.000Z", { kind: "standup", answered: 5, total: 6 }),
     ended("e3", "poker", "Sizing", "2026-08-17T11:00:00.000Z", { kind: "poker", settled: 12, total: 9 }),
     ended("e4", "acme.gone", "Retired kind room", "2026-08-16T11:00:00.000Z", null),
+    { ...ended("e5", "poker", "Quick one", "2026-08-15T11:00:00.000Z", { kind: "poker", settled: 1, total: 1 }, 0), canExport: true },
   ];
   const withRooms = () => ({ ...space, kinds: ["poker", "standup"], sessions: rooms }) as unknown as SpaceView;
   afterEach(() => {
@@ -756,13 +757,12 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     expect(within(card).getByText("Join")).toBeTruthy();
     const idleRow = screen.getByRole("link", { name: "Join Sprint 34 sizing" });
     expect(idleRow.getAttribute("href")).toBe("/session/i1");
-    // Always visible, no disclosure, and no Manage button on any row.
+    // Always visible, no disclosure.
     const logbook = screen.getByRole("table", { name: "Recently ended rooms" });
     expect(logbook.closest("details")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Manage/ })).toBeNull();
-    // Hand-counted: 4 rows shown of the 4 ended rooms; the 2 open rooms are not counted.
+    // Hand-counted: 4 rows shown of the 5 ended rooms; the 2 open rooms are not counted.
     expect(within(logbook).getAllByRole("row")).toHaveLength(5);
-    expect(screen.getByRole("link", { name: "All 4 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
+    expect(screen.getByRole("link", { name: "All 5 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
   });
 
   it("states each outcome with its unit and draws agreement as a labeled, clamped bar", async () => {
@@ -772,7 +772,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     const rowOf = (t: string) => within(logbook).getByRole("link", { name: t }).closest("tr")!;
     expect(rowOf("Refinement").textContent).toContain("9 stories");
     expect(rowOf("Refinement").textContent).toContain("48 min");
-    expect(rowOf("Morning").textContent).toContain("5/6 answered");
+    expect(rowOf("Morning").textContent).toContain("5 spoke");
     expect(rowOf("Retired kind room").textContent).toContain("–");
     // 7 of 9 is 78%; 12 of 9 cannot be drawn past the end: 100%.
     const bar = (t: string) => (rowOf(t).querySelector("[data-hide-sm] [data-ratio] i") as HTMLElement).style.width;
@@ -787,20 +787,35 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
     const table = await screen.findByRole("table", { name: "Ended rooms" });
     expect(screen.getByRole("heading", { level: 1, name: "History" })).toBeTruthy();
-    expect(screen.getByText("4 ended rooms")).toBeTruthy();
+    expect(screen.getByText("5 ended rooms")).toBeTruthy();
     const titles = () => within(screen.getByRole("table", { name: "Ended rooms" })).getAllByRole("link").map((a) => a.textContent);
-    expect(titles()).toEqual(["Refinement", "Morning", "Sizing", "Retired kind room"]);
+    expect(titles()).toEqual(["Refinement", "Morning", "Sizing", "Retired kind room", "Quick one"]);
     expect(within(table).getByRole("link", { name: "Sizing" }).getAttribute("href")).toBe("/session/e3");
     const kinds = within(screen.getByRole("group", { name: "Kind" }));
     await userEvent.click(kinds.getByRole("button", { name: "Poker" }));
-    expect(titles()).toEqual(["Refinement", "Sizing"]);
-    expect(screen.getByText("2 of 4 ended rooms")).toBeTruthy();
+    expect(titles()).toEqual(["Refinement", "Sizing", "Quick one"]);
+    expect(screen.getByText("3 of 5 ended rooms")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Search ended rooms"), "siz");
     expect(titles()).toEqual(["Sizing"]);
     await userEvent.click(screen.getByRole("button", { name: /^Actions for Sizing/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Run again" }));
     const dialog = await screen.findByRole("dialog", { name: "New poker room" });
     expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Sizing");
+  });
+
+  it("says 1 story, floors a room's run to 1 min, and offers CSV only where export is allowed", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const table = await screen.findByRole("table", { name: "Ended rooms" });
+    const row = within(table).getByRole("link", { name: "Quick one" }).closest("tr")!;
+    expect(row.querySelector("[data-outcome]")!.parentElement!.textContent).toBe("1 story");
+    // Opened and closed in the same instant: still "1 min", never "0 min".
+    expect(row.textContent).toContain("· 1 min");
+    await userEvent.click(within(row).getByRole("button", { name: /^Actions for Quick one/ }));
+    expect(screen.getByRole("menuitem", { name: "Download CSV" }).getAttribute("href")).toBe("/api/sessions/e5/export.csv");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: /^Actions for Sizing/ }));
+    expect(screen.queryByRole("menuitem", { name: "Download CSV" })).toBeNull();
   });
 
   it("offers Run again only for a kind the space can still start", async () => {
@@ -1114,13 +1129,43 @@ describe("SpacePage room admin", () => {
     expect(screen.queryByRole("menuitem", { name: "Rename or delete…" })).toBe(null);
   });
 
+  it("gives an owner ⋯ on live, idle and ended rooms, and a member none on open rooms", async () => {
+    view = owned;
+    const r = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    for (const t of ["Sprint 12 grooming", "Daily", "Pokerful planning"]) {
+      await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^Actions for ${t}`) }));
+      expect(screen.getByRole("menuitem", { name: "Rename or delete…" })).toBeTruthy();
+      await userEvent.keyboard("{Escape}");
+    }
+    // Join stays the card's own action.
+    expect(screen.getByRole("link", { name: "Join Daily" }).getAttribute("href")).toBe("/session/s2");
+    r.unmount();
+    view = asMember;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await screen.findByRole("button", { name: /^Actions for Pokerful planning/ });
+    expect(screen.queryByRole("button", { name: /^Actions for Sprint 12 grooming/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for Daily/ })).toBeNull();
+  });
+
+  it("offers Rename or delete in History to an owner and not to a member", async () => {
+    view = owned;
+    const r = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    expect(screen.getByRole("menuitem", { name: "Rename or delete…" })).toBeTruthy();
+    r.unmount();
+    view = asMember;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    expect(screen.queryByRole("menuitem", { name: "Rename or delete…" })).toBeNull();
+  });
+
   it("renames one room through its manage dialog", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
-    const field = screen.getByRole("textbox", { name: "Session title" });
+    const field = screen.getByRole("textbox", { name: "Room name" });
     await userEvent.clear(field);
     await userEvent.type(field, "Sprint 13 grooming");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" }));
@@ -1138,7 +1183,7 @@ describe("SpacePage room admin", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Delete this session" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete this room" }));
     expect(screen.getByText(/for everyone. It cannot be undone/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Delete for everyone" }));
 
@@ -2316,6 +2361,12 @@ describe("SpacePage standup participation trend", () => {
     await waitFor(() => expect(within(region).getByText("Last week everyone answered, up 10 points.")).toBeTruthy());
     expect((region.querySelector("[data-rhythm-prev]") as HTMLElement).style.bottom).toBe("calc(90% - 1px)");
     expect(within(region).getByText("Week before")).toBeTruthy();
+  });
+
+  it("says everyone answered only at 100%, not at 99%", async () => {
+    trend = { weeks: [{ weekStart: "2026-11-30", ratio: 0.99 }] };
+    const { region } = await open();
+    await waitFor(() => expect(within(region).getByText("Last week 99% answered.")).toBeTruthy());
   });
 
   it("never draws a bar past the top of the scale", async () => {
