@@ -27,6 +27,7 @@ export function useDocumentTitle(title: string | undefined) {
 
 type Theme = "system" | "light" | "dark";
 const THEME_KEY = "parley:theme";
+const THEME_EVENT = "parley:theme";
 
 function readTheme(): Theme {
   const v = localStorage.getItem(THEME_KEY);
@@ -57,13 +58,25 @@ export function useTheme() {
     }
   }, [theme]);
 
-  const isDark =
-    theme === "dark" ||
-    (theme === "system" &&
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-color-scheme: dark)").matches);
+  // Every control on screen shows the one theme: a pick in the profile dialog
+  // must not leave the top bar's toggle pointing at the old one.
+  useEffect(() => {
+    const follow = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener(THEME_EVENT, follow);
+    return () => window.removeEventListener(THEME_EVENT, follow);
+  }, []);
 
-  return { theme, isDark, cycle: () => setTheme(NEXT[theme]), set: setTheme };
+  // Subscribed, so "system" re-renders when the OS flips.
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const isDark = theme === "dark" || (theme === "system" && prefersDark);
+
+  // Only a pick is announced. A newly mounted hook announcing what it read
+  // would reset every other control to "system" when storage throws.
+  const set = (next: Theme) => {
+    setTheme(next);
+    if (next !== theme) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: next }));
+  };
+  return { theme, isDark, cycle: () => set(NEXT[theme]), set };
 }
 
 /* ----------------------------------------------------------------- media --- */

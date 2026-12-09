@@ -17,7 +17,7 @@ const onFelt: Decorator = (Story) => (
 const meta = {
   component: Seat,
   decorators: [onFelt],
-  args: { name: "Priya Raman", hue: 200, state: "Voted", children: <PlayingCard state="back" /> },
+  args: { name: "Yolanda Raman", hue: 200, state: "Voted", children: <PlayingCard state="back" /> },
 } satisfies Meta<typeof Seat>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -27,7 +27,7 @@ export const Dark: Story = { globals: { theme: "dark" } };
 export const Me: Story = {
   args: { me: true, state: "Choosing", icon: "ada", children: <PlayingCard state="slot" /> },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Priya Raman (you)")).toBeVisible();
+    await expect(within(canvasElement).getByText("Yolanda Raman (you)")).toBeVisible();
   },
 };
 export const Offline: Story = {
@@ -42,7 +42,7 @@ function Emoting() {
   const [emote, setEmote] = useState<{ emote: "party"; id: number } | null>(null);
   return (
     <>
-      <Seat name="Priya Raman" hue={200} state="Voted" emote={emote} />
+      <Seat name="Yolanda Raman" hue={200} state="Voted" emote={emote} />
       <button type="button" className="tt-btn tt-btn-piece" onClick={() => setEmote((e) => ({ emote: "party", id: (e?.id ?? 0) + 1 }))}>
         Send party
       </button>
@@ -55,9 +55,9 @@ export const EmoteInteraction: Story = {
   play: async ({ canvasElement }) => {
     await new Promise((r) => setTimeout(r, 600));
     const page = within(canvasElement);
-    await expect(page.queryByRole("img", { name: "Priya Raman: party" })).toBeNull();
+    await expect(page.queryByRole("img", { name: "Yolanda Raman: party" })).toBeNull();
     await userEvent.click(page.getByRole("button", { name: "Send party" }));
-    await expect(page.getByRole("img", { name: "Priya Raman: party" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Yolanda Raman: party" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
@@ -70,13 +70,13 @@ function FirstEmote() {
     const t = setTimeout(() => setEmote({ emote: "thumbs-up", id: 1 }), 300);
     return () => clearTimeout(t);
   }, []);
-  return <Seat name="Priya Raman" hue={200} state="Voted" emote={emote} />;
+  return <Seat name="Yolanda Raman" hue={200} state="Voted" emote={emote} />;
 }
 
 export const EmoteArrival: Story = {
   render: () => <FirstEmote />,
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole("img", { name: "Priya Raman: thumbs up" })).toBeVisible();
+    await expect(await within(canvasElement).findByRole("img", { name: "Yolanda Raman: thumbs up" })).toBeVisible();
   },
 };
 

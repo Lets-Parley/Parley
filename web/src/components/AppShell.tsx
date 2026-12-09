@@ -5,10 +5,11 @@ import { api, type Me, type OrgMembership, type Person, type SessionSummary } fr
 import { safeDisplayName } from "../lib/displayName";
 import { getKind, kindLabel } from "../lib/kinds";
 import type { ConnectionStatus } from "../lib/socket";
-import { useDocumentTitle, useMediaQuery, useTheme } from "../lib/ui";
+import { useDocumentTitle, useMediaQuery } from "../lib/ui";
 import { SIDEBAR_RAIL_QUERY, TOUCH_HIT } from "../lib/breakpoints";
 import { Avatar } from "./Avatar";
 import { ProfileDialog } from "./ProfileDialog";
+import { TtThemeToggle } from "./TtThemeToggle";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { KindChip } from "./KindChip";
 import { MemberCard } from "./MemberCard";
@@ -17,7 +18,8 @@ import { adminPath, catalogPath, orgPath, pluginsPath, spacePath, spaceSettingsP
 import { Logo, ThemeToggle } from "./Brand";
 import { BackCrumb } from "./BackCrumb";
 import { OrgSwitcher } from "./OrgSwitcher";
-import { TtIcon, type TtIconName } from "./TtIcon";
+import { TtIcon } from "./TtIcon";
+import { KIND_ICON } from "../lib/kindIcon";
 
 // Re-exported so pages that only want the mark and the switch can import them
 // from Brand without pulling this shell and its dependencies into their chunk.
@@ -137,6 +139,8 @@ export function AccountMenu({
 
   useEffect(() => {
     if (!open) return;
+    // Into the panel, so a keyboard user lands on "Your profile".
+    root.current?.querySelector<HTMLElement>('[role="region"] :is(a, button)')?.focus();
     const away = (e: MouseEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -163,16 +167,15 @@ export function AccountMenu({
         ref={chip}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        /* One name, said once: the chip announces it here, so the Avatar
-           inside stays decorative and the visible span is not read again. */
-        aria-label={compact ? undefined : `${safeDisplayName(me.name)} — account menu`}
+        /* One name, said once, by the sr-only span below: the Avatar stays
+           decorative and the visible name span is not read again. */
         className={`${TOUCH_HIT} flex shrink-0 items-center gap-2 rounded-full border border-line bg-felt-deep py-1 pl-1 hover:bg-surface-hi lg:pr-3`}
       >
         <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" decorative />
         {/* Visible only where there is room for it beside the title: from lg up. */}
         {/* Named by content, not aria-label: axe reads the initials as visible
             text, and a label that omits them fails label-in-name. */}
-        {compact && <span className="sr-only">{`${safeDisplayName(me.name)} — account menu`}</span>}
+        <span className="sr-only">{`${safeDisplayName(me.name)} — account menu`}</span>
         {!compact && (
           <span aria-hidden className="hidden max-w-24 truncate text-[13px] font-bold lg:inline lg:max-w-48">
             {safeDisplayName(me.name)}
@@ -939,15 +942,4 @@ export function AppShell({
   );
 }
 
-const KIND_ICON: Record<string, TtIconName> = { poker: "k-poker", standup: "k-standup", retro: "k-retro" };
 
-/** The Tabletop theme switch: one ghost icon button showing the theme it switches to. */
-function TtThemeToggle() {
-  const { isDark, set } = useTheme();
-  const next = isDark ? "light" : "dark";
-  return (
-    <button type="button" data-theme-toggle="" data-tip={`Switch to ${next} theme`} aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
-      <TtIcon name={isDark ? "sun" : "moon"} />
-    </button>
-  );
-}

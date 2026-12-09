@@ -1,3 +1,4 @@
+import { progressText } from "../lib/derive";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,7 +7,6 @@ import {
   errorText,
   type Deck,
   type Person,
-  type SessionProgress,
   type SessionSummary,
   type SpaceView,
 } from "../lib/api";
@@ -195,17 +195,6 @@ function sessionDate(iso: string): string {
   return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-/**
- * How far a room has got, or "" when there is nothing to count: a kind that
- * reports no progress, or a room with no stories and nobody queued yet.
- * `ended` drops the poker total — the logbook's question is what the room
- * came to, not what it left undone.
- */
-function progressText(p: SessionProgress | null, ended = false): string {
-  if (!p || p.total === 0) return "";
-  if (p.kind === "standup") return `${p.answered} of ${p.total} answered`;
-  return ended ? `${p.settled} settled` : `${p.settled} of ${p.total} settled`;
-}
 
 /**
  * Who is in a live room, as a sentence. Only `present` is named, and it holds

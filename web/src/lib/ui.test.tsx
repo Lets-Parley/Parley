@@ -12,7 +12,7 @@ describe("useTheme", () => {
   });
 
   it("follows the system preference when nothing is stored", () => {
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList);
     const { result } = renderHook(() => useTheme());
     expect(result.current.isDark).toBe(true);
     expect(root().hasAttribute("data-theme")).toBe(false);
@@ -62,6 +62,44 @@ describe("useTheme", () => {
     expect(result.current.isDark).toBe(false);
     act(() => result.current.cycle());
     expect(root().getAttribute("data-theme")).toBe("light");
+  });
+});
+
+describe("useTheme across controls", () => {
+  it("a newly mounted control does not reset a pick when storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const a = renderHook(() => useTheme());
+    act(() => a.result.current.set("dark"));
+    renderHook(() => useTheme());
+    expect(a.result.current.theme).toBe("dark");
+  });
+
+  it("re-renders a system theme when the OS flips to dark", () => {
+    let dark = false;
+    const listeners = new Set<() => void>();
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query.includes("dark") ? dark : false;
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { result } = renderHook(() => useTheme());
+      expect(result.current.isDark).toBe(false);
+      dark = true;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(result.current.isDark).toBe(true);
+    } finally {
+      window.matchMedia = real;
+    }
   });
 });
 
