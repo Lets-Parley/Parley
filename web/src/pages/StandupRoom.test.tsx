@@ -3367,9 +3367,13 @@ describe("StandupRoom Tabletop rebuild", () => {
       const now = () => document.querySelector(".tt-su-queue li[aria-current]")!.textContent;
       expect(now()).toContain("Dana Whitfield");
       rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
-      act(() => vi.advanceTimersByTime(699));
+      act(() => {
+        vi.advanceTimersByTime(699);
+      });
       expect(now()).toContain("Dana Whitfield");
-      act(() => vi.advanceTimersByTime(1));
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(now()).toContain("Marcus Okonjo");
     } finally {
       circleThrow.ms = null;
