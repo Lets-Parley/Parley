@@ -30,11 +30,13 @@ type Flight = { el: HTMLElement; value: string; out: boolean; token: number; fac
  * is on its way. Reduced motion: the card is face-down from the start and
  * does not travel.
  */
-export function useCardThrow(round: string, meId: string) {
+export function useCardThrow(round: string, meId: string, revealed = false) {
+  const open = useRef(!revealed);
   const want = useRef<string | null>(null);
   const shown = useRef<string | null>(null);
   const outbound = useRef<Flight | null>(null);
   const homebound = useRef(new Set<Flight>());
+  const replay = useRef<(value: string | null) => void>(() => {});
 
   const slotEl = useCallback(
     () => document.querySelector<HTMLElement>(`[data-seat-user="${CSS.escape(meId)}"] [data-seat-slot]`),
@@ -59,6 +61,15 @@ export function useCardThrow(round: string, meId: string) {
     };
   }, [round]);
 
+  // Revealed mid-flight: the card in the air is now public, so it lands face-up.
+  useEffect(() => {
+    open.current = !revealed;
+    const f = outbound.current;
+    if (!revealed || !f) return;
+    cancelMotion(f.el, "flip");
+    if (f.el.dataset.flyer === "back") void flip(f.el, { settle: false, swap: () => dress(f, false) });
+  }, [revealed]);
+
   const play = useCallback(
     (value: string | null) => {
       want.current = value;
@@ -76,7 +87,7 @@ export function useCardThrow(round: string, meId: string) {
         if (f.out) {
           outbound.current = null;
           shown.current = f.value;
-          if (want.current !== shown.current) play(want.current);
+          if (want.current !== shown.current) replay.current(want.current);
         } else homebound.current.delete(f);
         settle();
       };
@@ -85,16 +96,16 @@ export function useCardThrow(round: string, meId: string) {
         if (!face) return;
         const seated = slot.querySelector<HTMLElement>("[role=img]") ?? slot;
         const reduced = motionReduced();
-        const f: Flight = { el: flyer(seated, (out ? face : slot).getBoundingClientRect(), face), value: v, out, token: 0, faceClass: face.className, faceHTML: face.innerHTML };
+        const back = !out || reduced;
+        const f: Flight = { el: flyer(seated, (out ? face : slot).getBoundingClientRect(), face, back), value: v, out, token: 0, faceClass: face.className, faceHTML: face.innerHTML };
         const k = seated.offsetWidth ? face.offsetWidth / seated.offsetWidth : 1;
         if (out) outbound.current = f;
         else homebound.current.add(f);
-        if (out ? reduced : true) dress(f, true);
         if (!reduced) {
           if (k !== 1 && typeof f.el.animate === "function") {
             f.el.animate([{ scale: out ? k : 1 }, { scale: out ? 1 : k }], { duration: THROW_MS, easing: "linear", fill: "forwards" });
           }
-          void flip(f.el, { delay: FLIP_DELAY_MS, settle: false, swap: () => dress(f, out) });
+          void flip(f.el, { delay: FLIP_DELAY_MS, settle: false, swap: () => dress(f, out && open.current) });
         }
         void fly(f, out ? slot : face);
       };
@@ -115,12 +126,17 @@ export function useCardThrow(round: string, meId: string) {
           if (face) void fly(air, face);
           return;
         }
-        // Retarget the card in the air; it carries the new pick.
+        // Retarget the card in the air; it carries the new pick. Still face-up,
+        // it turns face-down now (edge-on swap) rather than repainting its face.
         air.value = value;
         const face = card(value);
         if (face) Object.assign(air, { faceClass: face.className, faceHTML: face.innerHTML });
-        if (air.el.dataset.flyer === "") dress(air, false);
+        if (air.el.dataset.flyer === "") {
+          cancelMotion(air.el, "flip");
+          void flip(air.el, { settle: false, swap: () => dress(air, true) });
+        }
         void fly(air, slot);
+        rescale(air.el);
         return;
       }
       const leaving = shown.current;
@@ -139,10 +155,26 @@ export function useCardThrow(round: string, meId: string) {
     },
     [slotEl],
   );
+  useEffect(() => {
+    replay.current = play;
+  }, [play]);
   return play;
 }
 
 const card = (v: string) => document.querySelector<HTMLElement>(`[data-hand-fan] [data-value="${CSS.escape(v)}"]`);
+
+/** A retargeted flight is shorter: bring the scale to 1 over what is left of the new throw, so it lands at slot size. */
+function rescale(el: HTMLElement) {
+  if (typeof el.getAnimations !== "function") return;
+  const anims = el.getAnimations();
+  const scale = anims.find((a) => (a.effect as KeyframeEffect | null)?.getKeyframes?.().some((k) => "scale" in k));
+  const throwAnim = anims.find((a) => (a.effect as KeyframeEffect | null)?.getKeyframes?.().some((k) => "translate" in k));
+  if (!scale || !throwAnim) return;
+  const now = getComputedStyle(el).scale;
+  const left = Number(throwAnim.effect?.getComputedTiming().duration ?? 0) - Number(throwAnim.currentTime ?? 0);
+  scale.cancel();
+  el.animate([{ scale: now === "none" ? "1" : now }, { scale: "1" }], { duration: Math.max(1, left), easing: "linear", fill: "forwards" });
+}
 
 /** Face-down as the slot's own back, or face-up as the hand card it came from. */
 function dress(f: Flight, back: boolean) {
@@ -158,14 +190,19 @@ function clearOfTray(slot: HTMLElement) {
   if (tray?.height && r.bottom > tray.top) window.scrollBy({ top: r.bottom - tray.top + 16 });
 }
 
-/** A copy of hand card `face`, sized like `size` and fixed over `rect`, that nobody can click or hear. */
-function flyer(size: HTMLElement, rect: DOMRect, face: HTMLElement) {
+/** A copy of hand card `face` (or its back), sized like `size` and fixed over `rect`, that nobody can click or hear. */
+function flyer(size: HTMLElement, rect: DOMRect, face: HTMLElement, back: boolean) {
   const g = face.cloneNode(true) as HTMLElement;
   g.removeAttribute("data-value");
   g.removeAttribute("aria-pressed");
   g.setAttribute("aria-hidden", "true");
   g.tabIndex = -1;
-  g.dataset.flyer = "";
+  // Dressed before it is in the document, so its first paint is the side it travels on.
+  if (back) {
+    g.className = BACK_CLASS;
+    g.innerHTML = BACK_HTML;
+  }
+  g.dataset.flyer = back ? "back" : "";
   Object.assign(g.style, {
     position: "fixed",
     left: `${rect.left + rect.width / 2 - size.offsetWidth / 2}px`,
@@ -177,6 +214,7 @@ function flyer(size: HTMLElement, rect: DOMRect, face: HTMLElement) {
     rotate: "",
     transform: "none",
     pointerEvents: "none",
+    transition: "none",
     zIndex: "60",
   });
   (face.closest("[data-world]") ?? document.body).append(g);

@@ -700,9 +700,12 @@ export function Table({
                 tabIndex={onRemove && p.userId !== meId ? -1 : undefined}
                 className="group/seat relative flex w-[74px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
                 style={
-                  p.userId === flying
-                    ? { ...dropsRef.current.get(p.userId), visibility: "hidden" }
-                    : dropsRef.current.get(p.userId)
+                  {
+                    // Where this seat sits on the Tabletop ellipse at lg: you at the bottom, the rest round the table.
+                    "--seat-a": `${90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length}deg`,
+                    ...dropsRef.current.get(p.userId),
+                    ...(p.userId === flying && { visibility: "hidden" }),
+                  } as CSSProperties
                 }
               >
                 {onRemove && p.userId !== meId && (

@@ -3837,13 +3837,54 @@ describe("PokerRoom Tabletop table", () => {
     fireEvent.click(screen.getByRole("button", { name: "3" }));
     fireEvent.click(screen.getByRole("button", { name: "8" }));
     await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3", "8"]));
-    // The same card, now carrying the 8.
+    // The same card, carrying the 8: no repaint of its face, it turns face-down instead.
     expect(flyers()).toEqual([live]);
-    expect(live?.textContent).toBe("8");
+    expect(live?.textContent).toBe("5");
+    await waitFor(() => {
+      anims.forEach((a) => a.finish());
+      expect(live?.dataset.flyer).toBe("back");
+    });
     await settleAll(anims);
     // Landed as the 8: picking 8 again throws nothing.
     fireEvent.click(screen.getByRole("button", { name: "8" }));
     expect(flyers()).toHaveLength(0);
+  });
+
+  it("builds a reduced-motion card face-down before it is ever in the document", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const seen: string[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.hasAttribute("data-flyer")) seen.push(`${n.dataset.flyer}:${n.textContent}`);
+    });
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    // After render: the motion preference hook mirrors the OS setting onto <html> as it mounts.
+    document.documentElement.classList.add("reduce");
+    onTestFinished(() => document.documentElement.classList.remove("reduce"));
+    watch.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(seen).toEqual(["back:"]));
+    watch.disconnect();
+  });
+
+  it("turns the card in the air face-up when the round is revealed under it", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const live = flyer()!;
+    // Let the in-air turn finish: it is face-down.
+    await waitFor(() => {
+      anims.filter((a) => !a.frames.some((f) => "translate" in f)).forEach((a) => a.finish());
+      expect(live.dataset.flyer).toBe("back");
+    });
+    rerender(<PokerRoom env={envelope({ revealed: true, version: 2 })} me={me} />);
+    await waitFor(() => {
+      anims.filter((a) => !a.frames.some((f) => "translate" in f)).forEach((a) => a.finish());
+      expect(live.dataset.flyer).toBe("");
+    });
+    expect(live.textContent).toBe("5");
   });
 
   it("lets a card already thrown finish its flight when the cards are revealed", async () => {
