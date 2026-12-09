@@ -3381,6 +3381,23 @@ describe("StandupRoom Tabletop rebuild", () => {
     }
   });
 
+  it("counts a room ended mid-round the way its summary does: every seat not skipped spoke", () => {
+    // Dana and Marcus are not skipped, Priya is: 2 of 3, though Marcus still had the piece.
+    renderApp(<StandupRoom env={envelope({ endedAt: "2026-08-18T10:05:00Z", state: standupState("marcus") })} me={me} />);
+    expect(screen.getByRole("region", { name: /who spoke/i }).textContent).toMatch(/2 of 3 spoke/);
+  });
+
+  it("leaves skipped seats out of the spoken count", () => {
+    // Dana and Marcus were skipped, Priya holds the piece: nobody has spoken yet.
+    const st = standupState("priya") as unknown as { entries: StandupEntry[] };
+    st.entries[0].skipped = true;
+    st.entries[1].skipped = true;
+    st.entries[2].skipped = false;
+    renderApp(<StandupRoom env={envelope({ state: st as unknown as Envelope["state"] })} me={me} />);
+    expect(document.body.textContent).toContain("0 of 3 spoken");
+    expect(document.body.textContent).not.toContain("2 of 3 spoken");
+  });
+
   it("recaps how many spoke when the round ends", () => {
     renderApp(<StandupRoom env={doneEnv()} me={me} />);
     const recap = screen.getByRole("region", { name: /who spoke/i });

@@ -868,25 +868,25 @@ export function StandupRoom({
   // The flight time of the throw the circle just started. The circle is a
   // child, so its layout effect has run before the ones below read this.
   const catchMs = useRef(0);
-  const roomRoot = useRef<HTMLDivElement>(null);
   const onThrow = (ms: number) => {
     catchMs.current = ms;
-    // The side queue's highlight moves on the catch, not on the click.
-    roomRoot.current?.style.setProperty("--tt-catch", `${Math.round(ms)}ms`);
   };
   // The side queue follows the piece: it names the new speaker on the catch.
   // Effects run after the circle's layout effect has reported the flight.
   const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
   useEffect(() => {
     const id = st.currentSpeakerId;
-    if (!catchMs.current) return setCaughtId(id);
-    const t = setTimeout(() => setCaughtId(id), catchMs.current);
+    const ms = catchMs.current;
+    // Spent: picking a queue row later must not wait on this throw.
+    catchMs.current = 0;
+    if (!ms) return setCaughtId(id);
+    const t = setTimeout(() => setCaughtId(id), ms);
     return () => clearTimeout(t);
   }, [st.currentSpeakerId]);
   const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
   const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
-  const caughtAt = speakers.findIndex((p) => p.userId === caughtId);
-  const caughtSpoken = Math.max(0, Math.min(caughtAt < 0 ? speakers.length : caughtAt + 1, Math.max(speakers.length, 1)) - 1);
+  // Spoken means had a turn: a skipped seat ahead of the speaker did not.
+  const caughtSpoken = st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length;
   const sideOfIn = (felt: HTMLElement, id: string) => {
     const f = felt.getBoundingClientRect();
     const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
@@ -900,7 +900,10 @@ export function StandupRoom({
   // old one off the other side, so the felt is never empty.
   const sayStack = useRef<HTMLDivElement>(null);
   const prevShown = useRef(shownId);
+  // Head and card travel the same distance on the same curve, so they stop together.
+  const travel = useRef(0);
   useLayoutEffect(() => {
+    travel.current = 0;
     const from = prevShown.current;
     prevShown.current = shownId;
     const stack = sayStack.current;
@@ -920,7 +923,8 @@ export function StandupRoom({
     // One body: the new card pushes the old one out the far side, the two a
     // full travel apart, which is never less than a card width.
     const inDir = sideOfIn(felt, shownId);
-    const d = Math.max(clearance(newEl, inDir), clearance(oldEl, -inDir));
+    const d = Math.max(clearance(newEl, inDir), clearance(oldEl, -inDir), (headWrap.current?.clientWidth ?? 0) + 16);
+    travel.current = d;
     const xs = slideIn(d, CARD_MU);
     const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;
     oldEl.style.visibility = "visible";
@@ -955,7 +959,8 @@ export function StandupRoom({
     ghost.setAttribute("inert", "");
     ghost.classList.add("tt-su-ghost");
     wrap.appendChild(ghost);
-    const w = wrap.clientWidth;
+    // Past the clip margin, so no sliver of the incoming head waits at the edge.
+    const w = travel.current || wrap.clientWidth + 16;
     const dir = sideOfIn(felt, shownId);
     const xs = slideIn(w, CARD_MU);
     const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;
@@ -997,7 +1002,8 @@ export function StandupRoom({
           : env.phase === "speaking"
             ? "Round ended early"
             : "Updates on file";
-  const spoke = st.entries.filter((e, i) => !e.skipped && (roundDone || i < orderIndex));
+  // Ended counts the way the summary does: every seat not skipped spoke.
+  const spoke = st.entries.filter((e, i) => !e.skipped && (done || i < orderIndex));
   const phaseSub = gatheringPhase
     ? isFacilitator
       ? "Updates are written before the round"
@@ -1042,7 +1048,7 @@ export function StandupRoom({
   );
 
   return (
-    <div ref={roomRoot} data-world="tabletop" className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
+    <div data-world="tabletop" className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
       <div className="tt-su-main">
         <header className="tt-su-head">
           <RingMark turn={speaking ? Math.max(0, orderIndex) : null} seats={Math.max(1, st.entries.length)} />
@@ -1229,7 +1235,8 @@ export function StandupRoom({
                         <div key={e.userId} className="tt-su-say" data-say={e.userId} data-on={on || undefined} aria-hidden={!on || undefined} inert={!on} data-testid={on ? "speaker-body" : undefined}>
                           {on && <h3 className="sr-only" data-testid="speaker-head">{nameOf(e.userId)}</h3>}
                           <div data-testid={on ? "entry-body" : undefined}>
-                          {e.skipped && <p className="tt-su-skipped">Turn skipped.</p>}
+                          {/* Every update reserves the strip, so a skip never grows the stack. */}
+                          <p className="tt-su-skipped" style={e.skipped ? undefined : { visibility: "hidden" }} aria-hidden={!e.skipped || undefined}>{e.skipped ? "Turn skipped." : "\u00a0"}</p>
                           <dl>
                             {(["yesterday", "today", "blockers"] as const).map((k) => (
                               <div key={k} data-has={k === "blockers" && f.blockers.trim() ? "" : undefined}>

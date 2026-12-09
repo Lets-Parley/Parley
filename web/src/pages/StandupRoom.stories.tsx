@@ -85,10 +85,22 @@ const noSidewaysScroll: Story["play"] = async () => {
   await new Promise((r) => setTimeout(r, 300));
   await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
 };
+/** The chart's 100% bar is the full 120px plot, the 90% bar 108px, and the newest date stays inside the chart. */
+const endedChart: Story["play"] = async (ctx) => {
+  await noSidewaysScroll(ctx);
+  const bars = [...document.querySelectorAll<HTMLElement>(".tt-trend [data-bar]")];
+  await expect(bars.at(-1)!.offsetHeight).toBe(120);
+  await expect(bars.at(-2)!.offsetHeight).toBe(108);
+  const chart = document.querySelector(".tt-trend")!.getBoundingClientRect();
+  const date = document.querySelector(".tt-trend-x span:last-child")!;
+  const range = document.createRange();
+  range.selectNodeContents(date);
+  await expect(range.getBoundingClientRect().right).toBeLessThanOrEqual(chart.right);
+};
 export const Gathering: Story = { args: { env: env("lobby") }, play: noSidewaysScroll };
-export const Ended: Story = { args: { env: env("done") }, play: noSidewaysScroll };
+export const Ended: Story = { args: { env: env("done") }, play: endedChart };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
-export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: noSidewaysScroll };
+export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: endedChart };
 export const PhoneGathering: Story = { ...Phone, args: { env: env("lobby") }, play: noSidewaysScroll };
 export const Empty: Story = { args: { env: env("lobby", 0) }, play: noSidewaysScroll };

@@ -391,7 +391,6 @@ function CommitmentRow({
   // its own — `line`, not `line-strong`, because no control here is bounded by
   // it. With no answer group beside it there is nothing to divide, so a row
   // that cannot be answered draws none.
-  const divider = answerable ? "sm:border-l sm:border-line sm:pl-3" : "";
 
   // The row can be swept away by a broadcast at any moment. If it goes while it
   // holds focus, hand focus on rather than let it fall to <body>.
@@ -598,7 +597,7 @@ function CommitmentRow({
           (confirming ? (
             <span
               key="confirm"
-              className={`flex items-center gap-1 ${divider}`}
+              className="flex items-center gap-1"
               /* Scoped to the row on purpose: a document listener here would
                  also swallow Escape from the page's native <dialog>, which
                  closes itself. The stop keeps this Escape from traveling on
@@ -642,7 +641,7 @@ function CommitmentRow({
               </button>
             </span>
           ) : (
-            <div className={`flex items-center ${divider}`}>
+            <div className="flex items-center">
               <ActionMenu
                 label="Commitment actions"
                 trigger={<DotsGlyph />}

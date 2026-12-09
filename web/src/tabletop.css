@@ -1251,8 +1251,19 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* The speaker head hands over inside its own box: the outgoing copy leaves by
    crossing the clipped edge, never by fading. */
 [data-world="tabletop"] .tt-su-head-wrap { overflow: clip; overflow-clip-margin: 8px; }
-[data-world="tabletop"] .tt-su-q { transition: background-color 120ms linear var(--tt-catch, 0ms), box-shadow 120ms linear var(--tt-catch, 0ms); }
 [data-world="tabletop"] .tt-su-digits { transition: color var(--tt-dur-move); }
 [data-world="tabletop"] .tt-trend { min-width: 0; overflow: clip; }
 [data-world="tabletop"] .tt-trend-pct { white-space: nowrap; }
 [data-world="tabletop"] .tt-trend-wk:last-child .tt-trend-pct { align-self: flex-end; }
+/* Bars keep their computed height; a label above the last one spills into the plot's top padding. */
+[data-world="tabletop"] .tt-trend-wk > * { flex-shrink: 0; }
+[data-world="tabletop"] .tt-trend-x span:last-child { display: flex; justify-content: flex-end; }
+/* With nothing in the side column, Blockers and Updates share the width. */
+[data-world="tabletop"] .tt-su-sum-col:empty { display: none; }
+[data-world="tabletop"] .tt-su-sum:has(> .tt-su-sum-col:empty) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1440px) {
+  [data-world="tabletop"] .tt-su-sum-col:has(+ .tt-su-sum-col:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+/* Async: a readable form, not a full-bleed one, with room between its sections. */
+[data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; max-width: 720px; padding: var(--tt-s5); }
+[data-world="tabletop"] .tt-su[data-standup="async"] .tt-su-main > * { width: 100%; max-width: 960px; }
