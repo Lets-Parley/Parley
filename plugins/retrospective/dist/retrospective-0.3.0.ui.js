@@ -246,7 +246,7 @@ const RETRO_FONTS = [
   // A lane is told apart by its glyph and its title; the hue only agrees.
   const LANES = bag({
     "went-well": { hue: "go", glyph: GLYPH.wentWell, prompt: "What went well?", empty: "No wins written down yet." },
-    "to-improve": { hue: "brass", glyph: GLYPH.toImprove, prompt: "What slowed us down?", empty: "Nothing flagged yet." },
+    "to-improve": { hue: "improve", glyph: GLYPH.toImprove, prompt: "What slowed us down?", empty: "Nothing flagged yet." },
     puzzles: { hue: "settled", glyph: GLYPH.puzzles, prompt: "What are we still unsure about?", empty: "No open questions yet." },
   });
   const OTHER_LANE = { hue: "accent", glyph: GLYPH.other, prompt: "What belongs here?", empty: "No notes yet." };
@@ -302,14 +302,14 @@ const RETRO_FONTS = [
     "--c-felt:#F3F4F6;--c-felt-deep:#E6E8EC;--c-surface:#FFFFFF;--c-surface-hi:#FFFFFF;",
     "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#D3D7DE;",
     "--c-line-strong:#767E8D;--c-accent:#14171F;--c-accent-ink:#FFFFFF;--c-accent-soft:#E6E8EC;",
-    "--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;",
+    "--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;--c-improve:#2B50C8;",
     "--table:#14594B;--table-hi:#1D6E5D;--table-deep:#0E4339;",
   ].join("");
   const DARK = [
     "--c-felt:#101216;--c-felt-deep:#0A0B0E;--c-surface:#1A1D23;--c-surface-hi:#20242B;",
     "--c-ink:#F1F2F4;--c-ink-soft:#B5BBC7;--c-ink-faint:#8D95A4;--c-line:#2B303A;",
     "--c-line-strong:#737C8C;--c-accent:#F1F2F4;--c-accent-ink:#101216;--c-accent-soft:#2B303A;",
-    "--c-brass:#D9AE54;--c-settled:#C89BD1;--c-go:#5FC9A8;--c-stop:#F0796A;",
+    "--c-brass:#D9AE54;--c-settled:#C89BD1;--c-go:#5FC9A8;--c-stop:#F0796A;--c-improve:#8FA8FF;",
     "--table:#17604F;--table-hi:#1E715F;--table-deep:#0F463A;",
   ].join("");
   // Pieces stand on a hard edge, not a blur: the piece-edge shadow, as in core.
@@ -338,7 +338,7 @@ const RETRO_FONTS = [
   const ON_CARD = [
     "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#DDD7C6;--c-line-strong:#767E8D;",
     "--c-felt-deep:#ECE7D9;--c-accent:#14171F;--c-accent-ink:#FFFDF8;--c-accent-soft:#ECE7D9;",
-    "--c-surface-hi:var(--card);--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;",
+    "--c-surface-hi:var(--card);--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;--c-improve:#2B50C8;",
     "--sh:0 0 0;--st-edge:color-mix(in srgb,#14171F 45%,#767E8D);color-scheme:light;",
   ].join("");
   const BASE_STYLES = [
@@ -766,7 +766,7 @@ const RETRO_FONTS = [
     // The sticker book: two sheets of the same seven, with what they mean
     // written once, between them.
     ".st.small,.st.px.small{position:static;flex:none;width:28px;height:28px;margin:0;pointer-events:none}",
-    ".book-pop{width:420px;max-width:100%;gap:8px;padding:12px}",
+    ".book-pop{width:460px;gap:8px;padding:12px}",
     ".book-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
     ".left3{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--c-ink-soft)}",
     ".left3 i{width:8px;height:8px;border:1.5px solid var(--c-line-strong);border-radius:50%}",
@@ -6011,7 +6011,7 @@ const RETRO_FONTS = [
     if (actionCopy.hidden) actionBoxWrap.hidden = true;
     // The closing moment: Decide, with something decided.
     actionDone.hidden = ui.board.stage !== 3 || listed.length === 0;
-    setText(actionDone, plural(listed.length, "action") + " agreed. Copy them to share with the team.");
+    setText(actionDone, plural(listed.length, "action") + " agreed. Copy " + (listed.length === 1 ? "it" : "them") + " to share with the team.");
     if (motionOn()) {
       fresh.forEach(function (row) {
         animate(row.el, { transform: "translateY(-10px)", opacity: 0 }, GLIDE);

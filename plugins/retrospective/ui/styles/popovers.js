@@ -46,7 +46,7 @@ export const POPOVER_STYLES = [
   // The sticker book: two sheets of the same seven, with what they mean
   // written once, between them.
   ".st.small,.st.px.small{position:static;flex:none;width:28px;height:28px;margin:0;pointer-events:none}",
-  ".book-pop{width:420px;max-width:100%;gap:8px;padding:12px}",
+  ".book-pop{width:460px;gap:8px;padding:12px}",
   ".book-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
   ".left3{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--c-ink-soft)}",
   ".left3 i{width:8px;height:8px;border:1.5px solid var(--c-line-strong);border-radius:50%}",

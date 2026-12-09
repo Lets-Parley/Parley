@@ -5567,3 +5567,23 @@ test("no text is set under 12px but the initials disc", () => {
   }
   assert.deepEqual(small, [".disc"]);
 });
+
+test("no lane is marked in marigold or brass: every lane hue is a token of its own, in light and dark", () => {
+  for (const hue of ["go", "improve", "settled"]) {
+    for (const value of [...src.matchAll(new RegExp("--c-" + hue + ":(#[0-9A-F]{6})", "g"))].map((m) => m[1])) {
+      assert.notEqual(value, "#F0B429", hue);
+    }
+  }
+  assert.match(src, /"to-improve": \{ hue: "improve",/);
+  assert.match(src, /--c-improve:#2B50C8;/);
+  assert.match(src, /--c-improve:#8FA8FF;/);
+});
+
+test("one agreed action is spoken of in the singular", () => {
+  const { root, push } = load();
+  push(session({ stage: 3, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }] }));
+  const done = (r) => all(r, (n) => /agreed\./.test(n.textContent) && n.children.length === 0)[0].textContent;
+  assert.equal(done(root), "1 action agreed. Copy it to share with the team.");
+  push(session({ stage: 3, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }, { id: "a2", text: "two", owner: "", sourceIds: [] }] }));
+  assert.equal(done(root), "2 actions agreed. Copy them to share with the team.");
+});

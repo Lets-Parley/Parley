@@ -297,7 +297,7 @@ export function patchActions() {
   if (actionCopy.hidden) actionBoxWrap.hidden = true;
   // The closing moment: Decide, with something decided.
   actionDone.hidden = ui.board.stage !== 3 || listed.length === 0;
-  setText(actionDone, plural(listed.length, "action") + " agreed. Copy them to share with the team.");
+  setText(actionDone, plural(listed.length, "action") + " agreed. Copy " + (listed.length === 1 ? "it" : "them") + " to share with the team.");
   if (motionOn()) {
     fresh.forEach(function (row) {
       animate(row.el, { transform: "translateY(-10px)", opacity: 0 }, GLIDE);
