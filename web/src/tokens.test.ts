@@ -327,6 +327,14 @@ describe("tabletop scope", () => {
     expect(ttDarkAttr).toBe(ttDarkMedia.replace(/\n {2}/g, "\n").replace(/ {2}$/, ""));
   });
 
+  it("paints [data-felt] a solid felt color apart from its image layers", () => {
+    const rule = tt.match(/\[data-world="tabletop"\] \[data-felt\] \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/background-color:\s*var\(--tt-felt\)/);
+    expect(rule).toMatch(/background-image:\s*var\(--tt-felt-image\)/);
+    // A shorthand would drop the color along with any layer the engine rejects.
+    expect(rule).not.toMatch(/(^|[\s;])background:/);
+  });
+
   it("keeps the dark felt darker than the light felt, so it never glows", () => {
     for (const dark of [ttDarkAttr, ttDarkMedia]) {
       expect(["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"].map((t) => tokenValue(dark, t))).toEqual(["#12503F", "#19604F", "#0B362D"]);

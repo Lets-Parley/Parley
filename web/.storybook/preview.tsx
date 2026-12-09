@@ -12,9 +12,9 @@ import "../src/tokens.css";
 // tokens.css keys the palette off <html data-theme>, so the toolbar sets that.
 const withTheme: Decorator = (Story, { globals }) => {
   document.documentElement.dataset.theme = globals.theme === "dark" ? "dark" : "light";
-  // Paint the canvas with the Tabletop ground, so nothing sits on legacy chrome.
-  document.body.dataset.world = "tabletop";
-  document.body.style.background = "var(--tt-ground)";
+  // Paint the canvas with the Tabletop ground (--tt-ground light/dark) without
+  // scoping every story: each story still has to bring its own data-world.
+  document.body.style.background = globals.theme === "dark" ? "#101216" : "#F3F4F6";
   return <Story />;
 };
 

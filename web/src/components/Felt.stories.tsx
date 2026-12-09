@@ -33,7 +33,7 @@ export const Flat: Story = { args: { variant: "flat" } };
 export const Wide: Story = {
   parameters: { layout: "fullscreen" },
   args: {
-    style: { height: 560, display: "flex", alignItems: "center", justifyContent: "space-around", padding: "0 64px" },
+    style: { minHeight: 560, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-around", gap: 32, padding: "48px 64px" },
     children: (
       <>
         <Seat name="Carrie Whitfield" hue={20} state="you · choosing" me><PlayingCard state="slot" /></Seat>
