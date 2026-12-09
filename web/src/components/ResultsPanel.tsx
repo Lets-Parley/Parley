@@ -130,7 +130,7 @@ export function spreadOf(results: Results, deck: string[]) {
  * one sentence instead of the pieces.
  */
 export function ResultsPanel({ results, deck, still = false, stats }: { results: Results; deck: string[]; still?: boolean; stats?: ResultStats }) {
-  const hero = stats ? { ...heroOf(results, deck), label: stats.headline ? "" : "most", value: stats.card ?? "—" } : heroOf(results, deck);
+  const hero = stats ? { ...heroOf(results, deck), label: "", value: stats.card ?? "—" } : heroOf(results, deck);
   const spread = spreadOf(results, deck);
   const max = Math.max(...results.histogram.map((r) => r.count), 1);
   // The closing beat of the reveal, not a fifth effect racing the other four:
@@ -153,9 +153,11 @@ export function ResultsPanel({ results, deck, still = false, stats }: { results:
       style={{ background: "var(--cue-day)" }}
     >
       <div>
-        <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-          {hero.label}
-        </div>
+        {hero.label && (
+          <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            {hero.label}
+          </div>
+        )}
         <div
           className="font-mono leading-none text-ink"
           style={{
@@ -172,9 +174,10 @@ export function ResultsPanel({ results, deck, still = false, stats }: { results:
               {stats.headline ? (
                 <div className="text-xl font-bold text-ink">{stats.headline}</div>
               ) : (
-                <dl className="flex flex-wrap gap-x-5 gap-y-2">
-                  {stats.stats.map((x) => (
-                    <div key={x.label} className="flex flex-col">
+                <dl className="grid grid-cols-6 gap-x-5 gap-y-2 sm:flex sm:flex-wrap">
+                  {/* On a phone: Most and Median share a row, the other three the next (2 + 3), never one alone. */}
+                  {stats.stats.map((x, i) => (
+                    <div key={x.label} className={`flex flex-col ${i < 2 ? "col-span-3" : "col-span-2"}`}>
                       <dt className="text-[12px] font-semibold text-ink-soft">{x.label}</dt>
                       <dd className="m-0 font-mono text-xl font-bold text-ink">{x.value}</dd>
                     </div>

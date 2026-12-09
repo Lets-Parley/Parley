@@ -29,4 +29,9 @@ describe("tabletop.css component rules", () => {
     const ellipse = css.slice(0, css.indexOf("cos(var(--seat-a))"));
     expect(ellipse.slice(ellipse.lastIndexOf("@media"))).toMatch(/^@media \(min-width: 1024px\) and \(min-height: 880px\) \{/);
   });
+
+  it("draws no center oval on the felt", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+    expect(css).not.toMatch(/\[data-testid="table-field"\]::(before|after)/);
+  });
 });

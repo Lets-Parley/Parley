@@ -24,7 +24,22 @@ describe("reveal entrance", () => {
       <Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]}
         votes={new Map([["dana", "5"]])} revealed consensus={false} facilitatorId="dana" meId="dana" />,
     );
-    expect(face().style.animation).toContain("flip-in");
+    // Seat 0: its back turns out from 0ms for 100ms, the face turns in from 100ms for 200ms.
+    expect(face().style.animation).toBe("card-turn-in 200ms linear 100ms both");
+    const back = face().parentElement!.querySelector<HTMLElement>("[data-turning-back]");
+    expect(back?.style.animation).toBe("card-turn-out 100ms linear 0ms both");
+  });
+
+  it("turns each seat's back out in its own stagger slot, the face following from the edge", () => {
+    renderTable({ votedUserIds: ["dana", "marcus"], votes: new Map([["dana", "5"], ["marcus", "8"]]), revealed: true });
+    // Seat 1 (Marcus) starts one 70ms stagger later: back 70ms, face 70 + 100 = 170ms.
+    const card = seat("Marcus").getByRole("img", { name: "voted 8" });
+    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 100ms linear 70ms both");
+    expect(card.style.animation).toBe("card-turn-in 200ms linear 170ms both");
+    // Priya never voted: no back to turn, her face turns in on her own beat (140 + 100).
+    const empty = seat("Priya").getByRole("img", { name: "no card" });
+    expect(empty.parentElement!.querySelector("[data-turning-back]")).toBeNull();
+    expect(empty.style.animation).toBe("card-turn-in 200ms linear 240ms both");
   });
 });
 
@@ -1444,7 +1459,7 @@ describe("gravity cards", () => {
   const at = (antics: boolean, revealed = true) => (
     <Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]} votes={new Map([["dana", "13"]])} revealed={revealed} consensus={false} facilitatorId="dana" meId="dana" antics={antics} roundVersion={3} deck={deck} />
   );
-  const slot = () => (screen.getByRole("img", { name: /voted/ }).parentElement as HTMLElement).style.top;
+  const slot = () => (screen.getByRole("img", { name: /voted/ }).closest("[data-seat-slot]") as HTMLElement).style.top;
   const reducedMotion = () =>
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("prefers-reduced-motion"),

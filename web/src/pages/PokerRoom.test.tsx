@@ -3991,7 +3991,14 @@ describe("PokerRoom Tabletop table", () => {
   it("lays the result out as labeled stats, the big card the most-voted one (the lower on a tie)", () => {
     const { pairs } = revealedWith([["dana", "3"], ["marcus", "8"]]);
     expect(pairs).toEqual(["Most 3 / 8 (1 each)", "Median 5.5", "Mean 5.5", "Min 3", "Max 8"]);
-    expect(screen.getByText("most").nextElementSibling?.textContent).toBe("3");
+    // The big number is the card alone: no small label above it.
+    expect(screen.queryByText("most")).toBeNull();
+    expect(document.querySelector("[data-result-stats]")?.parentElement?.firstElementChild?.textContent).toBe("3");
+    // On a phone the five stats sit 2 + 3 on a six-column grid, so none is left alone.
+    expect(document.querySelector("[data-result-stats] dl")?.className).toContain("grid-cols-6");
+    expect([...document.querySelectorAll("[data-result-stats] dl > div")].map((d) => d.className.match(/col-span-\d/)?.[0])).toEqual(
+      ["col-span-3", "col-span-3", "col-span-2", "col-span-2", "col-span-2"],
+    );
     expect(document.querySelector("[data-result-line]")).toBeNull();
   });
 

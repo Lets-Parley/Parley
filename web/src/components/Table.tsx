@@ -22,6 +22,7 @@ import {
   revealSettledAt,
   flipStartsAt,
   hopStartsAt,
+  CARD_FLIP_MS,
   CARD_HOP_MS,
   CARD_WOBBLE_MS,
   staggerFor,
@@ -39,6 +40,9 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
+
+/** The first part of a seat's turn-over (CARD_FLIP_MS in all): its back turning out to the edge. */
+const TURN_OUT_MS = 100;
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
@@ -121,7 +125,11 @@ function SeatCard({
     // loses its angle again when it bounces, reads as a shutter rather than as
     // an object. Timings come from the beat sheet in lib/motion/plan.ts — the
     // literals that used to live here had drifted out of step with it.
-    const flip = `flip-in var(--dur-flip) linear ${flipStartsAt(index)}ms both`;
+    // A card that was face-down turns over in its slot: its back turns out in
+    // this seat's stagger slot, then the face turns in from the edge it left.
+    // A seat that never voted had no back; its face turns in on the same beat.
+    const at = flipStartsAt(index);
+    const flip = `card-turn-in ${CARD_FLIP_MS - TURN_OUT_MS}ms linear ${at + TURN_OUT_MS}ms both`;
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
@@ -130,11 +138,11 @@ function SeatCard({
     // table is already hopping on the same transform.
     const wobble = !consensus && (value === "?" || value === "coffee");
     const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
-    return (
+    const card = (
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl"
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest [grid-area:1/1] lg:text-3xl"
         style={
           {
             "--rot": `${rot}deg`,
@@ -144,6 +152,20 @@ function SeatCard({
         }
       >
         {value ? faceOf(value) : "—"}
+      </span>
+    );
+    if (still || !value) return card;
+    return (
+      <span className="inline-grid" style={{ perspective: "600px" }}>
+        <span
+          aria-hidden
+          data-turning-back
+          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest [grid-area:1/1]"
+          style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${TURN_OUT_MS}ms linear ${at}ms both` } as CSSProperties}
+        >
+          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+        </span>
+        {card}
       </span>
     );
   }
