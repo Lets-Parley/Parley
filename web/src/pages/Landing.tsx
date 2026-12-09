@@ -162,6 +162,7 @@ function FeltDemo() {
       <div
         key={run}
         data-demo=""
+        data-felt="table"
         role="img"
         aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT.sentence}`}
         onAnimationEnd={(e) => e.animationName === "stamp-in" && setDone(true)}
