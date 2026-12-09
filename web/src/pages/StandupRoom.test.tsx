@@ -3365,12 +3365,15 @@ describe("StandupRoom Tabletop rebuild", () => {
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
       const now = () => document.querySelector(".tt-su-queue li[aria-current]")!.textContent;
+      // One highlighted row: the pressed ring sits on the same row as the speaker.
+      const pressed = () => [...document.querySelectorAll(".tt-su-queue [aria-pressed=true]")].map((b) => b.textContent);
       expect(now()).toContain("Dana Whitfield");
       rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
       act(() => {
         vi.advanceTimersByTime(699);
       });
       expect(now()).toContain("Dana Whitfield");
+      expect(pressed()).toEqual([expect.stringContaining("Dana Whitfield")]);
       act(() => {
         vi.advanceTimersByTime(1);
       });

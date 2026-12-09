@@ -1549,7 +1549,7 @@ export function StandupRoom({
                         className="tt-su-q"
                         data-now={isCurrent || undefined}
                         data-off={e.skipped || undefined}
-                        aria-pressed={e.userId === shownId}
+                        aria-pressed={e.userId === (pickedId ?? caughtId)}
                         onClick={() => setPickedId((id) => (id === e.userId || e.userId === st.currentSpeakerId ? null : e.userId))}
                       >
                         {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" dim={e.skipped} decorative />}
