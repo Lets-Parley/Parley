@@ -1266,4 +1266,4 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 /* Async: a readable form, not a full-bleed one, with room between its sections. */
 [data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; max-width: 720px; padding: var(--tt-s5); }
-[data-world="tabletop"].tt-su[data-standup="async"] .tt-su-main > * { width: 100%; max-width: 960px; }
+[data-world="tabletop"].tt-su[data-standup="async"] .tt-su-main > :not(.sr-only) { width: 100%; max-width: 960px; }
