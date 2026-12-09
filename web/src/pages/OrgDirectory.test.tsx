@@ -153,8 +153,10 @@ describe("OrgDirectory", () => {
 
   it("says so when the org has nothing to show, rather than looking broken", async () => {
     show();
-    expect(await screen.findByText(/nothing here yet/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(await screen.findByText(/nothing is listed here yet/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Start a space" }).getAttribute("href")).toBe("/");
+    // Nothing that promises spaces the caller does not have.
+    expect(screen.queryByRole("link", { name: "Back to your spaces" })).toBeNull();
     expect(screen.queryByRole("list", { name: /spaces in acme/i })).toBeNull();
   });
 
@@ -306,6 +308,7 @@ describe("OrgDirectory", () => {
   it("separates the Joined and Needs passcode chips", async () => {
     directory = [space({ protected: true, member: true })];
     show();
+    await userEvent.click(await screen.findByRole("tab", { name: /Browse/ }));
     const row = await screen.findByRole("link", { name: /platform team/i });
     expect(within(row).getByText("Joined")).toBeTruthy();
     expect(within(row).getByText("Needs room code")).toBeTruthy();
@@ -331,7 +334,7 @@ describe("OrgDirectory", () => {
     show();
     await userEvent.type(await screen.findByRole("searchbox", { name: /filter/i }), "zzz");
     expect(screen.getByText('No space named "zzz"')).toBeTruthy();
-    expect(screen.queryByText(/nothing here yet/i)).toBeNull();
+    expect(screen.queryByText(/nothing is listed here yet/i)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(within(screen.getByRole("list", { name: /spaces in acme/i })).getAllByRole("link")).toHaveLength(9);
   });
@@ -354,7 +357,7 @@ describe("OrgDirectory", () => {
 
   it("hides the top Start a space link when the empty state offers a way back", async () => {
     show();
-    await screen.findByText(/nothing here yet/i);
+    await screen.findByText(/nothing is listed here yet/i);
     expect(screen.getAllByRole("link", { name: "Start a space" })).toHaveLength(1);
   });
 });
@@ -419,8 +422,8 @@ describe("OrgDirectory tabs", () => {
 });
 
 describe("OrgDirectory Live now and member rows", () => {
-  const room = (id: string, title: string, kind: string, here: number, progress: unknown = null) => ({
-    id, kind, kindDisplay: kind === "poker" ? "Planning poker" : "Standup", title, status: "active", here, progress,
+  const room = (id: string, title: string, kind: string, here: number, progress: unknown = null, status = "gathering") => ({
+    id, kind, kindDisplay: kind === "poker" ? "Planning poker" : "Standup", title, status, here, progress,
   });
   const platform = () =>
     space({
@@ -453,6 +456,7 @@ describe("OrgDirectory Live now and member rows", () => {
         { userId: "d", name: "Derek Hill", avatarHue: 280, avatarIcon: "" },
         { userId: "r", name: "Rafael Diaz", avatarHue: 60, avatarIcon: "" },
       ],
+      // Midday UTC: Nov 28 in every zone from UTC-11 to UTC+11.
       lastSession: { title: "Sprint 11 planning", endedAt: "2026-11-28T12:00:00Z" },
     } as Partial<OrgSpace>);
 
@@ -468,7 +472,7 @@ describe("OrgDirectory Live now and member rows", () => {
     ]);
     expect(within(list).getByRole("link", { name: /^Join\s*Daily standup/ })).toBe(rows[1]);
     expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/session/s3", "/session/s2", "/session/s1"]);
-    expect(rows[0].querySelector("[data-home-meta]")!.textContent).toBe("Standup· 2 here");
+    expect(rows[0].querySelector("[data-home-meta]")!.textContent).toBe("Gathering· 2 here");
     expect(rows[1].querySelector("[data-home-meta]")!.textContent).toBe("4 of 6 answered· 4 here");
     expect(rows[2].querySelector("[data-home-meta]")!.textContent).toBe("3 of 5 settled· 5 here");
   });
@@ -508,6 +512,52 @@ describe("OrgDirectory Live now and member rows", () => {
     expect(r.querySelector("[data-home-stack]")!.children).toHaveLength(0);
     expect(within(r).queryByText(/members?$/)).toBeNull();
     expect(r.querySelector("[data-home-now]")!.textContent).toBe("Asks for the room code");
+  });
+});
+
+describe("OrgDirectory round 4", () => {
+  const live = (id: string, status: string) => ({ id, kind: "poker", kindDisplay: "Planning poker", title: `Room ${id}`, status, here: 3, progress: null });
+
+  it("says the phase when a room has nothing to count", async () => {
+    directory = [space({ slug: "p", name: "P", member: true, liveSessions: [live("a", "open"), live("b", "revealed"), live("c", "wrapup")], memberCount: 1, memberPreview: [], lastSession: null } as Partial<OrgSpace>)];
+    show();
+    const list = await screen.findByRole("list", { name: "Live now" });
+    expect([...list.querySelectorAll("[data-home-meta]")].map((m) => m.textContent)).toEqual([
+      "Voting· 3 here",
+      "Revealed· 3 here",
+      "Wrapup· 3 here",
+    ]);
+  });
+
+  it("puts spaces with an open room first under Your spaces, then the server order", async () => {
+    const idle = (slug: string) => space({ slug, name: slug, member: true, liveSessions: [], memberCount: 1, memberPreview: [], lastSession: null } as Partial<OrgSpace>);
+    directory = [idle("aaa"), idle("bbb"), { ...idle("ccc"), liveSessions: [live("x", "open")] }, idle("ddd")];
+    show();
+    const yours = await screen.findByRole("list", { name: /spaces in acme/i });
+    expect(within(yours).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "/o/acme/s/ccc",
+      "/o/acme/s/aaa",
+      "/o/acme/s/bbb",
+      "/o/acme/s/ddd",
+    ]);
+  });
+
+  it("shows Joined only under Browse, never on Your spaces", async () => {
+    directory = [space({ slug: "m", name: "Member Room", member: true, role: "member", liveSessions: [], memberCount: 2, memberPreview: [], lastSession: null } as Partial<OrgSpace>)];
+    show();
+    const row = await screen.findByRole("link", { name: /Member Room/ });
+    expect(within(row).queryByText("Joined")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: /Browse/ }));
+    expect(within(screen.getByRole("link", { name: /Member Room/ })).getByText("Joined")).toBeTruthy();
+  });
+
+  it("gives an unjoined row no Owner or Joined badge, and keeps its rooms out of Live now", async () => {
+    directory = [space({ slug: "x", name: "Outside", protected: true, role: "owner", liveSessions: [live("z", "open")] } as Partial<OrgSpace>)];
+    show();
+    const r = await screen.findByRole("link", { name: /Outside/ });
+    expect(within(r).queryByText("Owner")).toBeNull();
+    expect(within(r).queryByText("Joined")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Live now" })).toBeNull();
   });
 });
 

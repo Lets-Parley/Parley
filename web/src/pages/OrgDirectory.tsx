@@ -88,7 +88,10 @@ export function OrgDirectory() {
     const all = (spaces.data?.pages ?? []).flatMap((page) => page.spaces);
     return [...all].sort((a, b) => Number(b.member) - Number(a.member));
   }, [spaces.data]);
-  const joined = loaded.filter((sp) => sp.member);
+  // Spaces with a room open lead; the rest keep the server's order.
+  const joined = loaded
+    .filter((sp) => sp.member)
+    .sort((a, b) => Number((b.liveSessions?.length ?? 0) > 0) - Number((a.liveSessions?.length ?? 0) > 0));
   // Your spaces leads when there are any; until then Browse is all there is.
   const [picked, setPicked] = useState<Tab | null>(null);
   const tab: Tab = picked ?? (joined.length > 0 ? "yours" : "browse");
@@ -236,11 +239,9 @@ export function OrgDirectory() {
               <div data-home-card="">
                 <h3>Have a link?</h3>
                 <p data-home-quiet="">
-                  Nothing here yet. Ask a teammate for a space link, or return to your spaces.
+                  Nothing is listed here yet. If a teammate sent you a space link, open it and
+                  it brings you straight to their table.
                 </p>
-                <Link to="/" className={buttonQuiet}>
-                  Back to your spaces
-                </Link>
               </div>
             </div>
           </section>
@@ -315,7 +316,7 @@ export function OrgDirectory() {
                 <ul aria-label={`Spaces in ${org}`} data-home-rows="">
                   {shown.map((sp) => (
                     <li key={sp.slug}>
-                      <SpaceRow org={org} sp={sp} />
+                      <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
                     </li>
                   ))}
                 </ul>
@@ -359,6 +360,13 @@ function spaceNow(sp: OrgSpace): string {
   return `Last room: ${sp.lastSession.title} · ${day}`;
 }
 
+const PHASES: Record<string, string> = { open: "Voting", revealed: "Revealed", gathering: "Gathering", round: "Taking turns" };
+
+/** The room's phase as a word, for a room with nothing to count yet. */
+function phaseWord(status: string): string {
+  return PHASES[status] ?? (status ? status[0].toUpperCase() + status.slice(1) : "Live");
+}
+
 function tileFor(kind: string | undefined) {
   return kind ? (KIND_ICON[kind] ?? "catalog") : undefined;
 }
@@ -379,7 +387,7 @@ function LiveRow({ room, space }: { room: Room; space: string }) {
         </span>
         <span data-home-meta="">
           <span aria-hidden data-home-dot="" />
-          <span>{progress || room.kindDisplay}</span>
+          <span>{progress || phaseWord(room.status)}</span>
           {room.here > 0 && <span>· {room.here} here</span>}
         </span>
       </span>
@@ -392,7 +400,7 @@ function LiveRow({ room, space }: { room: Room; space: string }) {
 }
 
 /** A space: a member row carries its people and its rooms; a listed one only its door. */
-function SpaceRow({ org, sp }: { org: string; sp: OrgSpace }) {
+function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: boolean }) {
   const kind = tileFor(sp.liveSessions?.[0]?.kind);
   const preview = sp.memberPreview ?? [];
   const more = (sp.memberCount ?? 0) - preview.length;
@@ -408,8 +416,9 @@ function SpaceRow({ org, sp }: { org: string; sp: OrgSpace }) {
         <span data-home-name="" title={sp.name}>{sp.name}</span>
         {(sp.member || sp.protected) && (
           <span data-home-status="">
-            {sp.role === "owner" && <span data-home-badge="">Owner</span>}
-            {sp.member && sp.role !== "owner" && <span data-home-badge="">Joined</span>}
+            {sp.member && sp.role === "owner" && <span data-home-badge="">Owner</span>}
+            {/* Every row under Your spaces is joined; Browse is where it tells. */}
+            {sp.member && sp.role !== "owner" && !inYours && <span data-home-badge="">Joined</span>}
             {sp.protected && (
               <span data-home-badge="outline">
                 <TtIcon name="lock" size={16} />
