@@ -680,7 +680,7 @@ export function AppShell({
                 {members.map((m) => (
                   <button key={m.userId} type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
                     <span data-presence={online.has(m.userId) ? "on" : "away"}>
-                      <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                      <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" dim={!online.has(m.userId)} decorative />
                     </span>
                     <span>
                       {safeDisplayName(m.name)}

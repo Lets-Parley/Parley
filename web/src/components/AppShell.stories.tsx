@@ -116,6 +116,9 @@ export const PhoneInteraction: Story = {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
     const nav = canvasElement.querySelector("#space-nav")!;
     const trigger = page.getByRole("button", { name: "Rooms and people" });
+    const h1 = page.getByRole("heading", { level: 1, name: "Sprint 34 planning" });
+    await expect(h1.scrollWidth).toBeLessThanOrEqual(h1.clientWidth);
+    await expect(page.getByRole("link", { name: "Back to Platform Team" })).toBeVisible();
     await expect(nav).toHaveAttribute("inert");
     await userEvent.click(trigger);
     await expect(nav).not.toHaveAttribute("inert");
