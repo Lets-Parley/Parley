@@ -79,6 +79,9 @@ function raise(el: HTMLElement): () => void {
   };
 }
 
+/** The live flight per element, so a retarget can continue its vertical motion. */
+const flights = new WeakMap<HTMLElement, { t0: number; dy: number; arc: number }>();
+
 /** Compress along the hit axis, then rebound on a damped spring to rest. */
 export async function squash(el: Element, { amount = 0.14, reduced = motionReduced() }: MotionOptions & { amount?: number } = {}): Promise<MotionStatus> {
   cancelMotion(el, "squash");
@@ -115,6 +118,7 @@ export async function throwTo(
 ): Promise<MotionStatus> {
   const from = center(el.getBoundingClientRect());
   const angle = parseFloat(getComputedStyle(el).rotate);
+  const prev = flights.get(el);
   cancelMotion(el, "throw");
   el.style.translate = "";
   el.style.rotate = "";
@@ -127,6 +131,12 @@ export async function throwTo(
   const dir = dx < 0 ? -1 : 1;
   const rot0 = Number.isFinite(angle) ? angle : (Math.random() * 6 - 3) * dir;
   const spin = THROW_SPIN_DEG * dir;
+  if (prev && !reduced) {
+    // Start at the old flight's vertical velocity, vy = (dy - 4*arc*(1 - 2u)) / T, so a retarget never hops.
+    const u = Math.min(1, Math.max(0, (performance.now() - prev.t0) / THROW_MS));
+    const vy = (prev.dy - 4 * prev.arc * (1 - 2 * u)) / THROW_MS;
+    arc = Math.max(0, (dy - vy * THROW_MS) / 4);
+  }
   const at = (u: number) => ({
     translate: `${+(sx + dx * u).toFixed(2)}px ${+(sy + dy * u - 4 * arc * u * (1 - u)).toFixed(2)}px`,
     rotate: `${+(rot0 + spin * u).toFixed(2)}deg`,
@@ -136,7 +146,10 @@ export async function throwTo(
 
   const frames = reduced ? [end] : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), offset: i / THROW_SAMPLES }));
   const run = track(el, "throw", frames, { duration: reduced ? 1 : THROW_MS, easing: "linear", fill: "forwards" });
+  const flight = { t0: performance.now(), dy, arc };
+  if (run) flights.set(el, flight);
   const status = run ? await run.status : "finished";
+  if (flights.get(el) === flight) flights.delete(el);
   if (status === "cancelled") {
     restore();
     return status;

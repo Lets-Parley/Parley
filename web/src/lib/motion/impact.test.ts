@@ -183,6 +183,22 @@ describe("throwTo", () => {
     expect(calls[0].frames[0]).toMatchObject({ rotate: "20deg" });
   });
 
+  it("a retarget at u = 0.4 continues the old vertical velocity instead of relaunching", async () => {
+    hold = true;
+    const { el, target } = pair(); // dy = 0, arc 120, 620ms
+    const back = document.createElement("div");
+    at(back, -100, 0);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    void throwTo(el, target, { reduced: false });
+    now.mockReturnValue(1248); // u = 248 / 620 = 0.4
+    void throwTo(el, back, { reduced: false });
+    // old vy = (0 - 480 * (1 - 0.8)) / 620 = -96/620 = -0.1548 px/ms, so arc' = 96/4 = 24;
+    // first sample u = 1/30: y = -96 * (1/30) * (29/30) = -3.09px over 620/30 ms
+    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -3.09px" });
+    const vy = -3.09 / (620 / 30);
+    expect(Math.abs(vy - -96 / 620)).toBeLessThan(0.01);
+  });
+
   it("without WAAPI, jumps to the landing and resolves", async () => {
     const { el, target } = pair(100, 40);
     Object.defineProperty(el, "animate", { value: undefined });
@@ -284,6 +300,19 @@ describe("flip (card)", () => {
     calls[3].finish();
     expect(await second).toBe("finished");
     expect(swap).toHaveBeenCalledOnce();
+  });
+
+  it("a later squash superseding the landing squash still resolves the completed flip finished", async () => {
+    hold = true;
+    const el = document.createElement("div");
+    const result = flip(el, { swap: () => {}, reduced: false });
+    calls[0].finish();
+    await flush();
+    calls[1].finish();
+    await flush(); // calls[2] is the trailing squash
+    void squash(el, { reduced: false });
+    expect(calls[2].state).toBe("cancelled");
+    expect(await result).toBe("finished");
   });
 
   it("under reduced, swaps behind one 1ms animation and resolves", async () => {

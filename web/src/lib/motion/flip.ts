@@ -132,5 +132,7 @@ export async function flip(
   });
   turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
   if ((await turnOut!.status) === "cancelled") return "cancelled";
-  return squash(el, { amount: 0.06, reduced });
+  // The turn is done; a later squash superseding this landing does not undo it.
+  await squash(el, { amount: 0.06, reduced });
+  return "finished";
 }
