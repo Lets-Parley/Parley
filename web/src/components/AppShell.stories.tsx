@@ -151,5 +151,12 @@ export const OrgMenuInteraction: Story = {
 };
 
 /** One member away: a hollow ring and the word "away". */
-export const MemberAway: Story = { args: { presence: ["dana"] } };
+export const MemberAway: Story = {
+  args: { presence: ["dana"] },
+  play: async ({ canvasElement }) => {
+    const dots = canvasElement.querySelectorAll("[data-presence]");
+    await expect(dots.length).toBeGreaterThan(1);
+    for (const dot of dots) await expect(getComputedStyle(dot).overflow).toBe("visible");
+  },
+};
 export const MemberAwayDark: Story = { ...MemberAway, globals: { theme: "dark" } };

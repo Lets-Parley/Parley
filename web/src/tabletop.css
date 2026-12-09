@@ -540,7 +540,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-nav-row]:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-nav-row][aria-current="page"] { background: var(--tt-sunken); font-weight: 700; }
 [data-world="tabletop"] [data-nav-row][data-ended] { color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-nav-row] > span:not([data-end]):not([data-live-dot]):not(.sr-only) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-world="tabletop"] [data-nav-row] > span:not([data-end]):not([data-live-dot]):not([data-presence]):not(.sr-only) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-nav-row] [data-end] { margin-left: auto; flex: none; white-space: nowrap; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-nav-row] [data-live-dot] { margin-left: auto; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tt-go); }
 [data-world="tabletop"] [data-presence] { position: relative; display: inline-flex; flex: none; }
