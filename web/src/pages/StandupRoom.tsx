@@ -964,7 +964,7 @@ export function StandupRoom({
   );
 
   return (
-    <div className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
+    <div data-world="tabletop" className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
       <div className="tt-su-main">
         <header className="tt-su-head">
           <RingMark turn={speaking ? Math.max(0, orderIndex) : null} seats={Math.max(1, st.entries.length)} />
