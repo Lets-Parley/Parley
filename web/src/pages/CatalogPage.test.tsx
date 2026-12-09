@@ -380,12 +380,12 @@ describe("CatalogPage", () => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    it("reserves the result line before any upload, so nothing jumps", async () => {
+    it("has its result region in place before any upload, taking no room while empty", async () => {
       const { container } = renderApp(<CatalogPage />);
       await zone();
       const region = container.querySelector("[data-upload-result]");
       expect(region).not.toBeNull();
-      expect(region?.className).toContain("min-h-");
+      expect(region?.textContent).toBe("");
       answerPost(async () => new Response("", { status: 413 }));
       fireEvent.drop(await zone(), { dataTransfer: { files: [new File(["x"], "a.parley")] } });
       const line = await screen.findByText("That bundle is too large to upload.");

@@ -355,6 +355,40 @@ describe("health", () => {
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
   });
 
+  it("disables and re-enables at the install's own enabled route", async () => {
+    const one = (enabled: boolean) => ({
+      id: "p9", name: "retro", version: "1.0.0", enabled, grants: [], provides: [], health: { state: "healthy" as const, reason: "" },
+    });
+    registry = { hostRunning: true, secretsAvailable: true, installs: [one(true)] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: "Disable" }));
+    await waitFor(() => expect(calls.filter(([m]) => m === "POST")).toEqual([["POST", "/api/orgs/acme/admin/plugins/p9/enabled", { enabled: false }]]));
+  });
+
+  it("re-enables a disabled install with enabled true", async () => {
+    registry = { hostRunning: true, secretsAvailable: true, installs: [{
+      id: "p9", name: "retro", version: "1.0.0", enabled: false, grants: [], provides: [], health: { state: "disabled", reason: "" },
+    }] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: "Re-enable" }));
+    await waitFor(() => expect(calls.filter(([m]) => m === "POST")).toEqual([["POST", "/api/orgs/acme/admin/plugins/p9/enabled", { enabled: true }]]));
+  });
+
+  it("uninstalls with one DELETE to the install itself", async () => {
+    registry = { hostRunning: true, secretsAvailable: true, installs: [{
+      id: "p9", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [], health: { state: "healthy", reason: "" },
+    }] };
+    render();
+    await manage();
+    await userEvent.click(await screen.findByRole("button", { name: /uninstall…/i }));
+    const confirm = screen.getByRole("button", { name: /uninstall for good/i }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.filter(([m]) => m === "DELETE")).toEqual([["DELETE", "/api/orgs/acme/admin/plugins/p9", undefined]]));
+  });
+
   it("lets an armed uninstall be cancelled", async () => {
     registry = {
       hostRunning: true,
@@ -382,8 +416,11 @@ describe("health", () => {
     await manage();
     const small = (await screen.findByRole("heading", { name: /small/ })).closest("article") as HTMLElement;
     const large = screen.getByRole("heading", { name: /large/ }).closest("article") as HTMLElement;
-    expect(within(small).getByText("Enabled")).toBeTruthy();
+    // One status each: health when on, Disabled when off.
+    expect(within(small).getByText("Running")).toBeTruthy();
+    expect(within(small).queryByText("Enabled")).toBeNull();
     expect(within(large).getByText("Disabled")).toBeTruthy();
+    expect(within(large).queryByText("Running")).toBeNull();
     expect(small.querySelector("details")?.open).toBe(true);
     expect(large.querySelector("details")?.open).toBe(false);
   });
@@ -1194,6 +1231,7 @@ describe("navigation", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
     // The theme file input sits in the same drop surface as the bundle upload.
     expect(screen.getByLabelText(/Theme pack file/).closest(".tt-drop")).not.toBeNull();
+    expect((screen.getByLabelText(/Theme pack file/) as HTMLInputElement).accept).toBe("application/json,.json");
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("link", { name: "Back to Admin" }).getAttribute("href")).toBe("/o/acme/admin/spaces");

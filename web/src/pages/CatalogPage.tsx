@@ -350,11 +350,12 @@ function AddBundle({ onClose }: { onClose: () => void }) {
           onChange={(e) => void choose(Array.from(e.target.files ?? []))}
         />
       </div>
-      {/* Always rendered at a fixed height, so a result never moves the dialog. */}
-      <div data-upload-result className="mt-3 min-h-[3rem] max-h-48 overflow-y-auto">
+      {/* Always rendered, so the live region exists before the first upload; it
+          takes no room until there is something to say. */}
+      <div data-upload-result className={(uploading || results.length ? "mt-3 " : "") + "max-h-48 overflow-y-auto"}>
         {/* One polite region carries progress, the summary and every row. */}
         <div role="status" aria-live="polite">
-          <p className="tt-nm">{uploading ? `Uploading ${uploading}…` : summary(results)}</p>
+          {(uploading || results.length > 0) && <p className="tt-nm">{uploading ? `Uploading ${uploading}…` : summary(results)}</p>}
           {results.length > 0 && (
             <ul className="mt-1 flex flex-col gap-1">
               {results.map((r, i) => (

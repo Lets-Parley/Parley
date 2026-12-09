@@ -358,7 +358,7 @@ describe("org admin hub", () => {
       expect(name.getAttribute("autocomplete")).toBe("off");
       expect(name.hasAttribute("data-1p-ignore")).toBe(true);
       expect(name.hasAttribute("data-lpignore")).toBe(true);
-      expect(d.getByRole("button", { name: "Make private…" })).toBeTruthy();
+      expect(d.getByRole("button", { name: "Make unlisted…" })).toBeTruthy();
       expect(d.queryByRole("button", { name: /claim/i })).toBeNull();
       expect(d.queryAllByRole("link")).toHaveLength(0);
       expect(d.getByRole("heading", { name: "Danger zone" })).toBeTruthy();
@@ -380,9 +380,9 @@ describe("org admin hub", () => {
 
     it("makes an org-visible space private only after a confirm", async () => {
       const { dialog } = await open();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted…" }));
       expect(mutations()).toEqual([]);
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted" }));
       await vi.waitFor(() => expect(mutations()).toEqual(["PATCH /api/orgs/acme/admin/spaces/design"]));
       expect(bodies).toEqual([{ visibility: "private" }]);
     });
@@ -480,13 +480,13 @@ describe("org admin hub", () => {
     it("shows the current visibility and says making private is one-way for custody", async () => {
       const { dialog } = await open();
       expect(within(dialog).getByText("Listed to the org")).toBeTruthy();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted…" }));
       expect(within(dialog).getByText(/Only a space owner can list it again/)).toBeTruthy();
     });
 
     it("labels a private space as private", async () => {
       const { dialog } = await open("Retro");
-      expect(within(dialog).getByText("Private")).toBeTruthy();
+      expect(within(dialog).getByText("Unlisted")).toBeTruthy();
     });
 
     it("warns that claiming gives full access to sessions and history before claiming", async () => {

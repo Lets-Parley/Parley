@@ -840,7 +840,7 @@ function SpacePanel({
   return (
     <Modal title={space.name} onClose={onClose} anchor="side" width="24rem" passThrough focusClose>
       <p className="font-mono text-[13px] text-ink-faint">{space.slug}</p>
-      <p className="mt-1 text-sm text-ink-soft">{space.visibility === "org" ? "Listed to the org" : "Private"}</p>
+      <p className="mt-1 text-sm text-ink-soft">{space.visibility === "org" ? "Listed to the org" : "Unlisted"}</p>
       <p role="status" className="mt-2 text-sm font-bold">{said}</p>
       {act.error && !ownerFailed && (
         <p role="alert" className="mt-3 text-sm font-bold text-stop">{failText(act.error)}</p>
@@ -867,14 +867,14 @@ function SpacePanel({
                 type="button"
                 className={quiet}
                 disabled={busy}
-                onClick={() => act.mutate({ method: "PATCH", body: { visibility: "private" }, done: `${space.name} is now private` })}
+                onClick={() => act.mutate({ method: "PATCH", body: { visibility: "private" }, done: `${space.name} is now unlisted` })}
               >
-                Make private
+                Make unlisted
               </button>
               <button type="button" className={quiet} data-autofocus onClick={() => setConfirm(null)}>Cancel</button>
             </div>
           ) : (
-            <button type="button" className={quiet} onClick={() => setConfirm("private")}>Make private…</button>
+            <button type="button" className={quiet} onClick={() => setConfirm("private")}>Make unlisted…</button>
           )}
         </div>
       )}

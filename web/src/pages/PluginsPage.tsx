@@ -608,10 +608,10 @@ function InstalledCard({
         <div>
           <h3 className="tt-h2 flex flex-wrap items-center gap-2">
             {install.name} <span className="tt-badge">{install.version}</span>
-            <span className={install.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{install.enabled ? "Enabled" : "Disabled"}</span>
           </h3>
+          {/* One status: a switched-off plugin is Disabled whatever its last health. */}
           <p className="mt-1 text-[13px] text-ink-soft">
-            <HealthBadge health={health} />
+            {install.enabled ? <HealthBadge health={health} /> : <span className="tt-badge">Disabled</span>}
           </p>
           {health.lastError && (
             <p className="mt-1 font-mono text-[11px] text-ink-faint">
@@ -721,12 +721,18 @@ function InstalledCard({
         </p>
       )}
 
-      <details className="mt-4" open={install.grants.length <= 3}>
-        <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">
-          What it is allowed to do ({install.grants.length})
-        </summary>
-        <GrantList grants={install.grants} />
-      </details>
+      {install.grants.length === 0 ? (
+        <p className="mt-4 text-[13px] text-ink-soft">
+          <strong>What it is allowed to do:</strong> nothing.
+        </p>
+      ) : (
+        <details className="mt-4" open={install.grants.length <= 3}>
+          <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">
+            What it is allowed to do ({install.grants.length})
+          </summary>
+          <GrantList grants={install.grants} />
+        </details>
+      )}
 
       <SettingsPanel base={`${base}/${install.id}/settings`} onSay={onSay} />
 
