@@ -327,6 +327,15 @@ describe("tabletop scope", () => {
     expect(ttDarkAttr).toBe(ttDarkMedia.replace(/\n {2}/g, "\n").replace(/ {2}$/, ""));
   });
 
+  it("keeps the dark felt darker than the light felt, so it never glows", () => {
+    for (const dark of [ttDarkAttr, ttDarkMedia]) {
+      expect(["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"].map((t) => tokenValue(dark, t))).toEqual(["#12503F", "#19604F", "#0B362D"]);
+      for (const t of ["--tt-felt", "--tt-felt-hi", "--tt-felt-deep"]) {
+        expect(relativeLuminance(tokenValue(dark, t))).toBeLessThan(relativeLuminance(tokenValue(ttLight, t)));
+      }
+    }
+  });
+
   // Every pair the Tabletop UI draws as text, at the level its role needs.
   const TEXT_PAIRS: [string, string, number][] = [
     ...["--tt-ink", "--tt-ink-soft", "--tt-ink-mute"].flatMap((fg) =>

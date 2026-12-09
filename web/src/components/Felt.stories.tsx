@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { Felt } from "./Felt";
 import { PlayingCard } from "./PlayingCard";
+import { Seat } from "./Seat";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}>
@@ -26,6 +27,21 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Table: Story = {};
-export const Dark: Story = { globals: { theme: "dark" } };
 export const Slim: Story = { args: { variant: "slim" } };
 export const Flat: Story = { args: { variant: "flat" } };
+/** A 1920+ table: the light pool stays capped, so the ends darken instead of a flat band. */
+export const Wide: Story = {
+  parameters: { layout: "fullscreen" },
+  args: {
+    style: { height: 560, display: "flex", alignItems: "center", justifyContent: "space-around", padding: "0 64px" },
+    children: (
+      <>
+        <Seat name="Carrie Whitfield" hue={20} state="you · choosing" me><PlayingCard state="slot" /></Seat>
+        <Seat name="Kyle Alvarez" hue={200} state="Voted"><PlayingCard state="back" /></Seat>
+        <Seat name="Yolanda Raman" hue={290} state="Voted"><PlayingCard state="back" /></Seat>
+        <Seat name="Derek Hill" hue={120} state="Choosing" />
+        <Seat name="Meghan Cole" hue={330} state="Voted"><PlayingCard state="back" /></Seat>
+      </>
+    ),
+  },
+};
