@@ -42,12 +42,12 @@ export const actionForm = el("div", { class: "action-form" }, [
   actionAdd,
 ]);
 export const actions = el("section", { class: "actions panel", "aria-labelledby": "actions-title" }, [
-  el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount, actionCopy]),
+  el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
   actionDone,
   actionBoxWrap,
   actionEmpty,
   actionList,
-  el("div", { class: "action-foot" }, [actionReopen, actionForm]),
+  el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
 ]);
 export const ACTIONS_FULL = "That action was not saved. A board holds 30 action items." + OR_STORE;
 export const LINKS_FULL = "That link was not made. An action holds twelve links." + OR_STORE;
@@ -257,7 +257,7 @@ function patchSources(row, item) {
       if (chip.glyph) chip.btn.removeChild(chip.glyph);
       chip.glyph = icon(meta.glyph);
       chip.btn.insertBefore(chip.glyph, chip.text);
-      chip.btn.setAttribute("style", "--hue:var(--color-" + meta.hue + ")");
+      chip.btn.setAttribute("style", "--hue:var(--c-" + meta.hue + ")");
       chip.lane = source.lane;
     }
     setText(chip.text, source.kind === "group" ? "Group: " + source.name : source.name);
@@ -294,10 +294,11 @@ export function patchActions() {
   actionEmpty.hidden = listed.length > 0;
   setText(actionCount, listed.length ? String(listed.length) : "");
   actionCopy.hidden = ui.board.stage !== 3 || listed.length === 0;
+  setText(actionCopy, listed.length === 1 ? "Copy action" : "Copy actions");
   if (actionCopy.hidden) actionBoxWrap.hidden = true;
   // The closing moment: Decide, with something decided.
   actionDone.hidden = ui.board.stage !== 3 || listed.length === 0;
-  setText(actionDone, plural(listed.length, "action") + " agreed. Copy them to share with the team.");
+  setText(actionDone, plural(listed.length, "action") + " agreed. Copy " + (listed.length === 1 ? "it" : "them") + " to share with the team.");
   if (motionOn()) {
     fresh.forEach(function (row) {
       animate(row.el, { transform: "translateY(-10px)", opacity: 0 }, GLIDE);
