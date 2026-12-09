@@ -80,7 +80,8 @@ export function ActionMenu({
   useLayoutEffect(() => {
     if (!menu || !pop.current) return;
     pop.current.querySelectorAll("a[href], button").forEach((item) => {
-      item.setAttribute("role", "menuitem");
+      // A checkbox or radio item keeps its role.
+      if (!["menuitemcheckbox", "menuitemradio"].includes(item.getAttribute("role") ?? "")) item.setAttribute("role", "menuitem");
       item.setAttribute("tabindex", "-1");
     });
   });

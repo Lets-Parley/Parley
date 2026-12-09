@@ -11,26 +11,43 @@ const tabletop: Decorator = (Story) => (
 const meta = {
   component: RoomToolbar,
   decorators: [tabletop],
-  args: { kind: "poker", presentHref: "#present", soundOn: true, canManage: true, onAction: fn() },
+  args: { kind: "poker", presentHref: "#present", soundOn: true, canManage: true, onAction: fn(), onInvite: fn(), onToggleTheme: fn() },
 } satisfies Meta<typeof RoomToolbar>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Behavior plays end with the menu closed and nothing focused. */
+const rest = async (body: HTMLElement) => {
+  if (within(body).queryByRole("menu")) await userEvent.keyboard("{Escape}");
+  (body.ownerDocument.activeElement as HTMLElement | null)?.blur();
+};
+
 export const Poker: Story = {
+  play: async ({ canvasElement }) => {
+    const present = within(canvasElement).getByRole("link", { name: /Present/ });
+    const label = within(present).getByText("Present").getBoundingClientRect();
+    const pill = present.getBoundingClientRect();
+    await expect(Math.abs(label.top + label.height / 2 - (pill.top + pill.height / 2))).toBeLessThanOrEqual(1);
+  },
+};
+export const PokerDark: Story = { globals: { theme: "dark" } };
+export const PokerInteraction: Story = {
   play: async ({ canvasElement, args }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("link", { name: /Present/ })).toBeVisible();
+    const body = canvasElement.ownerDocument.body;
+    const page = within(body);
     const trigger = page.getByRole("button", { name: "Room options" });
     await userEvent.click(trigger);
     await expect(page.getByRole("menuitem", { name: "Export CSV" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(page.getByRole("menuitemcheckbox", { name: "Calm celebrations" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     await expect(page.getByRole("menuitem", { name: "End room" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(args.onAction).toHaveBeenCalledWith("end");
     await expect(trigger).toHaveFocus();
+    await rest(body);
   },
 };
-export const PokerDark: Story = { globals: { theme: "dark" } };
 export const Standup: Story = {
   args: { kind: "standup" },
   play: async ({ canvasElement }) => {
@@ -45,13 +62,15 @@ export const Retro: Story = {
   },
 };
 export const RetroDark: Story = { ...Retro, globals: { theme: "dark" } };
-/** Members and guests get no Hand off or End. */
-export const Member: Story = {
-  args: { canManage: false, soundOn: false },
+/** Members and guests: no Invite, no Hand off or End. */
+export const Member: Story = { args: { canManage: false, soundOn: false, onInvite: undefined } };
+export const MemberInteraction: Story = {
+  args: Member.args,
   play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
+    const body = canvasElement.ownerDocument.body;
+    const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
     await expect(page.queryByRole("menuitem", { name: "End room" })).toBeNull();
-    await userEvent.keyboard("{Escape}");
+    await rest(body);
   },
 };

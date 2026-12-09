@@ -243,6 +243,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Buttons (DESIGN.md "Buttons"): 36px, 8px corners, a press, and disabled
    always reads disabled, destructive included. */
 [data-world="tabletop"] .tt-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
   transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);

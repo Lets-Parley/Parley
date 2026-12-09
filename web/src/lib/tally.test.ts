@@ -17,8 +17,52 @@ describe("tally", () => {
     expect(resultLine(r, (id) => id.toUpperCase())).toBe("3 on 5 · no card from D");
   });
 
-  it("a lone voter is never Consensus", () => {
-    expect(tally({ a: "3" }, ["a"], FIB).kind).toBe("Not everyone voted");
+  it("a room of one is One vote, never Consensus", () => {
+    const r = tally({ a: "3" }, ["a"], FIB);
+    expect(r.kind).toBe("One vote");
+    expect(resultLine(r)).toBe("1 vote: 3");
+  });
+
+  it("zero voters say No votes yet", () => {
+    const r = tally({}, [], FIB);
+    expect(r.kind).toBe("No numbers");
+    expect(resultLine(r)).toBe("No votes yet");
+  });
+
+  it("everyone abstaining still has a line", () => {
+    expect(resultLine(tally({}, ["a", "b"], FIB))).toBe("no card from a and b");
+  });
+
+  it("T-shirt sizes are cards in deck order", () => {
+    const tshirt = ["XS", "S", "M", "L", "XL", "?", "coffee"];
+    const same = tally({ a: "M", b: "M", c: "M" }, ["a", "b", "c"], tshirt);
+    expect(same.kind).toBe("Consensus");
+    expect(resultLine(same)).toBe("All 3 on M");
+    const split = tally({ a: "XL", b: "S", c: "S" }, ["a", "b", "c"], tshirt);
+    expect(split.kind).toBe("No consensus");
+    expect(resultLine(split)).toBe("2 on S · spread S to XL");
+  });
+
+  it("½ is its own card", () => {
+    const deck = ["0", "½", "1", "2", "?", "coffee"];
+    expect(resultLine(tally({ a: "½", b: "½", c: "½" }, ["a", "b", "c"], deck))).toBe("All 3 on ½");
+    const mixed = tally({ a: "½", b: "1" }, ["a", "b"], deck);
+    expect(mixed.kind).toBe("Tie");
+    expect(resultLine(mixed)).toBe("1 on ½, 1 on 1 · spread ½ to 1");
+  });
+
+  it("a vote off the deck breaks Consensus", () => {
+    const deck = ["1", "2", "3", "5", "8"];
+    const r = tally({ a: "5", b: "99" }, ["a", "b"], deck);
+    expect(r.kind).toBe("Tie");
+    expect(resultLine(r)).toBe("1 on 5, 1 on 99 · spread 5 to 99");
+    expect(tally({ a: "5", b: "" }, ["a", "b"], deck).kind).toBe("Tie");
+  });
+
+  it("one number plus coffee is No consensus", () => {
+    const r = tally({ a: "5", b: "coffee" }, ["a", "b"], FIB);
+    expect(r.kind).toBe("No consensus");
+    expect(resultLine(r)).toBe("1 on 5 · 1 coffee");
   });
 
   it("two equal modes are a Tie with the spread, no average", () => {
