@@ -27,13 +27,13 @@ function renderHand(over: Partial<Parameters<typeof Hand>[0]> = {}) {
 describe("Hand deck name", () => {
   it("shows a built-in deck by its display label, not its slug", () => {
     renderHand({ deckName: "modified-fibonacci" });
-    expect(screen.getByRole("heading", { name: /YOUR HAND · Modified Fibonacci/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Your hand · Modified Fibonacci/ })).toBeTruthy();
     expect(screen.queryByText("modified-fibonacci")).toBeNull();
   });
 
   it("keeps a custom deck's own capitalization", () => {
     renderHand({ deckName: "Team sizes" });
-    expect(screen.getByRole("heading", { name: /YOUR HAND · Team sizes/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Your hand · Team sizes/ })).toBeTruthy();
   });
 });
 
@@ -113,7 +113,7 @@ describe("Hand", () => {
 
   it("labels the hand region with its own heading", () => {
     renderHand();
-    expect(screen.getByRole("region", { name: /YOUR HAND/ })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /Your hand/ })).toBeTruthy();
   });
 
   it("keeps the picked-card confirmation visible at every breakpoint", () => {
@@ -154,23 +154,23 @@ describe("Hand", () => {
     renderHand({ spectating: true });
     expect(screen.queryByRole("button", { name: "5" })).toBeNull();
     expect(screen.getByText(/Your seat is kept warm/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "SPECTATING · REJOIN" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Spectating · rejoin" })).toBeTruthy();
   });
 
   it("offers no spectate toggle where spectating is not allowed", () => {
     renderHand({ canSpectate: false });
-    expect(screen.queryByRole("button", { name: /SPECTAT/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Spectat/ })).toBeNull();
   });
 
   it("reports a spectate toggle", async () => {
     const { onToggleSpectate } = renderHand();
-    await userEvent.click(screen.getByRole("button", { name: "SPECTATE" }));
+    await userEvent.click(screen.getByRole("button", { name: "Spectate" }));
     expect(onToggleSpectate).toHaveBeenCalledOnce();
   });
 
   it("names the deck it is dealing", () => {
     renderHand();
-    expect(screen.getByRole("heading", { name: /YOUR HAND · Fibonacci/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Your hand · Fibonacci/ })).toBeTruthy();
   });
 });
 

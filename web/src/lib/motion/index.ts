@@ -14,7 +14,9 @@ export {
   swingBoot,
 } from "./physics";
 export type { BootSwing, Bounds, Frame, Size, Vec } from "./physics";
-export { flipDeltas, releaseFlip } from "./flip";
+export { flip, flipDeltas, flipLayout, releaseFlip } from "./flip";
+export { SQUASH_SPRING, THROW_ARC_PX, THROW_MS, cancelMotion, motionReduced, squash, throwTo } from "./impact";
+export type { MotionKind, MotionOptions, MotionStatus } from "./impact";
 export type { Box } from "./flip";
 export {
   CARD_DEAL_MS,
@@ -51,6 +53,13 @@ export type {
   PlannedDrop,
   PlannedThrow,
 } from "./plan";
+export {
+  EMOTE_HOLD_MS,
+  EMOTE_REDUCED_MS,
+  EMOTE_SINK_MS,
+  simulateEmote,
+} from "./emote";
+export type { EmoteFrame } from "./emote";
 export { measureKick, measurePileOn, measureSeats } from "./measure";
 export { BOOT_PX, EMOJI_PX, EMOJI_RADIUS, playKick, playPileOn } from "./play";
 export {

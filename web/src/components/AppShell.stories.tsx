@@ -53,7 +53,7 @@ const meta = {
     title: "Sprint 34 planning",
     me: { id: "dana", name: "Dana Whitfield", avatarHue: 200 },
     members,
-    presence: ["dana", "ben"],
+    presence: ["dana"],
     sessions,
     activeSessionId: "s1",
     canManage: true,

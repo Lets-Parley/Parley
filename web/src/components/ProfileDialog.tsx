@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, errorText, type Me } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { Avatar } from "./Avatar";
-import { avatarIconIds, avatarIconLabels } from "./avatarIcons";
+import { avatarIconIds } from "./avatarIcons";
+import { AvatarPicker } from "./AvatarPicker";
 import { buttonPrimary, buttonQuiet, ErrorRow, inputClass, labelClass, Modal } from "./Modal";
 import { useAuthMode, clearSessionMemory } from "./NameGate";
 import { notificationAudio } from "../lib/notificationAudio";
@@ -201,50 +202,7 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
         </button>
       )}
 
-      <fieldset className="mt-4 border-0 p-0">
-        <legend className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-          Choose your mark
-        </legend>
-        <div className="grid grid-cols-5 gap-2">
-          {["", ...avatarIconIds].map((id) => (
-            <label
-              key={id}
-              className={
-                "relative flex min-h-11 flex-col items-center justify-center gap-1.5 rounded-chip border-2 p-2 text-center text-[11px] font-bold focus-within:outline focus-within:outline-2 focus-within:outline-accent " +
-                // Never color alone: the selected card takes the accent
-                // border and the corner pip below.
-                (picked === id ? "border-accent bg-felt-deep" : "border-line hover:bg-felt-deep") +
-                // No portrait is a real choice, and a dashed card says so.
-                (id === "" ? " border-dashed" : "")
-              }
-            >
-              <input
-                type="radio"
-                name="avatar-icon"
-                value={id}
-                checked={picked === id}
-                onChange={() => setPicked(id)}
-                className="sr-only"
-              />
-              <Avatar
-                name={trimmed || me.name}
-                hue={me.avatarHue}
-                icon={id}
-                size="md"
-                decorative
-              />
-              <span>{id ? avatarIconLabels[id] : "Initials"}</span>
-              {picked === id && (
-                <span
-                  data-pip
-                  aria-hidden
-                  className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent"
-                />
-              )}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <AvatarPicker name={trimmed || me.name} hue={me.avatarHue} value={picked} onChange={setPicked} />
 
       {failed && (
         <div className="mt-4">

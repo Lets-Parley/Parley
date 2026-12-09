@@ -75,6 +75,8 @@ export function Avatar({
     <span
       className="relative inline-flex select-none items-center justify-center rounded-full font-bold"
       style={{
+        // The Tabletop scope paints its own pastel disc from this hue.
+        ["--h" as string]: (((hue % 360) + 360) % 360),
         width: px,
         height: px,
         fontSize: Math.round(px * 0.34),
@@ -92,6 +94,8 @@ export function Avatar({
         // against 2.23 / 3.05 at the old 0.55. See the contrast doc.
         opacity: spectator || dim ? 0.7 : 1,
       }}
+      data-avatar-disc
+      data-dim={spectator || dim || undefined}
       title={decorative ? undefined : shown}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative || undefined}
@@ -100,6 +104,7 @@ export function Avatar({
       {face(shown, size, px, icon)}
       {facilitator && (
         <span
+          data-facilitator-dot
           className="absolute -right-px -bottom-px rounded-full bg-brass"
           style={{
             width: Math.max(8, px * 0.26),
