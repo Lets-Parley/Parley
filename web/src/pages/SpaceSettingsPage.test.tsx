@@ -254,16 +254,18 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#general", "#access", "#members", "#guests", "#decks", "#standup", "#danger",
+      "#general", "#access", "#guests", "#members", "#decks", "#standup", "#danger",
     ]);
-    // The index replaces the rooms list rather than sitting under an empty "Rooms".
+    // The index replaces the rooms list rather than sitting under an empty "Rooms",
+    // and drops the footer link to the page you are already on.
     expect(nav.queryByText("Rooms")).toBeNull();
-    for (const id of ["general", "access", "members", "guests", "decks", "standup", "danger"]) {
+    expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
+    for (const id of ["general", "access", "guests", "members", "decks", "standup", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "General", "Access", "Members", "Guest links", "Decks", "Standup schedule", "Danger zone",
+      "General", "Access", "Guest links", "Members", "Decks", "Standup schedule", "Danger zone",
     ]);
   });
 
@@ -371,6 +373,22 @@ describe("SpaceSettingsPage", () => {
       unmount();
     }
   });
+  it("marks the section scrolled to as current in the index", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const nav = within(await screen.findByRole("navigation", { name: "Space" }));
+    await screen.findByRole("heading", { name: "Danger zone" });
+    expect(nav.getByRole("link", { name: "General" }).getAttribute("aria-current")).toBe("true");
+    // Sections above 160px from the top count as passed: here General, Access
+    // and Guest links have scrolled by and Members sits at 100px.
+    const tops: Record<string, number> = { general: -900, access: -600, guests: -300, members: 100, decks: 700, standup: 1300, danger: 1900 };
+    for (const [id, top] of Object.entries(tops)) {
+      document.getElementById(id)!.getBoundingClientRect = () => ({ top } as DOMRect);
+    }
+    fireEvent.scroll(screen.getByRole("main"));
+    await waitFor(() => expect(nav.getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("true"));
+    expect(nav.getByRole("link", { name: "General" }).getAttribute("aria-current")).toBeNull();
+  });
+
   it("copies the exact invite link, join code in the fragment", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -444,6 +462,33 @@ describe("SpaceSettingsPage guest links", () => {
     expect(dialog.textContent).toMatch("It stops working now. 3 guests already inside stay seated until they leave.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
     expect(writes()).toEqual([["DELETE", "/api/sessions/s1/links/l1", undefined]]);
+  });
+
+  it("clears the one-time URL once copied, on a room change, and when that link is revoked", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    const url = () => screen.queryByRole("textbox", { name: /Guest link for/ });
+
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByRole("textbox", { name: "Guest link for Sprint 34 planning" });
+    await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenCalledWith("http://localhost:3000/link#t=tok123");
+    await waitFor(() => expect(url()).toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByRole("textbox", { name: "Guest link for Sprint 34 planning" });
+    await userEvent.selectOptions(select, "Daily standup");
+    expect(url()).toBeNull();
+
+    links = { s2: [{ ...live, id: "l9", sessionId: "s2" }] };
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByRole("textbox", { name: "Guest link for Daily standup" });
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke the Daily standup link" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke link" }));
+    await waitFor(() => expect(url()).toBeNull());
   });
 
   it("shows the server's refusal when the owner is not the room's facilitator", async () => {

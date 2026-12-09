@@ -729,7 +729,7 @@ export function AppShell({
               </>
             )}
             {navExtra}
-            {canManage && (
+            {canManage && !navContent && (
               <div data-nav-foot="">
                 <Link to={spaceSettingsPath(orgSlug, spaceSlug)} data-nav-row="">
                   <TtIcon name="sliders" />

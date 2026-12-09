@@ -21,8 +21,8 @@ import { Pending } from "../components/Pending";
 const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
   ["general", "General", "sliders"],
   ["access", "Access", "lock"],
-  ["members", "Members", "users"],
   ["guests", "Guest links", "key"],
+  ["members", "Members", "users"],
   ["decks", "Decks", "shuffle"],
   ["standup", "Standup schedule", "calendar"],
   ["danger", "Danger zone", "alert"],
@@ -137,10 +137,10 @@ export function SpaceSettingsPage() {
                 onChanged={refresh}
                 onError={say}
               />
+              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
             </div>
             <div data-settings-col="">
               <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
-              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
               <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
               <StandupSchedulePanel org={org} slug={sp.slug} canManage />
             </div>
@@ -513,7 +513,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
   const copyText = useCopy();
   const rooms = sessions.filter((s) => !s.endedAt);
   const [room, setRoom] = useState(rooms[0]?.id ?? "");
-  const [minted, setMinted] = useState<{ url: string; title: string } | null>(null);
+  const [minted, setMinted] = useState<{ id: string; url: string; title: string } | null>(null);
   const [revoking, setRevoking] = useState<{ link: SessionLink; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const roomId = useId();
@@ -527,7 +527,12 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
       retry: false,
     })),
   });
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  // Expiry is judged against a clock that moves, not the moment of mount.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const live = rooms.flatMap((r, i) =>
     (lists[i]?.data?.links ?? [])
       .filter((l) => !l.revokedAt && new Date(l.expiresAt).getTime() > now)
@@ -539,7 +544,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
     setBusy(true);
     try {
       const link = await api<MintedLink>("POST", `/api/sessions/${chosen.id}/links`);
-      setMinted({ url: linkUrl(link.token), title: chosen.title });
+      setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
       await qc.invalidateQueries({ queryKey: ["links", chosen.id] });
     } catch (e) {
       onError(errText(e, "Could not create a guest link."));
@@ -552,6 +557,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
     setRevoking(null);
     try {
       await api("DELETE", `/api/sessions/${link.sessionId}/links/${link.id}`);
+      if (minted?.id === link.id) setMinted(null);
       await qc.invalidateQueries({ queryKey: ["links", link.sessionId] });
       say("Link revoked");
     } catch (e) {
@@ -566,7 +572,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
         <div data-rowline="">
           <label className="tt-field" htmlFor={roomId}>
             Room
-            <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => setRoom(e.target.value)}>
+            <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
               {rooms.length === 0 && <option value="">No open rooms</option>}
               {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
             </select>
@@ -583,11 +589,11 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
             <label className="tt-field" htmlFor={urlId}>Guest link for {minted.title}</label>
             <div data-rowline="">
               <input id={urlId} className="tt-input" readOnly value={minted.url} onFocus={(e) => e.target.select()} />
-              <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError)}>
+              <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
                 <TtIcon name="copy" size={16} />Copy link
               </button>
             </div>
-            <span className="tt-hint">Shown once. Copy it before you leave this page.</span>
+            <span className="tt-hint">Shown once: it goes when you copy it, change rooms or leave.</span>
           </div>
         )}
       </div>

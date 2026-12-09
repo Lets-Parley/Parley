@@ -1379,6 +1379,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-impact] { display: flex; flex-direction: column; gap: var(--tt-s2); margin: 0; padding: 0; list-style: none; }
 [data-world="tabletop"] [data-impact] li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-impact] li svg { margin-top: 2px; color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-impact] li[data-tone="warn"] { background: var(--tt-stop-wash); }
+[data-world="tabletop"] [data-impact] li[data-tone="warn"] svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-danger-block] { display: flex; align-items: center; gap: var(--tt-s4); padding: var(--tt-s4) var(--tt-s5); }
 [data-world="tabletop"] [data-danger-block] > div { flex: 1; min-width: 0; }
 [data-world="tabletop"] [data-danger-block] p { margin: 2px 0 0; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
