@@ -65,17 +65,55 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
 
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
-/** The one-line summary: "All 4 on 5", or "2 on 3 · spread 3 to 8 · 1 coffee · no card from Ana". */
-export function resultLine(r: Tally, name: (id: string) => string = (id) => id): string {
-  if (r.voters === 0) return "Nobody can vote";
-  if (r.kind === "Consensus") return `All ${r.n} on ${r.modes[0]}`;
-  if (r.kind === "One vote") return `1 on ${r.modes[0]}`;
-  const parts: string[] = [];
-  if (r.modes.length) parts.push(r.modes.map((m) => `${r.top} on ${m}`).join(", "));
-  if (r.lo !== r.hi) parts.push(`spread ${r.lo} to ${r.hi}`);
-  const specials = [r.unsure && `${r.unsure} unsure`, r.coffee && `${r.coffee} coffee`].filter(Boolean).join(", ");
-  if (specials) parts.push(specials);
-  if (r.missing.length) parts.push(`no card from ${listNames(r.missing.map(name))}`);
-  const line = parts.join(" · ");
-  return line.charAt(0).toUpperCase() + line.slice(1);
+/** One decimal, no trailing ".0": 5, 5.2. */
+const fmt = (x: number) => String(Math.round(x * 10) / 10);
+
+export type ResultStats = {
+  /** "Everyone voted 5", "No numeric votes", or null when the stats show. */
+  headline: string | null;
+  /** Most, Median, Mean, Min, Max, in that order; empty when a headline shows. */
+  stats: { label: string; value: string }[];
+  /** The most-voted card (the lower one on a tie), for the big face card. */
+  card: string | null;
+  /** What the math left out: "1 coffee · 1 unsure · no card from Rafael". */
+  note: string;
+  /** For a screen reader: "Most 5, 3 of 5 votes. Median 5, mean 5.2, min 3, max 8." */
+  sentence: string;
+};
+
+/**
+ * The result as labeled stats over numeric cards only. "?", coffee and
+ * missing voters stay out of the math and are named in the note.
+ */
+export function resultStats(r: Tally, name: (id: string) => string = (id) => id): ResultStats {
+  const nums = Object.entries(r.counts)
+    .flatMap(([v, c]) => (v.trim() !== "" && Number.isFinite(Number(v)) ? Array<number>(c).fill(Number(v)) : []))
+    .sort((a, b) => a - b);
+  const note = [r.coffee && `${r.coffee} coffee`, r.unsure && `${r.unsure} unsure`, r.missing.length && `no card from ${listNames(r.missing.map(name))}`]
+    .filter(Boolean)
+    .join(" · ");
+  if (!nums.length) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+  const mid = nums.length >> 1;
+  const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+  const count = new Map<number, number>();
+  for (const x of nums) count.set(x, (count.get(x) ?? 0) + 1);
+  const top = Math.max(...count.values());
+  const modes = [...count].filter(([, c]) => c === top).map(([x]) => fmt(x));
+  const card = modes[0];
+  if (nums[0] === nums[nums.length - 1] && !note) {
+    const headline = `Everyone voted ${fmt(nums[0])}`;
+    return { headline, stats: [], card, note, sentence: `${headline}.` };
+  }
+  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const most = modes.length > 1 ? `${modes.join(" / ")} (${top} each)` : `${card} (${top} of ${r.n})`;
+  const mostSay = modes.length > 1 ? `Most ${modes.join(" / ")}, ${top} votes each.` : `Most ${card}, ${top} of ${r.n} votes.`;
+  const stats = [
+    { label: "Most", value: most },
+    { label: "Median", value: fmt(median) },
+    { label: "Mean", value: fmt(mean) },
+    { label: "Min", value: fmt(nums[0]) },
+    { label: "Max", value: fmt(nums[nums.length - 1]) },
+  ];
+  const rest = stats.slice(1).map((x, k) => `${k ? x.label.toLowerCase() : x.label} ${x.value}`).join(", ");
+  return { headline: null, stats, card, note, sentence: `${mostSay} ${rest}.` };
 }

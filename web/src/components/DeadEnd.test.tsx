@@ -10,7 +10,7 @@ describe("DeadEnd", () => {
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
     expect(screen.getByText("It moved.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
     await expectNoViolations(container);
   });
 
@@ -19,6 +19,15 @@ describe("DeadEnd", () => {
     renderApp(<DeadEnd title="Nothing here" why="It moved." />);
     expect(document.title).toBe("Nothing here");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Nothing here" }));
+  });
+
+  it("applies a saved dark theme", () => {
+    localStorage.setItem("parley:theme", "dark");
+    delete document.documentElement.dataset.theme;
+    renderApp(<DeadEnd title="Nothing here" why="It moved." />);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    localStorage.removeItem("parley:theme");
+    delete document.documentElement.dataset.theme;
   });
 
   it("can leave out the way home for someone who has no spaces to go back to", () => {

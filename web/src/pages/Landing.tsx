@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -30,8 +31,11 @@ const PluginChrome = lazy(() =>
   import("../components/PluginChrome").then((m) => ({ default: m.PluginChrome })),
 );
 import { Avatar } from "../components/Avatar";
+import { Felt } from "../components/Felt";
+import { JoinCodeBox } from "../components/JoinCodeBox";
+import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
-import { buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
+import { buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
@@ -40,6 +44,8 @@ import {
   flipStartsAt,
   resultStampsAt,
 } from "../lib/motion";
+import { resultStats, tally } from "../lib/tally";
+import { useMotionPreference } from "../lib/motionPreference";
 
 // Deliberately sessionStorage, not localStorage: an abandoned space name should
 // die with the tab rather than greet someone next week. The stamp narrows it
@@ -73,70 +79,247 @@ function takePending(): string | null {
 }
 
 /**
- * One round of planning poker, resolving. Runs once on load and then rests.
+ * One round of planning poker on a small felt, as Carrie sees it: five cards
+ * slide out from her end of the table to the seats, turn over in a stagger,
+ * and the result names the split. It plays once and rests on the result;
+ * Pause holds it mid-move, Replay plays it again.
  *
- * The hero used to be three cards held still — the product's signature object,
- * doing nothing, with a hover lift inherited from `.hand-card` that promised an
- * interaction these decorative spans never had. This is the same object doing
- * the thing the page is asking a stranger to believe in: five cards are dealt
- * face-down, they turn over, the majority stack settles, and the number the
- * room agreed on stamps in.
- *
- * Every keyframe, easing and duration here already existed for the real table —
- * deal-in, flip-in, stamp-in, the beat sheet in lib/motion/plan.ts — so the
- * moment is the product performing itself rather than bespoke landing-page art.
- * prefers-reduced-motion kills all of it globally in tokens.css and leaves the
- * settled end state, which is the correct still frame.
+ * Under reduced motion or Calm it is drawn at rest from the first frame, with
+ * no control: there is nothing to pause.
  */
-const HERO_HAND = ["3", "5", "5", "8", "5"];
-const HERO_RESULT = "5";
+const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
+const DEMO_SEATS = [
+  { id: "kyle", name: "Kyle", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+] as const;
+const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
+/** The honest result of that hand, in the room's own words. */
+const DEMO_RESULT = resultStats(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK));
+/** Deal order around the table. */
+const DEAL_ORDER = ["kyle", "meghan", "carrie", "yolanda", "derek"];
+const DEMO_DEAL_STAGGER_MS = DEAL_STAGGER_MS * 2;
+const TURN_OFF_MS = 170;
+/** Where the cards leave from: Carrie's end of the table, in felt percent. */
+const DEAL_FROM = { x: 50, y: 96 };
+/**
+ * A card slid across cloth slows at a constant rate, so the time to stop
+ * grows with the square root of the distance: t = k * sqrt(d), d in felt
+ * percent. Carrie's own card leaves her hand (32 away) and takes 453ms; a far corner
+ * (about 80) takes about 715.
+ */
+const DEAL_K = 80;
+/** Carrie's own card leaves from her hand, docked under the felt's edge. */
+const HAND_FROM_Y = 112;
+function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
+  return Math.round(DEAL_K * Math.sqrt(Math.hypot(x - DEAL_FROM.x, y - fromY)));
+}
+/** Constant deceleration: position is quadratic in time (ease-out quad). */
+const SLIDE_EASE = "cubic-bezier(0.5, 1, 0.89, 1)";
+const DEALS = DEMO_SEATS.map((seat) => {
+  // Carrie's card waits for her hand 5 to turn edge-on before it lifts.
+  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS + (seat.id === "carrie" ? TURN_OFF_MS : 0);
+  const ms = seat.id === "carrie" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
+  return { id: seat.id, start, ms, lands: start + ms };
+});
+const LANDINGS = DEALS.map((d) => d.lands).sort((a, b) => a - b);
+const HAND = ["1", "2", "3", "5", "8", "13"];
 
-function DealAndReveal() {
-  // The deal is over before the flip starts; the number lands after the last
-  // card is face-up. Read from the same beat sheet the real table uses — these
-  // were hardcoded literals, which reintroduced exactly the four-clocks drift
-  // the beat sheet exists to prevent.
-  const dealt = HERO_HAND.length * DEAL_STAGGER_MS;
-  const flipBase = dealt + CARD_HOP_MS;
+function FeltDemo() {
+  const { calm } = useMotionPreference();
+  const [paused, setPaused] = useState(false);
+  const [done, setDone] = useState(false);
+  const [run, setRun] = useState(0);
+  const playState = paused ? "paused" : "running";
+  const flipBase = LANDINGS[LANDINGS.length - 1] + CARD_HOP_MS;
+  const revealAt = flipBase;
+  // The status line, one state at a time: 0..5 cards down, then revealed.
+  const statuses = [
+    ...LANDINGS.map((_, k) => ({ text: `Voting · ${k} of 5 down`, from: k === 0 ? 0 : LANDINGS[k - 1], to: LANDINGS[k] })),
+    { text: "Voting · 5 of 5 down", from: LANDINGS[LANDINGS.length - 1], to: revealAt },
+  ];
+  const carrie = DEALS.find((d) => d.id === "carrie")!;
+  const anim = (value: string): CSSProperties | undefined => (calm ? undefined : { animation: value, animationPlayState: playState });
+  // Carrie's card starts on the hand card's rect, so the 5 travels from her hand
+  // into the deal instead of swapping in place.
+  const carrieDeal = useRef<HTMLSpanElement>(null);
+  const handFive = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const deal = carrieDeal.current;
+    const five = handFive.current;
+    if (!deal || !five) return;
+    const slot = deal.parentElement!.getBoundingClientRect();
+    const hand = five.getBoundingClientRect();
+    deal.style.setProperty("--fx", `${hand.left + hand.width / 2 - (slot.left + slot.width / 2)}px`);
+    deal.style.setProperty("--fy", `${hand.top + hand.height / 2 - (slot.top + slot.height / 2)}px`);
+    deal.style.setProperty("--fs", `${five.offsetWidth / deal.offsetWidth}`);
+  }, [run]);
 
   return (
-    <div aria-hidden className="flex flex-col items-center gap-5">
-      <div className="flex items-end gap-1.5">
-        {HERO_HAND.map((v, i) => {
-          const rot = (i - (HERO_HAND.length - 1) / 2) * 1.6;
+    <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
+      <div
+        key={run}
+        data-demo=""
+        role="img"
+        aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT.sentence}`}
+        onAnimationEnd={(e) => e.animationName === "stamp-in" && setDone(true)}
+      >
+        {DEMO_SEATS.map((seat) => {
+          const order = DEAL_ORDER.indexOf(seat.id);
+          const deal = DEALS[DEMO_SEATS.indexOf(seat)];
+          const turn = flipBase + flipStartsAt(order);
           return (
-            <span
-              key={i}
-              className="relative flex h-[90px] w-16 items-center justify-center rounded-card border border-line bg-surface font-mono text-ink shadow-rest"
-              style={
-                {
-                  "--rot": `${rot.toFixed(1)}deg`,
-                  fontSize: "var(--text-num-card)",
-                  animation:
-                    `deal-in ${CARD_DEAL_MS}ms linear ${i * DEAL_STAGGER_MS}ms both, ` +
-                    `flip-in var(--dur-flip) linear ${flipBase + flipStartsAt(i)}ms both`,
-                } as CSSProperties
-              }
+            <div
+              key={seat.id}
+              data-dseat={seat.side}
+              data-you={seat.id === "carrie" ? "" : undefined}
+              style={{ "--x": seat.x, "--y": seat.y, "--yp": seat.yp } as CSSProperties}
             >
-              {v}
+              <Avatar name={seat.name} hue={seat.hue} icon={seat.icon} size="lg" decorative />
+              <span data-dname>{seat.name}</span>
+              <span data-dslot style={{ "--tilt": `${seat.tilt}deg` } as CSSProperties}>
+                <span
+                  data-deal
+                  ref={seat.id === "carrie" ? carrieDeal : undefined}
+                  style={anim(`${seat.id === "carrie" ? "tt-demo-hand-deal" : "tt-demo-deal"} ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}
+                >
+                  <span data-pcard="face" data-demo-face style={anim(`flip-in var(--dur-flip) linear ${turn + TURN_OFF_MS}ms both`)}>
+                    {seat.vote}
+                  </span>
+                  {!calm && <span data-pcard="back" data-demo-back style={anim(`tt-demo-turn-off ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${turn}ms forwards`)} />}
+                </span>
+              </span>
+            </div>
+          );
+        })}
+        <div data-dmid>
+          <p data-dstory>
+            <span data-ref>PLAT-412</span> Retry failed webhook deliveries
+          </p>
+          <div
+            data-dres
+            style={anim(
+              `stamp-in 350ms var(--ease-settle) ${flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}ms both`,
+            )}
+          >
+            <span data-pcard="face">{DEMO_RESULT.card}</span>
+            {DEMO_RESULT.headline ?? (
+              <dl data-dstats>
+                {DEMO_RESULT.stats.map((st) => (
+                  <div key={st.label}>
+                    <dt>{st.label}</dt>
+                    <dd>{st.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+          <p data-dstatus>
+            {!calm &&
+              statuses.map((st, k) => (
+                <span key={k} data-status-step style={anim(`tt-window ${Math.max(1, st.to - st.from)}ms linear ${st.from}ms`)}>
+                  {st.text}
+                </span>
+              ))}
+          </p>
+        </div>
+      </div>
+      {/* Carrie's hand, docked under the table like the real room; her 5 goes down with her deal. */}
+      <div key={`hand-${run}`} data-dhand aria-hidden>
+        {HAND.map((v, i) => {
+          const fan = { "--r": `${(i - 2.5) * 5}deg`, "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px` } as CSSProperties;
+          if (v !== "5")
+            return (
+              <span key={v} data-pcard="face" style={fan}>
+                {v}
+              </span>
+            );
+          // The 5 turns edge-on in place; the dashed slot it leaves stays put.
+          return (
+            <span key={v} data-hand-slot style={fan}>
+              <span
+                ref={handFive}
+                data-pcard="face"
+                data-mine=""
+                data-played={calm ? "" : undefined}
+                style={anim(`tt-hand-play ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${carrie.start - TURN_OFF_MS}ms forwards`)}
+              >
+                {v}
+              </span>
             </span>
           );
         })}
       </div>
-      {/* The one number the room agreed on. `settled` is the token for a
-          decision at rest — not `go`, which is the act of confirming, and not
-          `accent`, which is a live state. */}
-      <span
-        className="hidden font-mono leading-none tabular-nums sm:block"
-        style={{
-          fontSize: "var(--text-num-result)",
-          color: "var(--color-settled)",
-          animation: `stamp-in 350ms var(--ease-settle) ${flipBase + resultStampsAt(HERO_HAND.length)}ms both`,
-        }}
-      >
-        {HERO_RESULT}
-      </span>
+      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
+        <TtIcon name="k-poker" size={16} />
+        <span>A planning poker round, as Carrie sees it</span>
+        {!calm && (
+          <button
+            type="button"
+            data-demo-toggle
+            onClick={() => {
+              if (!done) return setPaused((p) => !p);
+              setDone(false);
+              setPaused(false);
+              setRun((r) => r + 1);
+            }}
+            className={buttonQuiet + " ml-auto inline-flex items-center gap-2"}
+          >
+            <TtIcon name={done ? "replay" : paused ? "play" : "pause"} size={16} />
+            {done ? "Replay" : paused ? "Play" : "Pause"}
+          </button>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** "From a link to a seat": the three real pieces a newcomer meets, in order. */
+function LinkToSeat() {
+  const arrow = (
+    <li data-step-arrow aria-hidden className="flex text-ink-faint">
+      <TtIcon name="chev" />
+    </li>
+  );
+  return (
+    <section data-steps aria-labelledby="link-to-seat" className="mx-auto flex w-full max-w-[1240px] flex-col gap-4 px-4 pb-10 sm:px-6">
+      <h2 id="link-to-seat" className="font-display text-lg font-bold">
+        From a link to a seat
+      </h2>
+      <ol data-steps-card className="grid gap-4 rounded-card border border-line bg-surface p-4 sm:p-6">
+        <li data-step>
+          <span data-lnk className="font-mono text-[13px]">
+            <TtIcon name="link" size={16} />
+            <span>parley.example/o/acme/s/platform-team#c=K7QM4PXY</span>
+          </span>
+          <p>Someone shares the invite link. The code is built in.</p>
+        </li>
+        {arrow}
+        <li data-step>
+          <span className="flex items-center gap-2.5">
+            <Avatar name="Levi" hue={170} icon="wren" size="lg" decorative />
+            <span data-mini-name>Levi</span>
+          </span>
+          <p>You pick a face and type a name.</p>
+        </li>
+        {arrow}
+        <li data-step>
+          <Felt variant="flat" className="flex items-center gap-2.5 px-3 py-2">
+            <span className="flex">
+              <Avatar name="Yolanda" hue={120} icon="kit" size="sm" decorative />
+              <Avatar name="Kyle" hue={200} icon="bo" size="sm" decorative />
+              <span data-you-ring>
+                <Avatar name="Levi" hue={170} icon="wren" size="sm" decorative />
+              </span>
+            </span>
+            <span data-mini-in>You’re in</span>
+          </Felt>
+          <p>You’re at the table. No account in open mode.</p>
+        </li>
+      </ol>
+    </section>
   );
 }
 
@@ -279,7 +462,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
   return (
     <section
       aria-labelledby={headingId}
-      className="w-full rounded-panel border border-line bg-surface px-6 py-6 shadow-rest sm:px-8"
+      className="w-full rounded-panel border border-line bg-surface px-6 py-6 sm:px-8"
     >
       <h1
         id={headingId}
@@ -298,7 +481,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
-                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 shadow-rest transition hover:shadow-lift"
+                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 transition hover:border-line-strong"
               >
                 <SeatedCards here={s.here} />
                 <span className="min-w-0 flex-1">
@@ -399,6 +582,8 @@ export function Landing() {
   // Raspberry Pi. A control that stays live and silent through it reads as
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
+  // A stranger's create is a quiet second path behind "Start a space".
+  const [createOpen, setCreateOpen] = useState(false);
   // Only a create that never reached the server is worth pressing again. When
   // navigate fails after a successful create, the latch stays shut and a retry
   // button would be inert next to an error — the list link is the way on.
@@ -556,46 +741,38 @@ export function Landing() {
   const findable = spaces.length > 6;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      {/* The page corner, not the column's — main is capped, so an absolute
-          corner would strand this in dead space on a wide screen. Absolute —
-          it scrolls away with the page — until 2xl: main is max-w-6xl (1152px)
-          plus a 24px pad, so at 768 or 1280 the right-hand list runs within
-          ~24-88px of the edge and a fixed pill (16px in, ~80px wide with its
-          label) sat on the Join links once scrolled. From 1536 the gutter is
-          over 200px and the pill fits in it. */}
-      <div
-        className="absolute z-10 2xl:fixed"
-        style={{ top: "calc(1rem + var(--safe-top))", right: "calc(1rem + var(--safe-right))" }}
-      >
+    <div data-world="tabletop" data-landing className="flex min-h-dvh flex-col">
+      {/* One header row: the brand, the outside links and the theme. In the
+          flow, so nothing on the page can sit under it at any width. */}
+      <header data-lp-top className="flex min-h-14 items-center gap-2 border-b border-line px-4">
+        <Link to="/" data-brand className="inline-flex min-h-11 items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
+          <Logo size={26} />
+          Parley
+        </Link>
+        <span className="flex-1" />
+        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://www.letsparley.io">
+          Docs
+        </a>
+        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://github.com/lets-parley/parley">
+          Source
+        </a>
         <ThemeToggle />
-      </div>
+      </header>
 
       {/* text-center used to cascade from here into every paragraph. Prose
           reads left; only the lockup and the CTA row are centered. A returning
           account's page is a list to act on, so it is top-aligned: a centered
           column re-centered itself on every filter click. */}
       <main
+        data-hero={!settling && stranger && !guestRoomId ? "" : undefined}
         className={
           "mx-auto flex w-full flex-1 flex-col items-center gap-7 px-4 py-6 sm:px-6 " +
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
         }
       >
-        {!settling && stranger && <DealAndReveal />}
 
-        {/* The wordmark is a brand mark, not the document's heading. */}
+        {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
-          <div className="flex items-center gap-3">
-            <Logo size={wide ? 30 : 26} />
-            <span
-              className={
-                (wide ? "text-[1.7rem]" : "text-3xl") +
-                " font-display font-bold tracking-[-0.02em]"
-              }
-            >
-              Parley
-            </span>
-          </div>
           {!settling && stranger && !guestRoomId && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
               Name a table. Share the link. Start the round.
@@ -619,11 +796,12 @@ export function Landing() {
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
         {!settling && stranger && !guestRoomId && (
-          <p className="max-w-[68ch] text-pretty text-ink-soft">
-            <span className="sm:hidden">Planning poker and standups for your team.</span>
-            <span className="hidden sm:inline">Planning poker, daily standups and kudos for your team, at your table.</span>
+          <p className="max-w-[68ch] text-pretty text-center text-ink-soft">
+            Planning poker, daily standups and kudos for your team, at your table.
           </p>
         )}
+
+        {!settling && stranger && !guestRoomId && <JoinCodeBox />}
 
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
@@ -747,20 +925,36 @@ export function Landing() {
                   </p>
                 )}
 
-                {!settling && (
+                {!settling && stranger && !createOpen && !name && !error && (
+                  <p data-second className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm font-semibold text-ink-soft">Setting one up?</span>
+                    <button
+                      type="button"
+                      aria-expanded={false}
+                      onClick={() => setCreateOpen(true)}
+                      className={buttonQuiet + " inline-flex items-center gap-2"}
+                    >
+                      <TtIcon name="plus" size={16} />
+                      Start a space
+                    </button>
+                  </p>
+                )}
+                {!settling && (!stranger || createOpen || !!name || !!error) && (
                   <form
                     onSubmit={submit}
+                    data-create={stranger ? "inline" : "panel"}
                     className={
-                      "flex w-full flex-col gap-3 self-center rounded-panel border border-line bg-surface p-5 shadow-rest sm:flex-row sm:flex-wrap sm:items-end " +
-                      (wide ? "" : "max-w-md")
+                      "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
+                      (stranger ? "max-w-[440px]" : "self-center rounded-panel border border-line bg-surface p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
-                      <label htmlFor={fieldId} className={"mb-2 block " + labelText}>
+                      <label htmlFor={fieldId} className="mb-2 block text-sm font-bold text-ink">
                         {known ? "New space" : "Name your space"}
                       </label>
                       <input
                         id={fieldId}
+                        autoFocus={createOpen}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -780,7 +974,7 @@ export function Landing() {
                         switcher click changed the answer without a word. */}
                     {fullAccount && multiOrg && (
                       <div className="sm:w-40">
-                        <label htmlFor={orgFieldId} className={"mb-2 block " + labelText}>
+                        <label htmlFor={orgFieldId} className="mb-2 block text-sm font-bold text-ink">
                           Org
                         </label>
                         <select
@@ -914,23 +1108,28 @@ export function Landing() {
                       if (needle && rows.length === 0) return null;
                       const title = orgName(slug);
                       const headingId = `${panelIdBase}-${slug}`;
+                      const named = multiOrg || org?.role === "admin";
+                      // Without a visible name or a list there is no header
+                      // row; Browse sits in the body copy instead.
+                      const header = named || rows.length > 0;
                       return (
                         <section
                           key={slug}
                           aria-labelledby={headingId}
-                          className="rounded-panel border border-line bg-surface shadow-rest"
+                          data-spaces-panel
+                          className="rounded-panel border border-line bg-surface"
                         >
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-5 py-3">
+                          <div className={header ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-3" : "sr-only"}>
                             {/* On a one-org instance with no admin the org's
                                 name tells a member nothing ("Default"), so it
                                 names the panel for a screen reader only. */}
                             <h2
                               id={headingId}
-                              className={"font-display text-[15px] font-bold" + (multiOrg || org?.role === "admin" ? "" : " sr-only")}
+                              className={"font-display text-[15px] font-bold" + (named ? "" : " sr-only")}
                             >
                               {title}
                             </h2>
-                            {org && (
+                            {org && header && (
                               <span className="ml-auto flex items-center gap-4 text-sm">
                                 <Link
                                   to={orgPath(slug)}
@@ -1003,7 +1202,7 @@ export function Landing() {
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-ink-faint">
                                         <LockGlyph />
                                         <span className="font-mono text-[11px] font-normal tracking-[0.06em]">
-                                          <span className="sr-only">, </span>room code
+                                          <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
                                     )}
@@ -1016,7 +1215,19 @@ export function Landing() {
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
                             !mine.isError && <p className="px-5 py-4 text-sm text-ink-soft">
-                              No tables of yours here yet. Browse to find your team's, or name one below.
+                              No tables of yours here yet.{" "}
+                              {org && !header ? (
+                                <Link
+                                  to={orgPath(slug)}
+                                  aria-label={`Browse ${title}`}
+                                  className="text-ink underline underline-offset-2"
+                                >
+                                  Browse
+                                </Link>
+                              ) : (
+                                "Browse"
+                              )}{" "}
+                              to find your team's, or name one.
                             </p>
                           )}
                         </section>
@@ -1058,13 +1269,18 @@ export function Landing() {
             }}
           />
         )}
+        {/* After the pitch and the join code in reading order; at width the
+            grid lifts it into the right-hand column. */}
+        {!settling && stranger && <FeltDemo />}
       </main>
+
+      {!settling && stranger && !guestRoomId && <LinkToSeat />}
 
       {/* A stranger had no way to learn more and no exit. These are the things
           that exist and are checkable — docs, source, license, releases.
           Nothing here claims adoption, customers or benchmarks, because none
           exist. Outside main, so it is the page's contentinfo landmark. */}
-      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-ink-soft">
         <span className="py-2">Self-hosted · one binary, your database</span>
         <a className="inline-block py-2 hover:text-ink" href="https://www.letsparley.io">
           Documentation

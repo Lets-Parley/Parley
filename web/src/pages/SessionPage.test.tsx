@@ -366,7 +366,7 @@ describe("SessionPage wiring", () => {
     expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
     // A dead end is a page, with a way out for someone who has an account.
     expect(screen.getByRole("main")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 
   // The header used to be handed every member of the space, so somebody who

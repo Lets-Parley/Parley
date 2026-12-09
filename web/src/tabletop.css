@@ -690,3 +690,161 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
 [data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
+
+/* Landing, guest join and dead ends (#1073). Each page root carries the scope. */
+[data-world="tabletop"]:is([data-landing], [data-join], [data-dead-end]) { background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-lp-top] { background: var(--tt-surface); border: 0; box-shadow: inset 0 -1px 0 var(--tt-line); }
+[data-world="tabletop"] [data-brand] { color: var(--tt-ink); font-family: var(--tt-font-display); text-decoration: none; }
+[data-world="tabletop"][data-landing] h1 { font-family: var(--tt-font-display); letter-spacing: -0.035em; }
+/* The landing's panels draw on Tabletop's surface and hairline, both themes. */
+[data-world="tabletop"][data-landing] {
+  --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface);
+  --color-line: var(--tt-line); --color-line-strong: var(--tt-line-strong);
+}
+
+/* The demo: a small felt, five seats, the result in the middle. Sized as a
+   container so the deal can start from Carrie's end at any width. */
+[data-world="tabletop"] [data-demo] {
+  position: relative; z-index: 1; container-type: size; aspect-ratio: 16 / 10.5; width: 100%; isolation: isolate;
+  color: var(--tt-felt-ink); border-radius: var(--tt-r-table); background: var(--tt-felt-bg); box-shadow: var(--tt-felt-rail);
+}
+[data-world="tabletop"] [data-dseat] {
+  position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); translate: -50% -50%; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+[data-world="tabletop"] [data-dseat] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-dseat][data-you] [data-avatar-disc] { box-shadow: 0 0 0 3px var(--tt-felt-deep), 0 0 0 5px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
+[data-world="tabletop"] [data-dname] { font: 600 13px/16px var(--tt-font-sans); color: var(--tt-felt-ink); white-space: nowrap; }
+[data-world="tabletop"] [data-dslot] { position: absolute; top: 23px; translate: 0 -50%; width: 32px; --w: 32px; }
+[data-world="tabletop"] [data-dseat="r"] [data-dslot] { left: calc(100% + 10px); }
+[data-world="tabletop"] [data-dseat="l"] [data-dslot] { right: calc(100% + 10px); }
+[data-world="tabletop"] [data-deal] { display: grid; transform: rotate(var(--tilt)); }
+[data-world="tabletop"] [data-deal] > * { grid-area: 1 / 1; }
+[data-world="tabletop"] [data-dmid] {
+  position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: 50%; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); text-align: center;
+}
+[data-world="tabletop"] [data-dstory] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-felt-ink); text-wrap: balance; }
+[data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
+[data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
+[data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
+[data-world="tabletop"] [data-dstats] { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+[data-world="tabletop"] [data-dstats] > div { display: flex; flex-direction: column; }
+[data-world="tabletop"] [data-dstats] dt { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-dstats] dd { margin: 0; }
+/* Slide across the felt from Carrie's end, slowing on the cloth, landing on its tilt. */
+@keyframes tt-demo-deal {
+  from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
+  to { transform: rotate(var(--tilt)); }
+}
+/* Carrie's card: the hand 5 turns edge-on (tt-hand-play), then the back turns
+   in from the edge as it lifts, and it is carried up onto the felt. */
+@keyframes tt-demo-hand-deal {
+  from { transform: translate(var(--fx, 0), var(--fy, 0)) rotate(2.5deg) scale(var(--fs, 1)) perspective(500px) rotateY(90deg); }
+  30% { transform: translate(var(--fx, 0), calc(var(--fy, 0px) - 14px)) rotate(0deg) scale(var(--fs, 1)) perspective(500px) rotateY(0deg); }
+  to { transform: rotate(var(--tilt)); }
+}
+/* The back turns edge-on; the face (flip-in) turns in from the other edge. */
+@keyframes tt-demo-turn-off { to { transform: perspective(500px) rotateY(90deg); } }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-demo] { aspect-ratio: 1 / 1.02; border-radius: 22px; }
+  [data-world="tabletop"] [data-dseat] [data-avatar-disc] { width: 38px !important; height: 38px !important; }
+  [data-world="tabletop"] [data-dname] { font-size: 12px; }
+  [data-world="tabletop"] [data-dslot] { width: 24px; --w: 24px; top: 19px; }
+  [data-world="tabletop"] [data-dseat="r"] [data-dslot] { left: calc(100% + 6px); }
+  [data-world="tabletop"] [data-dseat="l"] [data-dslot] { right: calc(100% + 6px); }
+  /* Phones: the side seats sit lower so the middle has room. */
+  [data-world="tabletop"] [data-dseat] { top: calc(var(--yp) * 1%); }
+  [data-world="tabletop"] [data-dmid] { width: 62%; top: 44%; }
+  [data-world="tabletop"] [data-dres] { min-height: 44px; }
+  [data-world="tabletop"] [data-dstory] { font-size: 13px; line-height: 18px; }
+  [data-world="tabletop"] [data-dres] [data-pcard] { --w: 34px; }
+}
+
+/* Join code box. */
+[data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-join-code-box] h2 { font: 600 17px/22px var(--tt-font-sans); color: var(--tt-ink); }
+
+/* Join card: felt header, the picker riding up over its edge. */
+[data-world="tabletop"] [data-joincard] { border: 0; background: var(--tt-surface); box-shadow: var(--tt-edge-card), 0 18px 40px rgb(20 23 31 / 0.08); }
+[data-world="tabletop"] [data-jc-felt] { border-radius: 0; box-shadow: none; }
+[data-world="tabletop"] [data-jc-felt] h1 { color: var(--tt-felt-ink); letter-spacing: -0.025em; }
+[data-world="tabletop"] [data-jc-line] { color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] {
+  background: var(--tt-surface); border-radius: 23px; box-shadow: 0 2px 0 rgb(0 0 0 / 0.1), 0 8px 18px rgb(20 23 31 / 0.12);
+}
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] [data-avatar-disc] { border-radius: 18px; box-shadow: none !important; }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [data-preview] img { border-radius: 18px; }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [aria-label$="face"] { background: var(--tt-surface); border: 0; box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink); }
+[data-world="tabletop"] [data-avatar-picker="carousel"] [aria-label$="face"]:hover { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-strip] [role="radio"] { border: 0; background: none; }
+[data-world="tabletop"] [data-strip] [aria-checked="true"] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink) !important; }
+[data-world="tabletop"] [data-avatar-picker="carousel"] button:focus-visible { outline: 0; box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-jc-foot] { color: var(--tt-ink-soft); }
+/* The clip shows seven faces (five on phones); the strip holds fifteen, so
+   even a slide offset by four steps has a face in every visible slot. */
+[data-world="tabletop"] [data-strip-clip] { width: 344px; }
+[data-world="tabletop"] [data-strip] { width: 744px; margin-left: -200px; }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-strip-clip] { width: 244px; }
+  [data-world="tabletop"] [data-strip] { margin-left: -250px; }
+}
+
+/* Dead ends. */
+[data-world="tabletop"][data-dead-end] h1 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: -0.02em; color: var(--tt-ink); outline: none; }
+[data-world="tabletop"][data-dead-end] > [role="status"] { color: var(--tt-ink-soft); font: 400 16px/24px var(--tt-font-sans); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-dseat] [data-avatar-disc] img { width: 100%; height: 100%; }
+}
+
+/* Landing at width (#1073 round 2): pitch and join code left, the table right. */
+@media (min-width: 1080px) {
+  [data-world="tabletop"][data-landing] main[data-hero] {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: var(--tt-s12, 48px); row-gap: var(--tt-s5, 20px);
+    max-width: 1240px; padding: 48px 24px 32px; align-content: center; justify-items: start;
+  }
+  [data-world="tabletop"][data-landing] main[data-hero] > * { grid-column: 1; }
+  [data-world="tabletop"][data-landing] main[data-hero] > [data-demo-wrap] { grid-column: 2; grid-row: 1 / span 8; align-self: center; justify-self: end; }
+  [data-world="tabletop"][data-landing] main[data-hero] > div:not([data-demo-wrap]) { align-items: flex-start; }
+  [data-world="tabletop"][data-landing] main[data-hero] h1 { text-align: left; max-width: 13ch; font-size: clamp(2.25rem, 3.6vw, 3.25rem); }
+  [data-world="tabletop"][data-landing] main[data-hero] > p { text-align: left; font-size: 17px; line-height: 26px; max-width: 40ch; }
+  [data-world="tabletop"][data-landing] main[data-hero] [data-join-code-box] { max-width: 440px; }
+  [data-world="tabletop"][data-landing] main[data-hero] [data-spaces-panel] { max-width: 440px; }
+}
+[data-world="tabletop"] [data-dstatus] { display: grid; min-height: 18px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"] [data-status-step] { grid-area: 1 / 1; opacity: 0; }
+@keyframes tt-window { from, to { opacity: 1; } }
+[data-world="tabletop"] [data-dhand] { display: flex; justify-content: center; align-items: flex-end; height: 64px; margin-top: -6px; }
+[data-world="tabletop"] [data-dhand] [data-pcard] { --w: 38px; margin: 0 -3px; rotate: var(--r); translate: 0 var(--dy, 0); }
+@keyframes tt-hand-play { to { transform: perspective(500px) rotateY(90deg); } }
+[data-world="tabletop"] [data-dhand] [data-hand-slot] {
+  display: inline-grid; margin: 0 -3px; rotate: var(--r); translate: 0 var(--dy, 0);
+  border-radius: 6px; outline: 2px dashed var(--tt-line-strong); outline-offset: -2px;
+}
+[data-world="tabletop"] [data-dhand] [data-hand-slot] [data-pcard] { margin: 0; rotate: none; translate: none; }
+[data-world="tabletop"] [data-dhand] [data-mine][data-played] { visibility: hidden; }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-dhand] [data-pcard] { --w: 32px; }
+}
+[data-world="tabletop"] [data-steps-card] { border: 0; box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-steps] h2 { font-family: var(--tt-font-display); color: var(--tt-ink); }
+[data-world="tabletop"] [data-step] { display: flex; flex-direction: column; gap: var(--tt-s3, 12px); align-items: flex-start; min-width: 0; }
+[data-world="tabletop"] [data-step] p { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-step-arrow] { color: var(--tt-ink-mute); margin-left: 16px; }
+[data-world="tabletop"] [data-step-arrow] svg { rotate: 90deg; }
+[data-world="tabletop"] [data-lnk] { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); max-width: 100%; min-width: 0; }
+[data-world="tabletop"] [data-lnk] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-world="tabletop"] [data-mini-name] { font: 600 var(--tt-t-ui) var(--tt-font-sans); padding: 6px 10px; border-radius: var(--tt-r-control); box-shadow: inset 0 0 0 1px var(--tt-line-strong); min-width: 76px; }
+[data-world="tabletop"] [data-mini-in] { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-steps] [data-felt] [data-avatar-disc] { margin-left: -4px; box-shadow: 0 0 0 2px var(--tt-felt) !important; }
+[data-world="tabletop"] [data-you-ring] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt), 0 0 0 4px var(--tt-signal) !important; }
+@media (min-width: 1080px) {
+  [data-world="tabletop"] [data-steps-card] { grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding: 20px 24px; }
+  [data-world="tabletop"] [data-step-arrow] { margin: 0; }
+  [data-world="tabletop"] [data-step-arrow] svg { rotate: none; }
+}
+
+/* A dead end inside the app shell fills the shell's main, not another screen. */
+[data-world="tabletop"][data-dead-end]:is(main *, [data-main] *) { min-height: 0; height: 100%; }
+[data-world="tabletop"][data-dead-end] h1:focus-visible { outline: none; box-shadow: none; }
