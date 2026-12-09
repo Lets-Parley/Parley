@@ -622,7 +622,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
 [data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
 [data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
-[data-world="tabletop"] [data-dstats] { display: flex; gap: 14px; }
+[data-world="tabletop"] [data-dstats] { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 [data-world="tabletop"] [data-dstats] > div { display: flex; flex-direction: column; }
 [data-world="tabletop"] [data-dstats] dt { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] [data-dstats] dd { margin: 0; }

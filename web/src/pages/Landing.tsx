@@ -97,7 +97,7 @@ const DEMO_SEATS = [
 ] as const;
 const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
 /** The honest result of that hand, in the room's own words. */
-const DEMO_RESULT = resultStats(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK), DEMO_DECK);
+const DEMO_RESULT = resultStats(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK));
 /** Deal order around the table. */
 const DEAL_ORDER = ["kyle", "meghan", "carrie", "yolanda", "derek"];
 const DEMO_DEAL_STAGGER_MS = DEAL_STAGGER_MS * 2;

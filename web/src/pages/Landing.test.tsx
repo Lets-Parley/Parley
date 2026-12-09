@@ -1636,12 +1636,12 @@ describe("Landing, a stranger with a join code", () => {
   it("labels the demo result with median, mean, min and max", async () => {
     renderApp(<Landing />);
     // The hand is 3, 5, 5, 8, 5.
-    // Median 5, mean (3+5+5+8+5)/5 = 5.2, min 3, max 8; no "Revealed" line.
+    // Most 5 (three of five), median 5, mean (3+5+5+8+5)/5 = 5.2, min 3, max 8; no "Revealed" line.
     const res = (await screen.findByText("Median")).closest("[data-dres]")!;
-    expect([...res.querySelectorAll("dt, dd")].map((e) => e.textContent)).toEqual(["Median", "5", "Mean", "5.2", "Min", "3", "Max", "8"]);
+    expect([...res.querySelectorAll("dt, dd")].map((e) => e.textContent)).toEqual(["Most", "5 (3 of 5)", "Median", "5", "Mean", "5.2", "Min", "3", "Max", "8"]);
     expect(res.querySelector("[data-pcard]")?.textContent).toBe("5");
     expect(screen.queryByText(/Revealed/)).toBeNull();
-    expect(screen.getByRole("img", { name: /Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Most 5, 3 of 5 votes\. Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
   });
 
   it("holds every moving layer of the demo on Pause and lets them all go on Play", async () => {

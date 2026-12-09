@@ -89,9 +89,10 @@ describe("resultStats", () => {
   const five = ["a", "b", "c", "d", "e"];
   it("labels median, mean, min and max over numeric votes", () => {
     const r = tally({ a: "3", b: "5", c: "5", d: "5", e: "8" }, five, FIB);
-    expect(resultStats(r, FIB)).toEqual({
+    expect(resultStats(r)).toEqual({
       headline: null,
       stats: [
+        { label: "Most", value: "5 (3 of 5)" },
         { label: "Median", value: "5" },
         { label: "Mean", value: "5.2" },
         { label: "Min", value: "3" },
@@ -99,32 +100,45 @@ describe("resultStats", () => {
       ],
       card: "5",
       note: "",
-      sentence: "Median 5, mean 5.2, min 3, max 8.",
+      sentence: "Most 5, 3 of 5 votes. Median 5, mean 5.2, min 3, max 8.",
     });
   });
 
   it("says Everyone voted when every card is the same", () => {
-    const s = resultStats(tally({ a: "5", b: "5" }, ["a", "b"], FIB), FIB);
+    const s = resultStats(tally({ a: "5", b: "5" }, ["a", "b"], FIB));
     expect(s.headline).toBe("Everyone voted 5");
     expect(s.stats).toEqual([]);
     expect(s.sentence).toBe("Everyone voted 5.");
   });
 
-  it("takes the midpoint of an even count and rounds the card to the deck", () => {
-    const s = resultStats(tally({ a: "3", b: "8" }, ["a", "b"], FIB), FIB);
-    expect(s.stats.map((x) => x.value)).toEqual(["5.5", "5.5", "3", "8"]);
-    expect(s.card).toBe("5");
+  it("takes the midpoint of an even count", () => {
+    const s = resultStats(tally({ a: "3", b: "8" }, ["a", "b"], FIB));
+    expect(s.stats.map((x) => x.value)).toEqual(["3 / 8 (1 each)", "5.5", "5.5", "3", "8"]);
+    expect(s.card).toBe("3");
+  });
+
+  it("puts the most-voted card first and on the big card", () => {
+    const s = resultStats(tally({ a: "3", b: "3", c: "3", d: "8", e: "13" }, five, FIB));
+    expect(s.stats.map((x) => x.value)).toEqual(["3 (3 of 5)", "3", "6", "3", "13"]);
+    expect(s.card).toBe("3");
+  });
+
+  it("shows every tied card in Most and the lower one on the big card", () => {
+    const s = resultStats(tally({ a: "3", b: "3", c: "8", d: "8" }, ["a", "b", "c", "d"], FIB));
+    expect(s.stats[0]).toEqual({ label: "Most", value: "3 / 8 (2 each)" });
+    expect(s.card).toBe("3");
+    expect(s.sentence).toBe("Most 3 / 8, 2 votes each. Median 5.5, mean 5.5, min 3, max 8.");
   });
 
   it("keeps coffee, unsure and missing voters out of the math, named in the note", () => {
     const r = tally({ a: "3", b: "8", c: "coffee", d: "?" }, five, FIB);
-    const s = resultStats(r, FIB, (id) => id.toUpperCase());
-    expect(s.stats.map((x) => x.value)).toEqual(["5.5", "5.5", "3", "8"]);
+    const s = resultStats(r, (id) => id.toUpperCase());
+    expect(s.stats.map((x) => x.value)).toEqual(["3 / 8 (1 each)", "5.5", "5.5", "3", "8"]);
     expect(s.note).toBe("1 coffee · 1 unsure · no card from E");
   });
 
   it("has no numeric votes when only specials were played", () => {
-    const s = resultStats(tally({ a: "?", b: "coffee" }, ["a", "b"], FIB), FIB);
+    const s = resultStats(tally({ a: "?", b: "coffee" }, ["a", "b"], FIB));
     expect(s.headline).toBe("No numeric votes");
     expect(s.card).toBe(null);
     expect(s.note).toBe("1 coffee · 1 unsure");
