@@ -883,8 +883,8 @@ export function StandupRoom({
   // The update on the felt: every entry is stacked in one grid cell, so the
   // card is always as tall as the longest update and a turn change never
   // moves the speaker block. Only the shown one is visible. On a turn change
-  // the old card is pushed off as the baton is released and slides out past
-  // the rim; the new one starts in from its speaker's side on the catch.
+  // on the catch the old card is pushed off past the rim as the new one
+  // starts in from its speaker's side, so the felt is never empty.
   const sayStack = useRef<HTMLDivElement>(null);
   const prevShown = useRef(shownId);
   useLayoutEffect(() => {
@@ -909,7 +909,7 @@ export function StandupRoom({
     oldEl.style.visibility = "visible";
     const out = oldEl.animate(
       off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px) rotate(${(x * outDir * 0.006).toFixed(2)}deg)` })),
-      { duration: (off.xs.length - 1) * FRAME_MS, easing: "linear", fill: "forwards" },
+      { duration: (off.xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear", fill: "both" },
     );
     out.finished.then(() => {
       oldEl.style.visibility = "";
