@@ -102,7 +102,7 @@ integers and are validated at boot.
   { name: "Join-code alphabet", value: "25 characters", note: "Confusable letters removed; new codes are 8 characters (~152 billion combinations); older 6-character codes (~244M) still open their door" },
   { name: "Join-code lookups", value: "20 per hour", note: "Per client address, shared across replicas; JOIN_CODE_LOOKUP=false turns the lookup off" },
   { name: "Facilitator claim grace", value: "60s", note: "Server-measured; claim is one conditional UPDATE" },
-  { name: "Standup seconds per person", value: "90", note: "The default; the New session dialog sets it per live standup, in half-minute steps from 30 seconds to 10 minutes" },
+  { name: "Standup seconds per person", value: "90", note: "The default; the New room dialog sets it per live standup, in half-minute steps from 30 seconds to 10 minutes" },
   { name: "Poker decks", value: "4 + saved", note: "Chosen at session creation from the four built-ins plus any deck the space has saved; fixed for that session's lifetime" },
   { name: "Poker deck cards", value: "2-15", note: "1-8 characters each, no duplicates, no `?` or `coffee`, and finite numbers unless the deck is ordinal; one rule, checked both at session creation and when a deck is saved" },
 ]} />

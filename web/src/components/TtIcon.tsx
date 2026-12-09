@@ -39,6 +39,19 @@ const PATHS = {
   shuffle: <path d="M4 6h2.5c3 0 4 8 7 8H16M4 14h2.5c1.2 0 2-1.2 2.7-2.6M11 8.5c.7-1.4 1.5-2.5 2.5-2.5H16M14 4l2 2-2 2M14 12l2 2-2 2" />,
   link: <path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" />,
   replay: <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3h-3" />,
+  more: (
+    <>
+      <circle cx="5" cy="10" r="1" fill="currentColor" />
+      <circle cx="10" cy="10" r="1" fill="currentColor" />
+      <circle cx="15" cy="10" r="1" fill="currentColor" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 6.5V10l2.5 1.5" />
+    </>
+  ),
   pause: <path d="M7.5 5v10M12.5 5v10" />,
   play: <path d="M7 5.2v9.6l7.6-4.8z" />,
   "chev-d": <path d="m5 8 5 5 5-5" />,
