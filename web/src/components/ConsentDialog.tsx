@@ -1,0 +1,183 @@
+import { useId, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api, errorText } from "../lib/api";
+import type { BundleRef, InstalledPlugin, PluginPreview } from "../lib/plugins";
+import { direction, normalizePluginPreview, outcome } from "../lib/plugins";
+import { pluginsApi } from "../lib/paths";
+import { GrantList } from "./GrantList";
+import { Modal, buttonPrimary, buttonQuiet } from "./Modal";
+import { TtIcon } from "./TtIcon";
+
+/**
+ * The one install and upgrade consent, scoped to one org. Every capability
+ * sentence is the server's preview (internal/plugin/describe.go), never
+ * written here. Approving is never the default: focus starts on "Not now",
+ * the action waits on the checkbox, and the install carries `grantsAccepted`.
+ */
+export function ConsentDialog({
+  org,
+  orgName = org,
+  bundle,
+  installs,
+  onDone,
+  onClose,
+}: {
+  org: string;
+  orgName?: string;
+  bundle: BundleRef;
+  /** What this org already runs, to tell an install from an upgrade. */
+  installs: InstalledPlugin[];
+  onDone: (said: string) => void;
+  onClose: () => void;
+}) {
+  const ackId = useId();
+  const base = pluginsApi(org);
+  // The tick belongs to the exact preview and org it was given against: a
+  // refetch that changes what is asked for, or another org, unticks it.
+  const [ackFor, setAckFor] = useState<string | null>(null);
+  // The server describes what it will permit; asking it, rather than reading
+  // the manifest here, is what stops this dialog and the guard drifting apart.
+  const preview = useQuery({
+    queryKey: ["plugin-preview", org, bundle.digest, bundle.key_id],
+    queryFn: async () => normalizePluginPreview(await api<PluginPreview>("POST", `${base}/preview`, bundle)),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const p = preview.data;
+  const grantKey = (g: { capability: string; scope: string }) => `${g.capability}:${g.scope}`;
+  const isNew = new Set((p?.upgrade ? p.added : []).map(grantKey));
+  const kept = p ? p.grants.filter((g) => !isNew.has(grantKey(g))) : [];
+  const current = installs.find((i) => i.name === p?.name);
+  const move0 = p ? direction(p.version, current?.version) : "install";
+  // The same version from another bundle, or onto a pin for an unpinned
+  // install, is a re-pin: the rollback route moves to any trusted bundle.
+  const move =
+    move0 === "same" && current && (current.bundle?.digest !== bundle.digest || current.bundle?.key_id !== bundle.key_id)
+      ? "repin"
+      : move0;
+  // The tick is for this org, this preview and this move: a refetch that turns
+  // an install into an upgrade or a rollback unticks it too.
+  const seen = p ? `${org}\n${move}\n${JSON.stringify(p)}` : null;
+  const ack = seen !== null && ackFor === seen;
+  const install = useMutation({
+    // Going back is a rollback on the server too, never an install.
+    mutationFn: () =>
+      (move === "rollback" || move === "repin") && current
+        ? api<InstalledPlugin>("POST", `${base}/${current.id}/rollback`, bundle)
+        : api<InstalledPlugin>("POST", base, { ...bundle, grantsAccepted: true }),
+    onSuccess: (view) =>
+      onDone(
+        outcome(
+          view,
+          move === "rollback" ? "Rolled back." : move === "repin" ? "Re-pinned." : move === "upgrade" ? "Upgraded." : "Installed.",
+        ),
+      ),
+  });
+  const title = !p
+    ? "Install a plugin"
+    : move === "upgrade"
+      ? `Upgrade ${p.name} to ${p.version}?`
+      : move === "rollback"
+        ? `Roll ${p.name} back to ${p.version}?`
+        : move === "repin"
+          ? `Re-pin ${p.name} ${p.version}?`
+          : move === "same"
+            ? `${p.name} ${p.version}`
+            : `Install ${p.name} ${p.version}?`;
+  const action =
+    move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "repin" ? "Re-pin" : "Install";
+  return (
+    <Modal title={title} onClose={onClose} width="30rem">
+      <div data-consent="">
+        {preview.isPending && <p className="tt-sub mt-2">Asking the server what it may do…</p>}
+        {preview.error && (
+          <p role="alert" className="tt-alert mt-2">
+            {errorText(preview.error)}
+          </p>
+        )}
+        {p && (
+          <>
+            {p.kinds.length > 0 && (
+              <p className="tt-sub mt-2">Provides: {p.kinds.map((k) => k.display).join(", ")}</p>
+            )}
+            {p.grants.length === 0 ? (
+              <p className="tt-sub mt-2">
+                In <strong>{orgName}</strong>, it asks for no capabilities at all.
+              </p>
+            ) : p.upgrade ? (
+              <>
+                <p className="tt-sub mt-2">
+                  In <strong>{orgName}</strong>:
+                </p>
+                {p.added.length > 0 ? (
+                  <>
+                    <h3 className="tt-gh"><TtIcon name="plus" size={16} />New in {p.version} · {p.added.length}</h3>
+                    <GrantList grants={p.added} tone="add" />
+                  </>
+                ) : (
+                  <p className="tt-sub mt-2">This version asks for nothing beyond what you have already granted.</p>
+                )}
+                {kept.length > 0 && (
+                  <>
+                    <h3 className="tt-gh"><TtIcon name="check" size={16} />Already granted · {kept.length}</h3>
+                    <GrantList grants={kept} tone="kept" />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="tt-sub mt-2">
+                  In <strong>{orgName}</strong>, it can:
+                </p>
+                <GrantList grants={p.grants} />
+              </>
+            )}
+            {p.upgrade && p.removed.length > 0 && (
+              <>
+                <h3 className="tt-gh">Given up</h3>
+                <GrantList grants={p.removed} tone="drop" />
+              </>
+            )}
+            {p.upgrade && p.added.length > 0 && current && (
+              <p className="tt-sub mt-3">
+                Until you accept, {orgName} keeps running {current.version}.
+              </p>
+            )}
+            {move === "same" ? (
+              <p className="tt-sub mt-4">This version is already running.</p>
+            ) : (
+              <label htmlFor={ackId} className="tt-field mt-4 flex-row! items-start gap-2 text-pretty">
+                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAckFor(e.target.checked ? seen : null)} />
+                <span>I have read what this plugin will be able to do, and I grant it.</span>
+              </label>
+            )}
+          </>
+        )}
+        <div className="mt-5 flex flex-wrap justify-end gap-2.5">
+          <button type="button" className={buttonQuiet} data-autofocus onClick={onClose}>
+            {!p || move === "same" ? "Close" : "Not now"}
+          </button>
+          {p && move !== "same" && (
+            <button
+              type="button"
+              className={buttonPrimary + " inline-flex items-center gap-1.5"}
+              aria-label={move === "repin" ? "Re-pin to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
+              disabled={!ack || install.isPending}
+              onClick={() => install.mutate()}
+            >
+              <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />
+              {action}
+            </button>
+          )}
+        </div>
+        {/* Beside the action it answers. */}
+        {install.error && (
+          <p role="alert" className="tt-alert mt-3 text-pretty">
+            {errorText(install.error)}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

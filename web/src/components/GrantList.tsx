@@ -1,36 +1,29 @@
 import type { DescribedGrant } from "../lib/plugins";
 
 /**
- * One capability, as a consequence. Grant descriptions come from the server.
+ * One capability per row, as a consequence. Every sentence comes from the
+ * server (internal/plugin/describe.go). `tone="add"` is a list of grants a
+ * version would newly gain, set on a quiet wash; `tone="kept"` is one already granted, muted; `tone="drop"` is one it
+ * gives up. The list's own heading says which, so no row needs a color code.
  */
-export function GrantList({ grants, tone }: { grants: DescribedGrant[]; tone?: "add" | "drop" }) {
+export function GrantList({ grants, tone }: { grants: DescribedGrant[]; tone?: "add" | "drop" | "kept" }) {
   if (grants.length === 0) return null;
   return (
-    <ul className="mt-2 space-y-2">
+    <ul className="tt-grants" data-new={tone === "add" || undefined} data-drop={tone === "drop" || undefined} data-kept={tone === "kept" || undefined}>
       {grants.map((g) => (
-        <li
-          key={`${g.capability}:${g.scope}`}
-          className={
-            "rounded-chip border px-3 py-2 text-[13px] text-pretty " +
-            (tone === "add"
-              ? "border-stop"
-              : tone === "drop"
-                ? "border-line text-ink-faint"
-                : "border-line")
-          }
-        >
-          <p>{g.limits ? <strong>{g.permits}</strong> : g.permits}</p>
-          {g.limits && <p className="mt-1 text-ink-soft">Limits: {g.limits}</p>}
+        <li key={`${g.capability}:${g.scope}`} className="text-pretty">
+          <div className="tt-g-name">{g.limits ? <strong>{g.permits}</strong> : g.permits}</div>
+          {g.limits && <div className="tt-g-desc">Limits: {g.limits}</div>}
           {g.allows && g.allows.length > 0 && (
-            <p className="mt-1 text-ink-soft">
+            <div className="tt-g-desc">
               For example: {g.allows.join(", ")}
               {g.refuses && g.refuses.length > 0 && <> — but not {g.refuses.join(", ")}.</>}
-            </p>
+            </div>
           )}
-          <p className="mt-1 font-mono text-[11px] text-ink-faint">
+          <code className="tt-g-cap">
             {g.capability}
             {g.scope ? `: ${g.scope}` : ""}
-          </p>
+          </code>
         </li>
       ))}
     </ul>
