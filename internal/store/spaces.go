@@ -595,6 +595,58 @@ type OrgSpace struct {
 	Visibility string `json:"visibility"`
 	Protected  bool   `json:"protected"`
 	Member     bool   `json:"member"`
+	// ID and Role are for the handler, never sent: Role is the caller's role
+	// in a space they belong to, empty otherwise.
+	ID   string `json:"-"`
+	Role string `json:"-"`
+}
+
+// MemberPreview is one face on a directory row.
+type MemberPreview struct {
+	UserID     string `json:"userId"`
+	Name       string `json:"name"`
+	AvatarHue  int    `json:"avatarHue"`
+	AvatarIcon string `json:"avatarIcon"`
+}
+
+// SpaceMembers is a space's head count and the first few of them by name.
+type SpaceMembers struct {
+	Count   int
+	Preview []MemberPreview
+}
+
+// MembersPreview counts each space's members and names the first max by name,
+// in one query for every space asked about. Link holders are left out of both:
+// a redeemed link is a capability on one room, not a member of the team.
+func (s *Spaces) MembersPreview(ctx context.Context, spaceIDs []string, max int) (map[string]SpaceMembers, error) {
+	rows, err := s.Pool.Query(ctx, `
+		select space_id, user_id, name, avatar_icon, n from (
+		    select m.space_id::text, m.user_id::text, u.name, u.avatar_icon,
+		           count(*) over (partition by m.space_id) as n,
+		           row_number() over (partition by m.space_id order by u.name, u.id) as rn
+		    from members m join users u on u.id = m.user_id
+		    where m.space_id::text = any($1) and u.link_id is null) x
+		where rn <= $2
+		order by space_id, rn`, spaceIDs, max)
+	if err != nil {
+		return nil, fmt.Errorf("previewing members: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]SpaceMembers{}
+	for rows.Next() {
+		var id string
+		var m MemberPreview
+		var n int
+		if err := rows.Scan(&id, &m.UserID, &m.Name, &m.AvatarIcon, &n); err != nil {
+			return nil, fmt.Errorf("previewing members: %w", err)
+		}
+		m.AvatarHue = AvatarHue(m.UserID)
+		sm := out[id]
+		sm.Count = n
+		sm.Preview = append(sm.Preview, m)
+		out[id] = sm
+	}
+	return out, rows.Err()
 }
 
 // Page sizes for the org directory. The default is what a caller that asks
@@ -688,7 +740,8 @@ func (s *Spaces) ForOrg(ctx context.Context, orgID, userID, after string, limit 
 	// One row more than asked for: whether it exists is the whole of "is
 	// there a page after this one", and it costs nothing over the index.
 	rows, err := s.Pool.Query(ctx, `
-		select sp.slug, sp.name, sp.visibility, sp.passcode <> '', m.user_id is not null
+		select sp.slug, sp.name, sp.visibility, sp.passcode <> '', m.user_id is not null,
+		       sp.id::text, coalesce(m.role, '')
 		from spaces sp
 		left join members m on m.space_id = sp.id and m.user_id = $2
 		where sp.org_id = $1 and sp.archived_at is null
@@ -703,7 +756,7 @@ func (s *Spaces) ForOrg(ctx context.Context, orgID, userID, after string, limit 
 	page := OrgSpacePage{Spaces: []OrgSpace{}}
 	for rows.Next() {
 		var sp OrgSpace
-		if err := rows.Scan(&sp.Slug, &sp.Name, &sp.Visibility, &sp.Protected, &sp.Member); err != nil {
+		if err := rows.Scan(&sp.Slug, &sp.Name, &sp.Visibility, &sp.Protected, &sp.Member, &sp.ID, &sp.Role); err != nil {
 			return OrgSpacePage{}, fmt.Errorf("listing the org directory: %w", err)
 		}
 		page.Spaces = append(page.Spaces, sp)

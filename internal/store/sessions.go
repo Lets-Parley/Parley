@@ -449,6 +449,16 @@ type SessionSummary struct {
 // (stories_session_idx and the primary keys of standup_entries and
 // session_presence).
 func (s *Sessions) SummariesBySpace(ctx context.Context, spaceID string) ([]SessionSummary, error) {
+	return s.summaries(ctx, "where space_id = $1 order by created_at desc limit 50", spaceID)
+}
+
+// LiveSummaries is SummariesBySpace for the open sessions of many spaces at
+// once, so the org directory pays one query for every listed space.
+func (s *Sessions) LiveSummaries(ctx context.Context, spaceIDs []string) ([]SessionSummary, error) {
+	return s.summaries(ctx, "where space_id::text = any($1) and ended_at is null", spaceIDs)
+}
+
+func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]SessionSummary, error) {
 	rows, err := s.Pool.Query(ctx, `
 		select `+prefixedSessionCols+`,
 		       case when s.ended_at is not null then s.ended_at
@@ -456,7 +466,7 @@ func (s *Sessions) SummariesBySpace(ctx context.Context, spaceID string) ([]Sess
 		                          st.newest, e.newest, p.newest) end,
 		       st.total, st.estimated, e.total, e.answered
 		from (select `+sessionCols+`, speaker_started_at from sessions
-		      where space_id = $1 order by created_at desc limit 50) s
+		      `+where+`) s
 		cross join lateral (
 		    select count(*) filter (where planning_role='planning' and removed_at is null) as total,
 		           count(*) filter (where estimate is not null and ((parent_id is null and split_revision=0) or accepted_scope_revision=scope_revision) and planning_role='planning' and removed_at is null) as estimated,
@@ -471,7 +481,7 @@ func (s *Sessions) SummariesBySpace(ctx context.Context, spaceID string) ([]Sess
 		    from standup_entries where session_id = s.id) e
 		cross join lateral (
 		    select max(seen_at) as newest from session_presence where session_id = s.id) p
-		order by s.created_at desc`, spaceID)
+		order by s.created_at desc`, arg)
 	if err != nil {
 		return nil, fmt.Errorf("listing session summaries: %w", err)
 	}
@@ -491,3 +501,33 @@ func (s *Sessions) SummariesBySpace(ctx context.Context, spaceID string) ([]Sess
 
 // prefixedSessionCols is sessionCols qualified by the alias s.
 var prefixedSessionCols = "s." + strings.ReplaceAll(sessionCols, ", ", ", s.")
+
+// EndedSession is a space's most recently ended room.
+type EndedSession struct {
+	Title   string    `json:"title"`
+	EndedAt time.Time `json:"endedAt"`
+}
+
+// LastEnded is the most recently ended session of each space, keyed by space
+// id, in one query. A space with none has no entry.
+func (s *Sessions) LastEnded(ctx context.Context, spaceIDs []string) (map[string]EndedSession, error) {
+	rows, err := s.Pool.Query(ctx, `
+		select distinct on (space_id) space_id::text, title, ended_at from sessions
+		where space_id::text = any($1) and ended_at is not null
+		order by space_id, ended_at desc`, spaceIDs)
+	if err != nil {
+		return nil, fmt.Errorf("reading last sessions: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]EndedSession{}
+	for rows.Next() {
+		var id string
+		var e EndedSession
+		if err := rows.Scan(&id, &e.Title, &e.EndedAt); err != nil {
+			return nil, fmt.Errorf("reading last sessions: %w", err)
+		}
+		e.EndedAt = e.EndedAt.UTC()
+		out[id] = e
+	}
+	return out, rows.Err()
+}
