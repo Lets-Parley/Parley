@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import type { ConnectionStatus } from "../lib/socket";
 import { deckLabel } from "../lib/derive";
 import { faceOf } from "./Table";
+import { fanLayout, type FanLayout } from "../lib/handFan";
+import { TableIcon } from "./TableIcon";
 
 const SPECIAL_NAMES = new Map([["coffee", "Coffee break"], ["?", "Unsure"]]);
 
@@ -45,6 +47,19 @@ export function Hand({
   // status line says "holding" rather than confirming in `go` a vote that
   // reached nobody. A live state is accent; go means a state actually changed.
   const live = status === "live";
+  // The Tabletop arc fan is measured off the row's own width; elsewhere (and
+  // whenever it does not fit at full spread) the row wraps.
+  const fanRef = useRef<HTMLDivElement>(null);
+  const [fan, setFan] = useState<FanLayout | null>(null);
+  useLayoutEffect(() => {
+    const el = fanRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setFan(el.closest('[data-world="tabletop"]') ? fanLayout(el.clientWidth, values.length) : null);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [values.length, spectating]);
 
   return (
     <section
@@ -54,8 +69,8 @@ export function Hand({
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={headingId} className="font-mono text-[11px] tracking-[0.06em] text-ink-faint">
-          YOUR HAND · {deckLabel(deckName)}
+        <h2 id={headingId} className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-faint">
+          Your hand · {deckLabel(deckName)}
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           <span
@@ -84,12 +99,14 @@ export function Hand({
           {canSpectate && (
             <button
               onClick={onToggleSpectate}
+              aria-pressed={spectating}
               className={
-                `${TOUCH_HIT} inline-flex items-center rounded-full border border-line px-4 font-mono text-[11px] text-ink-soft ` +
+                `tt-btn tt-btn-quiet ${TOUCH_HIT} inline-flex gap-1.5 items-center rounded-full border border-line px-4 font-mono text-[11px] uppercase text-ink-soft ` +
                 (spectating ? "bg-accent-soft" : "hover:bg-surface")
               }
             >
-              {spectating ? "SPECTATING · REJOIN" : "SPECTATE"}
+              <TableIcon name="eye" className="hidden h-4 w-4" />
+              {spectating ? "Spectating · rejoin" : "Spectate"}
             </button>
           )}
         </div>
@@ -103,8 +120,14 @@ export function Hand({
         <div
           role="group"
           aria-label="Your vote"
+          ref={fanRef}
           data-hand-fan
-          style={{ "--n": values.length } as CSSProperties}
+          data-fan={fan ? "" : undefined}
+          style={
+            fan
+              ? ({ "--n": values.length, "--cw": `${fan.cw}px`, "--fb": `${fan.fb.toFixed(1)}px`, height: fan.height } as CSSProperties)
+              : ({ "--n": values.length } as CSSProperties)
+          }
           className="grid grid-cols-5 gap-2 pb-2 pt-3 sm:flex sm:p-0 sm:flex-wrap sm:justify-center sm:gap-2.5">
           {values.map((v, i) => {
             const isSel = selected === v && !disabled;
@@ -147,11 +170,19 @@ export function Hand({
                 style={
                   {
                     fontSize: v.length > 5 ? ".6rem" : v.length > 3 ? ".85rem" : v.length > 2 ? "1.1rem" : v.length > 1 ? "1.4rem" : "1.9rem",
-                    "--rot": `${((i - mid) * 1.6).toFixed(1)}deg`,
+                    "--rot": fan ? `${fan.cards[i].rot.toFixed(2)}deg` : `${((i - mid) * 1.6).toFixed(1)}deg`,
+                    ...(fan && { "--x": `${fan.cards[i].x.toFixed(1)}px`, "--dy": `${fan.cards[i].dy.toFixed(1)}px` }),
                   } as CSSProperties
                 }
               >
-                {faceOf(v)}
+                {v === "coffee" ? (
+                  <>
+                    <span data-maritime-only>{faceOf(v)}</span>
+                    <TableIcon name="coffee" className="tt-card-icon hidden" />
+                  </>
+                ) : (
+                  faceOf(v)
+                )}
               </button>
             );
           })}

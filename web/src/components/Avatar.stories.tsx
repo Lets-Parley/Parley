@@ -12,9 +12,12 @@ const meta = { component: Avatar, args: { name: "Ada Lovelace", hue: 210 } } sat
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
-export const Dark: Story = { globals: { theme: "dark" } };
-export const Facilitator: Story = { args: { facilitator: true, size: "lg" } };
+export const Default: Story = { decorators: [tabletop] };
+export const Dark: Story = { decorators: [tabletop], globals: { theme: "dark" } };
+export const Facilitator: Story = { args: { facilitator: true, size: "lg" }, decorators: [tabletop] };
+export const Portrait: Story = { args: { icon: "ada", size: "lg" }, decorators: [tabletop] };
+// Outside the scope the Maritime chip is unchanged.
+export const Maritime: Story = { args: { facilitator: true, size: "lg" } };
 
 // Offline in the Tabletop scope: a quiet disc, not opacity, so the initials
 // keep AA (the a11y check runs on this story in both themes).

@@ -12,6 +12,8 @@ vi.mock("react-router-dom", async () => {
   return { ...actual, useNavigate: () => (to: string) => navigated.push(to) };
 });
 
+let avatar: () => unknown = () => ({ id: "guest-1", name: "Priya", avatarHue: 200, avatarIcon: "ada" });
+
 // What the redeem route answers with. A test swaps it for a failure.
 let redeem: () => unknown = () => ({
   sessionId: "sess-1",
@@ -26,7 +28,7 @@ vi.mock("../lib/api", async () => {
     api: vi.fn(async (_method: string, path: string) => {
       if (path === "/api/auth") return { mode: "open" };
       if (path === "/api/links/redeem") return redeem();
-      if (path === "/api/me/avatar") return { id: "guest-1", name: "Priya", avatarHue: 200, avatarIcon: "ada" };
+      if (path === "/api/me/avatar") return avatar();
       throw new Error(`unexpected api call: ${path}`);
     }),
   };
@@ -47,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
+  avatar = () => ({ id: "guest-1", name: "Priya", avatarHue: 200, avatarIcon: "ada" });
   redeem = () => ({
     sessionId: "sess-1",
     expiresAt: "2099-01-01T00:00:00.000Z",
@@ -94,8 +97,35 @@ describe("LinkPage", () => {
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
     const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
+    expect(mock.calls.map(([, path]) => path)).toEqual(["/api/links/redeem", "/api/me/avatar"]);
     expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "ada" }]]);
     expect(linkGuestFor("sess-1")?.me.avatarIcon).toBe("ada");
+  });
+
+  it("sends no portrait when none is picked", async () => {
+    renderApp(<LinkPage />, { route: "/link" });
+
+    await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+
+    await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
+    const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
+    expect(mock.calls.some(([, path]) => path === "/api/me/avatar")).toBe(false);
+  });
+
+  it("still seats the guest when the portrait fails to save, and says so", async () => {
+    avatar = () => {
+      throw new ApiError(500, "boom");
+    };
+    renderApp(<LinkPage />, { route: "/link" });
+
+    await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
+    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+
+    await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
+    expect(linkGuestFor("sess-1")?.me).toEqual({ id: "guest-1", name: "Priya", avatarHue: 200 });
+    expect(await screen.findByText("Your portrait did not save. You are seated with your initials.")).toBeTruthy();
   });
 
   // Every redemption spends one of the link's 25. A redeem that fires twice —

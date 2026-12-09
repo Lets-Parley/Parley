@@ -295,7 +295,7 @@ describe("PokerRoom ended session", () => {
     );
     expect(screen.getByText("This session has ended")).toBeTruthy();
     expect(screen.queryByTestId("table-field")).toBeNull();
-    expect(screen.queryByText(/YOUR HAND/)).toBeNull();
+    expect(screen.queryByText(/Your hand/)).toBeNull();
   });
 
   it("shows the CSV download in the ended summary without opening a menu", () => {

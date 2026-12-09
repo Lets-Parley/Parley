@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Felt } from "./Felt";
@@ -49,12 +49,48 @@ function Emoting() {
   );
 }
 
-export const Emote: Story = {
+export const EmoteInteraction: Story = {
   render: () => <Emoting />,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(page.queryByRole("img", { name: "Priya Raman: party" })).toBeNull();
     await userEvent.click(page.getByRole("button", { name: "Send party" }));
     await expect(page.getByRole("img", { name: "Priya Raman: party" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
+};
+
+// The first emote from nothing: it arrives once after mount and plays out.
+function FirstEmote() {
+  const [emote, setEmote] = useState<{ emote: "thumbs-up"; id: number } | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setEmote({ emote: "thumbs-up", id: 1 }), 300);
+    return () => clearTimeout(t);
+  }, []);
+  return <Seat name="Priya Raman" hue={200} state="Voted" emote={emote} />;
+}
+
+export const EmoteArrival: Story = {
+  render: () => <FirstEmote />,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("img", { name: "Priya Raman: thumbs up" })).toBeVisible();
+  },
+};
+
+function Reduced({ children }: { children: ReactNode }) {
+  useLayoutEffect(() => {
+    document.documentElement.classList.add("reduce");
+    return () => document.documentElement.classList.remove("reduce");
+  }, []);
+  return <>{children}</>;
+}
+
+export const EmoteArrivalReduced: Story = {
+  render: () => (
+    <Reduced>
+      <FirstEmote />
+    </Reduced>
+  ),
+  play: EmoteArrival.play,
 };

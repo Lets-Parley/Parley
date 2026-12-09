@@ -21,6 +21,7 @@ export const Dark: Story = { globals: { theme: "dark" } };
 export const Back: Story = { args: { state: "back" } };
 export const Slot: Story = { args: { state: "slot" } };
 export const Large: Story = { args: { width: 72, value: "13" } };
+export const Coffee: Story = { args: { value: "coffee", width: 64 } };
 
 function Reveal() {
   const [up, setUp] = useState(false);
@@ -35,11 +36,13 @@ function Reveal() {
 }
 
 // Back to face runs the shared flip; the face only appears once it lands.
-export const Flip: Story = {
+export const FlipInteraction: Story = {
   render: () => <Reveal />,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await userEvent.click(page.getByRole("button", { name: "Reveal" }));
     await waitFor(() => expect(page.getByRole("img", { name: "card 5" }).textContent).toBe("5"), { timeout: 3000 });
+    await userEvent.keyboard("{Escape}");
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
 };

@@ -53,6 +53,13 @@ export type {
   PlannedDrop,
   PlannedThrow,
 } from "./plan";
+export {
+  EMOTE_HOLD_MS,
+  EMOTE_REDUCED_MS,
+  EMOTE_SINK_MS,
+  simulateEmote,
+} from "./emote";
+export type { EmoteFrame } from "./emote";
 export { measureKick, measurePileOn, measureSeats } from "./measure";
 export { BOOT_PX, EMOJI_PX, EMOJI_RADIUS, playKick, playPileOn } from "./play";
 export {

@@ -1,7 +1,13 @@
 import { useState } from "react";
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { AvatarPicker } from "./AvatarPicker";
+
+const tabletop: Decorator = (Story) => (
+  <div data-world="tabletop" style={{ background: "var(--tt-surface)", padding: "var(--tt-s6)" }}>
+    <Story />
+  </div>
+);
 
 const meta = {
   component: AvatarPicker,
@@ -25,7 +31,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
+export const Default: Story = { decorators: [tabletop] };
+export const Dark: Story = { decorators: [tabletop], globals: { theme: "dark" } };
+// Outside the scope the Maritime sheet is unchanged (LinkPage still uses it).
+export const Maritime: Story = {};
+
+export const SelectionInteraction: Story = {
+  decorators: [tabletop],
   play: async ({ canvasElement, args }) => {
     const page = within(canvasElement);
     await expect(page.getByRole("radio", { name: "Initials" })).toBeChecked();
@@ -34,6 +46,7 @@ export const Default: Story = {
     await expect(page.getByRole("radio", { name: "Bo" })).toBeChecked();
     await userEvent.keyboard("{ArrowRight}");
     await expect(page.getByRole("radio", { name: "Bo" })).not.toBeChecked();
+    await userEvent.keyboard("{Escape}");
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
 };
-export const Dark: Story = { globals: { theme: "dark" } };

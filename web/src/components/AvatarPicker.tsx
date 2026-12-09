@@ -4,7 +4,9 @@ import { avatarIconIds, avatarIconLabels } from "./avatarIcons";
 
 /**
  * The portrait sheet as a radio group, shown on the profile and when a link
- * guest takes a seat. "" is a real choice: initials.
+ * guest takes a seat. "" is a real choice: initials. Inside the Tabletop scope
+ * the names are hidden visually (each radio keeps its name) and the choice is an
+ * ink ring around the disc.
  */
 export function AvatarPicker({
   name,
@@ -19,7 +21,7 @@ export function AvatarPicker({
 }) {
   const group = useId();
   return (
-    <fieldset className="mt-4 border-0 p-0">
+    <fieldset data-avatar-picker className="mt-4 border-0 p-0">
       <legend className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
         Choose your mark
       </legend>
@@ -42,10 +44,11 @@ export function AvatarPicker({
               value={id}
               checked={value === id}
               onChange={() => onChange(id)}
+              aria-label={id ? avatarIconLabels[id] : "Initials"}
               className="sr-only"
             />
             <Avatar name={name} hue={hue} icon={id} size="md" decorative />
-            <span>{id ? avatarIconLabels[id] : "Initials"}</span>
+            <span data-picker-name>{id ? avatarIconLabels[id] : "Initials"}</span>
             {value === id && (
               <span data-pip aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" />
             )}
