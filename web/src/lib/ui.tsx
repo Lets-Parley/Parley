@@ -63,7 +63,7 @@ export function useTheme() {
       typeof matchMedia === "function" &&
       matchMedia("(prefers-color-scheme: dark)").matches);
 
-  return { theme, isDark, cycle: () => setTheme(NEXT[theme]) };
+  return { theme, isDark, cycle: () => setTheme(NEXT[theme]), set: setTheme };
 }
 
 /* ----------------------------------------------------------------- media --- */

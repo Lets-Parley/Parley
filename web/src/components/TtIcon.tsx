@@ -1,0 +1,102 @@
+import type { ReactNode } from "react";
+
+const signal = { fill: "var(--tt-signal)", stroke: "none" };
+
+/** The prototype's icon set (design/tabletop/js/proto.js), as far as the shell needs it. */
+const PATHS = {
+  spaces: (
+    <>
+      <rect x="3" y="3" width="6" height="6" rx="1.5" />
+      <rect x="11" y="3" width="6" height="6" rx="1.5" />
+      <rect x="3" y="11" width="6" height="6" rx="1.5" />
+      <rect x="11" y="11" width="6" height="6" rx="1.5" />
+    </>
+  ),
+  catalog: (
+    <>
+      <path d="M4 7.2 10 3.8l6 3.4v5.6L10 16.2l-6-3.4z" />
+      <path d="M4 7.2 10 10.6l6-3.4M10 10.6v5.6" />
+    </>
+  ),
+  admin: (
+    <>
+      <path d="M10 3.5 15.5 5.5v4c0 3.4-2.3 6-5.5 7-3.2-1-5.5-3.6-5.5-7v-4z" />
+      <path d="m7.6 10 1.7 1.7 3.2-3.4" />
+    </>
+  ),
+  sliders: (
+    <>
+      <path d="M4 6h7M15 6h1M4 14h2M10 14h6" />
+      <circle cx="13" cy="6" r="2" />
+      <circle cx="8" cy="14" r="2" />
+    </>
+  ),
+  check: <path d="m4.5 10.5 3.5 3.5 7.5-8" />,
+  plus: <path d="M10 4.5v11M4.5 10h11" />,
+  "chev-l": <path d="m12 5-5 5 5 5" />,
+  "chev-d": <path d="m5 8 5 5 5-5" />,
+  panel: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <path d="M8 4v12" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="10" cy="10" r="3.2" />
+      <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" />
+    </>
+  ),
+  moon: <path d="M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z" />,
+  user: (
+    <>
+      <circle cx="10" cy="7" r="3" />
+      <path d="M4.5 16.5c.7-3 3-4.6 5.5-4.6s4.8 1.6 5.5 4.6" />
+    </>
+  ),
+  mark: <path d="M10 5.2 13.4 10 10 14.8 6.6 10z" style={signal} />,
+  "k-poker": (
+    <>
+      <rect x="5" y="2.5" width="10" height="15" rx="2.2" style={{ fill: "var(--tt-card-back)", stroke: "var(--tt-signal)" }} strokeWidth="1.5" />
+      <path d="M10 6.6 12.6 10 10 13.4 7.4 10z" style={signal} />
+    </>
+  ),
+  "k-standup": (
+    <>
+      <circle cx="10" cy="10" r="6.6" />
+      <circle cx="10" cy="3.4" r="2.1" style={signal} />
+      <circle cx="15.7" cy="13.3" r="2.1" fill="currentColor" stroke="none" />
+      <circle cx="4.3" cy="13.3" r="2.1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "k-retro": (
+    <>
+      <rect x="3" y="4" width="6" height="12" rx="1.5" />
+      <rect x="11" y="4" width="6" height="7" rx="1.5" style={signal} />
+      <path d="M11 14h6" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
+export type TtIconName = keyof typeof PATHS;
+
+/** A decorative Tabletop icon: the label always rides on the control. */
+export function TtIcon({ name, size = 20 }: { name: TtIconName; size?: 16 | 20 }) {
+  return (
+    <svg
+      aria-hidden
+      data-icon={name}
+      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      {PATHS[name]}
+    </svg>
+  );
+}

@@ -99,18 +99,27 @@ export function ActionMenu({
       dismiss();
       return;
     }
-    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    // Both modes rove with the arrows; an unhandled arrow would scroll the
+    // page, and the scroll listener below would close the list.
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     const items = enabledItems(e.currentTarget);
     const i = items.indexOf(document.activeElement as HTMLElement);
-    const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    const n = e.key === "Home" || (i < 0 && e.key === "ArrowDown") ? 0 : e.key === "End" || i < 0 ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[n]?.focus();
   };
 
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !button.current) return;
+    const at = button.current.getBoundingClientRect();
+    const width = window.innerWidth;
     const onMove = (event: Event) => {
       if (event.type === "scroll" && event.target instanceof Node && pop.current?.contains(event.target)) return;
+      // Only a move of the trigger strands the list: a scroll that leaves it
+      // put, or a height-only resize (a phone's URL bar), keeps it open.
+      if (event.type === "resize" && window.innerWidth === width) return;
+      const now = button.current?.getBoundingClientRect();
+      if (event.type === "scroll" && now && now.top === at.top && now.left === at.left) return;
       if (pop.current?.contains(document.activeElement)) close();
       else dismiss();
     };
