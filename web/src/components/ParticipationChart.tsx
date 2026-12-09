@@ -68,8 +68,10 @@ export function ParticipationChart({ weeks }: { weeks: TrendWeek[] }) {
             </div>
           </div>
           <div className="tt-trend-x" aria-hidden="true">
-            {weeks.map((w) => (
-              <span key={w.weekStart}>{weekOf(w.weekStart)}</span>
+            {/* Past six weeks a date under every bar no longer fits: every
+                third, counted back from the latest, keeps the newest labeled. */}
+            {weeks.map((w, i) => (
+              <span key={w.weekStart}>{weeks.length <= 6 || (weeks.length - 1 - i) % 3 === 0 ? weekOf(w.weekStart) : ""}</span>
             ))}
           </div>
           {last && <p className="tt-trend-last">Week of {weekOf(last.weekStart)}: {pct(last) === 100 ? "everyone answered" : `${pct(last)}% answered`}.</p>}
