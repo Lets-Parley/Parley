@@ -692,17 +692,20 @@ export function Table({
             const isAway = !online.has(p.userId);
             const dim = isAway && !voted.has(p.userId);
             const five = plan[i] ?? { burst: false, beat: 0, pair: 0 };
+            const seatA = 90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length;
             return (
               <div
                 key={p.userId}
                 data-seat-user={p.userId}
+                // On the ellipse the card sits beside the avatar, on the side facing the table center.
+                data-seat-side={Math.cos((seatA * Math.PI) / 180) > 0.01 ? "left" : "right"}
                 // A tap on a seat focuses it, which is what shows its remove control on touch.
                 tabIndex={onRemove && p.userId !== meId ? -1 : undefined}
                 className="group/seat relative flex w-[74px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
                 style={
                   {
                     // Where this seat sits on the Tabletop ellipse at lg: you at the bottom, the rest round the table.
-                    "--seat-a": `${90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length}deg`,
+                    "--seat-a": `${seatA}deg`,
                     ...dropsRef.current.get(p.userId),
                     ...(p.userId === flying && { visibility: "hidden" }),
                   } as CSSProperties
