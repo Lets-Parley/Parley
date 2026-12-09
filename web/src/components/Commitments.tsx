@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { buttonPrimary, buttonQuiet, inputClass, labelText } from "./Modal";
+import { buttonPrimary, buttonQuiet, inputClass } from "./Modal";
 import { ActionMenu, menuItem } from "./ActionMenu";
 
 /** One open commitment, exactly as the session state sends it. */
@@ -274,7 +274,7 @@ export function Commitments({
         }}
       >
         <label className="flex min-w-48 flex-1 flex-col gap-1">
-          <span className={labelText}>Add a commitment</span>
+          <span className="tt-su-label">Add a commitment</span>
           <input
             ref={addRef}
             className={inputClass}

@@ -2,17 +2,17 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
-import { spaceApi, standupTrendApi } from "../lib/paths";
+import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
-import { useToast } from "../lib/ui";
+import { useMediaQuery, useToast } from "../lib/ui";
 import { Avatar } from "../components/Avatar";
 import {
   FacilitatorClaim,
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
+import { ErrorRow, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
@@ -26,7 +26,7 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, FRICTION_EASE, fallFrames, motionReduced, slideMs, slideOff, springSettle } from "../lib/motion";
+import { FRAME_MS, fallFrames, motionReduced, slideIn, slideOff, springSettle } from "../lib/motion";
 
 export type StandupEntry = {
   userId: string;
@@ -347,7 +347,7 @@ export function StandupRoom({
   const wrapRequest = useRef(false);
   const [wrapping, setWrapping] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
-  const [copied, setCopied] = useState<"blockers" | "summary" | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -724,7 +724,7 @@ export function StandupRoom({
     ...updateRows.map((r) => `${r.name}: ${r.text}`),
     ...(blockersText ? ["", "Blockers:", blockersText] : []),
   ].join("\n");
-  const copy = async (which: "blockers" | "summary", text: string) => {
+  const copy = async (which: string, text: string) => {
     // Undefined on an insecure origin, and rejectable on a denied
     // permission — which is exactly where a self-hoster on plain
     // HTTP lives. It used to reject unhandled and just look broken.
@@ -798,6 +798,7 @@ export function StandupRoom({
   const fieldsOf = (e: StandupEntry) => (e.userId === me.id && saveState !== "idle" ? { ...e, ...draft } : e);
   const live = !isAsync && !done;
   const gatheringPhase = live && !speaking;
+  const phone = useMediaQuery("(max-width: 760px)");
   const showComposer = live && (gatheringPhase || isSpeaker);
   const composerId = "standup-today";
   const focusComposer = () => document.getElementById(composerId)?.focus();
@@ -807,8 +808,9 @@ export function StandupRoom({
   // The seats around the felt, in speaking order.
   const seatState = (e: StandupEntry, i: number): Pick<CircleSeat, "state" | "label"> => {
     if (gatheringPhase) {
-      if (!env.presence.includes(e.userId) && e.userId !== me.id) return { state: "absent", label: "Not here yet" };
-      return readyIds.has(e.userId) ? { state: "ready", label: "Ready" } : { state: "writing", label: "Writing" };
+      const here = env.presence.includes(e.userId) || e.userId === me.id;
+      if (readyIds.has(e.userId)) return { state: "ready", label: here ? "Ready" : "Ready, not here" };
+      return here ? { state: "writing", label: "Writing" } : { state: "absent", label: "Not here yet" };
     }
     if (e.skipped) return { state: "skipped", label: "Skipped" };
     if (e.userId === st.currentSpeakerId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
@@ -820,7 +822,7 @@ export function StandupRoom({
     if (!p || p.spectator) return [];
     return [{
       id: e.userId,
-      name: safeDisplayName(p.name) + (p.guest ? " · guest" : ""),
+      name: (phone ? firstName(safeDisplayName(p.name)) : safeDisplayName(p.name)) + (p.guest ? " · guest" : ""),
       hue: p.avatarHue,
       icon: p.avatarIcon,
       me: e.userId === me.id,
@@ -828,6 +830,22 @@ export function StandupRoom({
       ...seatState(e, i),
     }];
   });
+  if (gatheringPhase) {
+    for (const p of env.participants) {
+      if (p.spectator || entryIds.has(p.userId)) continue;
+      const here = env.presence.includes(p.userId) || p.userId === me.id;
+      circleSeats.push({
+        id: p.userId,
+        name: (phone ? firstName(safeDisplayName(p.name)) : safeDisplayName(p.name)) + (p.guest ? " · guest" : ""),
+        hue: p.avatarHue,
+        icon: p.avatarIcon,
+        me: p.userId === me.id,
+        facilitator: p.userId === env.facilitatorId,
+        state: here ? "writing" : "absent",
+        label: here ? "Writing" : "Not here yet",
+      });
+    }
+  }
 
   // "Next …" for every turn, stacked in one cell so the pill keeps the width
   // of its longest line and never re-centers mid-round.
@@ -887,7 +905,8 @@ export function StandupRoom({
       out.cancel();
       const inDir = sideOf(shownId);
       const d = clearance(newEl, inDir);
-      newEl.animate([{ transform: `translateX(${d * inDir}px)` }, { transform: "none" }], { duration: slideMs(d, 4200), easing: FRICTION_EASE });
+      const xs = slideIn(d, 4200);
+      newEl.animate(xs.map((x) => ({ transform: `translateX(${(x * inDir).toFixed(1)}px)` })), { duration: (xs.length - 1) * FRAME_MS, easing: "linear" });
     }, () => {});
   }, [shownId]);
 
@@ -1023,8 +1042,17 @@ export function StandupRoom({
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
               <button type="button" className={readyCount > 0 ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
-                {`Start round · ${readyCount} of ${speakers.length} ready`}
+                {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>
+            </div>
+          )}
+          {gatheringPhase && !isFacilitator && showComposer && phone && (
+            <div className="tt-su-acts" data-testid="member-bar" data-sticky-bar>
+              <button type="button" className={buttonQuiet} onClick={focusComposer}>
+                <PencilIcon />
+                Edit my update
+              </button>
+              {readyButton}
             </div>
           )}
           {speaking && current && isFacilitator && (
@@ -1034,7 +1062,7 @@ export function StandupRoom({
                 {pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn"}
               </button>
               <button type="button" className={buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
-                {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : nextUp ? "Next" : "Finish round"}
+                {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : current.userId === me.id ? "Done" : nextUp ? "Next" : "Finish round"}
                 <ArrowRight />
               </button>
             </div>
@@ -1141,9 +1169,13 @@ export function StandupRoom({
           >
             {gatheringPhase ? (
               <div className="tt-su-gather">
-                <p className="tt-su-tally">
-                  {readyCount} <small>of {speakers.length} ready</small>
-                </p>
+                {speakers.length > 0 ? (
+                  <p className="tt-su-tally">
+                    {readyCount} <small>of {speakers.length} ready</small>
+                  </p>
+                ) : (
+                  <p className="tt-su-tally"><small>No updates yet</small></p>
+                )}
                 <div className="tt-su-track" aria-hidden="true">
                   {speakers.map((p) => <i key={p.userId} data-on={readyIds.has(p.userId) || undefined} />)}
                 </div>
@@ -1228,7 +1260,7 @@ export function StandupRoom({
             {entryForm}
             {!guest && askable.length > 0 && (
               <fieldset className="flex flex-col gap-2">
-                <legend className={labelText}>Who do you need?</legend>
+                <legend className="tt-su-label">Who do you need?</legend>
                 <p className="text-sm text-ink-faint">Only the people you pick see that you asked, at the top of their digest.</p>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1">
                   {askable.map((m) => (
@@ -1289,7 +1321,7 @@ export function StandupRoom({
                   const didSpeak = spoke.includes(e);
                   return (
                     <div key={e.userId} className="tt-su-spot" data-st={didSpeak ? "spoken" : "skipped"}>
-                      <Seat name={safeDisplayName(p.name)} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : e.skipped ? "Skipped" : "No turn"} />
+                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : e.skipped ? "Skipped" : "No turn"} />
                       {didSpeak && <i className="tt-su-mark"><svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></i>}
                     </div>
                   );
@@ -1317,6 +1349,10 @@ export function StandupRoom({
                           <li key={r.userId} className="tt-su-blk">
                             {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="md" decorative />}
                             <div className="wrap-anywhere"><b>{r.name}</b><p>{r.text}</p></div>
+                            <button type="button" className={buttonQuiet} aria-label={`Copy ${r.name}’s blocker`} onClick={() => void copy(`blocker:${r.userId}`, `${r.name}: ${r.text}`)}>
+                              <CopyIcon />
+                              {copied === `blocker:${r.userId}` ? "Copied!" : "Copy"}
+                            </button>
                           </li>
                         );
                       })}
@@ -1393,12 +1429,12 @@ export function StandupRoom({
                           ))}
                         </fieldset>
                         <label className="tt-su-kudo-text">
-                          <span className={labelText}>For what</span>
+                          <span className="tt-su-label">For what</span>
                           <KudoMessageField value={kudoText} onChange={setKudoText} countId="standup-kudos-left" overLimit={kudoLeft < 0} />
                         </label>
                         <div className="tt-su-kudo-send">
                           <span id="standup-kudos-left" className={kudoLeft < 0 ? "text-stop" : "tt-su-mute"}>
-                            <span className="font-mono tabular-nums">{kudoLeft}</span> characters left
+                            <span className="tabular-nums">{kudoLeft}</span> characters left
                           </span>
                           <button type="submit" className={buttonPrimary} disabled={!kudoTo || !kudoText.trim() || kudoLeft < 0 || kudoBusy}>
                             <HeartIcon />
@@ -1434,7 +1470,7 @@ export function StandupRoom({
                               key={k.id}
                               data-kudo={k.id}
                               data-to-me
-                              className={`flex py-2 text-sm -mx-2 border-l-2 border-pip px-2 ${arrived[k.id] === "note" ? "*:animate-[note-set-down_790ms_linear_both]" : ""}`}
+                              className={`flex py-2 text-sm ${arrived[k.id] === "note" ? "*:animate-[note-set-down_790ms_linear_both]" : ""}`}
                             >
                               <KudoNote
                                 unsigned
@@ -1516,12 +1552,22 @@ export function StandupRoom({
           {showComposer && (
             <section className="tt-su-aside-sec tt-su-composer">
               {entryForm}
-              {gatheringPhase && readyButton}
+              {gatheringPhase && !(phone && !isFacilitator) && readyButton}
               {gatheringPhase && failRow("gathering")}
             </section>
           )}
           {live && <section className="tt-su-aside-sec">{commitments}</section>}
           {done && trend.data?.weeks && <ParticipationChart weeks={trend.data.weeks} />}
+          {done && env.orgSlug && env.spaceSlug && (
+            <section className="tt-su-aside-sec">
+              <Link className="tt-su-link" to={spaceSettingsPath(env.orgSlug, env.spaceSlug)}>
+                <ClockIcon />
+                Standup schedule
+              </Link>
+            </section>
+          )}
+          {/* A link guest has no account to be away from. */}
+          {!guest && <section className="tt-su-aside-sec"><AwayDays /></section>}
         </aside>
       )}
 
@@ -1596,6 +1642,9 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
     </svg>
   );
 }
+
+/** Seats with little room show the first name, as the prototype does. */
+const firstName = (name: string) => name.split(/\s+/)[0] || name;
 
 const ARC = 2 * Math.PI * 50;
 
@@ -1750,7 +1799,7 @@ function EntryForm({
       {(["yesterday", "today", "blockers"] as const).map((f) => (
         <div key={f} className="flex flex-col gap-2">
           <label className="flex flex-col gap-1">
-            <span className={labelText}>{f}</span>
+            <span className="tt-su-label">{f}</span>
             <textarea
               ref={f === "yesterday" ? yesterday : undefined}
               id={f === "today" ? todayId : undefined}
@@ -1774,6 +1823,7 @@ function EntryForm({
                   yesterday.current?.focus();
                 }}
               >
+                <ArrowRight />
                 Use as yesterday
               </button>
             </div>

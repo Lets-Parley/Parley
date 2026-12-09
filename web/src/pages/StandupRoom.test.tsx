@@ -10,6 +10,14 @@ import type { Commitment } from "../components/Commitments";
 import { expectNoViolations } from "../test/axe";
 import { clearSessionMemory } from "../lib/sessionMemory";
 
+// Away days fetches on mount, which would count against every test that
+// counts the room's requests. Only the away-days suite gets the real panel.
+const awayPanel = vi.hoisted(() => ({ real: false }));
+vi.mock("../components/AwayDays", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../components/AwayDays")>();
+  return { AwayDays: () => (awayPanel.real ? <m.AwayDays /> : <div data-testid="away-days" />) };
+});
+
 afterEach(() => window.dispatchEvent(new Event("parley:session-cleared")));
 
 function roomCalls(spy: { mock: { calls: unknown[][] } }) {
@@ -1274,7 +1282,7 @@ describe("StandupRoom round composition", () => {
   it("keeps focus on Next when the speaker changes", () => {
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
-    const next = screen.getByRole("button", { name: "Next" });
+    const next = screen.getByRole("button", { name: "Done" });
     next.focus();
     rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^(Next|Finish round)$/ }));
@@ -1300,7 +1308,7 @@ describe("StandupRoom round composition", () => {
     renderApp(<StandupRoom env={envelope()} me={dana} />);
     const bar = screen.getByTestId("facilitator-bar");
     expect(bar.hasAttribute("data-sticky-bar")).toBe(true);
-    expect(bar.contains(screen.getByRole("button", { name: "Next" }))).toBe(true);
+    expect(bar.contains(screen.getByRole("button", { name: "Done" }))).toBe(true);
   });
 
   it("does not spend a whole panel on two tertiary links", () => {
@@ -1446,7 +1454,7 @@ describe("StandupRoom polish", () => {
         answering(new Response(JSON.stringify({ error: "Could not move to the next turn." }), { status: 500 })),
       );
     renderApp(<StandupRoom env={envelope()} me={dana} />);
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Could not move to the next turn/);
     expect(screen.getByTestId("facilitator-bar").closest("header")!.nextElementSibling!.contains(alert)).toBe(true);
@@ -1460,7 +1468,7 @@ describe("StandupRoom polish", () => {
         answering(new Response(JSON.stringify({ error: "Could not move to the next turn." }), { status: 500 })),
       );
     renderApp(<StandupRoom env={envelope()} me={dana} />);
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
     await userEvent.click(within(alert).getByRole("button", { name: "Dismiss error" }));
@@ -2813,6 +2821,12 @@ describe("StandupRoom async follow-through and mentions", () => {
 });
 
 describe("StandupRoom away days", () => {
+  beforeEach(() => {
+    awayPanel.real = true;
+  });
+  afterEach(() => {
+    awayPanel.real = false;
+  });
   afterEach(() => vi.restoreAllMocks());
 
   // Marcus (the viewer) has answered; Priya set herself away today; Dana has
@@ -3076,7 +3090,7 @@ describe("StandupRoom audit polish (#879)", () => {
   it("D-023: holds Next and Skip for a beat after the turn changes", () => {
     vi.useFakeTimers();
     const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
-    expect(screen.getByRole("button", { name: "Next" }).getAttribute("aria-disabled")).toBeNull();
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-disabled")).toBeNull();
     rerender(<StandupRoom env={envelope({ state: standupState("marcus"), version: 2 })} me={dana} />);
     const locked = (n: string) => screen.getByRole("button", { name: n }).getAttribute("aria-disabled");
     expect(locked("Finish round")).toBe("true");
@@ -3332,5 +3346,58 @@ describe("StandupRoom Tabletop rebuild", () => {
     renderApp(<StandupRoom env={doneEnv()} me={me} />);
     const recap = screen.getByRole("region", { name: /who spoke/i });
     expect(recap.textContent).toMatch(/2 of 3 spoke/);
+  });
+});
+
+describe("StandupRoom gathering round 1 review", () => {
+  const circle = () => screen.getByRole("region", { name: "The circle" });
+  const spot = (id: string) => circle().querySelector(`[data-spot="${id}"]`);
+
+  it("seats everyone in the room, including people who have not written yet", () => {
+    // Priya is here with no entry, Ben has left with none: both still get a seat.
+    const env = gathering(
+      {
+        presence: ["marcus", "priya"],
+        participants: [
+          makePerson({ userId: "dana", name: "Dana Whitfield" }),
+          makePerson({ userId: "marcus", name: "Marcus Okonjo" }),
+          makePerson({ userId: "priya", name: "Priya Raman" }),
+          makePerson({ userId: "ben", name: "Ben Alvarez" }),
+        ],
+      },
+      [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }],
+    );
+    renderApp(<StandupRoom env={env} me={me} />);
+    expect(circle().querySelectorAll("[data-spot]")).toHaveLength(4);
+    expect(spot("priya")?.getAttribute("data-st")).toBe("writing");
+    expect(spot("ben")?.getAttribute("data-st")).toBe("absent");
+    expect(spot("ben")?.textContent).toContain("Not here yet");
+  });
+
+  it("shows a ready person who stepped away as ready, not as missing", () => {
+    const env = gathering({ presence: ["marcus"] }, [
+      { userId: "dana", position: 1, ready: true },
+      { userId: "marcus", position: 2 },
+    ]);
+    renderApp(<StandupRoom env={env} me={me} />);
+    expect(spot("dana")?.getAttribute("data-st")).toBe("ready");
+    expect(spot("dana")?.textContent).toContain("Ready, not here");
+  });
+
+  it("puts a member's ready button in the sticky bar on a phone", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q === "(max-width: 760px)", media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderApp(<StandupRoom env={gathering()} me={me} />);
+      const bar = screen.getByTestId("member-bar");
+      expect(within(bar).getByRole("button", { name: "I'm ready" })).toBeTruthy();
+      expect(within(bar).getByRole("button", { name: "Edit my update" })).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "I'm ready" })).toHaveLength(1);
+    } finally {
+      window.matchMedia = real;
+    }
   });
 });

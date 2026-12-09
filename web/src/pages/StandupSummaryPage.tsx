@@ -88,7 +88,7 @@ export function StandupSummaryPage({ id }: { id: string }) {
         <div className="tt-su-recap-seats" aria-hidden="true">
           {entries.map((e) => (
             <div key={e.userId} className="tt-su-spot" data-st={e.skipped ? "skipped" : "spoken"}>
-              <Seat name={nameOf(e)} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? "Skipped" : "Spoke"} />
+              <Seat name={nameOf(e).split(/\s+/)[0]} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? "Skipped" : "Spoke"} />
             </div>
           ))}
         </div>

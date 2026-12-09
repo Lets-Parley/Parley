@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batonFlight, fallFrames, riseFrames, slideMs, slideOff, springKick, springSettle } from "./baton";
+import { batonFlight, fallFrames, riseFrames, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
 
 const xy = (k: Keyframe) => {
   const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) rotate\((-?[\d.]+)deg\)/.exec(String(k.transform))!;
@@ -60,5 +60,16 @@ describe("springSettle", () => {
     expect(s[0]).toBe(1);
     expect(s[s.length - 1]).toBe(0);
     expect(Math.min(...s)).toBeLessThan(0);
+  });
+});
+
+describe("slideIn", () => {
+  it("starts d away and stops at rest in √(2d/μ): 1800px at μ 3600 is 1s, 60 frames", () => {
+    const xs = slideIn(1800, 3600);
+    expect(xs).toHaveLength(61);
+    expect(xs[0]).toBe(1800);
+    expect(xs[60]).toBeCloseTo(0, 6);
+    // Halfway in time, a friction slide has covered three quarters: 450px left.
+    expect(xs[30]).toBeCloseTo(450, 6);
   });
 });

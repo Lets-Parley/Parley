@@ -75,4 +75,4 @@ export {
   weedRadius,
 } from "./tumbleweed";
 export { SINK_DT, makeSink, maxSink, sinkAtRest, sinkDepth, sinkOffsets, sinkRest, stepSink } from "./gravity";
-export { FRAME_MS, FRICTION_EASE, batonFlight, fallFrames, riseFrames, slideMs, slideOff, springKick, springSettle } from "./baton";
+export { FRAME_MS, FRICTION_EASE, batonFlight, fallFrames, riseFrames, slideMs, slideOff, slideIn, springKick, springSettle } from "./baton";

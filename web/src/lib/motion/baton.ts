@@ -125,3 +125,17 @@ export function springSettle(stiffness = 260, damping = 18): number[] {
   out.push(0);
   return out;
 }
+
+/**
+ * Slid in from `d` px away under constant friction `mu` (px/s²) and stopped
+ * exactly at rest: x offsets per frame, from d down to 0.
+ */
+export function slideIn(d: number, mu: number): number[] {
+  const T = slideMs(d, mu) / 1000;
+  const v0 = mu * T;
+  const n = Math.max(2, Math.ceil(T / DT));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = (i / n) * T;
+    return d - (v0 * t - 0.5 * mu * t * t);
+  });
+}
