@@ -65,12 +65,12 @@ describe("beats", () => {
   /* These expectations are LITERALS on purpose, worked out by hand from the
      beat sheet's documented constants (stagger 70, flip 300, hop 420, result
      beat 90, settle beat 60) and the per-seat spreads
-     (gaps x[1, .8, 1.2, .85, 1.15, .9, 1.1], turns x[1, 1.15, .85, 1.1, .88, 1.2, .92]):
+     (gaps x[1, .85, .9, 1.15, 1.2, .8, 1.05], turns x[1, 1.15, .85, 1.1, .88, 1.2, .92]):
 
-       gap before seat k  = round(70 * gapSpread[k % 7])  -> 56, 84, 60, 81, 63, 77, 70
-       flipStartsAt(i)    -> 0, 56, 140, 200, 281, 344, 421, 491
+       gap before seat k  = round(70 * gapSpread[k % 7])  -> 60, 63, 81, 84, 56, 74, 70
+       flipStartsAt(i)    -> 0, 60, 123, 204, 288, 344, 418, 488
        cardFlipMs(i)      -> 300, 345, 255, 330, 264, 360, 276, 300
-       hopStartsAt(i)     = start + turn -> 300, 401, 395, 530, 545, 704, 697, 791
+       hopStartsAt(i)     = start + turn -> 300, 405, 378, 534, 552, 704, 694, 788
        flipEndsAt(n)      = the latest hop among the first n seats
        resultStampsAt(n)  = flipEndsAt(n) + 90
        revealSettledAt(n) = flipEndsAt(n) + 480
@@ -80,17 +80,26 @@ describe("beats", () => {
      a constant in plan.ts, these numbers are supposed to fail; recompute them
      deliberately. */
   it("gives each seat its own gap and its own turn, never one beat", () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 7].map(flipStartsAt)).toEqual([0, 56, 140, 200, 281, 344, 421, 491]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(flipStartsAt)).toEqual([0, 60, 123, 204, 288, 344, 418, 488]);
     expect([0, 1, 2, 3, 4, 5, 6, 7].map(cardFlipMs)).toEqual([300, 345, 255, 330, 264, 360, 276, 300]);
   });
 
+  it("lets the gaps rise and fall in runs, not alternate short/long", () => {
+    const starts = [0, 1, 2, 3, 4, 5, 6].map(flipStartsAt);
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    expect(gaps).toEqual([60, 63, 81, 84, 56, 74]);
+    // Signs of each change: + + + - +. A strict alternation would flip every time.
+    const rising = gaps.slice(1).map((g, i) => g > gaps[i]);
+    expect(rising).toEqual([true, true, true, false, true]);
+  });
+
   it("hops each card exactly as it lands, never on a separate clock", () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 7].map(hopStartsAt)).toEqual([300, 401, 395, 530, 545, 704, 697, 791]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(hopStartsAt)).toEqual([300, 405, 378, 534, 552, 704, 694, 788]);
   });
 
   it("ends the turn on the last card to land, not the last to start", () => {
-    // Seat 2 starts after seat 1 but lands first (395 < 401).
-    expect(flipEndsAt(3)).toBe(401);
+    // Seat 2 starts after seat 1 but lands first (378 < 405).
+    expect(flipEndsAt(3)).toBe(405);
     expect(flipEndsAt(7)).toBe(704);
   });
 
@@ -103,8 +112,8 @@ describe("beats", () => {
   it("keeps the wobble exactly as long as the hop, so nothing downstream slips", () => {
     expect(CARD_WOBBLE_MS).toBe(420);
     expect(CARD_WOBBLE_MS).toBe(CARD_HOP_MS);
-    expect(revealSettledAt(3)).toBe(881);
-    expect(resultStampsAt(3)).toBe(491);
+    expect(revealSettledAt(3)).toBe(885);
+    expect(resultStampsAt(3)).toBe(495);
   });
 
   it("lands every card face-up before the result stamps in", () => {

@@ -32,16 +32,16 @@ describe("reveal entrance", () => {
 
   it("turns each seat's back out in its own stagger slot, the face following from the edge", () => {
     renderTable({ votedUserIds: ["dana", "marcus"], votes: new Map([["dana", "5"], ["marcus", "8"]]), revealed: true });
-    // Seat 1 (Marcus): his own gap, round(70 * 0.8) = 56ms, and his own turn,
+    // Seat 1 (Marcus): his own gap, round(70 * 0.85) = 60ms, and his own turn,
     // round(300 * 1.15) = 345ms, a third of it (115ms) the back turning out.
     const card = seat("Marcus").getByRole("img", { name: "voted 8" });
-    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 115ms linear 56ms both");
-    expect(card.style.animation).toBe("card-turn-in 230ms linear 171ms both");
+    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 115ms linear 60ms both");
+    expect(card.style.animation).toBe("card-turn-in 230ms linear 175ms both");
     // Priya never voted: no card to turn. Her outline fades over her own turn
-    // (round(300 * 0.85) = 255ms) from her start, 56 + round(70 * 1.2) = 140ms.
+    // (round(300 * 0.85) = 255ms) from her start, 60 + round(70 * 0.9) = 123ms.
     const empty = seat("Priya").getByRole("img", { name: "no card" });
     expect(empty.parentElement!.querySelector("[data-turning-back]")).toBeNull();
-    expect(empty.style.animation).toBe("fade-out 255ms ease-in 140ms both");
+    expect(empty.style.animation).toBe("fade-out 255ms ease-in 123ms both");
   });
 });
 
@@ -318,10 +318,10 @@ describe("Table", () => {
     // hop start = seat*70 + 300, duration 420, no fill keyword.
     expect(anim("Dana")).toContain("card-wobble-question 420ms linear 300ms");
     expect(anim("Dana")).toContain("--wobble: 7deg");
-    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 401ms");
+    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 405ms");
     expect(anim("Marcus")).toContain("--wobble: 3.5deg");
     expect(anim("Dana")).not.toMatch(/card-wobble-question 420ms linear 300ms (both|forwards|backwards)/);
-    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 401ms (both|forwards|backwards)/);
+    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 405ms (both|forwards|backwards)/);
     expect(anim("Priya")).not.toContain("card-wobble");
   });
 
@@ -544,6 +544,8 @@ describe("Table", () => {
     renderTable({ votedUserIds: ["dana"], revealed: true, cueState: "day" });
     // Fades out but still holds its height, so the seats do not rise at the reveal.
     expect(screen.getByTestId("waiting-count").style.animation).toBe("fade-out 220ms ease-in both");
+    // The words do not change under the fade: still the pre-reveal line.
+    expect(screen.getByTestId("waiting-count").textContent).toBe("1 / 3voted");
     // The seats stay put on reveal — this test's name promises exactly that.
     expect(screen.getByTestId("seat-ranks").children.length).toBe(3);
     // After reveal the count is spoken only: the results panel prints the
@@ -568,9 +570,9 @@ describe("celebrationBeats", () => {
      the latest landing among the first n seats (plan.test.ts lists them) + 480, worked out by hand. */
   it("waits out the slowest card at every table size", () => {
     expect(celebrationBeats(1, 1).start).toBe(780);
-    expect(celebrationBeats(2, 1).start).toBe(881);
+    expect(celebrationBeats(2, 1).start).toBe(885);
     expect(celebrationBeats(6, 3).start).toBe(1184);
-    expect(celebrationBeats(15, 8).start).toBe(1762);
+    expect(celebrationBeats(15, 8).start).toBe(1756);
     // ...and it is always after the last card has stopped bouncing.
     for (const n of [1, 2, 6, 15]) {
       const cardsLand = Math.max(...Array.from({ length: n }, (_, i) => hopStartsAt(i))) + CARD_HOP_MS;
@@ -700,6 +702,23 @@ describe("the consensus high-five", () => {
     expect(field().querySelector("[style*='highfive']")).toBeNull();
   });
 
+  it("leaves a no-card seat empty under reduced motion, as full motion does", () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+      media: "(prefers-reduced-motion: reduce)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList);
+    try {
+      renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "5"]]), revealed: true });
+      const empty = seat("Priya").getByRole("img", { name: "no card" });
+      expect(empty.textContent).toBe("");
+      expect(empty.querySelector("[data-reduced-card-face]")?.classList.contains("opacity-0")).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("cross-fades face cards without movement and briefly marks a live reveal under reduced motion", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "matchMedia").mockReturnValue({
@@ -715,7 +734,9 @@ describe("the consensus high-five", () => {
       expect(face?.classList.contains("opacity-100")).toBe(true);
       expect(vote.querySelector("[data-reduced-card-back]")?.classList.contains("opacity-0")).toBe(true);
       expect(vote.getAttribute("style")).toBeNull();
-      expect(screen.getByTestId("waiting-count").textContent).toContain("votes on the table");
+      // Same end state as full motion: the count gone (its height kept), and
+      // a seat with no card shows no card, not a dash.
+      expect(screen.getByTestId("waiting-count").style.visibility).toBe("hidden");
       expect(field().hasAttribute("data-reveal-ring")).toBe(true);
       act(() => {
         vi.advanceTimersByTime(600);

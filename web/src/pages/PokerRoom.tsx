@@ -193,6 +193,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }
   const pick = selected ?? storedPick;
   const handHadFocus = useRef(false);
+  const handView = {
+    values: st.deck.values,
+    deckName: st.deck.name,
+    openVoting: st.openVoting,
+    selected: pick,
+    played: myVote,
+    disabled: false,
+    spectating: self?.spectator ?? false,
+    canSpectate: !guest,
+    status,
+  };
+  const leavingHand = useRef(handView);
+  if (!env.revealed) leavingHand.current = handView;
   // Whether a card had focus when the reveal came: the hand is disabled while
   // it leaves, which drops that focus before the strip mounts to take it.
   const focusAtReveal = useRef(false);
@@ -1221,17 +1234,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
               </div>
             ) : (
-            <div style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
+            // While it leaves, the hand is the one you last saw, exactly: the
+            // reveal's own changes (no pick, "Votes revealed") never show in it.
+            <div inert={env.revealed} style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
-              values={st.deck.values}
-              deckName={st.deck.name}
-              openVoting={st.openVoting}
-              selected={pick}
-              played={myVote}
-              disabled={env.revealed}
-              spectating={self?.spectator ?? false}
-              canSpectate={!env.revealed && !guest}
-              status={status}
+              {...(env.revealed ? leavingHand.current : handView)}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>

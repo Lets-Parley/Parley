@@ -73,7 +73,8 @@ const SETTLE_BEAT_MS = 60;
  * past seven seats). Fixed, not random: the table re-renders on every
  * websocket frame and a fresh value would restart a card mid-turn.
  */
-const GAP_SPREAD = [1, 0.8, 1.2, 0.85, 1.15, 0.9, 1.1];
+// Gaps rise and fall in runs, never short/long/short: an alternation reads as a swing.
+const GAP_SPREAD = [1, 0.85, 0.9, 1.15, 1.2, 0.8, 1.05];
 const TURN_SPREAD = [1, 1.15, 0.85, 1.1, 0.88, 1.2, 0.92];
 
 /** How long the card in seat `index` takes to turn over. */

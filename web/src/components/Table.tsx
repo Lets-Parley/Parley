@@ -89,9 +89,9 @@ function SeatCard({
         <span
           aria-hidden
           data-reduced-card-face
-          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
-          {state === "face" && (value ? faceOf(value) : "—")}
+          {state === "face" && value && faceOf(value)}
         </span>
         {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
       </span>
@@ -680,15 +680,17 @@ export function Table({
             data-testid="waiting-count"
             aria-hidden="true"
             // Kept in the layout through the reveal so the seats do not jump up.
-            style={revealed ? (reduced ? undefined : { animation: "fade-out 220ms ease-in both" }) : undefined}
+            // Its text stays the pre-reveal "voted" line while it fades: a
+            // change of words or width under the fade reads as a pop.
+            style={revealed ? (reduced ? { visibility: "hidden" } : { animation: "fade-out 220ms ease-in both" }) : undefined}
             className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
           >
             {votedCount}
             <span className="text-ink-faint"> / {canVote}</span>
             <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-              {revealed ? `${votedCount === 1 ? "vote" : "votes"} on the table` : "voted"}
+              voted
             </span>
-            {!revealed && away > 0 && (
+            {away > 0 && (
               <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
                 · {away} away
               </span>

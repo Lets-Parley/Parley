@@ -1370,6 +1370,20 @@ describe("PokerRoom · the card you played", () => {
     fetchSpy.mockRestore();
   });
 
+  it("keeps the hand exactly as it was while it leaves the dock at the reveal", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(answering({ status: 204, ok: true, text: async () => "" } as Response));
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    await userEvent.click(card("3"));
+    rerender(<PokerRoom env={revealed([{ userId: "marcus", value: "3" }])} me={me} />);
+    // Leaving: still your pick, still pressed, no "votes revealed" anywhere in it.
+    expect(card("3").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText(/votes revealed/i)).toBeNull();
+    await strip("You played 3 · votes revealed");
+    fetchSpy.mockRestore();
+  });
+
   it("still knows your card on a fresh mount after the reveal", async () => {
     renderApp(
       <PokerRoom
