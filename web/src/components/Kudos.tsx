@@ -152,7 +152,7 @@ export function Kudos({
   const headingId = useId();
   const countId = useId();
   const formId = useId();
-  const toRef = useRef<HTMLSelectElement>(null);
+  const toRef = useRef<HTMLFieldSetElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -224,7 +224,11 @@ export function Kudos({
 
   useEffect(() => {
     if (!focusTo) return;
-    const el = { to: toRef, text: textRef, trigger: triggerRef }[focusTo.el].current;
+    const ref = { to: toRef, text: textRef, trigger: triggerRef }[focusTo.el].current;
+    // The picker is a radio group: focus lands on the chosen person, or the first.
+    const el = ref instanceof HTMLFieldSetElement
+      ? ref.querySelector<HTMLInputElement>("input:checked") ?? ref.querySelector<HTMLInputElement>("input")
+      : ref;
     // Focusing scrolls the field into view on its own, instantly, which is
     // what a reduced-motion reader wants and costs everyone else nothing.
     el?.focus();
@@ -814,27 +818,27 @@ export function Kudos({
           onSubmit={give}
           onKeyDown={onFormKey}
         >
-          <label className="flex flex-col gap-1">
-            <span className={labelText}>To</span>
-            {/* A native select: it is keyboard-operable, screen-reader
-                announced and mobile-native for free, which a hand-rolled
-                listbox would each have to earn back. */}
-            <select
-              ref={toRef}
-              className={`${inputClass} w-full`}
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            >
-              <option value="" className="bg-surface text-ink">
-                Choose somebody
-              </option>
+          {/* Real radios, one tab stop and arrow keys from the platform; the
+              input stays focusable and its ring lands on the face. */}
+          <fieldset ref={toRef} data-who-pick className="m-0 min-w-0 border-0 p-0">
+            <legend className={labelText}>To</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
               {candidates.map((m) => (
-                <option key={m.userId} value={m.userId} className="bg-surface text-ink">
-                  {optionLabel(m)}
-                </option>
+                <label key={m.userId} data-who>
+                  <input
+                    type="radio"
+                    className="sr-only"
+                    name={`${formId}-to`}
+                    value={m.userId}
+                    checked={to === m.userId}
+                    onChange={() => setTo(m.userId)}
+                  />
+                  <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                  <span>{optionLabel(m)}</span>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
           <label className="flex flex-col gap-1">
             <span className={labelText}>For what</span>
             <KudoMessageField

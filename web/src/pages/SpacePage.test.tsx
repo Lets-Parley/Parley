@@ -572,15 +572,55 @@ describe("SpacePage live, open and logbook groups", () => {
     const logbook = main().getByText("Logbook · 2 ended").closest("details")!;
     const latest = main().getByRole("list", { name: "Latest ended standup" });
 
-    const settled = within(logbook).getByText("7 settled");
-    expect(settled.className).toContain("text-settled");
-    const answered = within(latest).getByText("5 of 6 answered");
-    expect(answered.className).toContain("text-ink-faint");
-    expect(answered.className).not.toContain("text-settled");
-    // The link's own name carries it, since the label replaces its text.
-    expect(within(logbook).getByRole("link", { name: "Poker · Refinement · ended · 7 settled" })).toBeTruthy();
+    // Labeled as a count of a total, with the proportion drawn beside it: 7/9 is 78%.
+    const settled = within(logbook).getByText("7 of 9 settled").closest("[data-agree]")!;
+    expect((settled.querySelector("[data-ratio] i") as HTMLElement).style.width).toBe("78%");
+    const answered = within(latest).getByText("5 of 6 answered").closest("[data-agree]")!;
+    expect((answered.querySelector("[data-ratio] i") as HTMLElement).style.width).toBe("83%");
+    // The link's own name carries it.
+    expect(within(logbook).getByRole("link", { name: "Poker · Refinement · ended · 7 of 9 settled" })).toBeTruthy();
     expect(within(latest).getByRole("link", { name: "Standup · Morning · ended · 5 of 6 answered" })).toBeTruthy();
     expect(within(logbook).getByRole("link", { name: "acme.retro · Plugin room · ended" })).toBeTruthy();
+  });
+
+  it("opens every ended room in History, filters by kind and search, and runs one again", async () => {
+    view = {
+      ...space,
+      sessions: [
+        { id: "e1", kind: "poker", title: "Refinement", createdAt: "2026-08-18T10:00:00.000Z", endedAt: "2026-08-18T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-18T11:00:00.000Z", present: [], progress: { kind: "poker", settled: 7, total: 9 } },
+        { id: "e2", kind: "standup", title: "Morning", createdAt: "2026-08-18T09:00:00.000Z", endedAt: "2026-08-18T09:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T09:30:00.000Z", present: [], progress: { kind: "standup", answered: 5, total: 6 } },
+        { id: "e3", kind: "poker", title: "Sizing", createdAt: "2026-08-17T10:00:00.000Z", endedAt: "2026-08-17T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-17T11:00:00.000Z", present: [], progress: { kind: "poker", settled: 3, total: 4 } },
+        { id: "o1", kind: "poker", title: "Still open", createdAt: "2026-08-18T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-18T12:00:00.000Z", present: [], progress: null },
+      ],
+    } as unknown as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const table = await screen.findByRole("table", { name: "Ended rooms" });
+    expect(screen.getByRole("heading", { level: 1, name: "History" })).toBeTruthy();
+    const titles = () => within(table).getAllByRole("link").map((a) => a.textContent);
+    expect(titles()).toEqual(["Refinement", "Morning", "Sizing"]);
+    await userEvent.selectOptions(screen.getByLabelText("Kind"), "poker");
+    expect(titles()).toEqual(["Refinement", "Sizing"]);
+    await userEvent.type(screen.getByLabelText("Search"), "siz");
+    expect(titles()).toEqual(["Sizing"]);
+    await userEvent.click(screen.getByRole("button", { name: "Run Sizing again" }));
+    const dialog = await screen.findByRole("dialog", { name: "New poker room" });
+    expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Sizing");
+  });
+
+  it("links the logbook to History with the count of every ended room", async () => {
+    view = {
+      ...space,
+      sessions: [
+        { id: "e1", kind: "poker", title: "Refinement", createdAt: "2026-08-18T10:00:00.000Z", endedAt: "2026-08-18T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-18T11:00:00.000Z", present: [], progress: null },
+        { id: "e2", kind: "standup", title: "Morning", createdAt: "2026-08-18T09:00:00.000Z", endedAt: "2026-08-18T09:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T09:30:00.000Z", present: [], progress: null },
+      ],
+    } as unknown as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await screen.findAllByText("Refinement");
+    // The standup sits outside the logbook, but History counts it: 2.
+    const link = main().getByRole("link", { name: "All 2 ended rooms" });
+    await userEvent.click(link);
+    expect(await screen.findByRole("heading", { level: 1, name: "History" })).toBeTruthy();
   });
 
   it("remembers the logbook per space, so one space's open logbook leaves another's shut", async () => {
@@ -636,7 +676,7 @@ describe("SpacePage live, open and logbook groups", () => {
 
   it("does not steal / from a field in an open dialog", async () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const title = screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement;
     await userEvent.type(title, "1/2");
     expect(title.value).toBe("1/2");
@@ -773,7 +813,7 @@ describe("SpacePage create dialog", () => {
     space.kinds = ["poker"];
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       expect(dialog.getByRole("radio", { name: "Poker" })).toBeTruthy();
       // The tab strip still names Standup — that filters existing sessions —
@@ -789,7 +829,7 @@ describe("SpacePage create dialog", () => {
     space.kinds = ["poker", "standup"];
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       expect(dialog.getByRole("radio", { name: "Poker" })).toBeTruthy();
       expect(dialog.getByRole("radio", { name: "Standup" })).toBeTruthy();
@@ -803,7 +843,7 @@ describe("SpacePage create dialog", () => {
     // and the page must fall back to offering everything rather than
     // treating the absence as an empty allowlist.
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("radio", { name: "Poker" })).toBeTruthy();
     expect(dialog.getByRole("radio", { name: "Standup" })).toBeTruthy();
@@ -813,7 +853,7 @@ describe("SpacePage create dialog", () => {
   // nothing to the radio's name: "Poker", not "Poker Poker".
   it("shows each kind's object in the picker without changing the radio's name", async () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const dialog = within(screen.getByRole("dialog"));
     const poker = dialog.getByRole("radio", { name: "Poker" }).closest("label")!;
     expect([...poker.querySelector('[data-token="card"]')!.classList]).toContain("w-[34px]");
@@ -829,7 +869,7 @@ describe("SpacePage create dialog", () => {
     // Mode radios in the same dialog. A native radio group gives one tab
     // stop, arrow keys and the group's name from the platform.
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const dialog = within(screen.getByRole("dialog"));
     const group = within(dialog.getByRole("group", { name: "Kind" }));
     const poker = group.getByRole("radio", { name: "Poker" }) as HTMLInputElement;
@@ -856,12 +896,12 @@ describe("SpacePage create dialog", () => {
     expect(document.activeElement).toBe(standup);
   });
 
-  it("hides New session when the space offers no kinds", async () => {
+  it("hides New room when the space offers no kinds", async () => {
     space.kinds = [];
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       await findSessionsHeading();
-      expect(screen.queryByRole("button", { name: "New session" })).toBe(null);
+      expect(screen.queryByRole("button", { name: "New room" })).toBe(null);
     } finally {
       delete space.kinds;
     }
@@ -871,7 +911,7 @@ describe("SpacePage create dialog", () => {
     space.kinds = ["poker", "standup"];
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       // Poker is first in registry order, so the dialog opens on it.
       expect(dialog.getByRole("checkbox", { name: /Auto-reveal when everyone has voted/ })).toBeTruthy();
@@ -908,10 +948,10 @@ describe("SpacePage create dialog", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint off");
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(
           ([m, p]) => m === "POST" && String(p).endsWith("/sessions"),
@@ -938,7 +978,7 @@ describe("SpacePage create dialog", () => {
     ];
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       const tile = dialog.getByRole("radio", { name: long }).closest("label")!;
       // jsdom has no layout, so pin the classes that let the name shrink and break.
@@ -967,13 +1007,14 @@ describe("SpacePage create dialog", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      // The session row names the plugin kind by its display name, not its id.
-      expect(await screen.findAllByRole("link", { name: /^Retrospective · Retro of record/ })).not.toHaveLength(0);
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      // The room names the plugin kind by its display name, not its id.
+      const card = (await screen.findByRole("link", { name: "Rejoin Retro of record" })).closest("li")!;
+      expect(within(card).getAllByText("Retrospective")).not.toHaveLength(0);
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       await userEvent.click(dialog.getByRole("radio", { name: "Retrospective" }));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint 12 retro");
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(
           ([m, p]) => m === "POST" && String(p).endsWith("/sessions"),
@@ -989,7 +1030,7 @@ describe("SpacePage create dialog", () => {
 
   it("offers open voting in the create dialog and says what it changes", async () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const dialog = within(screen.getByRole("dialog"));
     const box = dialog.getByRole("checkbox", { name: /Wait for everyone who has joined/ });
     expect((box as HTMLInputElement).checked).toBe(false);
@@ -1021,11 +1062,11 @@ describe("SpacePage create dialog", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint open");
       await userEvent.click(dialog.getByRole("checkbox", { name: /Wait for everyone who has joined/ }));
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(
           ([m, p]) => m === "POST" && String(p).endsWith("/sessions"),
@@ -1066,11 +1107,11 @@ describe("SpacePage create dialog", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint on");
       await userEvent.click(dialog.getByRole("checkbox", { name: /Auto-reveal when everyone has voted/ }));
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(
           ([m, p]) => m === "POST" && String(p).endsWith("/sessions"),
@@ -1857,7 +1898,7 @@ describe("SpacePage expired-session remint", () => {
       path: "/o/:org/s/:slug",
     });
     await findSessionsHeading();
-    await userEvent.click(screen.getByRole("button", { name: "New session" }));
+    await userEvent.click(screen.getByRole("button", { name: "New room" }));
     const title = await screen.findByLabelText(/session title|title/i);
     await userEvent.type(title, "Half-typed planning");
 
@@ -1957,11 +1998,11 @@ describe("SpacePage deck chooser", () => {
 
   async function openDialog() {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     return within(screen.getByRole("dialog"));
   }
 
-  it("opens New session with the title field focused", async () => {
+  it("opens New room with the title field focused", async () => {
     space.kinds = ["poker"];
     try {
       const dialog = await openDialog();
@@ -2004,7 +2045,7 @@ describe("SpacePage deck chooser", () => {
       const dialog = await openDialog();
       await userEvent.type(dialog.getByLabelText("Title"), "Sizing");
       await userEvent.click(await dialog.findByRole("radio", { name: /House deck/ }));
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(([m, p]) => m === "POST" && String(p).endsWith("/sessions"));
         expect(create?.[2]).toEqual({
@@ -2128,7 +2169,7 @@ describe("SpacePage deck chooser", () => {
       const dialog = await openDialog();
       await userEvent.type(dialog.getByLabelText("Title"), "Daily");
       await userEvent.click(dialog.getByRole("radio", { name: /Async/ }));
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(([m, p]) => m === "POST" && String(p).endsWith("/sessions"));
         expect(create?.[2]).toEqual({ kind: "standup", title: "Daily", config: { mode: "async" } });
@@ -2209,7 +2250,7 @@ describe("SpacePage deck chooser", () => {
       await userEvent.type(dialog.getByLabelText(/Cutoff/), "2026-09-23T17:00");
       await userEvent.click(dialog.getByRole("radio", { name: /Live round/ }));
       expect(dialog.queryByLabelText(/Cutoff/)).toBe(null);
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       // The server refuses a cutoff on a live round, so it must not be sent.
       await waitFor(() =>
         expect(created()).toEqual({ kind: "standup", title: "Daily", config: { mode: "sync", secondsPerPerson: 90 } }),
@@ -2223,7 +2264,7 @@ describe("SpacePage deck chooser", () => {
       expect(mins.value).toBe("1.5");
       await userEvent.clear(mins);
       await userEvent.type(mins, "2");
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => expect(created()).toEqual({ kind: "standup", title: "Daily", config: { mode: "sync", secondsPerPerson: 120 } }));
     });
 
@@ -2234,7 +2275,7 @@ describe("SpacePage deck chooser", () => {
       for (const bad of ["", "0", "11", "1.3"]) {
         await userEvent.clear(mins);
         if (bad) await userEvent.type(mins, bad);
-        await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
         expect((await dialog.findByRole("alert")).textContent).toMatch(/Minutes per person has to be between/);
         expect(mins.getAttribute("aria-invalid")).toBe("true");
         expect(document.activeElement).toBe(mins);
@@ -2259,7 +2300,7 @@ describe("SpacePage deck chooser", () => {
       await userEvent.type(dialog.getByLabelText("Title"), "Daily");
       await userEvent.click(dialog.getByRole("radio", { name: /Async/ }));
       await userEvent.type(dialog.getByLabelText(/Cutoff/), "2026-09-23T17:00");
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       const alert = await dialog.findByRole("alert");
       expect(alert.textContent).toContain("closesAt is only meaningful for an async standup");
       // Still open, still holding what was typed, so it can be corrected.
@@ -2290,7 +2331,7 @@ describe("SpacePage deck chooser", () => {
         await userEvent.type(dialog.getByLabelText("Title"), "Daily");
         await userEvent.click(dialog.getByRole("radio", { name: /Async/ }));
         await userEvent.type(dialog.getByLabelText(/Cutoff/), "2026-09-23T17:00");
-        await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
 
         const alert = await dialog.findByRole("alert");
         expect(alert.textContent).toBe("The cutoff has to be in the future.");
@@ -2319,7 +2360,7 @@ describe("SpacePage deck chooser", () => {
         await userEvent.type(dialog.getByLabelText("Title"), "Daily");
         await userEvent.click(dialog.getByRole("radio", { name: /Async/ }));
         await userEvent.type(dialog.getByLabelText(/Cutoff/), "2026-09-23T17:30");
-        await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
 
         await waitFor(() =>
           expect(created()).toEqual({
@@ -2335,7 +2376,7 @@ describe("SpacePage deck chooser", () => {
         await userEvent.type(dialog.getByLabelText("Title"), "Daily");
         await userEvent.click(dialog.getByRole("radio", { name: /Async/ }));
         await userEvent.type(dialog.getByLabelText(/Cutoff/), "2026-09-23T17:29");
-        await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
 
         const alert = await dialog.findByRole("alert");
         expect(alert.textContent).toBe("The cutoff has to be in the future.");
@@ -2358,7 +2399,7 @@ describe("SpacePage deck chooser", () => {
         configurable: true,
         value: { badInput: true },
       });
-      await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
 
       const alert = await dialog.findByRole("alert");
       expect(alert.textContent).toBe("The cutoff is not a complete date and time.");
@@ -2403,7 +2444,7 @@ describe("SpacePage kudos wall", () => {
     expect(await wall.findByTestId("kudos-empty")).toBeTruthy();
 
     await userEvent.click(wall.getByRole("button", { name: "Thank someone" }));
-    await userEvent.selectOptions(wall.getByLabelText("To"), "dana");
+    await userEvent.click(wall.getByRole("group", { name: "To" }).querySelector<HTMLInputElement>('input[value="dana"]')!);
     await userEvent.type(wall.getByLabelText("For what"), "Unblocked the release.");
     await userEvent.click(wall.getByRole("button", { name: "Give kudos" }));
 
@@ -2420,9 +2461,7 @@ describe("SpacePage kudos wall", () => {
   it("never offers you as a recipient", async () => {
     const wall = await open();
     await userEvent.click(await wall.findByRole("button", { name: "Thank someone" }));
-    const names = within(wall.getByLabelText("To"))
-      .getAllByRole("option")
-      .map((o) => o.textContent);
+    const names = within(wall.getByRole("group", { name: "To" })).getAllByRole("radio").map((o) => o.parentElement!.lastElementChild!.textContent);
     expect(names).toContain("Dana Whitfield");
     expect(names).not.toContain("Marcus Okonjo");
   });
@@ -2501,7 +2540,7 @@ describe("SpacePage kudos wall", () => {
     });
 
     await userEvent.click(await wall.findByRole("button", { name: "Thank someone" }));
-    await userEvent.selectOptions(wall.getByLabelText("To"), "dana");
+    await userEvent.click(wall.getByRole("group", { name: "To" }).querySelector<HTMLInputElement>('input[value="dana"]')!);
     await userEvent.type(wall.getByLabelText("For what"), "Shipped the fix.");
     await userEvent.click(wall.getByRole("button", { name: "Give kudos" }));
 
@@ -2552,6 +2591,11 @@ describe("SpacePage standup participation trend", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Not shown");
     expect(rows[1].textContent).toContain("75%");
+    // One series on a 0–100 scale: a 0.75 week stands 75% tall, a hidden week has no bar height.
+    expect((rows[1].querySelector("[data-rhythm-bar]") as HTMLElement).style.height).toBe("75%");
+    expect((rows[0].querySelector("[data-rhythm-bar]") as HTMLElement).style.height).toBe("");
+    expect(rows[1].textContent).toContain("Sep 14");
+    expect(within(region).getByText("Share who answered")).toBeTruthy();
     await expectNoViolations(container);
   });
 
@@ -2657,14 +2701,14 @@ describe("SpacePage kudos rail", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     await userEvent.click(trigger);
-    const to = wall.getByLabelText("To");
-    await waitFor(() => expect(document.activeElement).toBe(to));
+    const to = wall.getByRole("group", { name: "To" });
+    await waitFor(() => expect(document.activeElement).toBe(within(to).getAllByRole("radio")[0]));
   });
 
   it("folds the form on Escape and gives focus back to Thank someone", async () => {
     const wall = await open();
     await userEvent.click(await wall.findByRole("button", { name: "Thank someone" }));
-    await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("To")));
+    await waitFor(() => expect(document.activeElement).toBe(within(wall.getByRole("group", { name: "To" })).getAllByRole("radio")[0]));
     await userEvent.keyboard("{Escape}");
     expect(wall.queryByLabelText("To")).toBe(null);
     await waitFor(() =>
@@ -2686,8 +2730,8 @@ describe("SpacePage kudos rail", () => {
     const wall = await open();
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
     await userEvent.click(await nav.findByRole("button", { name: "Thank Dana Whitfield" }));
-    const to = wall.getByLabelText("To") as HTMLSelectElement;
-    expect(to.value).toBe("dana");
+    const to = wall.getByRole("group", { name: "To" });
+    expect(to.querySelector<HTMLInputElement>("input:checked")?.value).toBe("dana");
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
   });
 
@@ -2830,7 +2874,7 @@ describe("SpacePage plugin kinds", () => {
   });
 });
 
-describe("SpacePage sidebar: show all sessions", () => {
+describe("SpacePage sidebar: History", () => {
   // Two rooms still open and ten ended: the sidebar lists eight and offers the
   // rest, while the main column folds nine ended rooms into the Logbook and
   // keeps the latest ended standup inline.
@@ -2851,62 +2895,15 @@ describe("SpacePage sidebar: show all sessions", () => {
   const main = () => within(screen.getByRole("main"));
   const logbook = () => main().getByText("Logbook · 9 ended").closest("details")!;
 
-  it("opens the Logbook and moves focus to it, instead of linking to this page", async () => {
+  it("links History from the space nav, counting every ended room", async () => {
     view = many;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Round 0");
-    expect(logbook().open).toBe(false);
-
-    await userEvent.click(screen.getByRole("button", { name: "Show all 12 sessions" }));
-
-    expect(logbook().open).toBe(true);
-    // A boolean, so a failure does not print two DOM trees.
-    expect(document.activeElement === logbook().querySelector("summary")).toBe(true);
-  });
-
-  it("drops a search and a kind filter that were hiding sessions", async () => {
-    view = many;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Round 0");
-    await userEvent.click(main().getByRole("button", { name: "Standup" }));
-    await userEvent.type(main().getByLabelText("Search sessions"), "Round 1");
-    expect(main().queryByText("Round 0")).toBe(null);
-
-    await userEvent.click(screen.getByRole("button", { name: "Show all 12 sessions" }));
-
-    expect((main().getByLabelText("Search sessions") as HTMLInputElement).value).toBe("");
-    expect(main().getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-    expect(main().getByText("Round 0")).toBeTruthy();
-    expect(logbook().open).toBe(true);
-  });
-
-  it("closes the phone sheet so the list it opened can be seen", async () => {
-    vi.stubGlobal("matchMedia", ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia);
-    try {
-      view = many;
-      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await screen.findAllByText("Round 0");
-      await userEvent.click(screen.getByRole("button", { name: /^(hide|show) sidebar$/i }));
-      const sheet = screen.getByRole("dialog", { name: "Platform Team" });
-
-      await userEvent.click(within(sheet).getByRole("button", { name: "Show all 12 sessions" }));
-
-      expect(screen.queryByRole("dialog", { name: "Platform Team" })).toBe(null);
-      expect(logbook().open).toBe(true);
-      // A boolean, so a failure does not print two DOM trees.
-      expect(document.activeElement === logbook().querySelector("summary")).toBe(true);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    // Ten of the twelve have ended.
+    const nav = within(screen.getByRole("navigation", { name: "Space" }));
+    await userEvent.click(nav.getByRole("link", { name: /^History\s*10$/ }));
+    expect(await screen.findByRole("table", { name: "Ended rooms" })).toBeTruthy();
+    expect(logbook).toBeTruthy();
   });
 });
 
@@ -2972,7 +2969,7 @@ describe("SpacePage first run", () => {
     const heading = await screen.findByText("Nothing on the table yet");
     await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Start a standup" }));
 
-    const dialog = within(screen.getByRole("dialog", { name: "New standup session" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New standup room" }));
     // The button already answered the kind question; the dialog doesn't ask it again.
     expect(dialog.queryByRole("radio", { name: "Standup" })).toBeNull();
   });
@@ -2985,9 +2982,9 @@ describe("SpacePage first run", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, route);
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
-      const start = dialog.getByRole("button", { name: "Start session" }) as HTMLButtonElement;
+      const start = dialog.getByRole("button", { name: "Start room" }) as HTMLButtonElement;
       expect(start.disabled).toBe(false);
       await userEvent.click(start);
 
@@ -3010,8 +3007,8 @@ describe("SpacePage first run", () => {
     }) as typeof defaultApi);
     try {
       renderApp(<SpacePage />, route);
-      await userEvent.click(await screen.findByRole("button", { name: "New session" }));
-      const start = within(screen.getByRole("dialog")).getByRole("button", { name: "Start session" });
+      await userEvent.click(await screen.findByRole("button", { name: "New room" }));
+      const start = within(screen.getByRole("dialog")).getByRole("button", { name: "Start room" });
       fireEvent.submit(start.closest("form")!);
       fireEvent.submit(start.closest("form")!);
       expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Starting…" }).getAttribute("disabled")).not.toBeNull();
@@ -3024,7 +3021,7 @@ describe("SpacePage first run", () => {
 
   it("gives each kind its own example title", async () => {
     renderApp(<SpacePage />, route);
-    await userEvent.click(await screen.findByRole("button", { name: "New session" }));
+    await userEvent.click(await screen.findByRole("button", { name: "New room" }));
     const dialog = within(screen.getByRole("dialog"));
     const title = dialog.getByLabelText("Title") as HTMLInputElement;
     expect(title.placeholder).toBe("Sprint 43 planning");

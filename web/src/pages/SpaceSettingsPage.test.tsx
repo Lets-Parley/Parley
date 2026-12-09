@@ -420,7 +420,7 @@ describe("SpacePage after the split", () => {
   it("links an owner to the settings route from the sidebar", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    const link = await screen.findByRole("link", { name: "Settings" });
+    const link = await screen.findByRole("link", { name: "Space settings" });
     expect(link.getAttribute("href")).toBe("/o/acme/s/platform-team/settings");
   });
 
@@ -435,7 +435,7 @@ describe("SpacePage after the split", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
     await within(await screen.findByRole("main")).findByRole("heading", { name: "Sessions" });
-    expect(screen.queryByRole("link", { name: "Settings" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "Space settings" })).toBe(null);
   });
 
   // The one bit the page-section roster carried that the sidebar did not.

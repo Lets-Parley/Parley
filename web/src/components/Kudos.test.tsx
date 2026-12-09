@@ -160,7 +160,7 @@ describe("Kudos wall", () => {
     ];
     mount({ members: bidiMembers, meId: "dana" });
     await openForm();
-    const toSelect = screen.getByLabelText("To");
+    const toSelect = screen.getByRole("group", { name: "To" });
     expect(toSelect.textContent).toContain("MarcusOkonjo");
     expect(toSelect.textContent).not.toContain("‮");
   });
@@ -193,8 +193,8 @@ describe("Kudos wall", () => {
   it("only offers people other than you as recipients", async () => {
     mount({ members: [...members, makePerson({ userId: "guest", name: "Link Guest", guest: true })] });
     await openForm();
-    const picker = screen.getByLabelText("To");
-    const names = within(picker).getAllByRole("option").map((o) => o.textContent);
+    const picker = screen.getByRole("group", { name: "To" });
+    const names = within(picker).getAllByRole("radio").map((o) => o.parentElement!.lastElementChild!.textContent);
     expect(names).toContain("Dana Whitfield");
     expect(names).not.toContain("Marcus Okonjo");
     // Guests neither send nor receive, so the picker never offers one.
@@ -262,7 +262,7 @@ describe("Kudos wall", () => {
     const field = await openForm();
     // A recipient is required too; select one so the count is the only thing
     // this assertion is pinning.
-    await userEvent.selectOptions(screen.getByLabelText("To"), "dana");
+    await userEvent.click(screen.getByRole("group", { name: "To" }).querySelector<HTMLInputElement>('input[value="dana"]')!);
     // 280 emoji is exactly 280 runes but 560 UTF-16 units, so a UTF-16-length
     // count would already have refused this as over the limit.
     fireEvent.change(field, { target: { value: "🎉".repeat(280) } });
@@ -273,7 +273,7 @@ describe("Kudos wall", () => {
   it("says why Give kudos is refused once the text runs over, and announces it once", async () => {
     mount();
     const field = await openForm();
-    await userEvent.selectOptions(screen.getByLabelText("To"), "dana");
+    await userEvent.click(screen.getByRole("group", { name: "To" }).querySelector<HTMLInputElement>('input[value="dana"]')!);
     const alert = screen.getByTestId("kudos-over");
     expect(alert.getAttribute("aria-live")).toBe("polite");
     expect(alert.textContent).toBe("");
@@ -293,10 +293,8 @@ describe("Kudos wall", () => {
       ],
     });
     await openForm();
-    const names = within(screen.getByLabelText("To"))
-      .getAllByRole("option")
-      .map((o) => o.textContent);
-    expect(names).toEqual(["Choose somebody", "Dana Whitfield", "Kade · 7f3a", "Kade · 91c2"]);
+    const names = within(screen.getByRole("group", { name: "To" })).getAllByRole("radio").map((o) => o.parentElement!.lastElementChild!.textContent);
+    expect(names).toEqual(["Dana Whitfield", "Kade · 7f3a", "Kade · 91c2"]);
   });
 
   it("shows the five newest and folds the rest behind Show all", async () => {
@@ -1585,7 +1583,7 @@ describe("Kudos audit polish", () => {
     mount();
     const field = await openForm();
     expect(field.tagName).toBe("TEXTAREA");
-    await userEvent.selectOptions(screen.getByLabelText("To"), "dana");
+    await userEvent.click(screen.getByRole("group", { name: "To" }).querySelector<HTMLInputElement>('input[value="dana"]')!);
     await userEvent.type(field, "Great demo{Shift>}{Enter}{/Shift}second line");
     expect((field as HTMLTextAreaElement).value).toBe("Great demo\nsecond line");
     expect(vi.mocked(api).mock.calls.some(([m]) => m === "POST")).toBe(false);
@@ -1608,12 +1606,14 @@ describe("Kudos audit polish", () => {
     expect(line.className).toMatch(/\bfocus-target\b/);
   });
 
-  it("keeps the recipient select full width with options that carry the theme's colors", async () => {
+  it("offers recipients as one radio group, so the group is a single tab stop", async () => {
     mount();
     await openForm();
-    const select = screen.getByLabelText("To");
-    expect(select.className).toMatch(/\bw-full\b/);
-    for (const o of select.querySelectorAll("option")) expect(o.className).toMatch(/bg-surface.*text-ink/);
+    const radios = within(screen.getByRole("group", { name: "To" })).getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.length).toBe(1);
+    expect(new Set(radios.map((r) => r.name)).size).toBe(1);
+    await userEvent.click(radios[0]);
+    expect(radios[0].checked).toBe(true);
   });
 
   it("clips the Kudos panel so a tilted arrival cannot overlap its border", async () => {

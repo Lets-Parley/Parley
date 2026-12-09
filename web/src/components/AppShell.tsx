@@ -671,17 +671,19 @@ export function AppShell({
                 )}
               </Link>
             ))}
-            {sessions && sessions.length > SIDEBAR_SESSIONS && (
-              <Link to={spacePath(orgSlug, spaceSlug)} data-nav-row="">
-                <span>All sessions</span>
-                <span data-end="">{sessions.length}</span>
+            {sessions?.some((s) => s.endedAt) && (
+              <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="">
+                <TtIcon name="clock" />
+                <span>History</span>
+                <span data-end="">{sessions.filter((s) => s.endedAt).length}</span>
               </Link>
             )}
             {members && (
               <>
                 <div data-nav-head="">People · {members.length}</div>
                 {members.map((m) => (
-                  <button key={m.userId} type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
+                  <div key={m.userId} data-nav-person="">
+                  <button type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
                     <span data-presence={online.has(m.userId) ? "on" : "away"}>
                       <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" dim={!online.has(m.userId)} decorative />
                     </span>
@@ -689,12 +691,35 @@ export function AppShell({
                       {safeDisplayName(m.name)}
                       {m.guest && ` ${GUEST_TELL}`}
                     </span>
-                    {me?.id === m.userId ? (
-                      <span data-end="">you</span>
-                    ) : (
-                      !online.has(m.userId) && <span data-end="">away</span>
-                    )}
+                    {(() => {
+                      const where = m.at
+                        ? `in ${sessions?.find((x) => x.id === m.at?.sessionId)?.title ?? "a room"}`
+                        : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
+                      return (where || m.role === "owner") && (
+                        <span data-end="">
+                          {where}
+                          {where && m.role === "owner" && " · "}
+                          {m.role === "owner" && <span>Owner</span>}
+                        </span>
+                      );
+                    })()}
                   </button>
+                  {/* Not you, and not a link guest, who may neither send nor receive. */}
+                  {onThank && me && !guest && m.userId !== me.id && !m.guest && (
+                    <button
+                      type="button"
+                      data-nav-thank=""
+                      aria-label={`Thank ${safeDisplayName(m.name)}`}
+                      onClick={() => {
+                        // The drawer covers the page; the form it opens has to be seen.
+                        if (!wide) setSideOpen(false);
+                        onThank(m.userId);
+                      }}
+                    >
+                      Thank
+                    </button>
+                  )}
+                  </div>
                 ))}
               </>
             )}

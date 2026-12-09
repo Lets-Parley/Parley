@@ -1,6 +1,6 @@
 import { progressText } from "../lib/derive";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -230,6 +230,10 @@ export function SpacePage() {
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
+  // Run again from History names the room it repeats.
+  const [startTitle, setStartTitle] = useState<string>();
+  const [params] = useSearchParams();
+  const showHistory = params.get("state") === "history";
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [picked, setKind] = useState("");
@@ -242,15 +246,6 @@ export function SpacePage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const searchHintId = useId();
   const searchHint = "Press / to focus search";
-  const sessionsHeading = useRef<HTMLHeadingElement>(null);
-  const logbookSummary = useRef<HTMLElement>(null);
-  // Counts requests from the sidebar to show every session. Focus moves in an
-  // effect because the Logbook may only exist once the filters are cleared,
-  // and the phone sheet has to finish handing focus back before it is taken.
-  const [showAll, setShowAll] = useState(0);
-  useEffect(() => {
-    if (showAll) (logbookSummary.current ?? sessionsHeading.current)?.focus();
-  }, [showAll]);
   // Held across the name prompt so a joiner presents the invite exactly once.
   const [pending, setPending] = useState<Invite>({});
   // Read on the first render, before anything can navigate: an invite link
@@ -490,6 +485,7 @@ export function SpacePage() {
   return (
     <>
     <AppShell
+      tabletop
       orgSlug={org}
       spaceSlug={sp.slug}
       spaceName={sp.name}
@@ -499,29 +495,32 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
-      hideSessionList={all.length === 1}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
-      onShowAllSessions={() => {
-        // The sidebar counts every session; a filter or a shut Logbook would
-        // leave this page showing fewer than it just promised.
-        setQuery("");
-        setKind("");
-        setLogbookToggled((t) => ({ ...t, [logbookKey]: true }));
-        setShowAll((n) => n + 1);
-      }}
     >
       {/* Two columns from xl: the sessions, and beside them the space's own
           things — kudos, then standup participation. Narrower, the same
           order stacks, so the source order is the reading order at every
           width. */}
-      <div className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
+      {showHistory ? (
+        <History
+          name={sp.name}
+          sessions={all.filter((s) => s.endedAt)}
+          canStart={(k) => offered.some((o) => o.id === k)}
+          onRunAgain={(s) => {
+            setStartKind(s.kind);
+            setStartTitle(s.title);
+            setCreating(true);
+          }}
+        />
+      ) : (
+      <div data-space className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
         <div className="min-w-0">
-        <InviteStrip passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />
+        <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />
 
         <div className="mb-5 flex items-center justify-between gap-4">
-          <h2 ref={sessionsHeading} tabIndex={-1} className="text-[22px] font-bold tracking-tight">
+          <h2 className="text-[22px] font-bold tracking-tight">
             Sessions
           </h2>
           {offered.length > 0 && (
@@ -529,10 +528,11 @@ export function SpacePage() {
               className={buttonPrimary}
               onClick={() => {
                 setStartKind(undefined);
+                setStartTitle(undefined);
                 setCreating(true);
               }}
             >
-              New session
+              New room
             </button>
           )}
         </div>
@@ -626,6 +626,7 @@ export function SpacePage() {
                     className={buttonPrimary}
                     onClick={() => {
                       setStartKind("poker");
+                      setStartTitle(undefined);
                       setCreating(true);
                     }}
                   >
@@ -637,6 +638,7 @@ export function SpacePage() {
                     className={buttonQuiet}
                     onClick={() => {
                       setStartKind("standup");
+                      setStartTitle(undefined);
                       setCreating(true);
                     }}
                   >
@@ -698,7 +700,7 @@ export function SpacePage() {
                 }}
                 className="group overflow-hidden rounded-card border border-line bg-surface"
               >
-                <summary ref={logbookSummary} className="flex min-h-11 list-none items-center gap-2 px-5 py-2.5 text-[13px] font-bold text-ink-soft hover:bg-surface-hi [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-11 list-none items-center gap-2 px-5 py-2.5 text-[13px] font-bold text-ink-soft hover:bg-surface-hi [&::-webkit-details-marker]:hidden">
                   <svg
                     aria-hidden="true"
                     width="12"
@@ -719,6 +721,9 @@ export function SpacePage() {
                     <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
                   ))}
                 </ul>
+                <Link to="?state=history" data-logbook-all className="flex min-h-11 items-center border-t border-line px-5 text-[13px] font-bold">
+                  {`All ${all.filter((s) => s.endedAt).length} ended rooms`}
+                </Link>
               </details>
             )}
           </div>
@@ -749,6 +754,7 @@ export function SpacePage() {
           {all.some((s) => s.kind === "standup") && <StandupTrend org={org} slug={sp.slug} />}
         </div>
       </div>
+      )}
 
       {managing && (
         <RoomManageModal
@@ -767,6 +773,7 @@ export function SpacePage() {
           slug={sp.slug}
           kinds={offered}
           initialKind={startKind}
+          initialTitle={startTitle}
           onClose={() => setCreating(false)}
         />
       )}
@@ -866,7 +873,8 @@ function LiveCard({
 function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: boolean; onManage?: () => void }) {
   const ended = !!s.endedAt;
   const age = `active ${ago(s.lastActivityAt)}`;
-  const outcome = ended ? progressText(s.progress, true) : "";
+  // Labeled as a count of a total, never a bare number.
+  const outcome = ended ? progressText(s.progress) : "";
   const exportable = ended && s.canExport === true;
   return (
     // With Manage beside it the row must be taller than the 44px button, or
@@ -901,14 +909,7 @@ function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: bo
             {/* What the room came to. Settled estimates are the agreed
                 outcome, so plum; a standup's answers are a count, not a
                 decision, so they stay quiet ink. */}
-            {outcome &&
-              (s.progress?.kind === "poker" ? (
-                <span className="shrink-0 rounded-full border border-settled/45 px-2 font-mono text-[12px] leading-5 font-medium text-settled">
-                  {outcome}
-                </span>
-              ) : (
-                <span className="shrink-0 text-xs tabular-nums text-ink-faint">{outcome}</span>
-              ))}
+            {outcome && s.progress && <Agreement text={outcome} part={s.progress.kind === "poker" ? s.progress.settled : s.progress.answered} of={s.progress.total} />}
           </>
         ) : (
           <>
@@ -942,6 +943,95 @@ function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: bo
         </button>
       )}
     </li>
+  );
+}
+
+/** "7 of 9 settled" as text, with the same proportion drawn beside it. */
+function Agreement({ text, part, of }: { text: string; part: number; of: number }) {
+  return (
+    <span data-agree className="shrink-0">
+      <span className="tabular-nums">{text}</span>
+      <span data-ratio aria-hidden="true">
+        <i style={{ width: `${of ? Math.round((part / of) * 100) : 0}%` }} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Every ended room, newest first, with a kind filter and a search
+ * (`?state=history`). Run again opens New room on the same kind and title.
+ */
+function History({
+  name,
+  sessions,
+  canStart,
+  onRunAgain,
+}: {
+  name: string;
+  sessions: SessionSummary[];
+  canStart: (kind: string) => boolean;
+  onRunAgain: (s: SessionSummary) => void;
+}) {
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
+  const kinds = [...new Map(sessions.map((s) => [s.kind, kindLabel(s.kind, s.kindDisplay)])).entries()];
+  const q = query.trim().toLowerCase();
+  const shown = sessions.filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
+  return (
+    <div data-space data-history className="mx-auto max-w-[1180px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))]">
+      <Link to="?" data-history-back className="text-[13px] font-bold">{`‹ ${name}`}</Link>
+      <h1 className="mt-2 text-[26px] font-bold tracking-tight">History</h1>
+      <div data-history-tools className="mt-4 flex flex-wrap items-center gap-3">
+        <label className="flex flex-col gap-1">
+          <span className={labelText}>Kind</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} className={inputClass}>
+            <option value="">All kinds</option>
+            {kinds.map(([id, label]) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className={labelText}>Search</span>
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Room name" className={inputClass} />
+        </label>
+      </div>
+      {shown.length === 0 ? (
+        <p data-history-empty className="mt-6 text-sm text-ink-soft">
+          {sessions.length === 0 ? "No room has ended yet." : "No ended room matches."}
+        </p>
+      ) : (
+        <div data-history-card className="mt-5 overflow-x-auto">
+          <table data-logbook-table>
+            <caption className="sr-only">Ended rooms</caption>
+            <thead>
+              <tr><th>Room</th><th>Kind</th><th>Agreement</th><th>Ended</th><th><span className="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              {shown.map((s) => {
+                const outcome = progressText(s.progress);
+                return (
+                  <tr key={s.id}>
+                    <td><Link to={`/session/${s.id}`} className="font-semibold">{s.title}</Link></td>
+                    <td><KindChip kind={s.kind} display={s.kindDisplay} label /></td>
+                    <td>{outcome && s.progress ? <Agreement text={outcome} part={s.progress.kind === "poker" ? s.progress.settled : s.progress.answered} of={s.progress.total} /> : "–"}</td>
+                    <td className="whitespace-nowrap">{sessionDate(s.endedAt!)}</td>
+                    <td>
+                      {canStart(s.kind) && (
+                        <button type="button" className={buttonQuiet} onClick={() => onRunAgain(s)} aria-label={`Run ${s.title} again`}>
+                          Run again
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1046,29 +1136,21 @@ function Gate({
  * instead. An open space has no code to show, so the strip says so in the same
  * one line rather than rendering a bordered panel around the word "Open".
  */
-function InviteStrip({ passcode, onCopyInvite, copied }: { passcode: string; onCopyInvite: () => void; copied: boolean }) {
+function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
+  const linkId = useId();
 
   return (
     <div
       data-testid="invite-strip"
-      className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3"
+      data-invite
+      className="mb-5 flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line pb-3"
     >
-      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-        {passcode ? "Room code" : "Access"}
-      </span>
-      {passcode ? (
-        /* Never break the code itself — it is the one string here that gets
-           read out loud. */
-        <span className="whitespace-nowrap font-mono text-[15px] font-semibold tracking-[0.16em]">
-          {passcode}
-        </span>
-      ) : (
-        <span className="text-[13px] text-ink-soft">
-          Open — anyone with the link can take a seat.
-        </span>
-      )}
-      <span className="flex-1" />
+      {/* The one link, with the room code built in. */}
+      <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
+        <label htmlFor={linkId} className={labelText}>Invite link</label>
+        <input id={linkId} readOnly value={url} className={inputClass + " font-mono text-[13px]"} onFocus={(e) => e.currentTarget.select()} />
+      </div>
       <button
         className={buttonQuiet}
         title={
@@ -1080,11 +1162,20 @@ function InviteStrip({ passcode, onCopyInvite, copied }: { passcode: string; onC
       >
         {copied ? "Copied" : "Copy invite link"}
       </button>
-      {passcode && (
-        <button className={buttonQuiet} onClick={() => void copyText(passcode, "Room code copied")}>
-          Copy room code
-        </button>
-      )}
+      <p className="basis-full text-[13px] text-ink-soft">
+        {passcode ? (
+          <>
+            {"Room code "}
+            {/* Never break the code itself — it is read out loud. */}
+            <span className="whitespace-nowrap font-mono text-[15px] font-semibold tracking-[0.16em] text-ink">{passcode}</span>{" "}
+            <button className="font-bold underline" onClick={() => void copyText(passcode, "Room code copied")}>
+              Copy room code
+            </button>
+          </>
+        ) : (
+          "Open — anyone with the link can take a seat."
+        )}
+      </p>
     </div>
   );
 }
@@ -1217,6 +1308,7 @@ function NewSessionModal({
   slug,
   kinds,
   initialKind,
+  initialTitle,
   onClose,
 }: {
   org: string;
@@ -1225,13 +1317,15 @@ function NewSessionModal({
   kinds: KindChoice[];
   /** Preselects a kind; absent or not offered, the first one is chosen. */
   initialKind?: string;
+  /** Prefills the title, for Run again. */
+  initialTitle?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
   const first = kinds.find((k) => k.id === initialKind) ?? kinds[0];
   const isKindChosen = Boolean(initialKind && kinds.some((k) => k.id === initialKind));
   const [kind, setKind] = useState(first);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [config, setConfig] = useState(() => defaultConfig(first));
   // Instants as typed, "YYYY-MM-DDTHH:MM" in the viewer's own zone. Converted
   // only on submit, so switching a mode away and back keeps what was typed.
@@ -1336,7 +1430,7 @@ function NewSessionModal({
   }
 
   return (
-    <Modal title={isKindChosen ? `New ${first.label.toLowerCase()} session` : "New session"} onClose={onClose} width="480px" anchor="top">
+    <Modal title={isKindChosen ? `New ${first.label.toLowerCase()} room` : "New room"} onClose={onClose} width="480px" anchor="top">
       {/* noValidate: the cutoff's min is a hint for the picker, not a native
           gate — the past check runs in submit() so its message lands in the
           dialog's own alert line instead of a browser validation bubble. */}
@@ -1542,7 +1636,7 @@ function NewSessionModal({
             Cancel
           </button>
           <button type="submit" className={buttonPrimary} disabled={busy}>
-            {busy ? "Starting…" : "Start session"}
+            {busy ? "Starting…" : "Start room"}
           </button>
         </div>
       </form>

@@ -77,28 +77,36 @@ export function StandupTrend({ org, slug }: { org: string; slug: string }) {
           No weeks to show yet.
         </p>
       ) : (
-        <ul className="mt-3 flex flex-col gap-1.5">
-          {weeks.map((w) => (
-            <li key={w.weekStart} className="flex items-center gap-3 text-[13px]">
-              <span className="w-24 shrink-0 text-ink-soft">Week of {weekOf(w.weekStart)}</span>
-              {w.suppressed || w.ratio === undefined ? (
-                <span className="text-ink-faint">Not shown — fewer than four people</span>
-              ) : (
-                <>
-                  <span aria-hidden="true" className="h-2 flex-1 rounded-full bg-felt-deep">
-                    <span
-                      className="block h-2 rounded-full bg-ink-soft"
-                      style={{ width: `${Math.round(w.ratio * 100)}%` }}
-                    />
+        // One series on a fixed 0–100 scale, a date under every week, and a
+        // legend. Each week stays a list item so the numbers read in order.
+        <div data-rhythm className="mt-3">
+          <div data-rhythm-y aria-hidden="true">
+            <span style={{ top: "0%" }}>100</span>
+            <span style={{ top: "50%" }}>50</span>
+            <span style={{ top: "100%" }}>0</span>
+          </div>
+          <ul data-rhythm-plot>
+            {weeks.map((w) => {
+              const pct = w.suppressed || w.ratio === undefined ? null : Math.round(w.ratio * 100);
+              return (
+                <li key={w.weekStart} data-rhythm-week={pct === null ? "miss" : undefined}>
+                  <span data-rhythm-col aria-hidden="true">
+                    <span data-rhythm-bar style={pct === null ? undefined : { height: `${pct}%` }} />
                   </span>
-                  <span className="w-10 shrink-0 text-right font-mono tabular-nums text-ink">
-                    {Math.round(w.ratio * 100)}%
+                  <span data-rhythm-x>
+                    <b>{pct === null ? "–" : `${pct}%`}</b>
+                    <span className="sr-only">{pct === null ? " Not shown — fewer than four people, week of" : ", week of"}</span>
+                    {` ${weekOf(w.weekStart)}`}
                   </span>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+          <p data-rhythm-legend>
+            <span><i data-k="bar" aria-hidden="true" />Share who answered</span>
+            <span><i data-k="miss" aria-hidden="true" />Not shown, fewer than four people</span>
+          </p>
+        </div>
       )}
       <div className="mt-5 border-t border-line pt-4">
         <AwayDays />

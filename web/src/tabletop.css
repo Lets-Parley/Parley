@@ -877,3 +877,70 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* A dead end inside the app shell fills the shell's main, not another screen. */
 [data-world="tabletop"][data-dead-end]:is(main *, [data-main] *) { min-height: 0; height: 100%; }
 [data-world="tabletop"][data-dead-end] h1:focus-visible { outline: none; box-shadow: none; }
+
+/* Space page (SpacePage.tsx, #1075): agreement bars, History, invite field,
+   the kudos recipient faces and the rhythm chart. */
+/* The page's own Tailwind colors resolve to Tabletop tokens inside it. */
+[data-world="tabletop"] [data-space] {
+  box-sizing: border-box; color: var(--tt-ink); font-family: var(--tt-font-sans);
+  --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface);
+  --color-line: var(--tt-line); --color-line-strong: var(--tt-line-strong);
+  --color-ink: var(--tt-ink); --color-ink-soft: var(--tt-ink-soft); --color-ink-faint: var(--tt-ink-mute);
+  --color-accent: var(--tt-action); --color-accent-ink: var(--tt-action-ink); --color-accent-soft: var(--tt-sunken);
+  --color-felt-deep: var(--tt-sunken); --color-go: var(--tt-go); --color-settled: var(--tt-ink); --color-stop: var(--tt-stop);
+  --shadow-rest: var(--tt-edge-card); --shadow-lift: var(--tt-edge-card);
+}
+[data-world="tabletop"] [data-space] :is(h1, h2) { font-family: var(--tt-font-display); }
+[data-world="tabletop"] [data-agree] { display: inline-flex; flex-direction: column; gap: 4px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-ratio] { display: block; width: 120px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--tt-sunken); box-shadow: inset 0 0 0 1px var(--tt-line); }
+[data-world="tabletop"] [data-ratio] > i { display: block; height: 100%; background: var(--tt-go); }
+[data-world="tabletop"] [data-logbook-all], [data-world="tabletop"] [data-history-back] { color: var(--tt-ink); text-decoration: underline; text-underline-offset: 3px; }
+[data-world="tabletop"] [data-history] h1 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: var(--tt-track-title); }
+[data-world="tabletop"] [data-history-card] { border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-logbook-table] { width: 100%; border-collapse: collapse; font: 500 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] [data-logbook-table] th { padding: 10px 16px; text-align: left; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); box-shadow: inset 0 -1px 0 var(--tt-line); }
+[data-world="tabletop"] [data-logbook-table] td { padding: 10px 16px; vertical-align: middle; border-top: 1px solid var(--tt-line); }
+[data-world="tabletop"] [data-logbook-table] tbody tr:first-child td { border-top: 0; }
+[data-world="tabletop"] [data-logbook-table] a { color: var(--tt-ink); }
+[data-world="tabletop"] [data-invite] input[readonly] { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-who-pick] [data-who] {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 64px; padding: 8px 6px 6px;
+  border-radius: var(--tt-r-card); font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink); cursor: pointer;
+}
+[data-world="tabletop"] [data-who-pick] [data-who]:hover { background: color-mix(in oklab, var(--tt-sunken) 60%, transparent); }
+[data-world="tabletop"] [data-who-pick] [data-who]:has(input:checked) { background: var(--tt-sunken); box-shadow: inset 0 0 0 2px var(--tt-ink); }
+[data-world="tabletop"] [data-who-pick] [data-who]:has(input:focus-visible) { box-shadow: var(--tt-focus-ring); }
+/* Rhythm: one series, 0-100, a date per week, a legend. */
+[data-world="tabletop"] [data-rhythm] { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; }
+[data-world="tabletop"] [data-rhythm-y] { position: relative; height: 120px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-rhythm-y] > span { position: absolute; right: 0; transform: translateY(-50%); }
+[data-world="tabletop"] [data-rhythm-plot] { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+[data-world="tabletop"] [data-rhythm-plot] > li { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+[data-world="tabletop"] [data-rhythm-col] {
+  height: 120px; display: flex; align-items: flex-end;
+  background: linear-gradient(var(--tt-line), var(--tt-line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--tt-line), var(--tt-line)) 0 50% / 100% 1px no-repeat;
+  box-shadow: inset 0 -1px 0 var(--tt-line-strong);
+}
+[data-world="tabletop"] [data-rhythm-bar] { width: 100%; border-radius: 3px 3px 0 0; background: var(--tt-go); }
+[data-world="tabletop"] [data-rhythm-week="miss"] [data-rhythm-bar] { height: 22px; background: none; border: 2px dashed var(--tt-line-strong); border-bottom: 0; box-sizing: border-box; }
+[data-world="tabletop"] [data-rhythm-x] { text-align: center; font: 500 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-rhythm-x] > b { display: block; font: 700 var(--tt-t-small) var(--tt-font-display); color: var(--tt-ink); }
+[data-world="tabletop"] [data-rhythm-legend] { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font: 500 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-rhythm-legend] > span { display: inline-flex; align-items: center; gap: 6px; }
+[data-world="tabletop"] [data-rhythm-legend] i { display: inline-block; width: 10px; height: 12px; border-radius: 2px 2px 0 0; }
+[data-world="tabletop"] [data-rhythm-legend] i[data-k="bar"] { background: var(--tt-go); }
+[data-world="tabletop"] [data-rhythm-legend] i[data-k="miss"] { border: 2px dashed var(--tt-line-strong); border-bottom: 0; box-sizing: border-box; }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-ratio] { width: 96px; }
+  [data-world="tabletop"] [data-logbook-table] :is(th, td):nth-child(2) { display: none; }
+}
+/* Space nav people rows carry a Thank beside the person (#1075). */
+[data-world="tabletop"] [data-nav-person] { display: flex; align-items: center; gap: 4px; }
+[data-world="tabletop"] [data-nav-person] > [data-nav-row] { flex: 1; min-width: 0; }
+[data-world="tabletop"] [data-nav-thank] {
+  flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tt-r-round); background: transparent; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-micro) var(--tt-font-sans);
+}
+[data-world="tabletop"] [data-nav-thank]:hover { background: var(--tt-sunken); color: var(--tt-ink); }
+/* The presence dot already says away; the row keeps the name, not the word. */
+[data-world="tabletop"] [data-nav-person]:has([data-nav-thank]) [data-presence="away"] ~ [data-end] { display: none; }
