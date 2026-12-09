@@ -1,3 +1,4 @@
+import { TOUCH_HIT } from "../lib/breakpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -740,6 +741,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     ended("e3", "poker", "Sizing", "2026-08-17T11:00:00.000Z", { kind: "poker", settled: 12, total: 9 }),
     ended("e4", "acme.gone", "Retired kind room", "2026-08-16T11:00:00.000Z", null),
     { ...ended("e5", "poker", "Quick one", "2026-08-15T11:00:00.000Z", { kind: "poker", settled: 1, total: 1 }, 0), canExport: true },
+    ended("e6", "standup", "Silent standup", "2026-08-14T09:00:00.000Z", { kind: "standup", answered: 0, total: 4 }),
   ];
   const withRooms = () => ({ ...space, kinds: ["poker", "standup"], sessions: rooms }) as unknown as SpaceView;
   afterEach(() => {
@@ -760,9 +762,9 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     // Always visible, no disclosure.
     const logbook = screen.getByRole("table", { name: "Recently ended rooms" });
     expect(logbook.closest("details")).toBeNull();
-    // Hand-counted: 4 rows shown of the 5 ended rooms; the 2 open rooms are not counted.
+    // Hand-counted: 4 rows shown of the 6 ended rooms; the 2 open rooms are not counted.
     expect(within(logbook).getAllByRole("row")).toHaveLength(5);
-    expect(screen.getByRole("link", { name: "All 5 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
+    expect(screen.getByRole("link", { name: "All 6 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
   });
 
   it("states each outcome with its unit and draws agreement as a labeled, clamped bar", async () => {
@@ -787,14 +789,16 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
     const table = await screen.findByRole("table", { name: "Ended rooms" });
     expect(screen.getByRole("heading", { level: 1, name: "History" })).toBeTruthy();
-    expect(screen.getByText("5 ended rooms")).toBeTruthy();
+    expect(screen.getByText("6 ended rooms")).toBeTruthy();
     const titles = () => within(screen.getByRole("table", { name: "Ended rooms" })).getAllByRole("link").map((a) => a.textContent);
-    expect(titles()).toEqual(["Refinement", "Morning", "Sizing", "Retired kind room", "Quick one"]);
+    expect(titles()).toEqual(["Refinement", "Morning", "Sizing", "Retired kind room", "Quick one", "Silent standup"]);
     expect(within(table).getByRole("link", { name: "Sizing" }).getAttribute("href")).toBe("/session/e3");
+    // Nobody answered: no "0 spoke", just the dash.
+    expect(within(table).getByRole("link", { name: "Silent standup" }).closest("tr")!.querySelector("[data-outcome-none]")).toBeTruthy();
     const kinds = within(screen.getByRole("group", { name: "Kind" }));
     await userEvent.click(kinds.getByRole("button", { name: "Poker" }));
     expect(titles()).toEqual(["Refinement", "Sizing", "Quick one"]);
-    expect(screen.getByText("3 of 5 ended rooms")).toBeTruthy();
+    expect(screen.getByText("3 of 6 ended rooms")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Search ended rooms"), "siz");
     expect(titles()).toEqual(["Sizing"]);
     await userEvent.click(screen.getByRole("button", { name: /^Actions for Sizing/ }));
@@ -2455,6 +2459,27 @@ describe("SpacePage kudos rail", () => {
   function precedes(a: Node, b: Node) {
     return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   }
+
+  it("gives each small control a phone-sized hit area", async () => {
+    await open();
+    const rhythm = await screen.findByRole("region", { name: "Standup rhythm" });
+    const hits = [
+      document.querySelector("[data-nav-thank]"),
+      document.querySelector("[data-logbook-all]"),
+      document.querySelector("[data-logbook-room]"),
+      await within(rhythm).findByText("How it is counted", { selector: "summary" }),
+    ];
+    for (const el of hits) expect(el?.classList.contains(TOUCH_HIT), el?.outerHTML.slice(0, 80)).toBe(true);
+  });
+
+  it("gives History's back link a phone-sized hit area", async () => {
+    vi.mocked(api).mockImplementation(defaultApi);
+    view = roster;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const back = await screen.findByRole("link", { name: "Platform Team" });
+    expect(back.hasAttribute("data-history-back")).toBe(true);
+    expect(back.classList.contains(TOUCH_HIT)).toBe(true);
+  });
 
   it("reads standup rhythm before kudos, and the wall before the form", async () => {
     kudos = [

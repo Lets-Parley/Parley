@@ -968,7 +968,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-aside-sec] + * { padding-top: var(--tt-s5); border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] [data-aside-sub] { margin: 0; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-aside-details] { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-aside-details] summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+[data-world="tabletop"] [data-aside-details] summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; }
 [data-world="tabletop"] [data-aside-details] p { margin: 4px 0 0; text-wrap: pretty; }
 /* Rhythm: one series, 0-100, a date per week, the week before, a legend. */
 [data-world="tabletop"] [data-rhythm] { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; }
@@ -1056,7 +1056,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-idle-rows] > li { display: flex; align-items: center; }
 [data-world="tabletop"] [data-idle-rows] > li > [data-idle-row] { flex: 1; min-width: 0; }
 [data-world="tabletop"] [data-idle-rows] [data-room-menu] { padding-right: var(--tt-s3); }
-[data-world="tabletop"] [data-aside-details] summary { min-height: 0; }
 [data-world="tabletop"] [data-aside-sec] [data-aside-details] + [data-aside-away] { margin-top: calc(var(--tt-s3) * -1); }
 /* touch-hit is 44px everywhere; on a desk these stay their drawn size. */
 @media (min-width: 761px) {
