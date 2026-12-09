@@ -167,11 +167,6 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	passcode := ""
-	if !body.Open {
-		passcode = newPasscode()
-	}
-
 	// Open mode mints anonymous identities, so an org-visible space with no
 	// passcode would be a room any visitor could walk into. It gets private
 	// spaces; a space is only listed to an org when the org means something.
@@ -215,7 +210,17 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sp, err := a.spaces.Create(r.Context(), org.ID, name, slug, passcode, p.UserID, visibility, a.limits.SpacesPerIdentity)
+	var sp store.Space
+	create := func(passcode string) (err error) {
+		sp, err = a.spaces.Create(r.Context(), org.ID, name, slug, passcode, p.UserID, visibility, a.limits.SpacesPerIdentity)
+		return err
+	}
+	var err error
+	if body.Open {
+		err = create("")
+	} else {
+		_, err = freshPasscode(create)
+	}
 	if errors.Is(err, store.ErrSlugTaken) {
 		http.Error(w, `{"error":"that space name is taken — pick another"}`, http.StatusConflict)
 		return
@@ -521,10 +526,12 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	next := ""
-	if !body.Open {
-		next = newPasscode()
+	if body.Open {
+		err = a.spaces.SetPasscode(r.Context(), sp.ID, "")
+	} else {
+		next, err = freshPasscode(func(code string) error { return a.spaces.SetPasscode(r.Context(), sp.ID, code) })
 	}
-	if err := a.spaces.SetPasscode(r.Context(), sp.ID, next); err != nil {
+	if err != nil {
 		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
 		return
 	}

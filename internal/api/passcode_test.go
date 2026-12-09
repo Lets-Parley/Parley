@@ -85,7 +85,8 @@ func TestAttemptLimiterWindow(t *testing.T) {
 	}
 
 	// The window slides: age both callers past it and the spent budget refills.
-	aged := passcodeAttemptWindow + time.Second
+	// Past the sweep age, the longest window any limiter sharing the table uses.
+	aged := attemptSweepAge + time.Second
 	backdateAttempts(t, l, "addr|space", aged)
 	backdateAttempts(t, l, "other|space", aged)
 	if !l.take(ctx, "addr|space") {
@@ -254,5 +255,29 @@ func TestPasscodeAcceptedFromChunkedBody(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("chunked join refused: %d", resp.StatusCode)
+	}
+}
+
+// A door window aged past its minute but not past the sweep age refills
+// through the upsert's reset branch, not through the sweep.
+func TestAttemptLimiterRefillWithoutSweep(t *testing.T) {
+	ctx := context.Background()
+	l := newAttemptLimiter(testPool(t))
+	for range passcodeAttemptLimit {
+		l.take(ctx, "addr|space")
+	}
+	if l.take(ctx, "addr|space") {
+		t.Fatal("the attempt past the limit should be refused")
+	}
+	backdateAttempts(t, l, "addr|space", passcodeAttemptWindow+time.Second)
+	if !l.take(ctx, "addr|space") {
+		t.Fatal("a window past its minute should refill")
+	}
+	// The refill starts a fresh window: the rest of its budget, then a refusal.
+	for range passcodeAttemptLimit - 1 {
+		l.take(ctx, "addr|space")
+	}
+	if l.take(ctx, "addr|space") {
+		t.Fatal("a refilled window should run out like any other")
 	}
 }

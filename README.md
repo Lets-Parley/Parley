@@ -97,7 +97,7 @@ sit at.
 - **One memorable link per team.** `/o/acme/s/platform-team`, and that's the URL
   you paste in chat. A space lives inside an organization, so its address always
   names both.
-- **Protected by default.** New spaces get a six-character room code. People
+- **Protected by default.** New spaces get an 8-character room code. People
   enter the code, pick a name, and they're in. The space page shows the code
   and a one-click invite; an owner can mint a new code from
   `/o/<org>/s/<slug>/settings`, or open the space so the link alone is the invite.
@@ -428,7 +428,7 @@ Room codes work the same either way. Identity says who you are; the code says
 which room you may enter. Signing in does not by itself get anyone into a
 space — per-user and per-team access to a space is still on the roadmap.
 
-Room codes are six characters from a 25-character alphabet, and wrong guesses
+New room codes are 8 characters from a 25-character alphabet (older 6-character codes keep working at the space door), and wrong guesses
 are throttled per client address. They are stored **readable** in the database
 on purpose: a room code is meant to be read off the space page by any member
 and passed on, the way a Meet or Zoom code is, so hashing it would only mean
@@ -516,7 +516,7 @@ an existing volume.
   the other cause is that this instance lost its listener for cross-instance
   session changes; it reconnects on its own, and the log line naming the
   reconnect says so.
-- **"that room code doesn't match this space".** Codes are six characters and
+- **"that room code doesn't match this space".** Codes are 8 characters (older spaces may keep a 6-character code) and
   case-insensitive; spaces and hyphens are ignored. After eight wrong tries
   from one address, wait a minute before trying again.
 - **Nobody can start the standup.** The rotation is built from whoever has the

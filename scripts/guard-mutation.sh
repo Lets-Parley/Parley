@@ -1100,7 +1100,7 @@ mutate "main wiring the plugin directory into the HTTP layer" \
 
 mutate "main wiring the embed providers into the HTTP layer" \
     'TestMainsOptionsEnableEmbedProviders' \
-    main.go '		EmbedProviders: cfg.EmbedProviders,' ''
+    main.go '		EmbedProviders:        cfg.EmbedProviders,' ''
 
 mutate "keygen refusing to overwrite a key file" \
     'TestPluginKeygenRefusesToOverwriteEitherFile' \

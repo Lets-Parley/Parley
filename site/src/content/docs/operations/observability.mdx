@@ -262,6 +262,7 @@ They describe this replica's pool only.
 | `parley_ws_connections` | gauge | WebSocket connections this process currently holds. Per replica, not cluster-wide. |
 | `parley_listener_reconnects_total` | counter | Times this replica's `LISTEN` connection dropped and began reconnecting. |
 | `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent. |
+| `parley_join_code_lookup_throttled_total` | counter | Times a join-code lookup was refused because the caller's hourly budget was spent. |
 | `parley_identity_throttled_total` | counter | Times open-mode identity creation or link redemption was refused by the hourly identity quota. |
 
 Request rate and latency still come from the reverse proxy, which already sees

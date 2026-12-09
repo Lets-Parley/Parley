@@ -101,6 +101,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 
 	"POST /api/orgs/{org}/spaces/{slug}/join":        embedAllowed,
 	"POST /api/orgs/{org}/spaces/{slug}/invite":      embedRefused,
+	"POST /api/join-codes/lookup":                    embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/seen":        embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/passcode":    embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/sessions":    embedRefused,

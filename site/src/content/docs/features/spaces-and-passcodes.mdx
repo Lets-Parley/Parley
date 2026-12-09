@@ -1,6 +1,6 @@
 ---
 title: Spaces and passcodes
-description: A memorable link, a six-character passcode, and a roster that shows who is where.
+description: A memorable link, an eight-character passcode, and a roster that shows who is where.
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -87,12 +87,16 @@ Turn on [OIDC](/security/authentication/) if you want a directory.
 
 ## Passcodes
 
-New spaces are **protected by default**. Joining one needs a six-character passcode,
+New spaces are **protected by default**. Joining one needs an eight-character passcode,
+also called the **join code**,
 drawn from a 25-character alphabet with the confusable letters removed — no `O`
 against `0`, no `I` against `1` — because the passcode gets read aloud in a meeting.
 
 Passcodes are matched case-insensitively and compared in constant time. Wrong guesses
-are throttled per client address: eight attempts per minute, per space.
+are throttled per client address: eight attempts per minute, per space. Spaces
+created before join codes grew to eight characters keep their six-character code
+until it is rotated. Every join code is unique on the instance, so a code alone
+can name its space ([join-code lookup](/security/authorization/#join-code-lookup)).
 
 `/o/<org>/s/<slug>` shows the passcode and invite controls above the session list.
 Send the link or share the passcode with someone who already has the address.
@@ -114,7 +118,7 @@ next. Parley reads it once on arrival and wipes it from the address bar, so it
 does not survive into a bookmark, the back button, or a screenshot. The link is
 still a secret in transit — treat it exactly as you would the passcode itself.
 
-**Copy room code**, on the strip and beside the Access controls in settings, takes just the six
+**Copy room code**, on the strip and beside the Access controls in settings, takes just the
 characters, for when you are reading it out or the link is already pinned
 somewhere. An open space has no passcode, so the invite is only the link, and
 the strip says so in the same one line rather than showing an empty panel.

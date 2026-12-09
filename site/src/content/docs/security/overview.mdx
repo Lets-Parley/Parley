@@ -19,8 +19,9 @@ guide shows where those controls sit.
 
 ## Room codes
 
-Six characters from a 25-character alphabet, and wrong guesses are throttled per
-client address.
+New and rotated codes are 8 characters from a 25-character alphabet (25^8, about
+152 billion combinations); existing 6-character codes keep working at the space
+door. Wrong guesses are throttled per client address.
 
 They are stored **readable** in the database on purpose. A room code is meant to
 be read off the space page by any member and passed on, the way a Meet or Zoom

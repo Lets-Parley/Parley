@@ -511,3 +511,44 @@ func TestMainsOptionsEnableEncryptedPublicationStorage(t *testing.T) {
 		t.Fatalf("main did not wire publication encrypted storage: %d %v", resp.StatusCode, err)
 	}
 }
+
+// JOIN_CODE_LOOKUP is a kill switch, so the wire that matters is the off one:
+// from the environment through loadConfig and apiOptions to a lookup that
+// answers the shared miss without touching the database (the pool here is
+// nil, so an unmapped switch would reach it and fail differently).
+func TestMainsOptionsHonorJoinCodeLookupOff(t *testing.T) {
+	baseConfigEnv(t)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.JoinCodeLookup {
+		t.Fatal("JOIN_CODE_LOOKUP defaulted off")
+	}
+	t.Setenv("JOIN_CODE_LOOKUP", "false")
+	if cfg, err = loadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	opts := apiOptions(t.Context(), cfg, false, nil, nil, nil)
+	handler := api.Router(nil, opts)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(func() {
+		handler.Shutdown()
+		srv.Close()
+	})
+	req, _ := http.NewRequest("POST", srv.URL+"/api/join-codes/lookup", strings.NewReader(`{"code":"ACDEFGHJ"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "no space has that join code") {
+		t.Fatalf("lookup with JOIN_CODE_LOOKUP=false = %d %s, want the shared 404", resp.StatusCode, body)
+	}
+	t.Setenv("JOIN_CODE_LOOKUP", "yes")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("a non-boolean JOIN_CODE_LOOKUP was accepted")
+	}
+}
