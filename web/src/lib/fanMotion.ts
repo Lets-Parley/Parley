@@ -47,6 +47,16 @@ export function springSamples(tuning: SpringTuning): number[] {
   return samples;
 }
 
+/** The spring as a CSS `linear()` easing over `springDurationMs(tuning)`; it overshoots 1 and settles. */
+export function springEasing(tuning: SpringTuning): string {
+  return `linear(${springSamples(tuning).map((x) => +x.toFixed(4)).join(", ")})`;
+}
+
+/** How long the sampled spring takes to settle, one frame per sample. */
+export function springDurationMs(tuning: SpringTuning): number {
+  return (springSamples(tuning).length - 1) * SPRING_FRAME_MS;
+}
+
 function animateSpring(
   element: Element,
   tuning: SpringTuning,
