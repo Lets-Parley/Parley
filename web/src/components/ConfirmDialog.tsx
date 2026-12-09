@@ -1,0 +1,65 @@
+import { useId, useState, type ReactNode } from "react";
+import { Modal, buttonDanger, buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
+
+/**
+ * The one confirm dialog: a Modal with a body, a safe way out and one action.
+ * `word` makes the action wait until that word is typed; `blocked` keeps it
+ * disabled outright (say why in the body). Focus starts on the field, or on
+ * the safe choice, never on the action.
+ */
+export function ConfirmDialog({
+  title,
+  children,
+  action,
+  cancel = "Cancel",
+  danger = true,
+  word,
+  blocked = false,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  children: ReactNode;
+  action: string;
+  cancel?: string;
+  danger?: boolean;
+  word?: string;
+  blocked?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const fieldId = useId();
+  const ready = !blocked && (!word || typed.trim() === word);
+  return (
+    <Modal title={title} onClose={onCancel}>
+      <p className="mt-2 text-sm leading-relaxed text-ink-soft" data-dialog-body="">
+        {children}
+      </p>
+      {word && (
+        <>
+          <label htmlFor={fieldId} className={labelClass} data-label="">
+            Type <span className="select-all font-mono normal-case tracking-normal text-ink">{word}</span> to confirm
+          </label>
+          <input
+            id={fieldId}
+            className={inputClass}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            data-autofocus
+          />
+        </>
+      )}
+      <div className="mt-5 flex justify-end gap-2.5">
+        <button className={buttonQuiet} data-autofocus={word ? undefined : true} onClick={onCancel}>
+          {cancel}
+        </button>
+        <button className={danger ? buttonDanger : buttonPrimary} disabled={!ready} onClick={onConfirm}>
+          {action}
+        </button>
+      </div>
+    </Modal>
+  );
+}

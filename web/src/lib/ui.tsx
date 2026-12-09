@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { CloseIcon } from "../components/Modal";
 
 /** Titles the tab for the route, and puts back what was there when it unmounts. */
 export function useDocumentTitle(title: string | undefined) {
@@ -92,20 +93,26 @@ export function useMediaQuery(query: string): boolean {
 
 /* ---------------------------------------------------------------- toast --- */
 
-const ToastCtx = createContext<(msg: string) => void>(() => {});
+/** `fallback` is text the toast could not put on the clipboard: it is shown
+ *  selectable and stays until dismissed or replaced. */
+const ToastCtx = createContext<(msg: string, fallback?: string) => void>(() => {});
+type Toast = { msg: string; fallback?: string; world?: string };
 
 export function useToast() {
   return useContext(ToastCtx);
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
-  const say = useCallback((m: string) => {
+  const say = useCallback((msg: string, fallback?: string) => {
     clearTimeout(timer.current);
-    setMsg(m);
-    timer.current = window.setTimeout(() => setMsg(null), 3400);
+    // The region lives above every page, so it takes the Tabletop look only
+    // while a migrated page is on screen.
+    const world = document.querySelector('[data-world="tabletop"]:not([data-toast])') ? "tabletop" : undefined;
+    setToast({ msg, fallback, world });
+    if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -119,17 +126,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           screen readers never announce a region that appears together with
           its first message, because they only watch regions that already
           exist. Empty, it has no box and nothing to see. */}
-      <div role="status" aria-live="polite" data-toast="">
-        {msg && (
+      <div role="status" aria-live="polite" data-toast="" data-world={toast?.world}>
+        {toast && (
           <div
-            className="fixed left-1/2 z-[70] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift"
+            className={
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
+              (toast.fallback ? " flex items-center gap-2.5" : "")
+            }
             style={{
               bottom: "calc(1.5rem + var(--safe-bottom))",
               transform: "translate(-50%,0)",
               animation: "toast-up 220ms var(--ease-spring)",
             }}
           >
-            {msg}
+            <span className="min-w-0">{toast.msg}</span>
+            {toast.fallback && (
+              <>
+                <code className="select-all whitespace-nowrap font-mono">{toast.fallback}</code>
+                <button
+                  type="button"
+                  onClick={() => setToast(null)}
+                  aria-label="Dismiss"
+                  className="touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
+                >
+                  <CloseIcon />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -154,7 +177,7 @@ export function useCopy() {
       } catch {
         const msg = "Could not copy — copy it by hand.";
         if (onError) onError(msg);
-        else say(msg);
+        else say(msg, text);
         return false;
       }
     },

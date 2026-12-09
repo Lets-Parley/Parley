@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 
 // An engine without the popover API would hide a [popover] for good; there the
 // list is an ordinary positioned box that Escape, an outside press, or the
@@ -8,7 +8,10 @@ const canPopover = () => typeof HTMLElement !== "undefined" && typeof HTMLElemen
 /**
  * A button that opens a short list of actions, on the platform's own popover:
  * top layer, light dismiss and Escape come free. A disclosure, not an ARIA
- * menu: the items are ordinary links and buttons in the tab order. Items close
+ * menu: the items are ordinary links and buttons in the tab order. With `menu`
+ * it is the ARIA menu-button pattern instead, for lists of commands only: the
+ * items become menuitems and arrows, Home and End move between them. Escape
+ * always hands focus back to the trigger. Items close
  * the popover after they run so a modal they open is never stacked under it,
  * and tabbing out closes it. The list is only mounted while open, so closed
  * it is out of the tab order and the tree.
@@ -20,6 +23,7 @@ export function ActionMenu({
   triggerRef,
   triggerDescriptionId,
   children,
+  menu = false,
 }: {
   /** Accessible name of the trigger and of the list. */
   label: string;
@@ -28,6 +32,8 @@ export function ActionMenu({
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerDescriptionId?: string;
   children: (close: () => void) => ReactNode;
+  /** A list of commands (no links, no fields): use the ARIA menu pattern. */
+  menu?: boolean;
 }) {
   const id = useId();
   const triggerId = `${id}-trigger`;
@@ -35,6 +41,7 @@ export function ActionMenu({
   const localTrigger = useRef<HTMLButtonElement>(null);
   const button = triggerRef ?? localTrigger;
   const [isOpen, setIsOpen] = useState(false);
+  const focusLast = useRef(false);
   const dismiss = () => {
     if (canPopover() && pop.current?.matches(":popover-open")) pop.current.hidePopover();
     setIsOpen(false);
@@ -59,9 +66,42 @@ export function ActionMenu({
     el.style.maxHeight = `${available}px`;
     el.style.overflowY = "auto";
     el.style.top = `${Math.max(8, placeAbove ? r.top - height - 6 : r.bottom + 6)}px`;
-    el.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
-    el.querySelector<HTMLElement>("a[href], button:not(:disabled)")?.focus({ preventScroll: true });
+    // Right-aligned to the trigger, unless that runs off the left edge (a
+    // trigger near the left of a phone): then left-aligned.
+    const x = r.right - w < 8 ? r.left : r.right - w;
+    el.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    const items = enabledItems(el);
+    (focusLast.current ? items[items.length - 1] : items[0])?.focus({ preventScroll: true });
+    focusLast.current = false;
   }, [isOpen]);
+
+  // Every render, so items the caller renders later get the role too. Roving
+  // focus: no item is in the tab order, so Tab leaves the menu (and closes it).
+  useLayoutEffect(() => {
+    if (!menu || !pop.current) return;
+    pop.current.querySelectorAll("a[href], button").forEach((item) => {
+      item.setAttribute("role", "menuitem");
+      item.setAttribute("tabindex", "-1");
+    });
+  });
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (menu && e.key === "Tab") {
+      dismiss();
+      return;
+    }
+    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const items = enabledItems(e.currentTarget);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[n]?.focus();
+  };
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -104,9 +144,17 @@ export function ActionMenu({
         type="button"
         aria-label={label}
         aria-describedby={triggerDescriptionId}
+        aria-haspopup={menu ? "menu" : undefined}
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
         onClick={() => (isOpen ? close() : setIsOpen(true))}
+        onKeyDown={(e) => {
+          // Menu button: the arrows open it on the first or the last item.
+          if (!menu || isOpen || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+          e.preventDefault();
+          focusLast.current = e.key === "ArrowUp";
+          setIsOpen(true);
+        }}
         className={triggerClassName}
       >
         {trigger}
@@ -116,8 +164,10 @@ export function ActionMenu({
           ref={pop}
           id={id}
           popover={canPopover() ? "auto" : undefined}
-          role="group"
+          role={menu ? "menu" : "group"}
           aria-label={label}
+          data-menu=""
+          onKeyDown={onKeyDown}
           onToggle={(e) => {
             if ((e as unknown as ToggleEvent).newState === "closed") setIsOpen(false);
           }}
@@ -133,6 +183,10 @@ export function ActionMenu({
       )}
     </>
   );
+}
+
+function enabledItems(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
 }
 
 export const menuItem =

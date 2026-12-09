@@ -13,6 +13,7 @@ import {
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
 import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, type Fail } from "../components/Modal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
 import { PluginChrome } from "../components/PluginChrome";
@@ -1324,28 +1325,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         />
       )}
       {confirmEnd && (
-        <Modal title="End this session?" onClose={() => setConfirmEnd(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            This ends the round for everyone at the table right now. The results stay in{" "}
-            the space and you can reopen the session afterwards.
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmEnd(false)}>
-              Keep playing
-            </button>
-            <button
-              className={buttonDanger}
-              onClick={async () => {
-                setConfirmEnd(false);
-                if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
-                  say("Session closed — members can still open the results");
-                }
-              }}
-            >
-              End session
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="End this session?"
+          action="End session"
+          cancel="Keep playing"
+          onCancel={() => setConfirmEnd(false)}
+          onConfirm={async () => {
+            setConfirmEnd(false);
+            if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
+              say("Session closed — members can still open the results");
+            }
+          }}
+        >
+          This ends the round for everyone at the table right now. The results stay in{" "}
+          the space and you can reopen the session afterwards.
+        </ConfirmDialog>
       )}
 
       {confirmRemove && (
@@ -1406,27 +1400,20 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
 
       {confirmReset && (
-        <Modal title="Reset this round?" onClose={() => setConfirmReset(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            Votes are already on the table. Resetting clears{" "}
-            {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
-            round — it can't be undone.
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmReset(false)}>
-              Keep votes
-            </button>
-            <button
-              className={buttonDanger}
-              onClick={async () => {
-                setConfirmReset(false);
-                await reset();
-              }}
-            >
-              Reset votes
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="Reset this round?"
+          action="Reset votes"
+          cancel="Keep votes"
+          onCancel={() => setConfirmReset(false)}
+          onConfirm={async () => {
+            setConfirmReset(false);
+            await reset();
+          }}
+        >
+          Votes are already on the table. Resetting clears{" "}
+          {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
+          round — it can't be undone.
+        </ConfirmDialog>
       )}
     </div>
   );

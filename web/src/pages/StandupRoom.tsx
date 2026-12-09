@@ -13,7 +13,8 @@ import {
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { ErrorRow, Modal, buttonDanger, buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
+import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
 import { cueFor, cueVar } from "../lib/cue";
@@ -1585,27 +1586,20 @@ export function StandupRoom({
 
 
       {confirmEnd && (
-        <Modal title="End this standup?" onClose={() => setConfirmEnd(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            This ends the round for everyone in the room right now. The updates stay in the
-            space and anyone can still open the results afterwards.
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmEnd(false)}>
-              Keep going
-            </button>
-            <button
-              className={buttonDanger}
-              disabled={ending}
-              onClick={() => {
-                setConfirmEnd(false);
-                void run(endStandup, { where: "chrome", retry: false });
-              }}
-            >
-              End standup
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="End this standup?"
+          action="End standup"
+          cancel="Keep going"
+          blocked={ending}
+          onCancel={() => setConfirmEnd(false)}
+          onConfirm={() => {
+            setConfirmEnd(false);
+            void run(endStandup, { where: "chrome", retry: false });
+          }}
+        >
+          This ends the round for everyone in the room right now. The updates stay in the
+          space and anyone can still open the results afterwards.
+        </ConfirmDialog>
       )}
     </div>
   );

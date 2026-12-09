@@ -210,3 +210,99 @@
 html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
   animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
 }
+
+/* Components restyled in place (#1065). Each rule needs a Tabletop ancestor,
+   so an unmigrated page keeps its Maritime look. Unlayered, these win over
+   the Tailwind utilities on the same elements. */
+
+/* Two-tone focus ring for the whole scope; the transparent outline keeps a
+   ring in forced-colors mode. */
+[data-world="tabletop"] :focus-visible { outline: 2px solid transparent; box-shadow: var(--tt-focus-ring); }
+
+/* Dialogs. The side panel keeps its own edge and corners. */
+[data-world="tabletop"] dialog[data-modal] { background: var(--tt-raised); color: var(--tt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] dialog[data-modal]:is([data-anchor="center"], [data-anchor="top"]) {
+  border: 0; border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float);
+}
+[data-world="tabletop"] dialog[data-modal]::backdrop { background: rgb(10 12 16 / 0.45); backdrop-filter: none; }
+[data-world="tabletop"] dialog[data-modal="opaque"]::backdrop { background: var(--tt-ground, #F3F4F6); }
+/* The side panel's sticky header paints itself; match the panel. */
+[data-world="tabletop"] dialog[data-modal] [data-dialog-head] { background: var(--tt-raised); }
+[data-world="tabletop"] dialog[data-modal] h2 {
+  font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading);
+}
+/* Inset so the close button's ring clears the dialog's corner. */
+[data-world="tabletop"] dialog[data-modal]:is([data-anchor="center"], [data-anchor="top"]) > button[aria-label="Close"] { top: 12px; right: 12px; }
+[data-world="tabletop"] dialog[data-modal] [data-dialog-body] { color: var(--tt-ink-soft); }
+
+/* Labels: sentence case, sans, small. */
+[data-world="tabletop"] [data-label] {
+  font: 600 var(--tt-t-small) var(--tt-font-sans); text-transform: none; letter-spacing: normal; color: var(--tt-ink);
+}
+
+/* Buttons (DESIGN.md "Buttons"): 36px, 8px corners, a press, and disabled
+   always reads disabled, destructive included. */
+[data-world="tabletop"] .tt-btn {
+  height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
+  font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
+  transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
+}
+[data-world="tabletop"] .tt-btn-piece { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); }
+[data-world="tabletop"] .tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
+[data-world="tabletop"] .tt-btn-go { background: var(--tt-go); color: var(--tt-go-ink); box-shadow: var(--tt-edge-piece); }
+[data-world="tabletop"] .tt-btn-quiet { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-btn-quiet:hover { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
+[data-world="tabletop"] .tt-btn-danger { background: var(--tt-stop-solid); color: var(--tt-stop-solid-ink); box-shadow: var(--tt-edge-piece); }
+[data-world="tabletop"] .tt-btn:active { transform: translateY(2px); box-shadow: 0 0 0 transparent; }
+[data-world="tabletop"] .tt-btn:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
+  background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
+}
+/* touch-hit's min-height would beat the 36px; phones keep the tap height. */
+@media (min-width: 761px) {
+  [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }
+}
+@media (max-width: 760px) {
+  [data-world="tabletop"] .tt-btn { height: auto; min-height: var(--tt-tap); }
+}
+
+/* Text fields focus with a 2px ink outline (DESIGN.md "Inputs"), not the ring. */
+[data-world="tabletop"] :is(input, textarea, select):focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 0; border-color: var(--tt-ink); box-shadow: none; }
+
+/* Menus */
+[data-world="tabletop"] [data-menu] {
+  border: 0; border-radius: var(--tt-r-card); background: var(--tt-raised); color: var(--tt-ink);
+  box-shadow: var(--tt-shadow-float), var(--tt-edge-card); padding: 6px;
+}
+[data-world="tabletop"] [data-menu] :is(a, button) {
+  border-radius: var(--tt-r-menu-row); font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink);
+}
+[data-world="tabletop"] [data-menu] :is(a, button):is(:hover, :focus-visible) { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-menu] :is(a, button).text-stop { color: var(--tt-stop); }
+[data-world="tabletop"] [data-menu] hr { border-color: var(--tt-line); margin: 6px 4px; }
+
+/* Toast */
+[data-toast][data-world="tabletop"] > div {
+  border: 0; border-radius: var(--tt-r-toast); background: var(--tt-ink); color: var(--tt-ground);
+  padding: 10px 14px; font: 600 var(--tt-t-ui) var(--tt-font-sans); box-shadow: var(--tt-shadow-float);
+  display: flex; gap: 10px; align-items: center; max-width: calc(100vw - 32px);
+}
+[data-toast][data-world="tabletop"] button { color: inherit; }
+[data-toast][data-world="tabletop"] :focus-visible { box-shadow: 0 0 0 2px var(--tt-ink), 0 0 0 4px var(--tt-ground); }
+
+/* Join-code cells: fluid up to 46px so 8 fit a 390px phone, in two groups. */
+[data-world="tabletop"] [data-code-cells] { gap: 7px; }
+[data-world="tabletop"] [data-code-cells] input {
+  flex: 1; min-width: 0; width: auto; max-width: 46px; height: 54px; border-radius: var(--tt-r-control);
+  border: 1px solid var(--tt-line-strong); background: var(--tt-surface); color: var(--tt-ink); font: 600 24px var(--tt-font-mono);
+  transition: background-color var(--tt-dur-quick), border-color var(--tt-dur-quick);
+}
+[data-world="tabletop"] [data-code-cells] input:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 0; border-color: var(--tt-ink); box-shadow: none; }
+[data-world="tabletop"] [data-code-cells] input[data-filled] { background: var(--tt-sunken); border-color: transparent; }
+[data-world="tabletop"] [data-code-cells] input[aria-invalid="true"] { border-color: var(--tt-stop); }
+[data-world="tabletop"] [data-code-cells][data-state="ok"] input { background: color-mix(in oklab, var(--tt-go) 14%, var(--tt-surface)); border-color: var(--tt-go); }
+[data-world="tabletop"] [data-code-cells] + [role="alert"] { color: var(--tt-stop); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-code-cells] { gap: 5px; }
+  [data-world="tabletop"] [data-code-cells] input { height: 52px; }
+}

@@ -273,6 +273,7 @@ Controls 8px, cards 12px, dialogs 16px, the table 28px (slim 20px, flat 12px), b
 - **Shape:** 8px radius, 36px high (30px small, 46px large), 14px side padding, UI type 14px 600.
 - **Piece (primary):** ink fill, white text. **Signal:** marigold fill, ink text, for Join and your turn. **Go:** felt fill. **Danger solid:** stop fill, white text; plain danger is red text on wash hover. **Quiet:** sunken fill. **Ghost:** transparent, sunken on hover.
 - **Press:** active translates down 2px. Disabled drops to sunken with muted text and no shadow (must look disabled, including destructive).
+- **Disabled vs quiet:** a disabled destructive button and a quiet button share the sunken fill on purpose; they differ by text color (muted for disabled, ink for quiet).
 - Icon plus a short label on every non-universal action; icon-only only for universal verbs, with `aria-label` and `data-tip`.
 
 ### Cards / Containers
@@ -282,7 +283,7 @@ Surface fill, 12px radius, hairline edge, 20px padding. No nested cards, no icon
 40px high, 8px radius, 1px Line Strong border, 12px padding; label above in small 600, hint in ink-soft. Focus: 2px ink outline (marigold on dark and felt). Error: stop border plus an icon and text message.
 
 ### Join code cells
-Six 42x50 mono cells, 8px radius, `data-code-input` behavior: typing, backspace, arrows, paste of a code or an invite link; filled cells go sunken.
+Eight mono cells in two groups of four (`CodeInput` `length` defaults to 8; doors that still take older codes pass `acceptLengths={[6, 8]}`, and a 6-cell input groups 3+3). Cells are fluid up to 46x54 so eight fit a 390px phone, 8px radius, `data-code-input` behavior: typing, backspace, arrows, paste of a code or an invite link (`#c=`); filled cells go sunken, a recognized code goes green.
 
 ### Navigation
 Rail items are 56px wide with 12px labels; the current item has a sunken tile and a 3px ink bar. Space nav rows are 40px, current row sunken and bold. Tabs are underlined in ink. Org switcher is a shared menu.

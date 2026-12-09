@@ -117,6 +117,8 @@ export function Modal({
         }
       }}
       aria-labelledby={titleId}
+      data-modal={opaque ? "opaque" : ""}
+      data-anchor={anchor}
       className={
         "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
@@ -139,7 +141,7 @@ export function Modal({
         <>
           {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
               content passes under, rather than scrolling away. */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
             <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
               {title}
             </h2>
@@ -150,7 +152,7 @@ export function Modal({
                 data-autofocus={focusClose || undefined}
                 className={`${TOUCH_HIT} flex shrink-0 items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
               >
-                ✕
+                <CloseIcon />
               </button>
             )}
           </div>
@@ -168,7 +170,7 @@ export function Modal({
           data-autofocus={focusClose || undefined}
           className={`${TOUCH_HIT} absolute right-2 top-2 flex items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
         >
-          ✕
+          <CloseIcon />
         </button>
       )}
       {children}
@@ -178,15 +180,26 @@ export function Modal({
   );
 }
 
-/* Pills, not rectangles — every control on the table is a chip you could pick up. */
+/** The one drawn close mark: 16px, in the text color. */
+export function CloseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="m4 4 8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+/* Pills, not rectangles — every control on the table is a chip you could pick up.
+   The tt-btn classes carry no style of their own; tabletop.css maps them to
+   the Tabletop buttons inside the opt-in scope. */
 export const buttonPrimary =
-  "touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-piece touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonQuiet =
-  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-quiet touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
 export const buttonDanger =
-  "touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-danger touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const buttonGo =
-  "touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
+  "tt-btn tt-btn-go touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
 export const inputClass =
   "min-h-11 w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
@@ -228,7 +241,7 @@ export function ErrorRow({
         aria-label="Dismiss error"
         className="touch-hit -my-2 -mr-2 inline-flex shrink-0 items-center justify-center text-ink-faint hover:text-ink"
       >
-        ✕
+        <CloseIcon />
       </button>
     </div>
   );
