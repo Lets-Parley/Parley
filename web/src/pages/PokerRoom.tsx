@@ -21,6 +21,10 @@ import { getBearer } from "../lib/api";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { DependencyChips } from "../components/StoryDependencies";
 import { EmptyTable } from "../components/EmptyTable";
+import { Felt } from "../components/Felt";
+import { RoomToolbar } from "../components/RoomToolbar";
+import { useCardThrow } from "../lib/cardThrow";
+import { resultLine, tally as voteResult } from "../lib/tally";
 import { StoryQueue } from "../components/StoryQueue";
 import { Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
@@ -377,10 +381,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
+  const throwCard = useCardThrow(`${current?.id}:${st.roundVersion ?? 0}:${env.revealed}`, me.id);
   async function castVote(value: string) {
     if (!current || env.revealed || ended) return;
     const prev = selected;
     setSelected(value); // Optimistic: the card lifts before the round-trip.
+    void throwCard(value); // Cosmetic: the vote below goes out now, not when the card lands.
     if (await run(() => action(env.id, "vote", { storyId: current.id, value, expectedRoundVersion: st.roundVersion }))) {
       try { sessionStorage.setItem(pickKey, value); } catch { /* storage off: the pick just won't survive a reload */ }
     } else {
@@ -730,11 +736,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const roomMenu = (
     <>
       <PluginChrome slot="export-menu" env={env} />
-      {!ended && (
+      {!ended && (roundItems.length > 0 || roundSettings) && (
         <ActionMenu
-          label={isFacilitator ? "Round and session actions" : "Session actions"}
+          label="Round actions"
           triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
-          trigger={<><span>Session actions</span><MoreGlyph /></>}
+          trigger={<><span>Round</span><MoreGlyph /></>}
         >
           {(close) => (
             <>
@@ -747,28 +753,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 <>
                   {roundItems.length > 0 && <MenuDivider />}
                   {roundSettings}
-                </>
-              )}
-              {(roundItems.length > 0 || roundSettings) && <MenuDivider />}
-              <a href={`/session/${env.id}/present`} target="_blank" rel="noopener" className={menuItem} onClick={close}>
-                Present on a big screen
-              </a>
-              {/* A link guest is refused the export, and the whole room's
-                  votes are more than its capability anyway. */}
-              {!guest && (
-                <a href={`/api/sessions/${env.id}/export.csv`} download className={menuItem} onClick={close}>
-                  Export CSV
-                </a>
-              )}
-              {isFacilitator && (
-                <>
-                  <button type="button" className={menuItem} onClick={() => { close(); setHandoffOpen(true); }}>
-                    Hand the room to someone…
-                  </button>
-                  <MenuDivider />
-                  <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={() => { close(); setConfirmEnd(true); }}>
-                    End session
-                  </button>
                 </>
               )}
             </>
@@ -922,6 +906,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     // the column alone, tabbing into the queue put focus under the fixed hand
     // tray (WCAG 2.2 AA 2.4.11).
     <div
+      data-world="tabletop"
       className={`flex flex-col gap-6 ${env.revealed ? "pb-24" : "pb-36"} lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
@@ -945,6 +930,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               </span>
             )}
             {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
+            {!ended && (
+              <RoomToolbar
+                kind="poker"
+                presentHref={`/session/${env.id}/present`}
+                canManage={isFacilitator}
+                canExport={!guest}
+                onAction={(a) => {
+                  if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+                  else if (a === "handoff") setHandoffOpen(true);
+                  else if (a === "end") setConfirmEnd(true);
+                }}
+              />
+            )}
           </div>
         </header>
 
@@ -1121,10 +1119,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {isTableAreaShown && (
         <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
-          roomTable(true)
+          <Felt>{roomTable(true)}</Felt>
         ) : isEmptyTableShown ? (
           <>
-            {(seated.length > 0 || spectators.length > 0) && roomTable(false)}
+            {(seated.length > 0 || spectators.length > 0) && <Felt>{roomTable(false)}</Felt>}
             <EmptyTable
               heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
               body={
@@ -1164,6 +1162,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </p>
         )}
 
+        {results && !ended && current && (
+          <p data-result-line className="text-center text-[15px] font-semibold">
+            {resultLine(
+              voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
+              (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
+            )}
+          </p>
+        )}
         {results && !ended && (
           <div ref={resultsArea} data-poker-results>
             <ResultsPanel results={results} deck={st.deck.values} still={revealedOnLoad.current} />

@@ -91,9 +91,9 @@ describe("plugin panels in a poker room", () => {
       { name: "ship", version: "1.0.0", grants: ["session:read"], slots: ["export-menu"] },
     ]);
     renderApp(<PokerRoom env={envelope()} me={me} />);
-    // Export chrome sits beside the room menu button; Export CSV is in the menu.
-    await userEvent.click(screen.getByRole("button", { name: "Round and session actions" }));
-    expect(screen.getByRole("link", { name: "Export CSV" })).toBeTruthy();
+    // Export chrome sits in the header; Export CSV is in the room options menu.
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(screen.getByRole("menuitem", { name: "Export CSV" })).toBeTruthy();
     const frame = await screen.findByTitle("ship plugin export-menu");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
@@ -105,7 +105,7 @@ describe("plugin panels in a poker room", () => {
       { name: "ship", version: "1.0.0", grants: ["session:read"], slots: ["export-menu"] },
     ]);
     renderApp(<PokerRoom env={envelope()} me={me} guest />);
-    await userEvent.click(screen.getByRole("button", { name: "Session actions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     expect(await screen.findByTitle("ship plugin export-menu")).toBeTruthy();
     expect(screen.queryByText("Export CSV")).toBeNull();
   });

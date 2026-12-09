@@ -158,6 +158,7 @@ export function Hand({
             return (
               <button
                 key={v}
+                data-value={v}
                 onClick={() => onPick(v)}
                 disabled={disabled}
                 aria-pressed={isSel}

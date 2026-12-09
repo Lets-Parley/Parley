@@ -780,6 +780,7 @@ export function Table({
                     an empty card would say a round is open. */}
                 {hasRound && (
                 <div
+                  data-seat-slot
                   ref={(el) => {
                     if (el) slotRefs.current.set(p.userId, el);
                     else slotRefs.current.delete(p.userId);
