@@ -42,3 +42,14 @@ export const Dark: Story = { globals: { theme: "dark" } };
 export const Opaque: Story = { args: { opaque: true } };
 export const Tabletop: Story = { decorators: [tabletop], play: looks("16px", "0px") };
 export const TabletopDark: Story = { ...Tabletop, globals: { theme: "dark" } };
+/** The side panel keeps its own edge: the Tabletop dialog reset skips it. */
+export const TabletopSide: Story = {
+  args: { anchor: "side", title: "Platform Team" },
+  decorators: [tabletop],
+  play: async ({ canvasElement }) => {
+    const s = getComputedStyle(canvasElement.ownerDocument.querySelector("dialog")!);
+    await expect(s.borderTopWidth).toBe("1px");
+    await expect(s.borderTopLeftRadius).not.toBe("16px");
+  },
+};
+export const TabletopSideDark: Story = { ...TabletopSide, globals: { theme: "dark" }, play: undefined };

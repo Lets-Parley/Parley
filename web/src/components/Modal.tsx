@@ -152,7 +152,7 @@ export function Modal({
                 data-autofocus={focusClose || undefined}
                 className={`${TOUCH_HIT} flex shrink-0 items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
               >
-                ✕
+                <CloseIcon />
               </button>
             )}
           </div>
@@ -170,13 +170,22 @@ export function Modal({
           data-autofocus={focusClose || undefined}
           className={`${TOUCH_HIT} absolute right-2 top-2 flex items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
         >
-          ✕
+          <CloseIcon />
         </button>
       )}
       {children}
         </>
       )}
     </dialog>
+  );
+}
+
+/** The one drawn close mark: 16px, in the text color. */
+export function CloseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="m4 4 8 8M12 4l-8 8" />
+    </svg>
   );
 }
 
@@ -232,7 +241,7 @@ export function ErrorRow({
         aria-label="Dismiss error"
         className="touch-hit -my-2 -mr-2 inline-flex shrink-0 items-center justify-center text-ink-faint hover:text-ink"
       >
-        ✕
+        <CloseIcon />
       </button>
     </div>
   );

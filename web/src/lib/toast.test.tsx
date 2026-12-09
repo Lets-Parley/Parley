@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ToastProvider, useCopy } from "./ui";
+import { ToastProvider, useCopy, useToast } from "./ui";
 
 function Copy() {
   const copy = useCopy();
@@ -39,5 +39,21 @@ describe("copy toasts", () => {
     expect(region.querySelector("code")?.className).toContain("select-all");
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(region.textContent).toBe("");
+  });
+
+  it("takes the Tabletop look only while a Tabletop page is on screen, not from its own region", async () => {
+    function Say() {
+      const say = useToast();
+      return <button onClick={() => say("Saved")}>Say</button>;
+    }
+    function Page({ tabletop }: { tabletop: boolean }) {
+      return <div data-world={tabletop ? "tabletop" : undefined}><Say /></div>;
+    }
+    const { rerender } = render(<ToastProvider><Page tabletop /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Say" }));
+    expect(screen.getByRole("status").getAttribute("data-world")).toBe("tabletop");
+    rerender(<ToastProvider><Page tabletop={false} /></ToastProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Say" }));
+    expect(screen.getByRole("status").getAttribute("data-world")).toBeNull();
   });
 });

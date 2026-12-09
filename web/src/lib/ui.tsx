@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { CloseIcon } from "../components/Modal";
 
 /** Titles the tab for the route, and puts back what was there when it unmounts. */
 export function useDocumentTitle(title: string | undefined) {
@@ -109,7 +110,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     clearTimeout(timer.current);
     // The region lives above every page, so it takes the Tabletop look only
     // while a migrated page is on screen.
-    const world = document.querySelector('[data-world="tabletop"]') ? "tabletop" : undefined;
+    const world = document.querySelector('[data-world="tabletop"]:not([data-toast])') ? "tabletop" : undefined;
     setToast({ msg, fallback, world });
     if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
@@ -129,8 +130,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast && (
           <div
             className={
-              "fixed left-1/2 z-[70] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
-              (toast.fallback ? " flex max-w-[calc(100vw-32px)] items-center gap-2.5" : "")
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
+              (toast.fallback ? " flex items-center gap-2.5" : "")
             }
             style={{
               bottom: "calc(1.5rem + var(--safe-bottom))",
@@ -138,7 +139,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animation: "toast-up 220ms var(--ease-spring)",
             }}
           >
-            {toast.msg}
+            <span className="min-w-0">{toast.msg}</span>
             {toast.fallback && (
               <>
                 <code className="select-all whitespace-nowrap font-mono">{toast.fallback}</code>
@@ -148,9 +149,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   aria-label="Dismiss"
                   className="touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
                 >
-                  <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-                    <path d="m4 4 8 8M12 4l-8 8" />
-                  </svg>
+                  <CloseIcon />
                 </button>
               </>
             )}

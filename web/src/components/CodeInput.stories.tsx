@@ -38,5 +38,12 @@ export const SixOrEightDark: Story = { ...SixOrEight, ...dark, play: undefined }
 export const WithError: Story = { args: { error: "No room has that code. Check it and try again." } };
 export const WithErrorDark: Story = { ...WithError, ...dark };
 /** The code matched a room. */
-export const Found: Story = { args: { found: true } };
-export const FoundDark: Story = { ...Found, ...dark };
+export const Found: Story = {
+  args: { found: true },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByLabelText("Character 1 of 8"));
+    await userEvent.paste("K7QM4PAC");
+    await expect(within(canvasElement).getByLabelText("Character 8 of 8")).toHaveValue("C");
+  },
+};
+export const FoundDark: Story = { ...Found, ...dark, play: undefined };

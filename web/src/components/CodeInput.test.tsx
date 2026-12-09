@@ -1,7 +1,9 @@
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CodeInput } from "./CodeInput";
+import { act } from "@testing-library/react";
+import { CodeInput, type CodeInputHandle } from "./CodeInput";
 
 const cell = (n: number, of = 8) => screen.getByLabelText(`Character ${n} of ${of}`) as HTMLInputElement;
 const paste = (text: string) =>
@@ -138,5 +140,53 @@ describe("CodeInput", () => {
       </>,
     );
     expect(screen.getByRole("group", { name: "Have a code?" })).toBeTruthy();
+  });
+
+  it("takes the code out of an invite link copied without its scheme", () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("parley.example/o/a/s/x#c=K7QM4PAC");
+    expect(done).toHaveBeenCalledWith("K7QM4PAC");
+  });
+
+  it("refuses a link whose code is malformed percent-encoding, and says so", () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("https://parley.example/o/a/s/x#c=K7%E0%A4%A");
+    expect(done).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("That link has no join code in it. Paste the code or the invite link.");
+  });
+
+  it("sends the same code again after a cell is cleared and retyped", async () => {
+    const done = vi.fn();
+    render(<CodeInput label="Join code" onComplete={done} />);
+    paste("K7QM4PAC");
+    await userEvent.click(cell(8));
+    await userEvent.keyboard("{Backspace}");
+    expect(cell(8).value).toBe("");
+    await userEvent.keyboard("C");
+    expect(done).toHaveBeenCalledTimes(2);
+    expect(done).toHaveBeenLastCalledWith("K7QM4PAC");
+  });
+
+  it("sends the same code again once the error changes", () => {
+    const done = vi.fn();
+    const { rerender } = render(<CodeInput label="Join code" onComplete={done} />);
+    paste("K7QM4PAC");
+    rerender(<CodeInput label="Join code" onComplete={done} error="No room has that code." />);
+    paste("K7QM4PAC");
+    expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it("reset() clears the cells, focuses the first and lets the code fire again", () => {
+    const done = vi.fn();
+    const ref = createRef<CodeInputHandle>();
+    render(<CodeInput ref={ref} label="Join code" onComplete={done} />);
+    paste("K7QM4PAC");
+    act(() => ref.current!.reset());
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => cell(n).value).join("")).toBe("");
+    expect(document.activeElement).toBe(cell(1));
+    paste("K7QM4PAC");
+    expect(done).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { labelClass } from "./Modal";
 
 /** The join-code alphabet; mirrors passcodeAlphabet in internal/api/passcode.go. */
@@ -16,10 +16,20 @@ function cleanCode(text: string): string {
  */
 function pastedCode(text: string): string | null {
   const t = text.trim();
-  if (!/^[a-z][a-z0-9+.-]*:\/\/|^\//i.test(t)) return cleanCode(t);
+  // The fragment first: a link copied without its scheme is still a link.
   const m = /#(?:[^#]*&)?c=([^&\s]+)/.exec(t);
-  return m ? cleanCode(decodeURIComponent(m[1])) : null;
+  if (m) {
+    try {
+      return cleanCode(decodeURIComponent(m[1]));
+    } catch {
+      return null; // malformed percent-encoding
+    }
+  }
+  return /^[a-z][a-z0-9+.-]*:\/\/|^\/|^[^\s/]+\.[^\s/]+\//i.test(t) ? null : cleanCode(t);
 }
+
+/** `reset()` clears the cells, forgets the last code sent and focuses the first cell. */
+export type CodeInputHandle = { reset: () => void };
 
 /**
  * One cell per character of a join code, in two groups. Typing advances to the
@@ -28,7 +38,9 @@ function pastedCode(text: string): string | null {
  *
  * `onComplete` fires once for each distinct full code: when the last empty
  * cell is filled, or when a paste has one of `acceptLengths` (so a legacy
- * 6-character code goes through an 8-cell input). Enter submits again, but
+ * 6-character code goes through an 8-cell input). The same code fires again
+ * once it has stopped being full (a cell cleared), after `error` changes, or
+ * after `reset()`. Enter submits again, but
  * only a gapless code of an accepted length. `error` is announced and marks
  * the cells invalid; `found` shows the code was recognized.
  */
@@ -41,6 +53,7 @@ export function CodeInput({
   error,
   found = false,
   disabled = false,
+  ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
   label?: string;
@@ -51,6 +64,7 @@ export function CodeInput({
   error?: string;
   found?: boolean;
   disabled?: boolean;
+  ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
   const [badPaste, setBadPaste] = useState(false);
@@ -59,6 +73,18 @@ export function CodeInput({
   const labelId = useId();
   const errorId = useId();
   const message = error ?? (badPaste ? "That link has no join code in it. Paste the code or the invite link." : undefined);
+  useImperativeHandle(ref, () => ({
+    reset: () => {
+      setChars(Array<string>(length).fill(""));
+      setBadPaste(false);
+      fired.current = "";
+      cells.current[0]?.focus();
+    },
+  }), [length]);
+  // A new verdict on the last code (a wrong code, say) lets it be sent again.
+  useEffect(() => {
+    fired.current = "";
+  }, [error]);
   const half = length >= 6 && length % 2 === 0 ? length / 2 : -1;
 
   /** The code if the filled cells run without a gap from the first, else null. */
@@ -100,6 +126,7 @@ export function CodeInput({
     if (e.key === "Backspace" && !chars[i] && i > 0) {
       e.preventDefault();
       setChars(chars.map((c, k) => (k === i - 1 ? "" : c)));
+      fired.current = "";
       cells.current[i - 1]?.focus();
     } else if (e.key === "ArrowLeft" && i > 0) cells.current[i - 1]?.focus();
     else if (e.key === "ArrowRight" && i < length - 1) cells.current[i + 1]?.focus();
@@ -137,7 +164,10 @@ export function CodeInput({
               }}
               value={c}
               onChange={(e) => {
-                if (e.target.value === "") setChars(chars.map((x, k) => (k === i ? "" : x)));
+                if (e.target.value === "") {
+                  setChars(chars.map((x, k) => (k === i ? "" : x)));
+                  fired.current = "";
+                }
                 else fill(e.target.value.replace(c, ""), i);
               }}
               onKeyDown={(e) => onKeyDown(i, e)}

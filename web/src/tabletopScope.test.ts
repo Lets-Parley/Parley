@@ -16,7 +16,11 @@ describe("tabletop.css component rules", () => {
     // The scope must be a real ancestor (or the element itself): a mention
     // inside :not(), as in `:not([data-world="tabletop"]) dialog`, would
     // select exactly the unmigrated pages.
-    const unscoped = selectors.filter((s) => !s.replace(/:not\([^)]*\)/g, "").includes('[data-world="tabletop"]'));
+    // The scope leads the selector (after an optional theme or reduced-motion
+    // root), so it is an ancestor or the element itself. The toast region is
+    // the one element that carries the attribute itself.
+    const lead = /^(?:(?::root(?::not\(\[data-theme="light"\]\)|\[data-theme="dark"\])|html\.reduce) )?\[data-world="tabletop"\]|^\[data-toast\]\[data-world="tabletop"\]/;
+    const unscoped = selectors.filter((s) => !lead.test(s));
     expect(unscoped).toEqual([]);
   });
 });

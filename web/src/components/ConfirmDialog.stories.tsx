@@ -24,7 +24,13 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 const dark = { globals: { theme: "dark" } };
 
-export const Danger: Story = {};
+/** Desktop buttons are 36px: touch-hit's 44px minimum is for phones. */
+export const Danger: Story = {
+  play: async ({ canvasElement }) => {
+    const action = within(canvasElement.ownerDocument.body).getByRole("button", { name: "End room" });
+    await expect(getComputedStyle(action).height).toBe("36px");
+  },
+};
 export const DangerDark: Story = { ...dark };
 export const Safe: Story = {
   args: {
@@ -70,7 +76,10 @@ export const Blocked: Story = {
     await userEvent.tab({ shift: true });
     const focused = canvasElement.ownerDocument.activeElement as HTMLElement;
     await expect(focused).toBe(page.getByRole("button", { name: "Keep Ada" }));
-    await expect(getComputedStyle(focused).boxShadow).not.toBe("none");
+    await Promise.all(focused.getAnimations().map((a) => a.finished));
+    // Two layers: the 2px halo and the 4px ring of --tt-focus-ring.
+    const shadow = getComputedStyle(focused).boxShadow;
+    await expect(shadow.match(/ 0px 0px 0px (\d)px/g)).toEqual([" 0px 0px 0px 2px", " 0px 0px 0px 4px"]);
   },
 };
 export const BlockedDark: Story = { ...Blocked, ...dark };
