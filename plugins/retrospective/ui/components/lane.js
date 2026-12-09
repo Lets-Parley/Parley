@@ -49,7 +49,7 @@ export function buildLane(col) {
     lane.unsort,
     lane.share,
   ]);
-  lane.el = el("section", { class: "lane panel", "aria-labelledby": headingId, style: "--hue:var(--color-" + meta.hue + ")" }, [
+  lane.el = el("section", { class: "lane panel", "aria-labelledby": headingId, style: "--hue:var(--c-" + meta.hue + ")" }, [
     el("div", { class: "lane-head" }, [
       el("span", { class: "lane-glyph" }, [icon(meta.glyph)]),
       el("div", { class: "lane-title" }, [lane.title, lane.prompt]),
