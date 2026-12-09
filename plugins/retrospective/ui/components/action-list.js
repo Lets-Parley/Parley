@@ -294,6 +294,7 @@ export function patchActions() {
   actionEmpty.hidden = listed.length > 0;
   setText(actionCount, listed.length ? String(listed.length) : "");
   actionCopy.hidden = ui.board.stage !== 3 || listed.length === 0;
+  setText(actionCopy, listed.length === 1 ? "Copy action" : "Copy actions");
   if (actionCopy.hidden) actionBoxWrap.hidden = true;
   // The closing moment: Decide, with something decided.
   actionDone.hidden = ui.board.stage !== 3 || listed.length === 0;

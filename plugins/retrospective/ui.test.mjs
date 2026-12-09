@@ -5510,7 +5510,7 @@ test("when the frame refuses the clipboard, Copy actions shows the lines selecte
     push(session({ stage: 3, actionItems: [{ id: "a1", text: "Pair on CI", owner: "" }] }));
     const box = all(root, (n) => n.getAttribute("aria-label") === "Actions, to copy")[0];
     assert.equal(box.parentNode.hidden, true, how + ": hidden until needed");
-    button(root, "Copy actions").click();
+    button(root, "Copy action").click();
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(box.parentNode.hidden, false, how + ": the box appears");
@@ -5575,8 +5575,13 @@ test("no lane is marked in marigold or brass: every lane hue is a token of its o
     }
   }
   assert.match(src, /"to-improve": \{ hue: "improve",/);
-  assert.match(src, /--c-improve:#2B50C8;/);
-  assert.match(src, /--c-improve:#8FA8FF;/);
+  assert.equal([...src.matchAll(/--c-improve:var\(--c-ink-soft\);/g)].length, 3);
+  // Link blue is for inline links only, and no lane wears it.
+  for (const hue of ["go", "improve", "settled"]) {
+    for (const value of [...src.matchAll(new RegExp("--c-" + hue + ":(#[0-9A-F]{6})", "g"))].map((m) => m[1])) {
+      assert.ok(!["#2B50C8", "#8FA8FF"].includes(value), hue);
+    }
+  }
 });
 
 test("one agreed action is spoken of in the singular", () => {
@@ -5584,6 +5589,9 @@ test("one agreed action is spoken of in the singular", () => {
   push(session({ stage: 3, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }] }));
   const done = (r) => all(r, (n) => /agreed\./.test(n.textContent) && n.children.length === 0)[0].textContent;
   assert.equal(done(root), "1 action agreed. Copy it to share with the team.");
+  const copy = (r) => all(r, (n) => n.tagName === "BUTTON" && /^Copy action/.test(n.textContent))[0].textContent;
+  assert.equal(copy(root), "Copy action");
   push(session({ stage: 3, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }, { id: "a2", text: "two", owner: "", sourceIds: [] }] }));
   assert.equal(done(root), "2 actions agreed. Copy them to share with the team.");
+  assert.equal(copy(root), "Copy actions");
 });
