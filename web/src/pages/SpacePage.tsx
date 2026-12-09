@@ -764,7 +764,7 @@ function Logbook({
                 <td><span role="img" aria-label={label}><KindGlyph s={s} /></span></td>
                 <td>
                   <Link to={`/session/${s.id}`} data-logbook-room="" className={TOUCH_HIT}>{s.title}</Link>
-                  <div data-logbook-sub="">{`${sessionDate(s.endedAt!)} · ${ranFor(s)}`}</div>
+                  <div data-logbook-sub=""><span>{sessionDate(s.endedAt!)}</span>{" · "}<span>{ranFor(s)}</span></div>
                 </td>
                 <td>
                   <Outcome s={s} />
@@ -1115,7 +1115,7 @@ function RoomManageModal({
           </div>
         </div>
       ) : (
-        <button className={buttonQuiet} onClick={() => setConfirming(true)}>
+        <button className={buttonDanger} onClick={() => setConfirming(true)}>
           Delete this room
         </button>
       )}

@@ -1187,6 +1187,8 @@ describe("SpacePage room admin", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
+    // Destructive from the first click: the shared danger variant, not a quiet button.
+    expect(screen.getByRole("button", { name: "Delete this room" }).classList.contains("tt-btn-danger")).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Delete this room" }));
     expect(screen.getByText(/for everyone. It cannot be undone/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Delete for everyone" }));

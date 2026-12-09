@@ -1073,3 +1073,4 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-space-col]:has([data-space-open] > *) > section[aria-labelledby="logbook"] { grid-column: 2; grid-row: 2; }
 }
 [data-world="tabletop"] [data-live-grid] [data-live-title] { padding-right: 40px; }
+[data-world="tabletop"] [data-logbook-sub] > span { white-space: nowrap; }
