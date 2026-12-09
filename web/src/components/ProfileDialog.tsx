@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorText, type Me } from "../lib/api";
-import { useToast } from "../lib/ui";
+import { useTheme, useToast } from "../lib/ui";
+import { TtIcon } from "./TtIcon";
 import { Avatar } from "./Avatar";
 import { avatarIconIds } from "./avatarIcons";
 import { AvatarPicker } from "./AvatarPicker";
@@ -39,6 +40,10 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
   const mode = useAuthMode();
   const oidc = mode.data?.mode === "oidc";
   const nameFieldId = useId();
+  const youId = useId();
+  const prefsId = useId();
+  const themeId = useId();
+  const theme = useTheme();
   const [picked, setPicked] = useState(me.avatarIcon ?? "");
   const [name, setName] = useState(me.name);
   const [sounds, setSounds] = useState(me.notificationSounds ?? false);
@@ -140,69 +145,126 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
   }
 
   return (
-    <Modal title="Your profile" onClose={onClose} width="26rem">
-      <div className="mt-3 flex flex-col items-center gap-2">
-        {/* Previewed against the name being typed, so the initials fallback
-            shows what it will actually say. */}
-        <Avatar name={trimmed || me.name} hue={me.avatarHue} icon={picked} size="md" />
-        <button
-          type="button"
-          className={buttonQuiet + " px-3 py-1 text-[12px]"}
-          onClick={() => setPicked(avatarIconIds[Math.floor(Math.random() * avatarIconIds.length)])}
-        >
-          Randomize
-        </button>
-      </div>
+    <Modal title="Your profile" onClose={onClose} width="32rem">
+      <section aria-labelledby={youId} data-profile-sec="">
+        <h3 id={youId} data-profile-head="" className="text-sm font-bold">You</h3>
+        <div data-profile-ident="">
+          <div className="flex flex-col items-center gap-2">
+            {/* Previewed against the name being typed, so the initials fallback
+                shows what it will actually say. */}
+            <Avatar name={trimmed || me.name} hue={me.avatarHue} icon={picked} size="md" />
+            <button
+              type="button"
+              className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1 text-[12px]"}
+              onClick={() => setPicked(avatarIconIds[Math.floor(Math.random() * avatarIconIds.length)])}
+            >
+              <TtIcon name="shuffle" size={16} />
+              Shuffle
+            </button>
+          </div>
 
-      {oidc ? (
-        <p className="mt-4 text-[12px] text-ink-soft text-pretty">
-          Your name comes from your organization's sign-in, so it is not
-          editable here.
-        </p>
-      ) : (
-        <div className="mt-4">
-          <label htmlFor={nameFieldId} className={labelClass + " mt-0"}>
-            Display name
-          </label>
-          <input
-            id={nameFieldId}
-            className={inputClass}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Your name"
-            maxLength={64}
-          />
+          {oidc ? (
+            <div className="min-w-0">
+              <p className={labelClass + " mt-0"} data-label="">Display name</p>
+              <p className="font-semibold text-ink">{me.name}</p>
+              <p data-profile-hint="" className="text-[12px] text-ink-soft text-pretty">
+                Your name comes from your organization's sign-in, so it is not
+                editable here.
+              </p>
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <label htmlFor={nameFieldId} className={labelClass + " mt-0"} data-label="">
+                Display name
+              </label>
+              <input
+                id={nameFieldId}
+                className={inputClass}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                maxLength={64}
+              />
+            </div>
+          )}
         </div>
-      )}
 
-      <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
-        <input
-          type="checkbox"
-          checked={sounds}
-          onChange={(event) => {
-            audioRequest.current++;
-            setSounds(event.target.checked);
-            if (!event.target.checked) notificationAudio.stop();
-          }}
-        />
-        Notification sounds
-      </label>
-      {sounds && audioBlocked && (
-        <button
-          type="button"
-          className={buttonQuiet + " mt-2 px-3 py-1.5 text-[12px]"}
-          onClick={() =>
-            void notificationAudio.activate().then(async (ready) => {
-              setAudioBlocked(!ready);
-              if (ready) await notificationAudio.play("poker-start");
-            })
-          }
-        >
-          Enable audio in this tab
-        </button>
-      )}
+        <AvatarPicker name={trimmed || me.name} hue={me.avatarHue} value={picked} onChange={setPicked} />
+      </section>
 
-      <AvatarPicker name={trimmed || me.name} hue={me.avatarHue} value={picked} onChange={setPicked} />
+      <section aria-labelledby={prefsId} data-profile-sec="">
+        <h3 id={prefsId} data-profile-head="" className="text-sm font-bold">Preferences</h3>
+        <div data-profile-prefs="">
+          <div data-profile-pref="">
+            <span id={themeId} data-profile-pref-label="">
+              Theme
+            </span>
+            {/* Applied the moment it is picked: it lives in this browser, so
+                there is nothing to save to the server. */}
+            <div role="group" aria-labelledby={themeId} data-profile-seg="" className="flex gap-1">
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={theme.theme === t.id}
+                  className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1 text-[12px]"}
+                  onClick={() => theme.set(t.id)}
+                >
+                  <TtIcon name={t.icon} size={16} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div data-profile-pref="">
+            <label className="flex items-center gap-2 text-sm font-semibold" data-profile-pref-label="">
+              <input
+                type="checkbox"
+                data-profile-switch=""
+                checked={sounds}
+                onChange={(event) => {
+                  audioRequest.current++;
+                  setSounds(event.target.checked);
+                  if (!event.target.checked) notificationAudio.stop();
+                }}
+              />
+              Notification sounds
+            </label>
+            {sounds && audioBlocked && (
+              <button
+                type="button"
+                className={buttonQuiet + " px-3 py-1.5 text-[12px]"}
+                onClick={() =>
+                  void notificationAudio.activate().then(async (ready) => {
+                    setAudioBlocked(!ready);
+                    if (ready) await notificationAudio.play("poker-start");
+                  })
+                }
+              >
+                Enable audio in this tab
+              </button>
+            )}
+          </div>
+          {/* Only where it means something. In open mode the identity is just a
+              name in a cookie, and "sign out" would promise more than it does. */}
+          {oidc && (
+            <div data-profile-pref="">
+              <span data-profile-pref-label="" className="min-w-0">
+                Signs out of Parley on this browser, not your organization.
+              </span>
+              <button
+                type="button"
+                className={buttonQuiet + " inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px]"}
+                disabled={signingOut || saving}
+                onClick={() => void signOut()}
+              >
+                <TtIcon name="signout" size={16} />
+                {signingOut ? "Signing out…" : "Sign out"}
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
 
       {failed && (
         <div className="mt-4">
@@ -221,31 +283,23 @@ export function ProfileDialog({ me, onClose }: { me: Me; onClose: () => void }) 
         />
       )}
 
-      <div className="mt-4 flex items-center gap-3">
-        {/* Only where it means something. In open mode the identity is just a
-            name in a cookie, and "sign out" would promise more than it does. */}
-        {oidc && (
-          <button
-            type="button"
-            className={buttonQuiet + " px-3 py-1.5 text-[12px]"}
-            disabled={signingOut || saving}
-            onClick={() => void signOut()}
-          >
-            {signingOut ? "Signing out…" : "Sign out"}
-          </button>
-        )}
-        <div className="ml-auto flex items-center gap-3">
-          {dirty && <span className="text-[12px] text-ink-faint">Not saved yet</span>}
-          <button
-            type="button"
-            className={buttonPrimary}
-            disabled={saving || signingOut || !dirty}
-            onClick={() => void save()}
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        {dirty && <span data-profile-hint="" className="text-[12px] text-ink-faint">Not saved yet</span>}
+        <button
+          type="button"
+          className={buttonPrimary}
+          disabled={saving || signingOut || !dirty}
+          onClick={() => void save()}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
       </div>
     </Modal>
   );
 }
+
+const THEMES = [
+  { id: "light", label: "Light", icon: "sun" },
+  { id: "dark", label: "Dark", icon: "moon" },
+  { id: "system", label: "System", icon: "monitor" },
+] as const;

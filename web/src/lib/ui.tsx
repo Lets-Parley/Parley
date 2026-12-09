@@ -27,6 +27,7 @@ export function useDocumentTitle(title: string | undefined) {
 
 type Theme = "system" | "light" | "dark";
 const THEME_KEY = "parley:theme";
+const THEME_EVENT = "parley:theme";
 
 function readTheme(): Theme {
   const v = localStorage.getItem(THEME_KEY);
@@ -55,7 +56,16 @@ export function useTheme() {
     } catch {
       // Private mode: the theme just doesn't persist.
     }
+    window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: theme }));
   }, [theme]);
+
+  // Every control on screen shows the one theme: a pick in the profile dialog
+  // must not leave the top bar's toggle pointing at the old one.
+  useEffect(() => {
+    const follow = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener(THEME_EVENT, follow);
+    return () => window.removeEventListener(THEME_EVENT, follow);
+  }, []);
 
   const isDark =
     theme === "dark" ||

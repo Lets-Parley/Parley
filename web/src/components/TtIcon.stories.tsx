@@ -4,6 +4,7 @@ import { TtIcon, type TtIconName } from "./TtIcon";
 const names: TtIconName[] = [
   "spaces", "catalog", "admin", "sliders", "check", "plus", "chev-l", "chev-d",
   "panel", "sun", "moon", "user", "mark", "k-poker", "k-standup", "k-retro",
+  "door", "lock", "monitor", "shuffle", "volume", "signout",
 ];
 
 const tabletop: Decorator = (Story) => (

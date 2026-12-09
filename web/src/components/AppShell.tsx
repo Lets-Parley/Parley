@@ -942,7 +942,7 @@ export function AppShell({
 const KIND_ICON: Record<string, TtIconName> = { poker: "k-poker", standup: "k-standup", retro: "k-retro" };
 
 /** The Tabletop theme switch: one ghost icon button showing the theme it switches to. */
-function TtThemeToggle() {
+export function TtThemeToggle() {
   const { isDark, set } = useTheme();
   const next = isDark ? "light" : "dark";
   return (

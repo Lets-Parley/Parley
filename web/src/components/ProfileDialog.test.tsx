@@ -77,7 +77,7 @@ describe("ProfileDialog", () => {
     // Unsetting is a choice of its own, not a missing option.
     expect((screen.getByRole("radio", { name: "Initials" }) as HTMLInputElement).checked).toBe(true);
     // One group, one grid: the dev pack retired with the maritime set.
-    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.getAllByRole("group", { name: /mark/i })).toHaveLength(1);
     expect(screen.getAllByRole("radio")).toHaveLength(31);
   });
 
@@ -340,7 +340,7 @@ describe("ProfileDialog randomize", () => {
     mockFetch();
     renderApp(<ProfileDialog me={me} onClose={() => {}} />);
     expect((save() as HTMLButtonElement).disabled).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Randomize" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
     const chosen = screen.getAllByRole("radio").find((r) => (r as HTMLInputElement).checked)!;
     // A portrait, not the None card — a random avatar you cannot see is no help.
     expect((chosen as HTMLInputElement).value).not.toBe("");
