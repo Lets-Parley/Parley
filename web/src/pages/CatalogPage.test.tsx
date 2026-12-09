@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
@@ -44,21 +44,59 @@ describe("CatalogPage", () => {
       { version: "1.0.0", digest: "old", key_id: "k1", grants: [] },
       { version: "2.0.0", digest: "new", key_id: "k1", grants: [] },
     ];
-    fetchMock.mockImplementation(async (path: string) => {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path === "/api/orgs") return new Response(JSON.stringify([
         { slug: "acme", name: "Acme", role: "admin" }, { slug: "beta", name: "Beta", role: "admin" },
       ]));
-      if (path.endsWith("/admin/plugins")) return new Response(JSON.stringify({ installs: [
-        { name: "retro", version: "2.0.0", bundle: { digest: "new", key_id: "k1" } },
+      if (path.endsWith("/preview"))
+        return new Response(JSON.stringify({ name: "retro", version: "1.0.0", grants: [], upgrade: true, added: [], removed: [], widens: false, kinds: [] }));
+      if (path.endsWith("/admin/plugins") && init?.method !== "POST") return new Response(JSON.stringify({ installs: [
+        { id: path.includes("beta") ? "pb" : "pa", name: "retro", version: "2.0.0", bundle: { digest: "new", key_id: "k1" } },
       ] }));
+      if (init?.method === "POST") return new Response("{}", { status: 200 });
       return new Response(JSON.stringify({ can_upload: false, plugins: [{ name: "retro", versions }] }));
     });
     renderApp(<CatalogPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Install retro" }));
     await userEvent.selectOptions(await screen.findByLabelText("Organization for retro"), "beta");
     await userEvent.selectOptions(screen.getByLabelText("Version for retro"), "old/k1");
-    const rollback = await screen.findByRole("link", { name: "Roll back Beta to 1.0.0 (retro 1.0.0)" });
-    expect(rollback.getAttribute("href")).toBe("/o/beta/admin/plugins?install=old/k1");
-    expect(screen.getAllByRole("link", { name: /\(retro / })).toHaveLength(1);
+    const roll = await screen.findByRole("button", { name: "Roll back Beta to 1.0.0 (retro 1.0.0)" });
+    expect(screen.getAllByRole("button", { name: /\(retro / })).toHaveLength(1);
+    await userEvent.click(roll);
+    // The consent is scoped to the org picked: preview and rollback both go to Beta.
+    const dialog = await screen.findByRole("dialog", { name: "Roll retro back to 1.0.0?" });
+    expect(within(dialog).getByText("Beta")).toBeTruthy();
+    const posted = () => fetchMock.mock.calls.filter(([, i]) => i?.method === "POST").map(([p, i]) => [p, i?.body]);
+    expect(posted()).toEqual([["/api/orgs/beta/admin/plugins/preview", JSON.stringify({ digest: "old", key_id: "k1" })]]);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /I grant it/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Roll back to retro 1.0.0" }));
+    await waitFor(() => expect(posted()[1]).toEqual(["/api/orgs/beta/admin/plugins/pb/rollback", JSON.stringify({ digest: "old", key_id: "k1" })]));
+    expect(await screen.findByText("Beta: Rolled back.")).toBeTruthy();
+  });
+
+  it("installs only with an explicit grant decision, carrying grantsAccepted", async () => {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/orgs") return new Response(JSON.stringify([{ slug: "acme", name: "Acme", role: "admin" }]));
+      if (path.endsWith("/preview"))
+        return new Response(JSON.stringify({ name: "retro", version: "1.0.0", grants: catalog.plugins[0].versions[0].grants, upgrade: false, added: [], removed: [], widens: false, kinds: [] }));
+      if (path === "/api/orgs/acme/admin/plugins" && init?.method !== "POST") return new Response(JSON.stringify({ installs: [] }));
+      if (init?.method === "POST") return new Response("{}", { status: 201 });
+      return new Response(JSON.stringify(catalog));
+    });
+    renderApp(<CatalogPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Install retro" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Install in Acme (retro 1.0.0)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Install retro 1.0.0?" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Not now" }));
+    const go = within(dialog).getByRole("button", { name: "Install retro 1.0.0" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /I grant it/ }));
+    await userEvent.click(go);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.find(([p, i]) => p === "/api/orgs/acme/admin/plugins" && i?.method === "POST")?.[1]?.body).toBe(
+        JSON.stringify({ digest: "abc123", key_id: "k1", grantsAccepted: true }),
+      ),
+    );
   });
   it("titles the tab", () => {
     fetchMock.mockImplementation(async () => new Response("[]", { status: 200 }));
@@ -74,15 +112,17 @@ describe("CatalogPage", () => {
     const retry = await screen.findByRole("button", { name: "Try again" });
     fetchMock.mockImplementation(async () => new Response(JSON.stringify(catalog), { status: 200 }));
     await userEvent.click(retry);
-    expect(await screen.findByRole("heading", { name: "retro" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^retro/ })).toBeTruthy();
   });
 
   it("lists bundles with the server's capability copy and offers no upload to a non-curator", async () => {
     const { container } = renderApp(<CatalogPage />);
-    expect(await screen.findByText("Copy written by the server.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "retro" })).toBeTruthy();
-    expect(screen.queryByLabelText("A signed .parley file")).toBeNull();
+    expect(await screen.findByRole("heading", { name: /^retro/ })).toBeTruthy();
+    expect(screen.getByText("Asks for 1 capability.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a bundle" })).toBeNull();
     await expectNoViolations(container);
+    await userEvent.click(screen.getByRole("button", { name: "Details for retro" }));
+    expect(within(await screen.findByRole("dialog")).getByText("Copy written by the server.")).toBeTruthy();
   });
 
   it("offers an org admin a link that installs a version in their org", async () => {
@@ -98,13 +138,17 @@ describe("CatalogPage", () => {
         : new Response(JSON.stringify(catalog), { status: 200 }),
     );
     const { container } = renderApp(<CatalogPage />);
-    const link = await screen.findByRole("link", { name: "Install in Acme (retro 1.0.0)" });
-    expect(link.getAttribute("href")).toBe("/o/acme/admin/plugins?install=abc123/k1");
-    expect(screen.queryByRole("link", { name: /in Beta/ })).toBeNull();
+    const card = await screen.findByRole("button", { name: "Install retro" });
+    expect(card.querySelector('[data-icon="download"]')).not.toBeNull();
     await expectNoViolations(container);
+    await userEvent.click(card);
+    // Only orgs the caller administers are offered.
+    const orgs = within(await screen.findByLabelText("Organization for retro")).getAllByRole("option").map((o) => o.textContent);
+    expect(orgs).toEqual(["Acme"]);
+    expect(screen.getByRole("button", { name: "Install in Acme (retro 1.0.0)" }).querySelector('[data-icon="download"]')).not.toBeNull();
   });
 
-  it("tells a non-admin why there is nothing to install with, and drops the empty Actions column", async () => {
+  it("tells a non-admin why there is nothing to install with, and offers no install", async () => {
     fetchMock.mockImplementation(async (path: string) =>
       path === "/api/orgs"
         ? new Response(JSON.stringify([{ slug: "acme", name: "Acme", role: "member" }]), { status: 200 })
@@ -112,7 +156,7 @@ describe("CatalogPage", () => {
     );
     renderApp(<CatalogPage />);
     expect(await screen.findByText(/Installing needs org admin rights\. Ask an admin of Acme to install from here\./)).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Install|Upgrade) / })).toBeNull();
   });
 
   it("says what an admin's org already runs: installed, or an upgrade to this version", async () => {
@@ -139,7 +183,8 @@ describe("CatalogPage", () => {
     });
     renderApp(<CatalogPage />);
     expect(await screen.findByText("Installed in Acme")).toBeTruthy();
-    const up = await screen.findByRole("link", { name: "Upgrade Acme to 2.0.0 (retro 2.0.0)" });
+    await userEvent.click(await screen.findByRole("button", { name: "Upgrade retro" }));
+    const up = await screen.findByRole("button", { name: "Upgrade Acme to 2.0.0 (retro 2.0.0)" });
     expect(up.textContent).toBe("Upgrade Acme to 2.0.0");
   });
 
@@ -158,7 +203,7 @@ describe("CatalogPage", () => {
     });
     renderApp(<CatalogPage />);
     expect(await screen.findByText("Checking…")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Acme/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Install retro" })).toBeNull();
   });
 
   it("does not leave a raw registry where the plugins page would read it as normalized", async () => {
@@ -172,16 +217,17 @@ describe("CatalogPage", () => {
       return new Response(JSON.stringify(catalog), { status: 200 });
     });
     const first = renderApp(<CatalogPage />);
-    await screen.findByText(/Checking…|Install|Upgrade|Re-pin/);
+    await screen.findByRole("heading", { name: /^retro/ });
     await waitFor(() => expect(first.queryClient.getQueryState(["catalog-installs", "acme"])?.status).toBe("success"));
     expect(first.queryClient.getQueryData(["plugins", "acme"])).toBeUndefined();
     first.unmount();
     renderApp(<PluginsPage />, { route: "/o/acme/admin/plugins", path: "/o/:org/admin/plugins" });
-    expect(await screen.findByRole("heading", { name: /retro/ })).toBeTruthy();
+    expect(await screen.findByText("retro")).toBeTruthy();
   });
 
   it("keeps the digest behind a Verify disclosure", async () => {
     renderApp(<CatalogPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Details for retro" }));
     const summary = await screen.findByText("Verify");
     expect(summary.closest("details")?.open).toBe(false);
     expect(summary.closest("details")?.textContent).toContain("Copy digest");
@@ -202,10 +248,12 @@ describe("CatalogPage", () => {
     ] as unknown as typeof catalog.plugins;
     try {
       const { container } = renderApp(<CatalogPage />);
-      const card = await screen.findByRole("region", { name: "retro" });
+      const card = await screen.findByRole("region", { name: /^retro/ });
       expect(card.textContent).toContain("2 versions");
-      expect(card.textContent).toContain("Latest 1.1.0");
+      expect(within(card).getByRole("heading").textContent).toBe("retro 1.1.0");
       expect(card.textContent).toContain("Retrospective");
+      await expectNoViolations(container);
+      await userEvent.click(within(card).getByRole("button", { name: "Details for retro" }));
       expect(screen.getAllByText("Copy written by the server.")).toHaveLength(1);
       expect(screen.getByText(/adds kv/)).toBeTruthy();
       expect(screen.getAllByRole("row").length).toBeGreaterThanOrEqual(2);
@@ -213,6 +261,39 @@ describe("CatalogPage", () => {
     } finally {
       catalog.plugins = saved;
     }
+  });
+
+  it("filters the grid by name and by type, and clears back to everything", async () => {
+    const saved = catalog.plugins;
+    catalog.plugins = [
+      saved[0],
+      { name: "standup", versions: [{ version: "1.0.0", digest: "s1", key_id: "k1", grants: [], provides: ["Standup"] }] },
+    ] as unknown as typeof catalog.plugins;
+    try {
+      renderApp(<CatalogPage />);
+      await screen.findByRole("heading", { name: /^standup/ });
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Type" }), "kinds");
+      expect(screen.queryByRole("heading", { name: /^retro/ })).toBeNull();
+      expect(screen.getByRole("list", { name: "Available plugins (1)" })).toBeTruthy();
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Type" }), "");
+      await userEvent.type(screen.getByRole("searchbox", { name: "Find a plugin" }), "zzz");
+      expect(screen.getByRole("heading", { name: "No plugins match" })).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(screen.getByRole("list", { name: "Available plugins (2)" })).toBeTruthy();
+    } finally {
+      catalog.plugins = saved;
+    }
+  });
+
+  it("offers no install in an org whose installs could not be read, rather than treating it as empty", async () => {
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === "/api/orgs") return new Response(JSON.stringify([{ slug: "acme", name: "Acme", role: "admin" }]));
+      if (path === "/api/orgs/acme/admin/plugins") return new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+      return new Response(JSON.stringify(catalog));
+    });
+    renderApp(<CatalogPage />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not read what Acme already runs");
+    expect(screen.queryByRole("button", { name: /^(Install|Upgrade) retro/ })).toBeNull();
   });
 
   it("shows a loading line while the catalog is pending", async () => {
@@ -223,7 +304,13 @@ describe("CatalogPage", () => {
 
 
   const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
-  const zone = () => screen.findByRole("button", { name: /Drop a \.parley bundle here or browse/ });
+  const zone = async () => {
+    const open = document.querySelector<HTMLElement>("[data-drop-zone]");
+    if (open) return open;
+    await userEvent.click(await screen.findByRole("button", { name: "Add a bundle" }));
+    await screen.findByLabelText("A signed .parley file");
+    return document.querySelector<HTMLElement>("[data-drop-zone]")!;
+  };
   const answerPost = (post: () => Promise<Response>) =>
     fetchMock.mockImplementation(async (_path: string, init?: RequestInit) =>
       init?.method === "POST" ? post() : new Response(JSON.stringify(catalog), { status: 200 }),
@@ -293,12 +380,12 @@ describe("CatalogPage", () => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    it("reserves the result line before any upload, so nothing jumps", async () => {
+    it("has its result region in place before any upload, taking no room while empty", async () => {
       const { container } = renderApp(<CatalogPage />);
       await zone();
       const region = container.querySelector("[data-upload-result]");
       expect(region).not.toBeNull();
-      expect(region?.className).toContain("min-h-");
+      expect(region?.textContent).toBe("");
       answerPost(async () => new Response("", { status: 413 }));
       fireEvent.drop(await zone(), { dataTransfer: { files: [new File(["x"], "a.parley")] } });
       const line = await screen.findByText("That bundle is too large to upload.");
@@ -360,14 +447,16 @@ describe("CatalogPage", () => {
       expect((screen.getByLabelText("A signed .parley file") as HTMLInputElement).multiple).toBe(true);
     });
 
-    it("opens the file picker from the keyboard", async () => {
+    it("is a real, visible file input reached by Tab, and the zone is not a fake button", async () => {
       renderApp(<CatalogPage />);
       const z = await zone();
-      const click = vi.spyOn(screen.getByLabelText("A signed .parley file") as HTMLInputElement, "click");
-      z.focus();
-      await userEvent.keyboard("{Enter}");
-      await userEvent.keyboard(" ");
-      expect(click).toHaveBeenCalledTimes(2);
+      const input = screen.getByLabelText("A signed .parley file") as HTMLInputElement;
+      expect(input.type).toBe("file");
+      expect(input.accept).toBe(".parley");
+      expect(input.className).not.toContain("sr-only");
+      expect(input.tabIndex).toBe(0);
+      expect(z.getAttribute("role")).toBeNull();
+      expect(z.hasAttribute("tabindex")).toBe(false);
     });
 
     const refusals: Array<[string, () => Promise<Response>, string]> = [
@@ -397,8 +486,10 @@ describe("CatalogPage", () => {
 describe("navigation", () => {
   it("offers a way back home, so the catalog is not a dead end", async () => {
     renderApp(<CatalogPage />);
-    await screen.findByRole("heading", { name: "Plugin catalog" });
-    expect(screen.getByRole("link", { name: "Parley" }).getAttribute("href")).toBe("/");
-    expect(screen.getByRole("link", { name: /Back to your spaces/ }).getAttribute("href")).toBe("/");
+    await screen.findByRole("heading", { level: 1, name: "Catalog" });
+    expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
+    // Instance-wide: the crumb names no org.
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe("Catalog");
+    expect(screen.getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
   });
 });

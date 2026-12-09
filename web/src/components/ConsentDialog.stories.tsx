@@ -1,0 +1,57 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConsentDialog } from "./ConsentDialog";
+
+const log = { capability: "log", scope: "", permits: "Can write to the server log." };
+const fetchGrant = {
+  capability: "fetch",
+  scope: "*.example.com",
+  permits: "Can send anything it holds to these addresses.",
+  allows: ["api.example.com"],
+  refuses: ["example.org"],
+};
+const bundle = { digest: "c".repeat(64), key_id: "k1" };
+
+/** Seeds the server's preview, so the dialog makes no request. */
+const seeded: Decorator = (Story, { parameters }) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(["plugin-preview", "acme", bundle.digest, bundle.key_id], parameters.preview);
+  return (
+    <QueryClientProvider client={qc}>
+      <div data-world="tabletop" style={{ minHeight: "100dvh", background: "var(--tt-ground)" }}>
+        <Story />
+      </div>
+    </QueryClientProvider>
+  );
+};
+
+const meta = {
+  component: ConsentDialog,
+  decorators: [seeded],
+  parameters: { layout: "fullscreen" },
+  args: { org: "acme", orgName: "Acme", bundle, installs: [], onDone: () => {}, onClose: () => {} },
+} satisfies Meta<typeof ConsentDialog>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Install: Story = {
+  parameters: {
+    preview: { name: "retro", version: "1.2.0", grants: [log, fetchGrant], upgrade: false, added: [], removed: [], widens: false, kinds: [{ kind: "retro", display: "Retrospective" }] },
+  },
+};
+
+/** One list, the new grant flagged in a word, and the version kept until accepted. */
+export const Upgrade: Story = {
+  args: {
+    installs: [{ id: "p1", name: "retro", version: "1.1.0", enabled: true, grants: [log], provides: [], health: { state: "healthy", reason: "" } }],
+  },
+  parameters: {
+    preview: { name: "retro", version: "1.2.0", grants: [log, fetchGrant], upgrade: true, added: [fetchGrant], removed: [], widens: true, kinds: [] },
+  },
+};
+
+export const NoCapabilities: Story = {
+  parameters: {
+    preview: { name: "lean-coffee", version: "0.4.0", grants: [], upgrade: false, added: [], removed: [], widens: false, kinds: [] },
+  },
+};

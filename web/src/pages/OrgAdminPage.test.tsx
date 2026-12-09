@@ -109,7 +109,7 @@ describe("org admin hub", () => {
     const { container } = render("/o/acme/admin");
     const row = (await screen.findByText("Design crit")).closest("tr")!;
     expect(within(row).getByText("design")).toBeTruthy();
-    expect(within(row).getByText("Org")).toBeTruthy();
+    expect(within(row).getAllByText("Listed")).toHaveLength(2);
     expect(within(row).getByText("4")).toBeTruthy();
     expect(within(row).getByText("Dana Whitfield, Marcus Okonjo")).toBeTruthy();
     expect(within(container.querySelector("table")!).queryAllByRole("link")).toHaveLength(0);
@@ -118,11 +118,11 @@ describe("org admin hub", () => {
     await userEvent.selectOptions(screen.getByLabelText("Show"), "archived");
     expect(screen.getByText("Old planning")).toBeTruthy();
     expect(screen.queryByText("Design crit")).toBeNull();
-    for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(spaces|members)$/);
+    for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs(\/acme\/admin\/(spaces|members))?$/);
     await expectNoViolations(container);
   });
 
-  it("lays each table out for a phone: table roles, labeled cells, 44px targets", async () => {
+  it("folds each table for a phone: secondary columns hide, the subline carries them, 44px targets", async () => {
     // jsdom has no layout, so this pins the markup and classes the phone layout hangs on.
     for (const [route, text] of [
       ["/o/acme/admin", "Design crit"],
@@ -130,39 +130,20 @@ describe("org admin hub", () => {
       ["/o/acme/admin/audit", "retro 1.0.0"],
     ] as const) {
       const { unmount } = render(route);
-      const cell = (await screen.findAllByText(text))[0].closest("td")!;
-      const table = cell.closest("table")!;
-      // Explicit roles: display:block on the phone drops native table semantics in WebKit.
-      expect(table.getAttribute("role")).toBe("table");
-      expect(table.className).toContain("max-sm:block");
-      const thead = table.querySelector("thead")!;
-      expect(thead.getAttribute("role")).toBe("rowgroup");
-      expect(thead.className).toContain("max-sm:sr-only");
-      expect(table.querySelector("tbody")!.getAttribute("role")).toBe("rowgroup");
-      const tr = cell.closest("tr")!;
-      expect(tr.getAttribute("role")).toBe("row");
-      expect(tr.className).toContain("max-sm:block");
-      for (const th of table.querySelectorAll("th")) expect(th.getAttribute("role")).toBe("columnheader");
-      const tds = [...tr.querySelectorAll("td")];
-      for (const td of tds) expect(td.getAttribute("role")).toBe("cell");
-      // Every cell after the first carries its header for the card, and hides when empty.
-      expect(tds.slice(1).map((td) => td.dataset.label)).toEqual(
-        [...table.querySelectorAll("th")].slice(1).map((th) => th.textContent),
-      );
-      for (const td of tds.slice(1)) {
-        expect(td.className).toContain("max-sm:before:content-[attr(data-label)]");
-        expect(td.className).toContain("max-sm:empty:hidden");
-      }
-      for (const el of document.querySelectorAll("main input, main select")) expect(el.className).toContain("touch-hit");
+      const table = (await screen.findAllByText(text))[0].closest("table")!;
+      expect(table.className).toContain("tt-table");
+      expect(table.closest(".tt-tcard")).not.toBeNull();
+      expect(table.querySelectorAll("th.tt-hide-sm").length).toBeGreaterThan(0);
+      for (const el of document.querySelectorAll("main select")) expect(el.className).toContain("tt-select");
       unmount();
     }
     render("/o/acme/admin");
     const manage = await screen.findByRole("button", { name: /Design crit/ });
-    expect(manage.className).toContain("touch-hit");
+    expect(manage.closest("tr")!.querySelector("[data-subline]")!.className).toContain("tt-only-sm");
     for (const name of ["Spaces", "Members", "Plugins", "Audit log"])
-      expect(screen.getByRole("link", { name }).className).toContain("touch-hit");
+      expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name }).className).toContain("touch-hit");
     expect(screen.getByRole("navigation", { name: "Org admin" }).className).toContain("flex-wrap");
-    expect(screen.getByRole("link", { name: /Back to/ }).className).toContain("touch-hit");
+    expect(screen.getByRole("heading", { level: 1, name: "Admin" })).toBeTruthy();
   });
 
   it("makes a table's box a named tab stop only while it overflows", async () => {
@@ -174,12 +155,12 @@ describe("org admin hub", () => {
     try {
       const { unmount } = render("/o/acme/admin/audit");
       await screen.findByText("retro 1.0.0");
-      expect(screen.queryByRole("region", { name: "Audit log for this org, newest first" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Audit log for this org" })).toBeNull();
       unmount();
       wide = true;
       render("/o/acme/admin/audit");
       await screen.findByText("retro 1.0.0");
-      const region = await screen.findByRole("region", { name: "Audit log for this org, newest first" });
+      const region = await screen.findByRole("region", { name: "Audit log for this org" });
       expect(region.tabIndex).toBe(0);
     } finally {
       sw.mockRestore();
@@ -191,7 +172,7 @@ describe("org admin hub", () => {
   it("marks Spaces current on the bare hub route", async () => {
     render("/o/acme/admin");
     await screen.findByText("Design crit");
-    expect(screen.getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBe("page");
+    expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("names an owner missing from the member list as Unknown", async () => {
@@ -209,17 +190,17 @@ describe("org admin hub", () => {
   it("filters spaces by name", async () => {
     render("/o/acme/admin/spaces");
     await screen.findByText("Design crit");
-    await userEvent.type(screen.getByLabelText("Filter by name"), "nothing");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Find a space" }), "nothing");
     expect(screen.queryByText("Design crit")).toBeNull();
   });
 
   it("lists members with role and status", async () => {
     const { container } = render("/o/acme/admin/members");
     const row = (await screen.findByText("Marcus Okonjo")).closest("tr")!;
-    expect(within(row).getByText("Member")).toBeTruthy();
-    expect(within(row).getByText(/^Revoked/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Plugins" }).getAttribute("href")).toBe("/o/acme/admin/plugins");
-    expect(screen.getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("page");
+    expect(row.querySelector('[data-label="Role"]')!.textContent).toBe("Member");
+    expect(row.querySelector('[data-label="Status"]')!.textContent).toMatch(/^Revoked/);
+    expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Plugins" }).getAttribute("href")).toBe("/o/acme/admin/plugins");
+    expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("page");
     await expectNoViolations(container);
   });
 
@@ -271,8 +252,8 @@ describe("org admin hub", () => {
       expect(within(plugin).getByText("retro 1.0.0")).toBeTruthy();
       // An unknown code falls back to itself.
       expect(screen.getAllByText("space.mystery").length).toBeGreaterThan(0);
-      expect(screen.getByRole("link", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
-      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(members|audit|audit\/settings)$/);
+      expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
+      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs(\/acme\/admin\/(members|audit|audit\/settings))?$/);
       await expectNoViolations(container);
     });
 
@@ -377,12 +358,12 @@ describe("org admin hub", () => {
       expect(name.getAttribute("autocomplete")).toBe("off");
       expect(name.hasAttribute("data-1p-ignore")).toBe(true);
       expect(name.hasAttribute("data-lpignore")).toBe(true);
-      expect(d.getByRole("button", { name: "Make private…" })).toBeTruthy();
+      expect(d.getByRole("button", { name: "Make unlisted…" })).toBeTruthy();
       expect(d.queryByRole("button", { name: /claim/i })).toBeNull();
       expect(d.queryAllByRole("link")).toHaveLength(0);
       expect(d.getByRole("heading", { name: "Danger zone" })).toBeTruthy();
       await expectNoViolations(container);
-      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs\/acme\/admin\/(spaces|members)$/);
+      for (const c of calls) expect(c).toMatch(/^GET \/api\/orgs(\/acme\/admin\/(spaces|members))?$/);
     });
 
     it("renames and refetches the spaces", async () => {
@@ -399,9 +380,9 @@ describe("org admin hub", () => {
 
     it("makes an org-visible space private only after a confirm", async () => {
       const { dialog } = await open();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted…" }));
       expect(mutations()).toEqual([]);
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted" }));
       await vi.waitFor(() => expect(mutations()).toEqual(["PATCH /api/orgs/acme/admin/spaces/design"]));
       expect(bodies).toEqual([{ visibility: "private" }]);
     });
@@ -499,13 +480,13 @@ describe("org admin hub", () => {
     it("shows the current visibility and says making private is one-way for custody", async () => {
       const { dialog } = await open();
       expect(within(dialog).getByText("Listed to the org")).toBeTruthy();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make private…" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make unlisted…" }));
       expect(within(dialog).getByText(/Only a space owner can list it again/)).toBeTruthy();
     });
 
     it("labels a private space as private", async () => {
       const { dialog } = await open("Retro");
-      expect(within(dialog).getByText("Private")).toBeTruthy();
+      expect(within(dialog).getByText("Unlisted")).toBeTruthy();
     });
 
     it("warns that claiming gives full access to sessions and history before claiming", async () => {
@@ -720,8 +701,7 @@ describe("org admin hub", () => {
       const design = await screen.findByRole("button", { name: "Manage Design crit" });
       await userEvent.click(design);
       const dialog = await screen.findByRole("dialog");
-      expect(design.getAttribute("aria-current")).toBe("true");
-      expect(design.closest("tr")!.className).toContain("bg-felt-deep");
+      expect(design.closest("tr")!.getAttribute("aria-current")).toBe("true");
       const retro = screen.getByRole("button", { name: "Manage Retro" });
       // jsdom has no layout: the row under the pointer is stubbed.
       const was = document.elementFromPoint;
@@ -733,11 +713,11 @@ describe("org admin hub", () => {
       } finally {
         document.elementFromPoint = was;
       }
-      expect(retro.getAttribute("aria-current")).toBe("true");
+      expect(retro.closest("tr")!.getAttribute("aria-current")).toBe("true");
       // The switched-to row was focused before its panel opened, so closing returns there.
       await userEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(document.activeElement).toBe(retro);
-      expect(design.hasAttribute("aria-current")).toBe(false);
+      expect(design.closest("tr")!.hasAttribute("aria-current")).toBe(false);
     });
 
     it("tags your own row, dims revoked rows and writes dates unambiguously", async () => {
@@ -746,8 +726,8 @@ describe("org admin hub", () => {
       expect(await within(mine).findByText("(you)")).toBeTruthy();
       expect(screen.getAllByText("(you)")).toHaveLength(1);
       const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
-      expect(revoked.className).toContain("text-ink-faint");
-      expect(within(revoked).getByText(/^Revoked [A-Z][a-z]{2} \d{1,2}, 2026$/)).toBeTruthy();
+      expect(revoked.hasAttribute("data-dim")).toBe(true);
+      expect(revoked.querySelector('[data-label="Status"]')!.textContent).toMatch(/^Revoked [A-Z][a-z]{2} \d{1,2}, 2026$/);
       await expectNoViolations(container);
     });
 
@@ -759,6 +739,78 @@ describe("org admin hub", () => {
       await userEvent.click(screen.getByRole("button", { name: "Manage Design crit" }));
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText("Hides it from the org's list; you can unarchive it here.")).toBeTruthy();
+    });
+  });
+
+  describe("empty filters", () => {
+    it("clears every members filter at once: search, role and status", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByText("Priya Raman");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Role" }), "admin");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "revoked");
+      await userEvent.type(screen.getByRole("searchbox", { name: "Find a member" }), "zzz");
+      await userEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
+      expect((screen.getByRole("combobox", { name: "Role" }) as HTMLSelectElement).value).toBe("");
+      expect((screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement).value).toBe("all");
+      expect((screen.getByRole("searchbox", { name: "Find a member" }) as HTMLInputElement).value).toBe("");
+      expect(screen.getByText("Priya Raman")).toBeTruthy();
+    });
+
+    it("clears the audit family filter from its empty card", async () => {
+      auditRows = [{ id: "a", createdAt: "2026-05-01T10:00:00Z", actorName: "Kyle", action: "space.rename", spaceSlug: "x", detail: "" }];
+      render("/o/acme/admin/audit");
+      await screen.findByText("Kyle");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "plugins");
+      expect(screen.getByRole("heading", { name: "No records match" })).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect((screen.getByRole("combobox", { name: "Show" }) as HTMLSelectElement).value).toBe("all");
+      expect(screen.getByText("Kyle")).toBeTruthy();
+    });
+  });
+
+  describe("one sort per table", () => {
+    const whoColumn = () =>
+      [...document.querySelectorAll("tbody tr")].map((r) => r.querySelector('[data-label="Who"]')!.textContent);
+
+    it("orders the audit log newest first, flips on When, and keeps the order through a filter", async () => {
+      // Deliberately out of order: the page, not the server, must sort.
+      auditRows = [
+        { id: "b", createdAt: "2026-05-01T10:00:00Z", actorName: "Kyle", action: "space.rename", spaceSlug: "x", detail: "" },
+        { id: "c", createdAt: "2026-05-03T10:00:00Z", actorName: "Carrie", action: "plugin.install", spaceSlug: "", detail: "" },
+        { id: "a", createdAt: "2026-04-29T10:00:00Z", actorName: "Yolanda", action: "space.archive", spaceSlug: "x", detail: "" },
+      ];
+      render("/o/acme/admin/audit");
+      await screen.findByText("Carrie");
+      const when = screen.getByRole("columnheader", { name: /When/ });
+      expect(when.getAttribute("aria-sort")).toBe("descending");
+      expect(whoColumn()).toEqual(["Carrie", "Kyle", "Yolanda"]);
+      await userEvent.click(within(when).getByRole("button"));
+      expect(when.getAttribute("aria-sort")).toBe("ascending");
+      expect(whoColumn()).toEqual(["Yolanda", "Kyle", "Carrie"]);
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "spaces");
+      expect(whoColumn()).toEqual(["Yolanda", "Kyle"]);
+      expect(when.getAttribute("aria-sort")).toBe("ascending");
+    });
+
+    it("sorts members by status on revoke date, and back by name", async () => {
+      extra = [{ userId: "u7", name: "Derek", role: "member", revokedAt: "2026-02-01T00:00:00Z" }];
+      render("/o/acme/admin/members");
+      await screen.findByText("Marcus Okonjo");
+      const names = () => [...document.querySelectorAll("tbody tr [data-row-open] span:last-child")].map((n) => n.textContent);
+      expect(names()).toEqual(["Dana Whitfield", "Derek", "Leo Fischer", "Marcus Okonjo", "Priya Raman"]);
+      await userEvent.click(within(screen.getByRole("columnheader", { name: /Status/ })).getByRole("button"));
+      // Active (no date) first, ties in the server's order, then Derek revoked Feb 1, then Marcus Mar 4.
+      expect(names()).toEqual(["Dana Whitfield", "Priya Raman", "Leo Fischer", "Derek", "Marcus Okonjo"]);
+    });
+
+    it("keeps the access badges on the phone subline", async () => {
+      render("/o/acme/admin/spaces");
+      const design = (await screen.findByText("Design crit")).closest("tr")!;
+      expect(design.querySelector("[data-subline]")!.textContent).toBe("Listed");
+      const orphan = screen.getByText("Orphaned").closest("tr")!;
+      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("Unlisted");
+      // No Protected field exists, so the subline shows no lock.
+      expect(orphan.querySelector("[data-subline] svg")).toBeNull();
     });
   });
 });

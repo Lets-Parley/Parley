@@ -32,6 +32,7 @@ describe("responsive touch contract", () => {
       "components/ConnectionBanner.tsx",
       "components/StoryQueue.tsx",
       "pages/SpacePage.tsx",
+      "components/StandupTrend.tsx",
     ]) {
       usesTouchHit(file);
     }

@@ -395,8 +395,9 @@ describe("SpacePage after the split", () => {
 
     const main = within(await screen.findByRole("main"));
     // The passcode is still readable, and the invite still copyable.
-    expect(main.getByText("TEAM49")).toBeTruthy();
-    expect(within(main.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    expect(screen.getByText("TEAM49")).toBeTruthy();
+    expect(within(screen.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     // Nothing here may rotate the code out from under the people holding it.
     expect(main.queryByRole("button", { name: "New room code" })).toBe(null);
     expect(main.queryByRole("button", { name: "Make open" })).toBe(null);
@@ -412,15 +413,17 @@ describe("SpacePage after the split", () => {
     const { container } = renderApp(routed, { route: "/o/acme/s/platform-team" });
 
     const main = within(await screen.findByRole("main"));
-    expect(main.getByText(/Open — anyone with the link/)).toBeTruthy();
-    expect(within(main.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
+    expect(main.getByRole("heading", { level: 1 })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    expect(screen.getByText(/Open: anyone with the link/)).toBeTruthy();
+    expect(within(screen.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     expect(container.querySelector('[data-testid="invite-strip"]')).toBeTruthy();
   });
 
   it("links an owner to the settings route from the sidebar", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    const link = await screen.findByRole("link", { name: "Settings" });
+    const link = await screen.findByRole("link", { name: "Space settings" });
     expect(link.getAttribute("href")).toBe("/o/acme/s/platform-team/settings");
   });
 
@@ -434,8 +437,8 @@ describe("SpacePage after the split", () => {
     } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    await within(await screen.findByRole("main")).findByRole("heading", { name: "Sessions" });
-    expect(screen.queryByRole("link", { name: "Settings" })).toBe(null);
+    await within(await screen.findByRole("main")).findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("link", { name: "Space settings" })).toBe(null);
   });
 
   // The one bit the page-section roster carried that the sidebar did not.

@@ -9,8 +9,7 @@ import { squash, throwTo } from "./impact";
 const label: CSSProperties = { font: "600 var(--tt-t-small) var(--tt-font-sans)", color: "var(--tt-ink)" };
 const note: CSSProperties = { font: "400 var(--tt-t-small) var(--tt-font-sans)", color: "var(--tt-ink-soft)", margin: 0 };
 const felt: CSSProperties = {
-  position: "relative", height: 320, background: "var(--tt-felt-bg)", boxShadow: "var(--tt-felt-rail)",
-  borderRadius: "var(--tt-r-table)", padding: "var(--tt-s10)", display: "flex", alignItems: "flex-end", overflow: "hidden",
+  height: 320, padding: "var(--tt-s10)", display: "flex", alignItems: "flex-end", overflow: "hidden",
 };
 const button: CSSProperties = {
   justifySelf: "start", height: 36, padding: "0 14px", border: 0, borderRadius: "var(--tt-r-control)",
@@ -45,7 +44,7 @@ function Demo({ title, reduced, text, onReplay, children }: { title: string; red
     <div style={{ display: "grid", gap: "var(--tt-s3)", maxWidth: 560 }}>
       <span style={label}>{title} · {reduced ? "reduced motion" : "full motion"}</span>
       <p style={note}>{text}</p>
-      <div style={felt}>{children}</div>
+      <div data-felt="" style={felt}>{children}</div>
       <button type="button" style={button} onClick={onReplay}>Replay</button>
     </div>
   );
@@ -90,7 +89,7 @@ function ThrowRetargetDemo() {
     <div style={{ display: "grid", gap: "var(--tt-s3)", maxWidth: 560 }}>
       <span style={label}>throwTo retarget · full motion</span>
       <p style={note}>Throw at one seat, then click the other while the card is in the air: it turns from where it is, at its current angle.</p>
-      <div style={felt}>
+      <div data-felt="" style={felt}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", width: "100%" }}>
           <Seat seatRef={left} initials="SK" name="Levi" />
           <Card cardRef={card} />

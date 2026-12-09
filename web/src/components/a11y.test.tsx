@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp, makePerson } from "../test/render";
 import { expectNoViolations } from "../test/axe";
@@ -118,7 +118,7 @@ describe("the kudos give form", () => {
   it("is reachable, labeled and announces what it did, from the keyboard alone", async () => {
     renderApp(<Kudos org="acme" slug="platform-team" members={members} meId="marcus" />);
     await userEvent.click(await screen.findByRole("button", { name: "Thank someone" }));
-    const picker = screen.getByLabelText("To");
+    const picker = within(screen.getByRole("group", { name: "To" })).getByRole("radio", { name: "Dana Whitfield" });
     const text = screen.getByLabelText("For what");
     const give = screen.getByRole("button", { name: "Give kudos" });
 
@@ -126,8 +126,9 @@ describe("the kudos give form", () => {
     // control is a div that only a mouse can operate. Filled in first,
     // because a disabled submit is not in the tab order at all and the
     // sequence would then prove nothing about the button.
-    await userEvent.selectOptions(picker, "dana");
     picker.focus();
+    await userEvent.keyboard(" ");
+    expect((picker as HTMLInputElement).checked).toBe(true);
     await userEvent.tab();
     expect(document.activeElement).toBe(text);
     await userEvent.keyboard("Held the line on the release.");
@@ -139,6 +140,7 @@ describe("the kudos give form", () => {
     text.focus();
     await userEvent.keyboard("{Enter}");
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Kudos sent"));
+    // The toast names the person chosen.
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Kudos sent to Dana Whitfield"));
   });
 });
