@@ -30,6 +30,8 @@ const PluginChrome = lazy(() =>
   import("../components/PluginChrome").then((m) => ({ default: m.PluginChrome })),
 );
 import { Avatar } from "../components/Avatar";
+import { JoinCodeBox } from "../components/JoinCodeBox";
+import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
 import { buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
 import { safeDisplayName } from "../lib/displayName";
@@ -98,44 +100,65 @@ function DealAndReveal() {
   // the beat sheet exists to prevent.
   const dealt = HERO_HAND.length * DEAL_STAGGER_MS;
   const flipBase = dealt + CARD_HOP_MS;
+  // It plays once, and Pause holds it where it is (WCAG 2.2.2). Once the last
+  // card is face-up there is nothing left to pause, so the control goes.
+  const [paused, setPaused] = useState(false);
+  const [done, setDone] = useState(false);
+  const playState = paused ? "paused" : "running";
 
   return (
-    <div aria-hidden className="flex flex-col items-center gap-5">
-      <div className="flex items-end gap-1.5">
-        {HERO_HAND.map((v, i) => {
-          const rot = (i - (HERO_HAND.length - 1) / 2) * 1.6;
-          return (
-            <span
-              key={i}
-              className="relative flex h-[90px] w-16 items-center justify-center rounded-card border border-line bg-surface font-mono text-ink shadow-rest"
-              style={
-                {
-                  "--rot": `${rot.toFixed(1)}deg`,
-                  fontSize: "var(--text-num-card)",
-                  animation:
-                    `deal-in ${CARD_DEAL_MS}ms linear ${i * DEAL_STAGGER_MS}ms both, ` +
-                    `flip-in var(--dur-flip) linear ${flipBase + flipStartsAt(i)}ms both`,
-                } as CSSProperties
-              }
-            >
-              {v}
-            </span>
-          );
-        })}
+    <div className="flex flex-col items-center gap-5">
+      <div aria-hidden className="flex flex-col items-center gap-5">
+        <div className="flex items-end gap-1.5">
+          {HERO_HAND.map((v, i) => {
+            const rot = (i - (HERO_HAND.length - 1) / 2) * 1.6;
+            return (
+              <span
+                key={i}
+                className="relative flex h-[90px] w-16 items-center justify-center rounded-card border border-line bg-surface font-mono text-ink shadow-rest"
+                style={
+                  {
+                    "--rot": `${rot.toFixed(1)}deg`,
+                    fontSize: "var(--text-num-card)",
+                    animation:
+                      `deal-in ${CARD_DEAL_MS}ms linear ${i * DEAL_STAGGER_MS}ms both, ` +
+                      `flip-in var(--dur-flip) linear ${flipBase + flipStartsAt(i)}ms both`,
+                    animationPlayState: playState,
+                  } as CSSProperties
+                }
+                onAnimationEnd={i === HERO_HAND.length - 1 ? (e) => e.animationName === "flip-in" && setDone(true) : undefined}
+              >
+                {v}
+              </span>
+            );
+          })}
+        </div>
+        {/* The one number the room agreed on. `settled` is the token for a
+            decision at rest — not `go`, which is the act of confirming, and not
+            `accent`, which is a live state. */}
+        <span
+          className="hidden font-mono leading-none tabular-nums sm:block"
+          style={{
+            fontSize: "var(--text-num-result)",
+            color: "var(--color-settled)",
+            animation: `stamp-in 350ms var(--ease-settle) ${flipBase + resultStampsAt(HERO_HAND.length)}ms both`,
+            animationPlayState: playState,
+          }}
+        >
+          {HERO_RESULT}
+        </span>
       </div>
-      {/* The one number the room agreed on. `settled` is the token for a
-          decision at rest — not `go`, which is the act of confirming, and not
-          `accent`, which is a live state. */}
-      <span
-        className="hidden font-mono leading-none tabular-nums sm:block"
-        style={{
-          fontSize: "var(--text-num-result)",
-          color: "var(--color-settled)",
-          animation: `stamp-in 350ms var(--ease-settle) ${flipBase + resultStampsAt(HERO_HAND.length)}ms both`,
-        }}
-      >
-        {HERO_RESULT}
-      </span>
+      {!done && (
+        <button
+          type="button"
+          data-demo-toggle
+          onClick={() => setPaused((p) => !p)}
+          className={buttonQuiet + " inline-flex items-center gap-2 motion-reduce:hidden"}
+        >
+          <TtIcon name={paused ? "play" : "pause"} size={16} />
+          {paused ? "Play the demo" : "Pause the demo"}
+        </button>
+      )}
     </div>
   );
 }
@@ -625,6 +648,8 @@ export function Landing() {
           </p>
         )}
 
+        {!settling && stranger && !guestRoomId && <JoinCodeBox />}
+
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
             list just silently belongs to somebody else. */}
@@ -1003,7 +1028,7 @@ export function Landing() {
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-ink-faint">
                                         <LockGlyph />
                                         <span className="font-mono text-[11px] font-normal tracking-[0.06em]">
-                                          <span className="sr-only">, </span>room code
+                                          <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
                                     )}

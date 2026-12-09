@@ -21,7 +21,7 @@ import { useToast } from "../lib/ui";
 const DEAD_LINK = "This link no longer works. Ask whoever shared it for a new one.";
 
 /**
- * The door a signed link opens: a name, then straight into the one room the
+ * The door a signed link opens: a face and a name, then straight into the one room the
  * link is bound to. The token arrives in the fragment and is read exactly once.
  */
 export function LinkPage() {
@@ -83,6 +83,9 @@ export function LinkPage() {
           the link expires or you choose Leave room. Closing this tab does not
           end your guest access.
         </p>
+        {/* Avatar first: the face is what the table sees. The real hue is
+            assigned on redeem; the preview borrows a mid-arc one. */}
+        <AvatarPicker layout="carousel" name={name.trim() || "?"} hue={180} value={icon} onChange={setIcon} />
         <div>
           <label htmlFor={fieldId} className={labelClass + " mt-0"}>
             Your name
@@ -99,8 +102,6 @@ export function LinkPage() {
             data-autofocus
           />
         </div>
-        {/* The real hue is assigned on redeem; the preview borrows a mid-arc one. */}
-        <AvatarPicker name={name.trim() || "?"} hue={180} value={icon} onChange={setIcon} />
         {error && (
           <p id={errorId} role="alert" className="text-sm font-bold text-stop">
             {error}

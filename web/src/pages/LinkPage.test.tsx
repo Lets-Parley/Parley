@@ -92,7 +92,9 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+    expect(screen.getByRole("button", { name: "Ada" }).getAttribute("aria-pressed")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
@@ -120,7 +122,9 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
+    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+    expect(screen.getByRole("button", { name: "Ada" }).getAttribute("aria-pressed")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));

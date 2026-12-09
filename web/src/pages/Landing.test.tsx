@@ -58,6 +58,7 @@ vi.mock("../lib/api", async () => {
         return createResult;
       }
       if (path.includes("/plugins/panels")) return [];
+      if (path === "/api/join-codes/lookup") return lookup();
       if (/^\/api\/orgs\/[^/]+\/spaces\/[^/]+$/.test(path) && method === "GET") {
         if (detailFails) throw new Error("Space not found.");
         return spaceDetail;
@@ -68,6 +69,7 @@ vi.mock("../lib/api", async () => {
 });
 
 let signedIn = true;
+let lookup: () => unknown = () => ({ org: "acme", space: "platform-team", path: "/o/acme/s/platform-team", handle: "h-123" });
 let asGuest = false;
 let authMode: "open" | "oidc" = "oidc";
 let createFails = false;
@@ -238,8 +240,8 @@ describe("Landing, signed in with spaces", () => {
 
     const list = await screen.findByRole("list", { name: /your spaces/i });
     const links = within(list).getAllByRole("link");
-    expect(within(links[0]).queryByText(/room code/i)).not.toBeNull();
-    expect(within(links[1]).queryByText(/room code/i)).toBeNull();
+    expect(within(links[0]).queryByText(/join code/i)).not.toBeNull();
+    expect(within(links[1]).queryByText(/join code/i)).toBeNull();
   });
 
   it("opts the space-name field out of payment autofill", async () => {
@@ -1274,7 +1276,7 @@ describe("Landing, coming back to the table", () => {
   it("names a locked space and its passcode as two words", async () => {
     renderApp(<Landing />);
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
-    expect(list.getByRole("link", { name: /^Platform Team\W+room code$/i })).toBeTruthy();
+    expect(list.getByRole("link", { name: /^Platform Team\W+join code$/i })).toBeTruthy();
   });
 
   // The load used to lay out the stranger's narrow centered column and snap to
@@ -1343,7 +1345,7 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
 
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
-    const busy = list.getByRole("link", { name: /^Platform Team, round open, 3 at the table\W+room code$/ });
+    const busy = list.getByRole("link", { name: /^Platform Team, round open, 3 at the table\W+join code$/ });
     expect(busy.querySelector(".bg-card-back")).not.toBeNull();
     const empty = list.getByRole("link", { name: "Design Guild, round open" });
     expect(empty.querySelector(".border-dashed")).not.toBeNull();
@@ -1383,7 +1385,7 @@ describe("Landing passcode tags", () => {
     ];
     renderApp(<Landing />);
     const list = await screen.findByRole("list", { name: /your spaces/i });
-    expect(within(list).queryByText(/room code/i)).toBeNull();
+    expect(within(list).queryByText(/join code/i)).toBeNull();
   });
 });
 });
@@ -1439,7 +1441,8 @@ describe("Landing, first-run and onboarding polish", () => {
       await userEvent.type(await screen.findByPlaceholderText(/Platform Team/), link);
       await userEvent.click(screen.getByRole("button", { name: /create a space|open that space/i }));
 
-      expect((await screen.findByRole("alert")).textContent).toMatch(/not a Parley space link/);
+      // The join-code box keeps its own empty live region; the refusal is the one with words.
+      expect((await screen.findByText(/not a Parley space link/)).closest('[role="alert"]')).not.toBeNull();
       expect(spaceCalls()).toHaveLength(0);
       expect(navigate).not.toHaveBeenCalled();
     });
@@ -1451,10 +1454,10 @@ describe("Landing, first-run and onboarding polish", () => {
     const field = await screen.findByPlaceholderText(/Platform Team/);
     await userEvent.type(field, "https://example.com/x");
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
-    await screen.findByRole("alert");
+    await screen.findByText(/not a Parley space link/);
     await userEvent.type(field, "y");
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("alert").filter((a) => a.textContent)).toEqual([]);
   });
 
   it("keeps one short product line on phones", async () => {
@@ -1540,5 +1543,49 @@ describe("Landing, first-run and onboarding polish", () => {
       renderApp(<Landing />);
       expect((await screen.findByRole("heading", { name: "Acme" })).className).not.toContain("sr-only");
     });
+  });
+});
+
+describe("Landing, a stranger with a join code", () => {
+  beforeEach(() => {
+    signedIn = false;
+    lookup = () => ({ org: "acme", space: "platform-team", path: "/o/acme/s/platform-team", handle: "h-123" });
+  });
+
+  it("finds the space by its code, parks the handle and opens the space", async () => {
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDE-FGHJ");
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/acme/s/platform-team"));
+    expect(vi.mocked(api).mock.calls.filter((c) => c[1] === "/api/join-codes/lookup")).toEqual([
+      ["POST", "/api/join-codes/lookup", { code: "ACDEFGHJ" }],
+    ]);
+    const parked = JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}");
+    expect([parked.handle, parked.org, parked.slug]).toEqual(["h-123", "acme", "platform-team"]);
+  });
+
+  it("says one thing for a code that finds nothing, and parks nothing", async () => {
+    const { ApiError } = await import("../lib/api");
+    lookup = () => {
+      throw new ApiError(404, "no space has that join code");
+    };
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    expect(await screen.findByText("No space has that join code. Check it, or paste the invite link.")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
+  });
+
+  it("plays the demo once and lets it be paused and resumed", async () => {
+    renderApp(<Landing />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pause the demo" }));
+    const card = screen.getByText("8");
+    expect(card.style.animationPlayState).toBe("paused");
+    expect(card.style.animation).not.toMatch(/infinite/);
+    await userEvent.click(screen.getByRole("button", { name: "Play the demo" }));
+    expect(card.style.animationPlayState).toBe("running");
   });
 });

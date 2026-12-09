@@ -1,0 +1,48 @@
+import { useId, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, ApiError, errorText } from "../lib/api";
+import { parkInviteHandle } from "../lib/invite";
+import { CodeInput } from "./CodeInput";
+
+type Lookup = { org: string; space: string; path: string; handle: string };
+
+/** One answer for every miss: the server's lookup is no oracle, and neither is this. */
+export const JOIN_CODE_MISS = "No space has that join code. Check it, or paste the invite link.";
+
+/**
+ * "Have a join code?": the code alone finds its space. The lookup mints the
+ * same short-lived invite handle an invite link does; it is parked for the
+ * space page, which spends it at the join door, so the code itself never
+ * reaches the URL or storage.
+ */
+export function JoinCodeBox() {
+  const navigate = useNavigate();
+  const [error, setError] = useState<string>();
+  const [found, setFound] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const headingId = useId();
+
+  async function lookup(code: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await api<Lookup>("POST", "/api/join-codes/lookup", { code });
+      setFound(true);
+      parkInviteHandle(r.org, r.space, r.handle);
+      void navigate(r.path);
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 404 ? JOIN_CODE_MISS : errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section data-join-code-box aria-labelledby={headingId} className="w-full max-w-sm rounded-card border border-line bg-surface p-5 text-left">
+      <h2 id={headingId} className="mb-3 font-display text-lg font-bold">
+        Have a join code?
+      </h2>
+      <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} />
+      {!error && <p className="mt-2 text-[13px] text-ink-soft">Or paste the invite link.</p>}
+    </section>
+  );
+}
