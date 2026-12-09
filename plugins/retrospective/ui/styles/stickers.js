@@ -6,17 +6,17 @@ export const STICKER_STYLES = [
   // print differs. It is placed by its center, as a fraction of the note.
   ":root{" +
     INKS.map(function (k) {
-      return "--k-" + k[0] + ":var(--color-" + k[1] + ");";
+      return "--k-" + k[0] + ":var(--c-" + k[1] + ");";
     }).join("") +
     "--st-paper:#FBFAF6;--st-ink:#16293A;--st-rest:drop-shadow(0 1px .6px rgb(var(--sh)/.3)) drop-shadow(0 2px 3px rgb(var(--sh)/.2))}",
   "@supports (color:oklch(from red l c h)){:root{" +
     INKS.map(function (k) {
-      return "--k-" + k[0] + ":oklch(from var(--color-" + k[1] + ") " + k[2] + ");";
+      return "--k-" + k[0] + ":oklch(from var(--c-" + k[1] + ") " + k[2] + ");";
     }).join("") +
-    "--st-paper:oklch(from var(--color-brass) .985 .008 h);--st-ink:oklch(from var(--color-accent) .25 .04 h)}}",
+    "--st-paper:oklch(from var(--c-brass) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
   MEANINGS.map(function (m) {
     return ".k-" + m[0] + "{--k:var(--k-" + m[0] + ")}";
-  }).join("") + ".k-other{--k:var(--color-felt-deep)}",
+  }).join("") + ".k-other{--k:var(--c-felt-deep)}",
   ".stamps{position:absolute;inset:0;z-index:1;pointer-events:none}",
   ".st{position:absolute;display:block;width:42px;height:42px;margin:-21px 0 0 -21px;padding:0;border:0;border-radius:50%;background:none;pointer-events:auto;cursor:grab;touch-action:none;transition:opacity .2s .15s}",
   ".st svg{display:block;width:100%;height:100%;overflow:visible;rotate:var(--rot,0deg);filter:var(--st-rest);transition:translate .18s cubic-bezier(.22,1,.36,1),scale .18s cubic-bezier(.22,1,.36,1),filter .18s}",
@@ -38,7 +38,7 @@ export const STICKER_STYLES = [
   ".st:hover svg{translate:0 -2px;scale:1.06;filter:drop-shadow(0 2px 1px rgb(var(--sh)/.26)) drop-shadow(0 6px 6px rgb(var(--sh)/.24))}",
   // Drawn on top while it is pointed at or focused; the pile does not change.
   ".st:hover,.st:focus-visible{z-index:3}",
-  ".st:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}",
+  ".st:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
   ".st.lift{cursor:grabbing;z-index:4}",
   ".st.lift svg{translate:0 -5px;scale:1.14;filter:drop-shadow(0 3px 2px rgb(var(--sh)/.24)) drop-shadow(0 14px 12px rgb(var(--sh)/.3))}",
   // Somebody else's sticker, or one not known to be the viewer's: it opens,
@@ -54,6 +54,6 @@ export const STICKER_STYLES = [
   ".st.leaving{pointer-events:none}",
   // A group's name is at most 80 characters and is shown whole.
   "h3{font-size:14px;font-weight:700;line-height:20px;overflow-wrap:break-word}",
-  ".group-meta{font:11px/16px var(--mono);color:var(--color-ink-soft)}",
+  ".group-meta{font:12px/16px var(--sans);color:var(--c-ink-soft)}",
 ];
 

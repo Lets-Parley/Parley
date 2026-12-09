@@ -257,7 +257,7 @@ function patchSources(row, item) {
       if (chip.glyph) chip.btn.removeChild(chip.glyph);
       chip.glyph = icon(meta.glyph);
       chip.btn.insertBefore(chip.glyph, chip.text);
-      chip.btn.setAttribute("style", "--hue:var(--color-" + meta.hue + ")");
+      chip.btn.setAttribute("style", "--hue:var(--c-" + meta.hue + ")");
       chip.lane = source.lane;
     }
     setText(chip.text, source.kind === "group" ? "Group: " + source.name : source.name);

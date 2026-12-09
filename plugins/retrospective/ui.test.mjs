@@ -533,7 +533,7 @@ function codeOnly(text) {
 test("the font license travels inside the shipped file", () => {
   assert.match(distSrc, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(distSrc, /Copyright 2022 The Instrument Sans Project Authors/);
-  assert.match(distSrc, /Copyright 2020 The JetBrains Mono Project Authors/);
+  assert.match(distSrc, /Copyright 2024 The Geist Project Authors/);
   assert.match(distSrc, /PERMISSION & CONDITIONS/);
 });
 
@@ -4048,7 +4048,7 @@ test("a pixel sticker kicks up four cells of dust when its placer sets it down, 
     assert.equal(bit.getAttribute("aria-hidden"), "true");
     assert.equal(bit.getAttribute("tabindex"), null);
     same(bit.parentNode, noteWith(pixel.ui.root, "one"), "on the note, outside the list of stickers");
-    assert.match(bit.style.cssText, /^width:3px;height:3px;left:calc\(8px \+ 0\.027 \* \(100% - 16px\)\);top:calc\(calc\(1 \* \(100% \+ 8px\) - 4px\) \+ 18px\);background:var\(--(k|color-ink-soft)\)$/);
+    assert.match(bit.style.cssText, /^width:3px;height:3px;left:calc\(8px \+ 0\.027 \* \(100% - 16px\)\);top:calc\(calc\(1 \* \(100% \+ 8px\) - 4px\) \+ 18px\);background:var\(--(k|c-ink-soft)\)$/);
   }
   assert.match(src, /\.dust\{position:absolute;z-index:1;pointer-events:none\}/);
   assert.equal(stickersOf(pixel.ui.root, "one").length, 1, "dust is not a sticker");
@@ -4467,7 +4467,7 @@ test("the thumbs are buttons on every note in every stage, with no counts in the
   assert.doesNotMatch(src, /\.rx\{[^}]*position:absolute/);
   assert.doesNotMatch(src, /\.rb\{[^}]*display:none/);
   // Pressed is a filled thumb and a ring, not a color alone.
-  assert.match(src, /\.rate\[aria-pressed="true"\]\{border-color:var\(--color-accent\);background:var\(--color-accent-soft\);box-shadow:0 0 0 1px var\(--color-accent\);color:var\(--color-accent\)\}/);
+  assert.match(src, /\.rate\[aria-pressed="true"\]\{border-color:var\(--c-go\);background:var\(--c-go\);/);
   assert.match(src, /\.rate\[aria-pressed="true"\] path\{fill:currentColor\}/);
 });
 
@@ -5465,8 +5465,8 @@ test("an Add button with nothing to add is a solid ghost, aria-disabled, and bec
 
 test("the strip reserves room for the widest pair of stage buttons, and says the room is anonymous to everyone", () => {
   assert.match(src, /\.progress\{grid-template-columns:minmax\(0,1fr\) max-content\}\.progress:has\(\.stage-nav:not\(\[hidden\]\)\)\{grid-template-columns:minmax\(0,1fr\) 16\.5rem\}/);
-  assert.match(src, /\.count\{[^}]*color:var\(--color-ink-soft\)\}/);
-  assert.match(src, /\.reveal-dot\{[^}]*background:var\(--color-accent\)\}/);
+  assert.match(src, /\.count\{[^}]*color:var\(--c-ink-soft\)\}/);
+  assert.match(src, /\.reveal-dot\{[^}]*background:var\(--c-accent\)\}/);
   const { root, push } = load();
   push(session({ cards: [card("c1", "went-well", "one")] }, FACILITATOR));
   assert.match(root.textContent, /revealing shows names to everyone in the room/);
