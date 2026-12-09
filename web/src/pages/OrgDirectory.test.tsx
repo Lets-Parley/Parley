@@ -130,6 +130,7 @@ describe("OrgDirectory", () => {
     ];
     show();
 
+    await userEvent.click(await screen.findByRole("tab", { name: /Browse/ }));
     const list = await screen.findByRole("list", { name: /spaces in acme/i });
     const links = within(list).getAllByRole("link");
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
@@ -147,7 +148,7 @@ describe("OrgDirectory", () => {
     show();
 
     const row = await screen.findByRole("link", { name: /design/i });
-    expect(within(row).getByText(/room code/i)).toBeTruthy();
+    expect(within(row).getByText("Needs room code")).toBeTruthy();
   });
 
   it("says so when the org has nothing to show, rather than looking broken", async () => {
@@ -294,12 +295,12 @@ describe("OrgDirectory", () => {
     }
   });
 
-  it("leads with the caveat under the heading and offers a way to start a space", async () => {
+  it("leads Browse with the caveat and offers a way to start a space", async () => {
     directory = [space()];
     show();
-    const h1 = await screen.findByRole("heading", { level: 1 });
-    expect(h1.nextElementSibling?.textContent).toMatch(/finding it is not the same as getting in/i);
-    expect((await screen.findByRole("link", { name: "Start a new space" })).getAttribute("href")).toBe("/");
+    const panel = await screen.findByRole("tabpanel", { name: /Browse/ });
+    expect(panel.firstElementChild?.textContent).toMatch(/finding it is not the same as getting in/i);
+    expect((await screen.findByRole("link", { name: "Start a space" })).getAttribute("href")).toBe("/");
   });
 
   it("separates the Joined and Needs passcode chips", async () => {
@@ -351,10 +352,69 @@ describe("OrgDirectory", () => {
     expect(screen.getByText("Showing 10 so far")).toBeTruthy();
   });
 
-  it("hides the top Start a new space link when the empty state offers a way back", async () => {
+  it("hides the top Start a space link when the empty state offers a way back", async () => {
     show();
     await screen.findByText(/nothing here yet/i);
-    expect(screen.queryByRole("link", { name: "Start a new space" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Start a space" })).toHaveLength(1);
+  });
+});
+
+describe("OrgDirectory tabs", () => {
+  const five = () => [
+    space({ slug: "a", name: "Alpha", member: true }),
+    space({ slug: "b", name: "Bravo", member: true, protected: true }),
+    space({ slug: "c", name: "Charlie" }),
+    space({ slug: "d", name: "Delta" }),
+    space({ slug: "e", name: "Echo", protected: true }),
+  ];
+
+  it("counts joined spaces and every listed space, and opens on Your spaces", async () => {
+    directory = five();
+    show();
+    const yours = await screen.findByRole("tab", { name: "Your spaces 2" });
+    expect(yours.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Browse 5" })).toBeTruthy();
+    const list = screen.getByRole("list", { name: /spaces in acme/i });
+    expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      expect.stringContaining("Alpha"),
+      expect.stringContaining("Bravo"),
+    ]);
+  });
+
+  it("shows every listed space under Browse, and moves between tabs by arrow key", async () => {
+    directory = five();
+    show();
+    (await screen.findByRole("tab", { name: "Your spaces 2" })).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    const browse = screen.getByRole("tab", { name: "Browse 5" });
+    expect(browse.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(browse);
+    expect(within(screen.getByRole("list", { name: /spaces in acme/i })).getAllByRole("link")).toHaveLength(5);
+  });
+
+  it("marks the Browse count open-ended while more pages remain", async () => {
+    directory = five();
+    pageSize = 3;
+    show();
+    expect(await screen.findByRole("tab", { name: "Browse 3+" })).toBeTruthy();
+  });
+
+  it("opens on Browse when nothing is joined", async () => {
+    directory = [space({ slug: "c", name: "Charlie" })];
+    show();
+    expect((await screen.findByRole("tab", { name: "Browse 1" })).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Your spaces 0" })).toBeTruthy();
+  });
+
+  it("gives each row its lock state in the status column and the tile", async () => {
+    directory = [space({ slug: "e", name: "Echo", protected: true }), space({ slug: "c", name: "Charlie" })];
+    show();
+    const echo = await screen.findByRole("link", { name: /Echo/ });
+    expect(echo.querySelector("[data-home-now]")!.textContent).toBe("Asks for the room code");
+    expect(echo.querySelector("[data-home-tile] [data-icon]")!.getAttribute("data-icon")).toBe("lock");
+    const charlie = screen.getByRole("link", { name: /Charlie/ });
+    expect(charlie.querySelector("[data-home-now]")!.textContent).toBe("Open to the org");
+    expect(charlie.querySelector("[data-home-tile] [data-icon]")!.getAttribute("data-icon")).toBe("spaces");
   });
 });
 
@@ -382,7 +442,7 @@ describe("the org admin link", () => {
     directory = [space()];
     myOrgs = [{ slug: "acme", role: "admin" }];
     const { container } = show();
-    const link = await screen.findByRole("link", { name: "Org admin" });
+    const link = await screen.findByRole("link", { name: "Admin" });
     expect(link.getAttribute("href")).toBe("/o/acme/admin");
     await expectNoViolations(container);
   });
@@ -393,6 +453,6 @@ describe("the org admin link", () => {
     show();
     await screen.findByText("Platform Team");
     await waitFor(() => expect(vi.mocked(api).mock.calls.map(([, p]) => p)).toContain("/api/orgs"));
-    expect(screen.queryByRole("link", { name: "Org admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 });

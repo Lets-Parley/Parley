@@ -42,7 +42,12 @@ const meta = {
   decorators: [providers],
   parameters: {
     layout: "fullscreen",
-    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+      },
+    },
   },
 } satisfies Meta<typeof OrgDirectory>;
 export default meta;
@@ -50,6 +55,8 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 export const Empty: Story = { parameters: { spaces: [] } };
+export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
+export const WideEmpty: Story = { ...Wide, parameters: { spaces: [] } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
 /** At 390 a long name clamps to two lines, the status wraps under it, and nothing scrolls sideways. */

@@ -1,9 +1,9 @@
 import { useDocumentTitle } from "../lib/ui";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, errorText, type OrgMembership, type OrgSpacePage } from "../lib/api";
-import { adminPath, orgSpacesApi, spacePath } from "../lib/paths";
+import { adminPath, catalogPath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
 import { AccountMenu } from "../components/AppShell";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
@@ -38,6 +38,8 @@ import { isFullAccount } from "../lib/links";
  * somebody's finger slipped on a trackpad.
  */
 const FILTER_FROM = 8;
+
+type Tab = "yours" | "browse";
 
 export function OrgDirectory() {
   const { org = "" } = useParams();
@@ -83,6 +85,11 @@ export function OrgDirectory() {
     const all = (spaces.data?.pages ?? []).flatMap((page) => page.spaces);
     return [...all].sort((a, b) => Number(b.member) - Number(a.member));
   }, [spaces.data]);
+  const joined = loaded.filter((sp) => sp.member);
+  // Your spaces leads when there are any; until then Browse is all there is.
+  const [picked, setPicked] = useState<Tab | null>(null);
+  const tab: Tab = picked ?? (joined.length > 0 ? "yours" : "browse");
+  const tabId = useId();
   // A filter is clutter on a short list; past a screenful it earns its place.
   const filterable = loaded.length > FILTER_FROM;
   const needle = query.trim().toLowerCase();
@@ -96,8 +103,47 @@ export function OrgDirectory() {
     return <DeadEnd title={`No org called ${org}.`} why="Check the address with your team." />;
   }
 
+  const browseCount = spaces.hasNextPage ? `${loaded.length}+` : String(loaded.length);
+  const tabs: { id: Tab; label: string; count: string }[] = [
+    { id: "yours", label: "Your spaces", count: String(joined.length) },
+    { id: "browse", label: "Browse", count: browseCount },
+  ];
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const next: Tab = e.key === "Home" ? "yours" : e.key === "End" ? "browse" : tab === "yours" ? "browse" : "yours";
+    setPicked(next);
+    document.getElementById(`${tabId}-${next}`)?.focus();
+  };
+  const shown = tab === "yours" ? joined : rows;
+
   return (
     <div data-world="tabletop" data-home="">
+      <nav aria-label="Main" data-rail="" data-home-rail="">
+        <Link to="/" aria-label="Parley home" data-logo="">
+          <TtIcon name="mark" size={20} />
+        </Link>
+        <Link to={orgPath(org)} aria-current="page">
+          <span data-ic="">
+            <TtIcon name="spaces" />
+          </span>
+          Spaces
+        </Link>
+        <Link to={catalogPath}>
+          <span data-ic="">
+            <TtIcon name="catalog" />
+          </span>
+          Catalog
+        </Link>
+        {isAdmin && (
+          <Link to={adminPath(org)}>
+            <span data-ic="">
+              <TtIcon name="admin" />
+            </span>
+            Admin
+          </Link>
+        )}
+      </nav>
       <header data-top="">
         <Link to="/" aria-label="Parley home" data-home-logo="">
           <TtIcon name="mark" size={20} />
@@ -124,38 +170,16 @@ export function OrgDirectory() {
       {me && isFullAccount(me) && profileOpen && <ProfileDialog me={me} onClose={() => setProfileOpen(false)} />}
 
       <main id="main" data-home-main="">
-        <h1>Spaces in {orgName}</h1>
-        <p data-home-lede="">
-          A space listed here is one the org can find. Finding it is not the same
-          as getting in: a space with a passcode still asks for it, whoever you
-          are.
-        </p>
-        {(isAdmin || loaded.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {loaded.length > 0 && (
-              <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
-                <TtIcon name="plus" size={16} />
-                Start a new space
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to={adminPath(org)} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
-                <TtIcon name="admin" size={16} />
-                Org admin
-              </Link>
-            )}
-          </div>
-        )}
-        {filterable && (
-          <input
-            type="search"
-            aria-label={spaces.hasNextPage ? "Filter loaded spaces" : "Filter spaces by name"}
-            placeholder={spaces.hasNextPage ? "Filter loaded spaces" : "Filter by name"}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            data-home-filter=""
-          />
-        )}
+        <div data-home-head="">
+          {/* The crumb shows the org; the heading still names it for a screen reader. */}
+          <h1 aria-label={`Spaces in ${orgName}`}>Spaces</h1>
+          {loaded.length > 0 && (
+            <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+              <TtIcon name="plus" size={16} />
+              Start a space
+            </Link>
+          )}
+        </div>
 
         {spaces.isLoading && (
           <div aria-hidden data-home-rows="" data-home-skeleton="">
@@ -184,83 +208,147 @@ export function OrgDirectory() {
         )}
 
         {spaces.isSuccess && loaded.length === 0 && (
-          <div className="flex flex-col items-start gap-3">
-            <p data-home-quiet="">
-              Nothing here yet. Ask a teammate for a space link, or return to your spaces.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
-                <TtIcon name="plus" size={16} />
-                Start a space
-              </Link>
-              <Link to="/" className={buttonQuiet}>
-                Back to your spaces
-              </Link>
+          <section aria-labelledby={`${tabId}-empty`} data-home-empty="">
+            <div data-felt="slim" data-home-empty-felt="">
+              <span aria-hidden data-home-chairs="">
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
+              <h2 id={`${tabId}-empty`}>No spaces yet</h2>
             </div>
-          </div>
-        )}
-
-        <div aria-live="polite">
-          {loaded.length > 0 && rows.length === 0 && (
-            <p data-home-quiet="" className="flex flex-wrap items-center gap-3">
-              {spaces.hasNextPage ? "No matches in the spaces loaded so far" : `No space named "${query.trim()}"`}
-              <button type="button" className={buttonQuiet} onClick={() => setQuery("")}>
-                Clear
-              </button>
-            </p>
-          )}
-        </div>
-
-        {rows.length > 0 && (
-          <ul aria-label={`Spaces in ${org}`} data-home-rows="">
-            {rows.map((sp) => (
-              <li key={sp.slug}>
-                <Link to={spacePath(org, sp.slug)} data-home-row="">
-                  <span aria-hidden data-home-tile="">
-                    <TtIcon name="spaces" />
-                  </span>
-                  {/* The name ellipsizes; the status under it wraps, so a
-                      long name never pushes the badges off a phone. */}
-                  <span className="min-w-0">
-                    <span data-home-name="" title={sp.name}>{sp.name}</span>
-                    {(sp.member || sp.protected) && (
-                      <span data-home-status="">
-                        {sp.member && <span data-home-badge="">Joined</span>}
-                        {sp.protected && (
-                          <span data-home-badge="outline">
-                            <TtIcon name="lock" size={16} />
-                            Needs room code
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </span>
-                  <span aria-hidden data-home-open="" className="tt-btn tt-btn-quiet">
-                    <TtIcon name={sp.protected ? "lock" : "door"} size={16} />
-                    Open
-                  </span>
+            <div data-home-empty-cards="">
+              <div data-home-card="">
+                <h3>Start your own</h3>
+                <p data-home-quiet="">Name it, then share the invite link with your team.</p>
+                <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                  <TtIcon name="plus" size={16} />
+                  Start a space
                 </Link>
-              </li>
-            ))}
-          </ul>
+              </div>
+              <div data-home-card="">
+                <h3>Have a link?</h3>
+                <p data-home-quiet="">
+                  Nothing here yet. Ask a teammate for a space link, or return to your spaces.
+                </p>
+                <Link to="/" className={buttonQuiet}>
+                  Back to your spaces
+                </Link>
+              </div>
+            </div>
+          </section>
         )}
 
-        {spaces.hasNextPage && (
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className={buttonQuiet}
-              disabled={spaces.isFetchingNextPage}
-              onClick={() => void spaces.fetchNextPage()}
-            >
-              {spaces.isFetchingNextPage ? "Loading more…" : "Show more spaces"}
-            </button>
-            {/* Said out loud, because appending rows below the fold is silent
-                to somebody who cannot see the list grow. */}
-            <span role="status" data-home-quiet="">
-              Showing {loaded.length} so far
-            </span>
-          </div>
+        {loaded.length > 0 && (
+          <>
+            <div role="tablist" aria-label="Spaces" data-home-tabs="" onKeyDown={onTabKey}>
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  id={`${tabId}-${t.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  aria-controls={`${tabId}-panel`}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  onClick={() => setPicked(t.id)}
+                >
+                  {t.label} <span data-home-count="">{t.count}</span>
+                </button>
+              ))}
+            </div>
+            <section id={`${tabId}-panel`} role="tabpanel" aria-labelledby={`${tabId}-${tab}`} data-home-panel="">
+              {tab === "browse" && (
+                <>
+                  <p data-home-lede="">
+                    A space listed here is one the org can find. Finding it is not the same
+                    as getting in: a space with a passcode still asks for it, whoever you
+                    are.
+                  </p>
+                  {filterable && (
+                    <input
+                      type="search"
+                      aria-label={spaces.hasNextPage ? "Filter loaded spaces" : "Filter spaces by name"}
+                      placeholder={spaces.hasNextPage ? "Filter loaded spaces" : "Filter by name"}
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      data-home-filter=""
+                    />
+                  )}
+                  <div aria-live="polite">
+                    {rows.length === 0 && (
+                      <p data-home-quiet="" className="flex flex-wrap items-center gap-3">
+                        {spaces.hasNextPage ? "No matches in the spaces loaded so far" : `No space named "${query.trim()}"`}
+                        <button type="button" className={buttonQuiet} onClick={() => setQuery("")}>
+                          Clear
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+              {tab === "yours" && joined.length === 0 && (
+                <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
+              )}
+
+              {shown.length > 0 && (
+                <ul aria-label={`Spaces in ${org}`} data-home-rows="">
+                  {shown.map((sp) => (
+                    <li key={sp.slug}>
+                      <Link to={spacePath(org, sp.slug)} data-home-row="">
+                        <span aria-hidden data-home-tile={sp.protected ? "locked" : ""}>
+                          <TtIcon name={sp.protected ? "lock" : "spaces"} />
+                        </span>
+                        {/* The name ellipsizes; the status under it wraps, so a
+                            long name never pushes the badges off a phone. */}
+                        <span className="min-w-0">
+                          <span data-home-name="" title={sp.name}>{sp.name}</span>
+                          {(sp.member || sp.protected) && (
+                            <span data-home-status="">
+                              {sp.member && <span data-home-badge="">Joined</span>}
+                              {sp.protected && (
+                                <span data-home-badge="outline">
+                                  <TtIcon name="lock" size={16} />
+                                  Needs room code
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </span>
+                        {/* The wide status column: who can get in. */}
+                        <span aria-hidden data-home-now="">
+                          {sp.protected ? "Asks for the room code" : "Open to the org"}
+                        </span>
+                        <span aria-hidden data-home-open="" className="tt-btn tt-btn-quiet">
+                          <TtIcon name={sp.protected ? "lock" : "door"} size={16} />
+                          Open
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {tab === "browse" && spaces.hasNextPage && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    className={buttonQuiet}
+                    disabled={spaces.isFetchingNextPage}
+                    onClick={() => void spaces.fetchNextPage()}
+                  >
+                    {spaces.isFetchingNextPage ? "Loading more…" : "Show more spaces"}
+                  </button>
+                  {/* Said out loud, because appending rows below the fold is silent
+                      to somebody who cannot see the list grow. */}
+                  <span role="status" data-home-quiet="">
+                    Showing {loaded.length} so far
+                  </span>
+                </div>
+              )}
+            </section>
+          </>
         )}
       </main>
     </div>
