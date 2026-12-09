@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell, BuildStamp, ConnectionDot, Logo } from "./AppShell";
@@ -888,5 +888,90 @@ describe("AppShell Tabletop frame", () => {
     expect(screen.queryAllByRole("navigation", { name: "Main" })).toHaveLength(0);
     expect(screen.queryByRole("link", { name: /Platform Team/ })).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sprint 34");
+  });
+});
+
+/** A width the test can change: every min-width query answers `wide`. */
+function controlWidth(initial: boolean) {
+  let wide = initial;
+  const listeners = new Set<() => void>();
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q) =>
+      ({
+        get matches() {
+          return q.includes("min-width") ? wide : false;
+        },
+        media: q,
+        addEventListener: (_: string, f: () => void) => listeners.add(f),
+        removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+      }) as unknown as MediaQueryList,
+  );
+  return (next: boolean) => {
+    wide = next;
+    act(() => listeners.forEach((f) => f()));
+  };
+}
+
+/** Answers /api/orgs with `orgs`, and anything else with the auth mode. */
+function stubOrgList(orgs: { slug: string; name: string; role: "admin" | "member" }[]) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (url) =>
+      ({
+        status: 200,
+        ok: true,
+        text: async () => JSON.stringify(String(url).endsWith("/api/orgs") ? orgs : { mode: "open" }),
+      }) as Response,
+  );
+}
+
+describe("AppShell Tabletop frame, round 1", () => {
+  it("marks only Admin current on the admin hub", async () => {
+    stubOrgList([{ slug: "acme", name: "Acme", role: "admin" }]);
+    renderApp(
+      <AppShell tabletop orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={me}>
+        <p>table</p>
+      </AppShell>,
+      { route: "/o/acme/admin" },
+    );
+    const rail = within(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect((await rail.findByRole("link", { name: "Admin" })).getAttribute("aria-current")).toBe("page");
+    expect(rail.getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("offers no Admin to a member of this org, even one who admins another", async () => {
+    stubOrgList([
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "guild", name: "Guild", role: "admin" },
+    ]);
+    renderShell({ tabletop: true });
+    await screen.findByRole("button", { name: "Acme, switch organization" });
+    expect(screen.queryAllByRole("link", { name: "Admin" })).toHaveLength(0);
+  });
+
+  it("never asks a guest's browser for the org list", () => {
+    const f = stubOrgList([]);
+    renderShell({ tabletop: true, guest: true });
+    expect(f.mock.calls.some(([u]) => String(u).endsWith("/api/orgs"))).toBe(false);
+  });
+
+  it("closes the drawer on narrowing without moving focus", () => {
+    stubAuthMode("open");
+    const setWide = controlWidth(true);
+    renderShell({ tabletop: true });
+    const nav = screen.getByRole("navigation", { name: "Space", hidden: true });
+    expect(nav.hasAttribute("inert")).toBe(false);
+    setWide(false);
+    expect(nav.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("holds the page inert behind the open drawer and ignores an Escape from outside it", async () => {
+    stubAuthMode("open");
+    controlWidth(false);
+    renderShell({ tabletop: true });
+    await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
+    expect(document.getElementById("main")!.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Switch to/ }), { key: "Escape" });
+    expect(screen.getByRole("navigation", { name: "Space" }).hasAttribute("inert")).toBe(false);
   });
 });

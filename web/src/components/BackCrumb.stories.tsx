@@ -24,16 +24,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Member: Story = {
+export const Member: Story = {};
+export const MemberInteraction: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("link", { name: "Back to Platform Team" })).toBeVisible();
   },
 };
 export const MemberDark: Story = { globals: { theme: "dark" } };
-export const Guest: Story = {
-  args: { guest: true },
+export const Guest: Story = { args: { guest: true } };
+export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
+export const GuestInteraction: Story = {
+  ...Guest,
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryAllByRole("link")).toHaveLength(0);
   },
 };
-export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };

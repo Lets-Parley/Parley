@@ -25,12 +25,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Owner: Story = {
+export const Owner: Story = {};
+export const OwnerInteraction: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     const trigger = page.getByRole("button", { name: "Acme, switch organization" });
     await userEvent.click(trigger);
-    await expect(page.getByRole("link", { name: "Org admin" })).toBeVisible();
+    await expect(await page.findByRole("link", { name: "Org admin" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(trigger).toHaveFocus();
   },

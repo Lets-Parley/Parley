@@ -46,7 +46,12 @@ describe("ActionMenu without the popover API", () => {
   it.each(["scroll", "resize"])("dismisses on %s and returns focus when an action held it", async (event) => {
     renderMenu();
     await userEvent.click(trigger());
+    // A real move: the trigger shifts on scroll, the width changes on resize.
+    vi.spyOn(trigger(), "getBoundingClientRect").mockReturnValue({ top: 40, left: 0 } as DOMRect);
+    const width = window.innerWidth;
+    if (event === "resize") window.innerWidth = width - 100;
     fireEvent(window, new Event(event));
+    window.innerWidth = width;
     expect(endSession()).toBeNull();
     expect(document.activeElement).toBe(trigger());
   });
@@ -270,5 +275,44 @@ describe("ActionMenu as a menu button", () => {
     // right - width = 56 - 224 < 8, so the list starts at the trigger's left, 12px.
     expect(screen.getByRole("menu").style.left).toBe("12px");
     vi.restoreAllMocks();
+  });
+});
+
+describe("ActionMenu as a disclosure", () => {
+  function renderLinks() {
+    return renderApp(
+      <ActionMenu label="Orgs" trigger="Orgs" triggerClassName="">
+        {() => (
+          <>
+            <a href="#a">Acme</a>
+            <a href="#b">Guild</a>
+          </>
+        )}
+      </ActionMenu>,
+    );
+  }
+
+  it("moves focus with ArrowDown and stays open", async () => {
+    renderLinks();
+    await userEvent.click(screen.getByRole("button", { name: "Orgs" }));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Guild" }));
+  });
+
+  it("stays open through a scroll that leaves the trigger in place", async () => {
+    renderLinks();
+    await userEvent.click(screen.getByRole("button", { name: "Orgs" }));
+    fireEvent.scroll(window);
+    expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
+  });
+
+  it("stays open through a resize that changes only the height", async () => {
+    renderLinks();
+    await userEvent.click(screen.getByRole("button", { name: "Orgs" }));
+    const height = window.innerHeight;
+    window.innerHeight = height - 100;
+    fireEvent(window, new Event("resize"));
+    window.innerHeight = height;
+    expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
   });
 });

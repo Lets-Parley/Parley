@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { OrgMembership } from "../lib/api";
 import { adminPath, orgPath } from "../lib/paths";
 import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
+import { TtIcon } from "./TtIcon";
 
 /**
  * The org crumb: the org you are in, and a list of the others you belong to.
@@ -18,7 +19,7 @@ export function OrgSwitcher({ orgs, current }: { orgs: OrgMembership[]; current:
       trigger={
         <span data-org-switch="" className="flex items-center gap-1">
           {name}
-          <span aria-hidden>▾</span>
+          <TtIcon name="chev-d" size={16} />
         </span>
       }
     >
@@ -32,7 +33,7 @@ export function OrgSwitcher({ orgs, current }: { orgs: OrgMembership[]; current:
               className={menuItem}
               onClick={close}
             >
-              <span aria-hidden className="w-4">{o.slug === current ? "✓" : ""}</span>
+              <span className="flex w-5 justify-center">{o.slug === current && <TtIcon name="check" size={16} />}</span>
               {o.name}
             </Link>
           ))}

@@ -7,7 +7,10 @@ import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
 
 /** Seeds the org list the shell asks for, so a story makes no request. */
-const providers: Decorator = (Story, { parameters }) => {
+const providers: Decorator = (Story, { parameters, globals }) => {
+    // The shell's theme hook reads the stored choice on mount; seed it so a
+    // Dark story is dark without emulating the OS.
+    localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
     const role: OrgMembership["role"] = parameters.orgRole ?? "admin";
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData<OrgMembership[]>(["my-orgs"], [
@@ -38,6 +41,10 @@ const sessions = [
 const meta = {
   component: AppShell,
   decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+  },
   args: {
     tabletop: true,
     orgSlug: "acme",
@@ -56,16 +63,27 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Owner: Story = {
+export const Owner: Story = {};
+export const OwnerDark: Story = { globals: { theme: "dark" } };
+
+export const OwnerInteraction: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     await expect(page.getByRole("link", { name: "Back to Platform Team" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Acme, switch organization" }));
-    await expect(within(canvasElement.ownerDocument.body).getByRole("link", { name: "Org admin" })).toBeVisible();
+    await expect(await body.findByRole("link", { name: "Org admin" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
+    // The rail's account panel opens beside the chip, inside the viewport.
+    await userEvent.click(page.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    const panel = (await page.findByRole("region", { name: "Account" })).getBoundingClientRect();
+    const view = canvasElement.ownerDocument.documentElement;
+    await expect(panel.left).toBeGreaterThanOrEqual(0);
+    await expect(panel.top).toBeGreaterThanOrEqual(0);
+    await expect(panel.right).toBeLessThanOrEqual(view.clientWidth);
+    await expect(panel.bottom).toBeLessThanOrEqual(view.clientHeight);
   },
 };
-export const OwnerDark: Story = { globals: { theme: "dark" } };
 
 export const Member: Story = {
   parameters: { orgRole: "member" },
@@ -76,10 +94,34 @@ export const MemberDark: Story = { ...Member, globals: { theme: "dark" } };
 /** A link holder: no rail, no space nav, plain-text crumbs and the banner. */
 export const Guest: Story = {
   args: { guest: true, me: { id: "sam", name: "Sam", avatarHue: 120 }, canManage: false },
+};
+export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
+export const GuestInteraction: Story = {
+  ...Guest,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(page.getByText("Guest link")).toBeVisible();
     await expect(page.queryByRole("link", { name: /Platform Team/ })).toBeNull();
   },
 };
-export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
+
+/** 390px: the tab bar, the back crumb, and the drawer behind "Rooms and people". */
+export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
+export const PhoneDark: Story = { globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };
+export const PhoneInteraction: Story = {
+  ...Phone,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(canvasElement.ownerDocument.defaultView!.innerWidth).toBeLessThanOrEqual(760);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    const nav = canvasElement.querySelector("#space-nav")!;
+    const trigger = page.getByRole("button", { name: "Rooms and people" });
+    await expect(nav).toHaveAttribute("inert");
+    await userEvent.click(trigger);
+    await expect(nav).not.toHaveAttribute("inert");
+    await expect(canvasElement.querySelector("main")).toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    await expect(nav).toHaveAttribute("inert");
+    await expect(trigger).toHaveFocus();
+  },
+};

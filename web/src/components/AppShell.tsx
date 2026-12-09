@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, NavLink } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api, type Me, type OrgMembership, type Person, type SessionSummary } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { getKind, kindLabel } from "../lib/kinds";
 import type { ConnectionStatus } from "../lib/socket";
-import { useDocumentTitle, useMediaQuery } from "../lib/ui";
+import { useDocumentTitle, useMediaQuery, useTheme } from "../lib/ui";
 import { SIDEBAR_RAIL_QUERY, TOUCH_HIT } from "../lib/breakpoints";
 import { Avatar } from "./Avatar";
 import { ProfileDialog } from "./ProfileDialog";
@@ -17,6 +17,7 @@ import { adminPath, catalogPath, orgPath, pluginsPath, spacePath, spaceSettingsP
 import { Logo, ThemeToggle } from "./Brand";
 import { BackCrumb } from "./BackCrumb";
 import { OrgSwitcher } from "./OrgSwitcher";
+import { TtIcon, type TtIconName } from "./TtIcon";
 
 // Re-exported so pages that only want the mark and the switch can import them
 // from Brand without pulling this shell and its dependencies into their chunk.
@@ -182,7 +183,9 @@ export function AccountMenu({
         <div
           role="region"
           aria-label="Account"
-          className="absolute right-0 top-full z-40 mt-2 w-48 rounded-card border border-line-strong bg-surface p-1 shadow-lg"
+          className={`absolute z-40 w-48 rounded-card border border-line-strong bg-surface p-1 shadow-lg ${
+            compact ? "bottom-0 left-full ml-2" : "right-0 top-full mt-2"
+          }`}
         >
           <button
             className={menuItem}
@@ -268,6 +271,8 @@ type Props = {
    * bar and drawer. Pages opt in as they migrate; the rest keep the header.
    */
   tabletop?: boolean;
+  /** The Tabletop nav's "New room" button; hidden when absent. */
+  onNewRoom?: () => void;
   children: ReactNode;
 };
 
@@ -297,12 +302,13 @@ export function AppShell({
   onShowAllSessions,
   hideSessionList = false,
   tabletop = false,
+  onNewRoom,
   children,
 }: Props) {
   // Below md there is no room for a rail, so the same nav arrives as a sheet.
   // ponytail: one open flag for both presentations — resizing across the
   // breakpoint while it is open swaps rail for sheet, which is a shrug.
-  const wide = useMediaQuery(SIDEBAR_RAIL_QUERY);
+  const wide = useMediaQuery(tabletop ? TT_WIDE_QUERY : SIDEBAR_RAIL_QUERY);
   const [sideOpen, setSideOpen] = useState(() => sidebarDefault && wide);
   const [who, setWho] = useState<string | null>(null);
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -317,7 +323,7 @@ export function AppShell({
   const overflow = others.length - stack.length;
   useDocumentTitle([title, spaceName, "Parley"].filter(Boolean).join(" - "));
   const whoMember = who ? members?.find((m) => m.userId === who) : undefined;
-  const ttWide = useMediaQuery(TT_WIDE_QUERY);
+  const { pathname } = useLocation();
   const navTrigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const myOrgs = useQuery({
@@ -330,14 +336,28 @@ export function AppShell({
   const orgList = Array.isArray(myOrgs.data) ? myOrgs.data : null;
   const orgAdmin = !!orgList?.some((o) => o.slug === orgSlug && o.role === "admin");
   // The phone drawer takes focus when it opens and gives it back to its
-  // trigger when it closes; closed, it is inert, so nothing in it is tabbable.
-  const drawerWasOpen = useRef(false);
+  // trigger when it closes; closed, it is inert. Only a real open or close
+  // moves focus: narrowing the window closes it without touching focus.
+  const drawerOpen = tabletop && !wide && sideOpen;
+  const wasOpen = useRef(sideOpen);
+  const wasWide = useRef(wide);
+  // Runs before the width effect below, so a narrowing that closes the
+  // drawer is never mistaken for the user opening or closing it.
   useEffect(() => {
-    if (!tabletop || ttWide) return;
+    if (!tabletop || wasOpen.current === sideOpen) return;
+    wasOpen.current = sideOpen;
+    if (wide) return;
     if (sideOpen) drawer.current?.querySelector<HTMLElement>("a[href], button:not(:disabled)")?.focus();
-    else if (drawerWasOpen.current) navTrigger.current?.focus();
-    drawerWasOpen.current = sideOpen;
-  }, [sideOpen, tabletop, ttWide]);
+    else navTrigger.current?.focus();
+  }, [sideOpen, tabletop, wide]);
+  useEffect(() => {
+    if (!tabletop) return;
+    if (wasWide.current && !wide) {
+      wasOpen.current = false;
+      setSideOpen(false);
+    }
+    wasWide.current = wide;
+  }, [tabletop, wide]);
 
   /* One nav, two presentations: a rail where there is width for it, and the
      same content as a sheet where there is not. The hamburger must never
@@ -525,7 +545,16 @@ export function AppShell({
 
   if (tabletop) {
     const navShown = !guest && sideOpen;
-    const railLink = "flex flex-col items-center gap-0.5";
+    const here: "spaces" | "catalog" | "admin" = pathname.startsWith(catalogPath)
+      ? "catalog"
+      : pathname.startsWith(adminPath(orgSlug))
+        ? "admin"
+        : "spaces";
+    const places: { id: typeof here; to: string; label: string }[] = [
+      { id: "spaces", to: orgPath(orgSlug), label: "Spaces" },
+      { id: "catalog", to: catalogPath, label: "Catalog" },
+      ...(orgAdmin ? [{ id: "admin" as const, to: adminPath(orgSlug), label: "Admin" }] : []),
+    ];
     return (
       <div
         data-world="tabletop"
@@ -533,23 +562,31 @@ export function AppShell({
         data-guest={guest ? "" : undefined}
         data-nav={navShown ? "open" : "closed"}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && !ttWide && sideOpen) {
-            e.stopPropagation();
-            setSideOpen(false);
-          }
+          // Only from inside the drawer or its trigger: an Escape bubbling up
+          // from a dialog portal belongs to the dialog.
+          const t = e.target as Node;
+          if (e.key !== "Escape" || !drawerOpen) return;
+          if (!drawer.current?.contains(t) && t !== navTrigger.current) return;
+          e.stopPropagation();
+          setSideOpen(false);
         }}
       >
         <a href="#main" data-skip="" className="sr-only focus:not-sr-only">
           Skip to the table
         </a>
         {!guest && (
-          <nav aria-label="Main" data-rail="">
+          <nav aria-label="Main" data-rail="" inert={drawerOpen}>
             <Link to="/" aria-label="Parley home" data-logo="">
-              <Logo size={28} />
+              <TtIcon name="mark" size={20} />
             </Link>
-            <NavLink to={orgPath(orgSlug)} className={railLink}>Spaces</NavLink>
-            <NavLink to={catalogPath} className={railLink}>Catalog</NavLink>
-            {orgAdmin && <NavLink to={adminPath(orgSlug)} className={railLink}>Admin</NavLink>}
+            {places.map((p) => (
+              <Link key={p.id} to={p.to} aria-current={here === p.id ? "page" : undefined}>
+                <span data-ic="">
+                  <TtIcon name={p.id} />
+                </span>
+                {p.label}
+              </Link>
+            ))}
             {me && (
               <span data-rail-me="">
                 <AccountMenu compact me={me} orgSlug={orgSlug} onProfile={() => setProfileOpen(true)} />
@@ -562,12 +599,14 @@ export function AppShell({
             <button
               ref={navTrigger}
               type="button"
+              data-nav-toggle=""
+              data-tip="Rooms and people"
               onClick={() => setSideOpen((v) => !v)}
+              aria-label="Rooms and people"
               aria-expanded={sideOpen}
               aria-controls="space-nav"
-              className={`${TOUCH_HIT} tt-btn`}
             >
-              Rooms and people
+              <TtIcon name="panel" />
             </button>
           )}
           <BackCrumb
@@ -581,7 +620,7 @@ export function AppShell({
           <span className="flex-1" />
           {status && <ConnectionDot status={status} ended={ended} />}
           <span data-room-actions="" className="flex items-center gap-2 empty:hidden">{actions}</span>
-          <ThemeToggle />
+          <TtThemeToggle />
         </header>
         {status && (
           <div data-banner="">
@@ -589,32 +628,90 @@ export function AppShell({
           </div>
         )}
         {!guest && (
-          <nav
-            ref={drawer}
-            id="space-nav"
-            aria-label="Space"
-            data-space-nav=""
-            inert={!sideOpen}
-            className="flex flex-col gap-6"
-          >
-            {navBody}
+          <nav ref={drawer} id="space-nav" aria-label="Space" data-space-nav="" inert={!sideOpen}>
+            <div data-nav-head="">
+              Rooms
+              {onNewRoom && (
+                <button type="button" aria-label="New room" data-tip="New room" onClick={onNewRoom}>
+                  <TtIcon name="plus" size={16} />
+                </button>
+              )}
+            </div>
+            {sessions?.slice(0, SIDEBAR_SESSIONS).map((s) => (
+              <Link
+                key={s.id}
+                to={`/session/${s.id}`}
+                data-nav-row=""
+                data-ended={s.endedAt ? "" : undefined}
+                aria-current={s.id === activeSessionId ? "page" : undefined}
+              >
+                <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
+                <span>{s.title}</span>
+                {!s.endedAt && (
+                  <>
+                    <span data-live-dot="" aria-hidden />
+                    <span className="sr-only">, live</span>
+                  </>
+                )}
+              </Link>
+            ))}
+            {sessions && sessions.length > SIDEBAR_SESSIONS && (
+              <Link to={spacePath(orgSlug, spaceSlug)} data-nav-row="">
+                <span>All sessions</span>
+                <span data-end="">{sessions.length}</span>
+              </Link>
+            )}
+            {members && (
+              <>
+                <div data-nav-head="">People · {members.length}</div>
+                {members.map((m) => (
+                  <button key={m.userId} type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
+                    <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                    <span>
+                      {safeDisplayName(m.name)}
+                      {m.guest && ` ${GUEST_TELL}`}
+                    </span>
+                    {me?.id === m.userId ? (
+                      <span data-end="">you</span>
+                    ) : (
+                      !online.has(m.userId) && <span data-end="">away</span>
+                    )}
+                  </button>
+                ))}
+              </>
+            )}
+            {navExtra}
+            {canManage && (
+              <div data-nav-foot="">
+                <Link to={spaceSettingsPath(orgSlug, spaceSlug)} data-nav-row="">
+                  <TtIcon name="sliders" />
+                  <span>Space settings</span>
+                </Link>
+              </div>
+            )}
           </nav>
         )}
-        <main id="main" data-main="">
+        <main id="main" data-main="" inert={drawerOpen}>
           {guest && (
             <p role="status" data-guest-banner="">
-              <strong>Guest link</strong> · this room only
+              <strong>Guest link</strong>
+              <span>·</span>
+              <span>this room only</span>
             </p>
           )}
           {children}
         </main>
         {!guest && (
-          <nav aria-label="Main" data-tabbar="">
-            <NavLink to={orgPath(orgSlug)}>Spaces</NavLink>
-            <NavLink to={catalogPath}>Catalog</NavLink>
-            {orgAdmin && <NavLink to={adminPath(orgSlug)}>Admin</NavLink>}
+          <nav aria-label="Main" data-tabbar="" inert={drawerOpen}>
+            {places.map((p) => (
+              <Link key={p.id} to={p.to} aria-current={here === p.id ? "page" : undefined}>
+                <TtIcon name={p.id} />
+                {p.label}
+              </Link>
+            ))}
             {me && (
               <button type="button" onClick={() => setProfileOpen(true)}>
+                <TtIcon name="user" />
                 You
               </button>
             )}
@@ -824,5 +921,18 @@ export function AppShell({
         />
       )}
     </div>
+  );
+}
+
+const KIND_ICON: Record<string, TtIconName> = { poker: "k-poker", standup: "k-standup", retro: "k-retro" };
+
+/** The Tabletop theme switch: one ghost icon button showing the theme it switches to. */
+function TtThemeToggle() {
+  const { isDark, set } = useTheme();
+  const next = isDark ? "light" : "dark";
+  return (
+    <button type="button" data-theme-toggle="" data-tip="Theme" aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
+      <TtIcon name={isDark ? "sun" : "moon"} />
+    </button>
   );
 }

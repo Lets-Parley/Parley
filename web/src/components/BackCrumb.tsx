@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { TtIcon } from "./TtIcon";
 
 export type Crumb = { label: string; to?: string };
 
@@ -34,8 +35,12 @@ export function BackCrumb({ items, lead, guest = false }: { items: Crumb[]; lead
               <h1 aria-current="page" title={c.label} className="truncate">{c.label}</h1>
             ) : linked(c) ? (
               <Link to={c.to!} aria-label={i === back ? `Back to ${c.label}` : undefined}>
-                {i === back && <span aria-hidden data-back-icon="">‹</span>}
-                {c.label}
+                {i === back && (
+                  <span data-back-icon="">
+                    <TtIcon name="chev-l" size={16} />
+                  </span>
+                )}
+                <span data-crumb-label="" className="truncate">{c.label}</span>
               </Link>
             ) : (
               <span data-crumb-text="">{c.label}</span>
