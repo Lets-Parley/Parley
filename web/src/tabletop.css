@@ -1307,3 +1307,54 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-gh { display: flex; align-items: center; gap: 6px; }
 [data-world="tabletop"] .tt-grants[data-new] li { box-shadow: inset 3px 0 0 var(--tt-ink); }
 [data-world="tabletop"] .tt-grants[data-kept] .tt-g-name, [data-world="tabletop"] .tt-grants[data-kept] .tt-g-desc { color: var(--tt-ink-soft); font-weight: 500; }
+
+/* Space settings (SpaceSettingsPage.tsx, #1076), built from space-settings.html:
+   a sticky section index beside sections that flow into more columns as the
+   screen widens, so 1920 and 2560 carry two or three columns, not gutters. */
+[data-world="tabletop"] [data-settings] {
+  display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: start; gap: var(--tt-s5) var(--tt-s8);
+  box-sizing: border-box; padding: var(--tt-s6) var(--tt-s8) var(--tt-s12); color: var(--tt-ink); font-family: var(--tt-font-sans);
+}
+
+
+[data-world="tabletop"] [data-settings-nav] { position: sticky; top: var(--tt-s6); display: flex; flex-direction: column; gap: 2px; }
+[data-world="tabletop"] [data-settings-nav] a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: var(--tt-r-control); color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); text-decoration: none; }
+[data-world="tabletop"] [data-settings-nav] a:hover { background: var(--tt-sunken); color: var(--tt-ink); }
+[data-world="tabletop"] [data-settings-nav] a[data-bad] { color: var(--tt-stop); }
+[data-world="tabletop"] [data-settings-body] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; gap: var(--tt-s10) var(--tt-s6); min-width: 0; }
+[data-world="tabletop"] [data-settings-body] > [data-wide] { grid-column: 1 / -1; }
+[data-world="tabletop"] [data-settings-sec] { display: flex; flex-direction: column; gap: var(--tt-s3); min-width: 0; scroll-margin-top: var(--tt-s6); }
+[data-world="tabletop"] [data-settings-sec] h2 { margin: 0; font: 700 20px/26px var(--tt-font-display); letter-spacing: var(--tt-track-heading); color: var(--tt-ink); }
+
+[data-world="tabletop"] [data-settings] h3 { margin: 0; font: 700 15px var(--tt-font-display); color: var(--tt-ink); }
+[data-world="tabletop"] [data-settings] [data-block] { display: flex; flex-direction: column; gap: var(--tt-s4); padding: var(--tt-s5); }
+[data-world="tabletop"] [data-settings] [data-block] p { margin: 0; font: 400 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-settings] .tt-hint { margin: 0; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-rowline] { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--tt-s2); }
+[data-world="tabletop"] [data-rowline] .tt-field { flex: 1; min-width: 200px; }
+[data-world="tabletop"] [data-rowline] .tt-input { height: 40px; width: 100%; }
+[data-world="tabletop"] [data-slug] { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; min-height: 40px; padding: 0 12px; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); overflow-wrap: anywhere; }
+[data-world="tabletop"] [data-slug] svg { flex: none; color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-settings] [data-block] p[data-status] { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--tt-ink); }
+[data-world="tabletop"] [data-code-show] { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-world="tabletop"] [data-code-show] > span[aria-hidden] { display: grid; place-items: center; width: 38px; height: 46px; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 600 20px var(--tt-font-mono); }
+[data-world="tabletop"] [data-acts] { display: flex; flex-wrap: wrap; gap: var(--tt-s2); }
+[data-world="tabletop"] [data-settings] [data-btn-group] { align-self: flex-start; }
+[data-world="tabletop"] [data-settings] [data-btn-group] > .tt-btn { min-width: 96px; }
+[data-world="tabletop"] [data-settings] .tt-foot-row { margin: 0; }
+[data-world="tabletop"] [data-danger-block] { display: flex; align-items: center; gap: var(--tt-s4); padding: var(--tt-s4) var(--tt-s5); }
+[data-world="tabletop"] [data-danger-block] > div { flex: 1; min-width: 0; }
+[data-world="tabletop"] [data-danger-block] p { margin: 2px 0 0; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-settings] { grid-template-columns: minmax(0, 1fr); padding: var(--tt-s4) var(--tt-s4) var(--tt-s12); }
+  [data-world="tabletop"] [data-settings-nav] { display: none; }
+  [data-world="tabletop"] [data-settings-body] { gap: var(--tt-s8); }
+  [data-world="tabletop"] [data-settings] [data-block] { padding: var(--tt-s4); }
+  [data-world="tabletop"] [data-danger-block] { flex-direction: column; align-items: stretch; }
+  [data-world="tabletop"] [data-code-show] > span[aria-hidden] { width: 36px; }
+  [data-world="tabletop"] [data-settings] [data-btn-group] { align-self: stretch; }
+  [data-world="tabletop"] [data-settings] [data-btn-group] > .tt-btn { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: no-preference) { [data-world="tabletop"]:has([data-settings]) { scroll-behavior: smooth; } }
+/* DecksPanel and StandupSchedulePanel sit in the flow as cards. */
+[data-world="tabletop"] [data-settings-sec] > section { margin: 0; border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); padding: var(--tt-s5); }
