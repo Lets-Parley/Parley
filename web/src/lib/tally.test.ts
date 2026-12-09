@@ -20,17 +20,19 @@ describe("tally", () => {
   it("a room of one is One vote, never Consensus", () => {
     const r = tally({ a: "3" }, ["a"], FIB);
     expect(r.kind).toBe("One vote");
-    expect(resultLine(r)).toBe("1 vote: 3");
+    expect(resultLine(r)).toBe("1 on 3");
   });
 
-  it("zero voters say No votes yet", () => {
+  it("zero voters say Nobody can vote", () => {
     const r = tally({}, [], FIB);
-    expect(r.kind).toBe("No numbers");
-    expect(resultLine(r)).toBe("No votes yet");
+    expect(r.kind).toBe("No votes");
+    expect(resultLine(r)).toBe("Nobody can vote");
   });
 
   it("everyone abstaining still has a line", () => {
-    expect(resultLine(tally({}, ["a", "b"], FIB))).toBe("no card from a and b");
+    const r = tally({}, ["a", "b"], FIB);
+    expect(r.kind).toBe("No votes");
+    expect(resultLine(r)).toBe("No card from a and b");
   });
 
   it("T-shirt sizes are cards in deck order", () => {
@@ -56,7 +58,13 @@ describe("tally", () => {
     const r = tally({ a: "5", b: "99" }, ["a", "b"], deck);
     expect(r.kind).toBe("Tie");
     expect(resultLine(r)).toBe("1 on 5, 1 on 99 · spread 5 to 99");
-    expect(tally({ a: "5", b: "" }, ["a", "b"], deck).kind).toBe("Tie");
+
+  });
+
+  it("an empty vote is missing, not a card", () => {
+    const r = tally({ a: "5", b: "5", c: "" }, ["a", "b", "c"], FIB);
+    expect(r.kind).toBe("Not everyone voted");
+    expect(resultLine(r)).toBe("2 on 5 · no card from c");
   });
 
   it("one number plus coffee is No consensus", () => {

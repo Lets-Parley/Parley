@@ -33,7 +33,7 @@ it("under OS reduced motion Calm stays focusable, reads on, and does not toggle"
   act(() => setCalm(true));
   toolbar();
   await openMenu();
-  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.keyboard("{End}");
   const calm = screen.getByRole("menuitemcheckbox", { name: "Calm celebrations · on (system setting)" });
   expect(document.activeElement).toBe(calm);
   expect(calm.getAttribute("aria-disabled")).toBe("true");
@@ -79,4 +79,26 @@ it("Invite and Theme appear only with their handlers", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Theme" }));
   expect(onInvite).toHaveBeenCalledOnce();
   expect(onToggleTheme).toHaveBeenCalledOnce();
+});
+
+it("the menu carries Present and a Sounds switch for phones", async () => {
+  const onAction = vi.fn();
+  toolbar(onAction);
+  await openMenu();
+  const present = screen.getByRole("menuitem", { name: "Present" });
+  expect(present.getAttribute("target")).toBe("_blank");
+  expect(present.getAttribute("rel")).toBe("noopener");
+  const sounds = screen.getByRole("menuitemcheckbox", { name: "Sounds" });
+  expect(sounds.getAttribute("aria-checked")).toBe("true");
+  await userEvent.click(sounds);
+  expect(onAction).toHaveBeenCalledWith("sound");
+});
+
+it("the Theme icon shows the theme it switches to", () => {
+  const { container, rerender } = render(<RoomToolbar kind="retro" presentHref="#" soundOn canManage={false} onAction={vi.fn()} onToggleTheme={vi.fn()} />);
+  const d = () => screen.getByRole("button", { name: "Theme" }).querySelector("path")?.getAttribute("d");
+  expect(d()).toBe("M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z");
+  rerender(<RoomToolbar kind="retro" presentHref="#" soundOn canManage={false} onAction={vi.fn()} onToggleTheme={vi.fn()} isDark />);
+  expect(d()?.startsWith("M13.2 10")).toBe(true);
+  expect(container.querySelector('[title="Room options"]')).not.toBeNull();
 });

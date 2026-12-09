@@ -1,5 +1,5 @@
 /** Kinds of poker result. No mean of the deck: a split is named, not averaged. */
-export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "No consensus" | "No numbers";
+export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "No consensus" | "No numbers" | "No votes";
 
 export type Tally = {
   kind: ResultKind;
@@ -28,14 +28,15 @@ const SPECIALS = new Set(["?", "coffee"]);
  * "?" is unsure and "coffee" is a break: counted apart. Every other deck card
  * (T-shirt sizes, "½") is a card, ordered by the deck; nothing is parsed or
  * averaged. A played value off the deck is its own card, after the deck's.
- * A room of one is "One vote", never Consensus.
+ * A room of one is "One vote", never Consensus. Nobody played a card: "No
+ * votes"; only ? or coffee: "No numbers". An empty vote counts as missing.
  *
  * Callers pass only eligible voters: spectators are excluded, and link guests
  * who can vote are included.
  */
 export function tally(votes: Record<string, string | null | undefined>, voterIds: string[], deck: string[]): Tally {
-  const played = voterIds.flatMap((id) => (votes[id] == null ? [] : [votes[id]]));
-  const missing = voterIds.filter((id) => votes[id] == null);
+  const played = voterIds.flatMap((id) => (votes[id] ? [votes[id]] : []));
+  const missing = voterIds.filter((id) => !votes[id]);
   const cards = [...new Set([...deck, ...played])].filter((v) => !SPECIALS.has(v));
   const counts: Record<string, number> = {};
   for (const v of played) if (!SPECIALS.has(v)) counts[v] = (counts[v] ?? 0) + 1;
@@ -43,7 +44,7 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
   const coffee = played.filter((v) => v === "coffee").length;
   const base = { n: played.length, voters: voterIds.length, unsure, coffee, missing, counts };
   const onDeck = cards.filter((v) => counts[v]);
-  if (!onDeck.length) return { ...base, kind: "No numbers", modes: [], top: 0, lo: null, hi: null };
+  if (!onDeck.length) return { ...base, kind: played.length ? "No numbers" : "No votes", modes: [], top: 0, lo: null, hi: null };
   const top = Math.max(...onDeck.map((v) => counts[v]));
   const modes = onDeck.filter((v) => counts[v] === top);
   const lo = onDeck[0];
@@ -66,14 +67,15 @@ const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1
 
 /** The one-line summary: "All 4 on 5", or "2 on 3 · spread 3 to 8 · 1 coffee · no card from Ana". */
 export function resultLine(r: Tally, name: (id: string) => string = (id) => id): string {
-  if (r.voters === 0) return "No votes yet";
+  if (r.voters === 0) return "Nobody can vote";
   if (r.kind === "Consensus") return `All ${r.n} on ${r.modes[0]}`;
-  if (r.kind === "One vote") return `1 vote: ${r.modes[0]}`;
+  if (r.kind === "One vote") return `1 on ${r.modes[0]}`;
   const parts: string[] = [];
   if (r.modes.length) parts.push(r.modes.map((m) => `${r.top} on ${m}`).join(", "));
   if (r.lo !== r.hi) parts.push(`spread ${r.lo} to ${r.hi}`);
   const specials = [r.unsure && `${r.unsure} unsure`, r.coffee && `${r.coffee} coffee`].filter(Boolean).join(", ");
   if (specials) parts.push(specials);
   if (r.missing.length) parts.push(`no card from ${listNames(r.missing.map(name))}`);
-  return parts.join(" · ");
+  const line = parts.join(" · ");
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }

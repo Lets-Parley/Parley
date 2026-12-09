@@ -307,3 +307,29 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-code-cells] { gap: 5px; }
   [data-world="tabletop"] [data-code-cells] input { height: 52px; }
 }
+
+/* Room toolbar (RoomToolbar.tsx): ghost tools, an icon-only options trigger,
+   menu rows with a trailing switch, and the phone collapse. */
+[data-world="tabletop"] .tt-btn-ghost { background: transparent; }
+[data-world="tabletop"] .tt-btn-ghost:hover { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-btn-icon { width: 36px; padding: 0; }
+[data-world="tabletop"] [data-menu] :is(a, button) { min-height: 36px; }
+[data-world="tabletop"] [data-menu] [aria-disabled="true"] { color: var(--tt-ink-mute); opacity: 1; }
+[data-world="tabletop"] [data-switch] {
+  position: relative; flex: none; width: 36px; height: 22px; border-radius: 22px; background: var(--tt-line-strong);
+  transition: background var(--tt-dur-quick);
+}
+[data-world="tabletop"] [data-switch]::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform var(--tt-dur-move) var(--tt-ease-out);
+}
+[data-world="tabletop"] [aria-checked="true"] > [data-switch] { background: var(--tt-felt); }
+[data-world="tabletop"] [aria-checked="true"] > [data-switch]::after { transform: translateX(14px); }
+@media (min-width: 761px) {
+  [data-world="tabletop"] .tt-phone-only { display: none; }
+}
+@media (max-width: 760px) {
+  [data-world="tabletop"] .tt-wide-only { display: none; }
+  [data-world="tabletop"] .tt-btn-icon { width: var(--tt-tap); }
+  [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
+}

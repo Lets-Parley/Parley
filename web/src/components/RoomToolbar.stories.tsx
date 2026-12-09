@@ -1,5 +1,5 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { RoomToolbar } from "./RoomToolbar";
 
 const tabletop: Decorator = (Story) => (
@@ -16,6 +16,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** A viewport change lands as a late resize, which closes an open menu; let it pass first. */
+const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
 /** Behavior plays end with the menu closed and nothing focused. */
 const rest = async (body: HTMLElement) => {
   if (within(body).queryByRole("menu")) await userEvent.keyboard("{Escape}");
@@ -30,9 +33,28 @@ export const Poker: Story = {
     await expect(Math.abs(label.top + label.height / 2 - (pill.top + pill.height / 2))).toBeLessThanOrEqual(1);
   },
 };
-export const PokerDark: Story = { globals: { theme: "dark" } };
+export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
+/** The Calm switch is drawn from aria-checked: felt when on. */
+export const CalmSwitchInteraction: Story = {
+  play: async ({ canvasElement }) => {
+    await settle();
+    const body = canvasElement.ownerDocument.body;
+    const page = within(body);
+    await userEvent.click(page.getByRole("button", { name: "Room options" }));
+    const calm = page.getByRole("menuitemcheckbox", { name: "Calm celebrations" });
+    const track = () => getComputedStyle(calm.querySelector("[data-switch]")!).backgroundColor;
+    const off = track();
+    await userEvent.click(calm);
+    await expect(calm).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(track()).toBe("rgb(20, 89, 75)"));
+    await expect(off).toBe("rgb(118, 126, 141)");
+    await userEvent.click(calm);
+    await rest(body);
+  },
+};
 export const PokerInteraction: Story = {
   play: async ({ canvasElement, args }) => {
+    await settle();
     const body = canvasElement.ownerDocument.body;
     const page = within(body);
     const trigger = page.getByRole("button", { name: "Room options" });
@@ -67,10 +89,35 @@ export const Member: Story = { args: { canManage: false, soundOn: false, onInvit
 export const MemberInteraction: Story = {
   args: Member.args,
   play: async ({ canvasElement }) => {
+    await settle();
     const body = canvasElement.ownerDocument.body;
     const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
     await expect(page.queryByRole("menuitem", { name: "End room" })).toBeNull();
+    await rest(body);
+  },
+};
+
+/** At 390 Present, Sounds and Theme fold into Room options; nothing scrolls sideways. */
+export const Phone: Story = {
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument.documentElement;
+    await expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
+    await expect(within(canvasElement).queryByRole("link", { name: /Present/ })).toBeNull();
+    await expect(within(canvasElement).getByRole("button", { name: "Invite" })).toBeVisible();
+  },
+};
+export const PhoneInteraction: Story = {
+  ...Phone,
+  play: async ({ canvasElement }) => {
+    await settle();
+    const body = canvasElement.ownerDocument.body;
+    const page = within(body);
+    await userEvent.click(page.getByRole("button", { name: "Room options" }));
+    await expect(page.getByRole("menuitem", { name: "Present" })).toHaveFocus();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Sounds" })).toBeVisible();
     await rest(body);
   },
 };

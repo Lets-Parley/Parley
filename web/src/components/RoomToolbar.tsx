@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useMotionPreference } from "../lib/motionPreference";
 import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
 import { buttonPrimary, buttonQuiet } from "./Modal";
@@ -12,20 +11,31 @@ const paths = {
   volume: "M4 8h2.5L10 5v10l-3.5-3H4zM13 7.5a3.5 3.5 0 0 1 0 5M15 5.5a6.5 6.5 0 0 1 0 9",
   mute: "M4 8h2.5L10 5v10l-3.5-3H4zM13 8l4 4M17 8l-4 4",
   moon: "M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z",
+  sun: "M13.2 10a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0zM10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1",
+  more: "M5 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zM10 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zM15 9.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5z",
+  download: "M10 4v8M6.5 8.5 10 12l3.5-3.5M4.5 15.5h11",
+  sparkle: "M10 3v3M10 14v3M3 10h3M14 10h3M5.4 5.4l2 2M12.6 12.6l2 2M5.4 14.6l2-2M12.6 7.4l2-2",
+  baton: "M13.2 10a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0zM16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z",
+  flag: "M5 17V4M5 4h9l-2 3.5 2 3.5H5",
 };
 const Icon = ({ d }: { d: string }) => (
   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d={d} />
   </svg>
 );
+/** A trailing on/off switch drawn from the row's aria-checked. */
+const Switch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+
+const ghost = buttonQuiet + " tt-btn-ghost";
 
 /**
  * The shared room header tools, in the prototype's order: Invite (when
  * `onInvite` is given), Present (poker and standup only; retro has no
- * shared-screen view yet), Sounds, Theme (when `onToggleTheme` is given), and
- * a Room options menu with Export CSV, Calm celebrations, and for whoever runs
- * the room Hand off and End. Calm is the app-wide motion preference; theme and
- * invite state live with the page.
+ * shared-screen view yet), Sounds, Theme (when `onToggleTheme` is given; the
+ * icon shows the theme it switches to), and a Room options menu with Export
+ * CSV, Calm celebrations, and for whoever runs the room Hand off and End. On
+ * phones Present and Sounds move into the menu and Theme is hidden. Calm is
+ * the app-wide motion preference; theme and invite state live with the page.
  */
 export function RoomToolbar({
   kind,
@@ -35,6 +45,7 @@ export function RoomToolbar({
   onAction,
   onInvite,
   onToggleTheme,
+  isDark = false,
 }: {
   kind: RoomKind;
   presentHref: string;
@@ -43,40 +54,52 @@ export function RoomToolbar({
   onAction: (action: RoomAction) => void;
   onInvite?: () => void;
   onToggleTheme?: () => void;
+  isDark?: boolean;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
-  const small = " shrink-0 gap-1.5 px-3 py-1.5 text-[12px]";
-  const label = (icon: string, text: ReactNode) => (
-    <>
-      <Icon d={icon} />
-      <span>{text}</span>
-    </>
-  );
+  const canPresent = kind === "poker" || kind === "standup";
+  const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1" data-room-tools="">
       {onInvite && (
-        <button type="button" className={buttonPrimary + small} onClick={onInvite}>
-          {label(paths.link, "Invite")}
+        <button type="button" className={buttonPrimary} onClick={onInvite}>
+          <Icon d={paths.link} />
+          <span>Invite</span>
         </button>
       )}
-      {(kind === "poker" || kind === "standup") && (
-        <a className={buttonQuiet + small} href={presentHref} target="_blank" rel="noopener" aria-label="Present on a shared screen (opens a new tab)">
-          {label(paths.present, "Present")}
+      {canPresent && (
+        <a className={ghost + " tt-wide-only"} {...present} aria-label="Present on a shared screen (opens a new tab)">
+          <Icon d={paths.present} />
+          <span>Present</span>
         </a>
       )}
-      <button type="button" className={buttonQuiet + small} aria-pressed={soundOn} onClick={() => onAction("sound")}>
-        {label(soundOn ? paths.volume : paths.mute, "Sounds")}
+      <button type="button" className={ghost + " tt-wide-only"} aria-pressed={soundOn} onClick={() => onAction("sound")}>
+        <Icon d={soundOn ? paths.volume : paths.mute} />
+        <span>Sounds</span>
       </button>
       {onToggleTheme && (
-        <button type="button" className={buttonQuiet + small} onClick={onToggleTheme}>
-          {label(paths.moon, "Theme")}
+        <button type="button" className={ghost + " tt-wide-only"} onClick={onToggleTheme}>
+          <Icon d={isDark ? paths.sun : paths.moon} />
+          <span>Theme</span>
         </button>
       )}
-      <ActionMenu label="Room options" trigger="Room options" triggerClassName={buttonQuiet + small} menu>
+      <ActionMenu label="Room options" triggerTip="Room options" trigger={<Icon d={paths.more} />} triggerClassName={ghost + " tt-btn-icon"} menu>
         {(close) => (
           <>
+            {canPresent && (
+              <a className={menuItem + " tt-phone-only"} {...present} onClick={close}>
+                <Icon d={paths.present} />
+                Present
+              </a>
+            )}
             <button type="button" className={menuItem} onClick={() => (close(), onAction("csv"))}>
+              <Icon d={paths.download} />
               Export CSV
+            </button>
+            <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={soundOn} onClick={() => onAction("sound")}>
+              <Icon d={soundOn ? paths.volume : paths.mute} />
+              Sounds
+              <Switch />
             </button>
             <button
               type="button"
@@ -86,15 +109,19 @@ export function RoomToolbar({
               aria-disabled={reduced || undefined}
               onClick={() => !reduced && setCalm(!calm)}
             >
+              <Icon d={paths.sparkle} />
               {reduced ? "Calm celebrations · on (system setting)" : "Calm celebrations"}
+              <Switch />
             </button>
             {canManage && (
               <>
                 <MenuDivider />
                 <button type="button" className={menuItem} onClick={() => (close(), onAction("handoff"))}>
+                  <Icon d={paths.baton} />
                   Hand off the room…
                 </button>
                 <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={() => (close(), onAction("end"))}>
+                  <Icon d={paths.flag} />
                   End room
                 </button>
               </>

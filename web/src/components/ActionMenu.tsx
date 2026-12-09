@@ -22,6 +22,7 @@ export function ActionMenu({
   triggerClassName,
   triggerRef,
   triggerDescriptionId,
+  triggerTip,
   children,
   menu = false,
 }: {
@@ -31,6 +32,8 @@ export function ActionMenu({
   triggerClassName: string;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerDescriptionId?: string;
+  /** Hover tooltip for an icon-only trigger. */
+  triggerTip?: string;
   children: (close: () => void) => ReactNode;
   /** A list of commands (no links, no fields): use the ARIA menu pattern. */
   menu?: boolean;
@@ -145,6 +148,7 @@ export function ActionMenu({
         type="button"
         aria-label={label}
         aria-describedby={triggerDescriptionId}
+        title={triggerTip}
         aria-haspopup={menu ? "menu" : undefined}
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
@@ -187,7 +191,8 @@ export function ActionMenu({
 }
 
 function enabledItems(root: HTMLElement) {
-  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
+  // Items a breakpoint hides (display: none) cannot take focus; skip them.
+  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")].filter((el) => getComputedStyle(el).display !== "none");
 }
 
 export const menuItem =
