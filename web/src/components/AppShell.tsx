@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { api, type Me, type OrgMembership, type Person, type SessionSummary } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { getKind, kindLabel } from "../lib/kinds";
@@ -13,8 +13,10 @@ import { ConnectionBanner } from "./ConnectionBanner";
 import { KindChip } from "./KindChip";
 import { MemberCard } from "./MemberCard";
 import { Modal } from "./Modal";
-import { adminPath, catalogPath, pluginsPath, spacePath, spaceSettingsPath } from "../lib/paths";
+import { adminPath, catalogPath, orgPath, pluginsPath, spacePath, spaceSettingsPath } from "../lib/paths";
 import { Logo, ThemeToggle } from "./Brand";
+import { BackCrumb } from "./BackCrumb";
+import { OrgSwitcher } from "./OrgSwitcher";
 
 // Re-exported so pages that only want the mark and the switch can import them
 // from Brand without pulling this shell and its dependencies into their chunk.
@@ -112,10 +114,13 @@ export function AccountMenu({
   me,
   orgSlug,
   onProfile,
+  compact = false,
 }: {
   me: Me;
   orgSlug: string;
   onProfile: () => void;
+  /** Avatar only, for the Tabletop rail: no room there for the name. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -159,14 +164,19 @@ export function AccountMenu({
         aria-expanded={open}
         /* One name, said once: the chip announces it here, so the Avatar
            inside stays decorative and the visible span is not read again. */
-        aria-label={`${safeDisplayName(me.name)} — account menu`}
+        aria-label={compact ? undefined : `${safeDisplayName(me.name)} — account menu`}
         className={`${TOUCH_HIT} flex shrink-0 items-center gap-2 rounded-full border border-line bg-felt-deep py-1 pl-1 hover:bg-surface-hi lg:pr-3`}
       >
         <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" decorative />
         {/* Visible only where there is room for it beside the title: from lg up. */}
-        <span aria-hidden className="hidden max-w-24 truncate text-[13px] font-bold lg:inline lg:max-w-48">
-          {safeDisplayName(me.name)}
-        </span>
+        {/* Named by content, not aria-label: axe reads the initials as visible
+            text, and a label that omits them fails label-in-name. */}
+        {compact && <span className="sr-only">{`${safeDisplayName(me.name)} — account menu`}</span>}
+        {!compact && (
+          <span aria-hidden className="hidden max-w-24 truncate text-[13px] font-bold lg:inline lg:max-w-48">
+            {safeDisplayName(me.name)}
+          </span>
+        )}
       </button>
       {open && (
         <div
@@ -253,8 +263,16 @@ type Props = {
    */
   onShowAllSessions?: () => void;
   hideSessionList?: boolean;
+  /**
+   * Render the Tabletop frame: rail, breadcrumb with org switcher, phone tab
+   * bar and drawer. Pages opt in as they migrate; the rest keep the header.
+   */
+  tabletop?: boolean;
   children: ReactNode;
 };
+
+/** The Tabletop phone breakpoint, matching tabletop.css. */
+const TT_WIDE_QUERY = "(min-width: 761px)";
 
 
 export function AppShell({
@@ -278,6 +296,7 @@ export function AppShell({
   onThank,
   onShowAllSessions,
   hideSessionList = false,
+  tabletop = false,
   children,
 }: Props) {
   // Below md there is no room for a rail, so the same nav arrives as a sheet.
@@ -298,6 +317,27 @@ export function AppShell({
   const overflow = others.length - stack.length;
   useDocumentTitle([title, spaceName, "Parley"].filter(Boolean).join(" - "));
   const whoMember = who ? members?.find((m) => m.userId === who) : undefined;
+  const ttWide = useMediaQuery(TT_WIDE_QUERY);
+  const navTrigger = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  const myOrgs = useQuery({
+    queryKey: ["my-orgs"],
+    queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
+    staleTime: 60_000,
+    retry: false,
+    enabled: tabletop && !guest,
+  });
+  const orgList = Array.isArray(myOrgs.data) ? myOrgs.data : null;
+  const orgAdmin = !!orgList?.some((o) => o.slug === orgSlug && o.role === "admin");
+  // The phone drawer takes focus when it opens and gives it back to its
+  // trigger when it closes; closed, it is inert, so nothing in it is tabbable.
+  const drawerWasOpen = useRef(false);
+  useEffect(() => {
+    if (!tabletop || ttWide) return;
+    if (sideOpen) drawer.current?.querySelector<HTMLElement>("a[href], button:not(:disabled)")?.focus();
+    else if (drawerWasOpen.current) navTrigger.current?.focus();
+    drawerWasOpen.current = sideOpen;
+  }, [sideOpen, tabletop, ttWide]);
 
   /* One nav, two presentations: a rail where there is width for it, and the
      same content as a sheet where there is not. The hamburger must never
@@ -482,6 +522,116 @@ export function AppShell({
       <BuildStamp />
     </>
   );
+
+  if (tabletop) {
+    const navShown = !guest && sideOpen;
+    const railLink = "flex flex-col items-center gap-0.5";
+    return (
+      <div
+        data-world="tabletop"
+        data-shell=""
+        data-guest={guest ? "" : undefined}
+        data-nav={navShown ? "open" : "closed"}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !ttWide && sideOpen) {
+            e.stopPropagation();
+            setSideOpen(false);
+          }
+        }}
+      >
+        <a href="#main" data-skip="" className="sr-only focus:not-sr-only">
+          Skip to the table
+        </a>
+        {!guest && (
+          <nav aria-label="Main" data-rail="">
+            <Link to="/" aria-label="Parley home" data-logo="">
+              <Logo size={28} />
+            </Link>
+            <NavLink to={orgPath(orgSlug)} className={railLink}>Spaces</NavLink>
+            <NavLink to={catalogPath} className={railLink}>Catalog</NavLink>
+            {orgAdmin && <NavLink to={adminPath(orgSlug)} className={railLink}>Admin</NavLink>}
+            {me && (
+              <span data-rail-me="">
+                <AccountMenu compact me={me} orgSlug={orgSlug} onProfile={() => setProfileOpen(true)} />
+              </span>
+            )}
+          </nav>
+        )}
+        <header data-top="">
+          {!guest && (
+            <button
+              ref={navTrigger}
+              type="button"
+              onClick={() => setSideOpen((v) => !v)}
+              aria-expanded={sideOpen}
+              aria-controls="space-nav"
+              className={`${TOUCH_HIT} tt-btn`}
+            >
+              Rooms and people
+            </button>
+          )}
+          <BackCrumb
+            guest={guest}
+            lead={orgList && <OrgSwitcher orgs={orgList} current={orgSlug} />}
+            items={[
+              title ? { label: spaceName, to: spacePath(orgSlug, spaceSlug) } : { label: spaceName },
+              ...(title ? [{ label: title }] : []),
+            ]}
+          />
+          <span className="flex-1" />
+          {status && <ConnectionDot status={status} ended={ended} />}
+          <span data-room-actions="" className="flex items-center gap-2 empty:hidden">{actions}</span>
+          <ThemeToggle />
+        </header>
+        {status && (
+          <div data-banner="">
+            <ConnectionBanner status={status} onRetry={onRetry} />
+          </div>
+        )}
+        {!guest && (
+          <nav
+            ref={drawer}
+            id="space-nav"
+            aria-label="Space"
+            data-space-nav=""
+            inert={!sideOpen}
+            className="flex flex-col gap-6"
+          >
+            {navBody}
+          </nav>
+        )}
+        <main id="main" data-main="">
+          {guest && (
+            <p role="status" data-guest-banner="">
+              <strong>Guest link</strong> · this room only
+            </p>
+          )}
+          {children}
+        </main>
+        {!guest && (
+          <nav aria-label="Main" data-tabbar="">
+            <NavLink to={orgPath(orgSlug)}>Spaces</NavLink>
+            <NavLink to={catalogPath}>Catalog</NavLink>
+            {orgAdmin && <NavLink to={adminPath(orgSlug)}>Admin</NavLink>}
+            {me && (
+              <button type="button" onClick={() => setProfileOpen(true)}>
+                You
+              </button>
+            )}
+          </nav>
+        )}
+        {me && profileOpen && <ProfileDialog me={me} onClose={() => setProfileOpen(false)} />}
+        {whoMember && (
+          <MemberCard
+            member={whoMember}
+            isYou={me?.id === whoMember.userId}
+            activeSessionId={activeSessionId}
+            onClose={() => setWho(null)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-dvh flex-col">

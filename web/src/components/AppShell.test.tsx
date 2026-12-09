@@ -6,7 +6,7 @@ import { AppShell, BuildStamp, ConnectionDot, Logo } from "./AppShell";
 import { TOUCH_HIT, TOUCH_TARGET_MIN } from "../lib/breakpoints";
 import { Avatar } from "./Avatar";
 import { makePerson, pageStatus, renderApp } from "../test/render";
-import { api, type Me } from "../lib/api";
+import { api, type Me, type SessionSummary } from "../lib/api";
 
 const me: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 200 };
 
@@ -858,5 +858,35 @@ describe("audit polish (#882)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
     await userEvent.click(await within(await screen.findByRole("dialog", { name: "Your profile" })).findByRole("button", { name: "Close" }));
     await waitFor(() => expect(document.activeElement).toBe(chip));
+  });
+});
+
+describe("AppShell Tabletop frame", () => {
+  it("keeps the closed phone drawer inert and hands focus back to its trigger", async () => {
+    stubAuthMode("open");
+    const desktop = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ ...desktop(q), matches: false }));
+    renderShell({
+      tabletop: true,
+      sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
+    });
+    const nav = screen.getByRole("navigation", { name: "Space", hidden: true });
+    expect(nav.hasAttribute("inert")).toBe(true);
+    const trigger = screen.getByRole("button", { name: "Rooms and people" });
+    await userEvent.click(trigger);
+    expect(nav.hasAttribute("inert")).toBe(false);
+    expect(nav.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(nav.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("gives a guest the banner, plain-text crumbs, and no rail or tab bar", () => {
+    stubAuthMode("open");
+    renderShell({ tabletop: true, guest: true, title: "Sprint 34" });
+    expect(screen.getByText("Guest link")).toBeTruthy();
+    expect(screen.queryAllByRole("navigation", { name: "Main" })).toHaveLength(0);
+    expect(screen.queryByRole("link", { name: /Platform Team/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sprint 34");
   });
 });

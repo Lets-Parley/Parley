@@ -1,0 +1,48 @@
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+
+export type Crumb = { label: string; to?: string };
+
+/**
+ * The trail from the org down to this page. The last crumb is the page itself
+ * and its heading. On a phone the trail folds to "‹ Parent" plus the page: the
+ * parent is the nearest earlier crumb that links somewhere else, so a crumb
+ * pointing at the page you are on is never offered as the way back.
+ *
+ * A guest holds one room and nothing above it, so every crumb is plain text
+ * and there is no way back. `lead` (the org switcher) sits before the trail.
+ */
+export function BackCrumb({ items, lead, guest = false }: { items: Crumb[]; lead?: ReactNode; guest?: boolean }) {
+  const { pathname } = useLocation();
+  const last = items.length - 1;
+  const linked = (c: Crumb) => !guest && c.to !== undefined && c.to !== pathname;
+  let back = -1;
+  for (let i = last - 1; i >= 0; i--) {
+    if (linked(items[i])) {
+      back = i;
+      break;
+    }
+  }
+  return (
+    <nav aria-label="Breadcrumb" data-crumbs="" className="flex min-w-0 items-center">
+      <ol className="flex min-w-0 items-center gap-1">
+        {lead && !guest && <li data-crumb-lead="">{lead}</li>}
+        {items.map((c, i) => (
+          <li key={i} data-back={i === back ? "" : undefined} className="flex min-w-0 items-center gap-1">
+            {(i > 0 || (lead && !guest)) && <span aria-hidden data-crumb-sep="">/</span>}
+            {i === last ? (
+              <h1 aria-current="page" title={c.label} className="truncate">{c.label}</h1>
+            ) : linked(c) ? (
+              <Link to={c.to!} aria-label={i === back ? `Back to ${c.label}` : undefined}>
+                {i === back && <span aria-hidden data-back-icon="">‹</span>}
+                {c.label}
+              </Link>
+            ) : (
+              <span data-crumb-text="">{c.label}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
