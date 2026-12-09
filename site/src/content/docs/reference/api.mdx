@@ -6,7 +6,7 @@ description: Every route, who may call it, and what it does.
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import RouteTable from "../../../components/RouteTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
 
 There is no API token scheme. Everything authenticates with the `parley_session`
 cookie, so the API is usable from a script only by reusing a browser session's
@@ -64,7 +64,7 @@ reject them. Their own protection is the `state` value in the sign-in cookie.
   { method: "GET", path: "/api/auth", auth: "public", purpose: "Report which auth mode this instance runs — open or oidc. The frontend uses it to pick a sign-in path." },
   { method: "GET", path: "/api/me", auth: "session", purpose: "Current identity: id, name, avatar hue, chosen avatar icon, and notificationSounds. A link guest always receives notificationSounds: false; it also receives linkSessionId and linkExpiresAt." },
   { method: "POST", path: "/api/me", auth: "public", purpose: "Create or rename an anonymous identity, rotating the session token. Refused with 403 in oidc mode. A rename whose cookie was already rotated away answers 401 {error: session ended} — the same as GET /api/me for a cookie that no longer resolves — rather than 500 or a new identity. It leaves the cookie alone: the concurrent rename that won has already set a fresh one on the same browser." },
-  { method: "PATCH", path: "/api/me/avatar", auth: "session", purpose: "Set the caller's chosen avatar. Permitted in both auth modes." },
+  { method: "PATCH", path: "/api/me/avatar", auth: "session", purpose: "Set the caller's chosen avatar. Permitted in both auth modes. Open to a link guest, writing only the guest's own avatar." },
   { method: "PATCH", path: "/api/me/settings", auth: "session", purpose: "Set notificationSounds for the caller without rotating the session token. Ordinary open-mode and OIDC users only; signed-link guests receive 403." },
   { method: "DELETE", path: "/api/me", auth: "session", purpose: "Sign out. Deletes the caller's own token row, synchronously closes its WebSockets with code 1008, and clears the cookie. Open to a link guest — it is how a guest leaves the room and stops the cookie outliving the visit." },
   { method: "GET", path: "/api/me/ics", auth: "session", purpose: "Whether the caller has a personal standup calendar, as {active} and, when active, remindMinutes. Never the token or the URL. A link guest gets 403." },
@@ -324,6 +324,7 @@ existence is never disclosed.
   { method: "DELETE", path: "/api/sessions/{id}", auth: "facilitator", purpose: "Close the session — it ends, its history stays, and it can be reopened. Idempotent. To discard one, see DELETE /api/orgs/{org}/spaces/{slug}/sessions/{id}, which is owner-only." },
   { method: "POST", path: "/api/sessions/{id}/reopen", auth: "facilitator", purpose: "Reopen a closed session." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}. A property of a member, not of a kind, so it is a core route rather than an action." },
+  { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "Show a seat emote with {emote}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {userId, emote}}</code>. One per person per room per second, counted per replica; faster is 429. Open to link guests and embedded sessions; refused once the room is closed." },
   { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator", purpose: "Mint a signed link for this room. Refused once the room is closed. The reply carries the plain token exactly once — nothing can read it again." },
   { method: "GET", path: "/api/sessions/{id}/links", auth: "member", purpose: "List this room's links: ids, expiry, revocation and redemption counts. Never tokens." },
   { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately." },
@@ -336,7 +337,7 @@ existence is never disclosed.
 ]} />
 
 This is the only `/api` route open to a caller with no identity that is not
-`POST /api/me`, and the only one a link guest may call.
+`POST /api/me`.
 
 It carries no org prefix, and neither does anything under `/api/sessions/{id}`
 or the `/session/{id}` and `/link` pages that reach them. That is deliberate and
@@ -357,7 +358,8 @@ nothing but participate access to the one room the link names:
 facilitator-only — voting in poker, and in a standup, writing an update and
 holding a place in the round. `start`, `next` and `skip` stay facilitator-only,
 so a guest takes a turn but never runs the round. Every other route answers
-401, 403 or 404 — the identity routes, the space view, the CSV export, the
+401, 403 or 404 — the identity routes other than `GET` and `DELETE /api/me`
+and `PATCH /api/me/avatar`, the space view, the CSV export, the
 facilitator controls, and the link routes themselves. A link grants no space
 membership and no sight of any other room.
 
@@ -738,6 +740,10 @@ A facilitator removing someone from a room closes only that person's sockets for
 that room, with the application close code `4001` and the facilitator's message
 as the close reason. It is a distinct code from `1008` on purpose: `1008` means
 the space is gone for them, `4001` means this meeting is, and they may rejoin.
+
+Two event frames are not envelopes and carry no version: `{kick: {userId}}`
+when someone is removed, and `{emote: {userId, emote}}` when someone shows a
+seat emote. Neither is stored.
 
 ## Anything else
 

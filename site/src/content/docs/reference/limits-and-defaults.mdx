@@ -6,7 +6,7 @@ description: Field lengths, body caps, timeouts, pool sizes and lifetimes, in on
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrations", "internal/hub/hub.go", "internal/db/db.go", "internal/api/passcode.go", "internal/api/router.go", "cmd/parley/main.go", "internal/store/kudos.go", "internal/store/presence.go", "web/src/lib/kinds.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations", "internal/hub/hub.go", "internal/db/db.go", "internal/api/passcode.go", "internal/api/emote.go", "internal/api/router.go", "cmd/parley/main.go", "internal/store/kudos.go", "internal/store/presence.go", "web/src/lib/kinds.ts"]} />
 
 Everything numeric, transcribed from source. None of these is configurable
 unless the page says so. The environment variables named below accept positive
@@ -86,6 +86,7 @@ integers and are validated at boot.
 
 <SpecTable rows={[
   { name: "Room-code attempts", value: "8 per 60s", note: "Per client address, per space; sliding window" },
+  { name: "Seat emotes", value: "1 per second", note: "Per person, per room, counted per replica (not shared); not configurable" },
   { name: "Open identity creation", value: "10/address/hour", note: "IDENTITY_IP_HOURLY_LIMIT" },
   { name: "Open identity creation, instance", value: "500/hour", note: "IDENTITY_GLOBAL_HOURLY_LIMIT" },
   { name: "Link redemptions per address", value: "50/address/hour", note: "LINK_REDEMPTION_IP_HOURLY_LIMIT; its own bucket, still under the instance ceiling" },

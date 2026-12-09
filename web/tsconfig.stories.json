@@ -1,0 +1,12 @@
+{
+  // CI-only typecheck for stories and .storybook. Deliberately NOT listed in
+  // tsconfig.json references: the Dockerfile copies tsconfigs by name, so a new
+  // referenced file breaks the image build (TS6053). Run: npm run typecheck:stories
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.stories.tsbuildinfo",
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src/**/*.stories.ts", "src/**/*.stories.tsx", ".storybook/**/*"],
+  "exclude": []
+}

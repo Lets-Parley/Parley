@@ -205,6 +205,11 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - run: npm run typecheck:stories
+      - run: npm run build-storybook
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - name: Story a11y and interaction tests
+        run: npm run test:stories
       # Same allow-list mechanism as the site job below. picomatch
       # GHSA-fc5q-39xc-vjpf reaches web/ only through vite/vitest/tinyglobby
       # (build and test time, never embedded) and has no patched release yet;

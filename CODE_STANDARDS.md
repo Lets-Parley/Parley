@@ -141,6 +141,30 @@ helpers in `web/src/lib/`, and design tokens in `web/src/tokens.css`. Use the
 existing tokens and match the surrounding code. Moving to feature folders is
 separate work.
 
+### Storybook
+
+Storybook (`@storybook/react-vite`) is the component library, adopted for the
+Tabletop redesign. A new reusable component in `web/src/components/` ships with
+a colocated `*.stories.tsx`. Stories have a light/dark theme toolbar and run as
+a11y tests in CI (`npm run test:stories`, `build-storybook`); give each
+component a `Dark` story (`globals: { theme: "dark" }`) so dark contrast is
+gated too. Under TypeScript 7 the Controls panel and Docs args table show no
+props (Storybook docgen needs the TS 6 compiler API); stories still render and
+test. Story files are excluded from `tsconfig.app.json` and typechecked by
+`tsconfig.stories.json`, which must stay out of the `tsconfig.json` references:
+the Dockerfile copies tsconfigs by name, so a referenced new file breaks the
+image build (TS6053).
+
+### Tabletop tokens
+
+The Tabletop redesign is opt-in per page: put `data-world="tabletop"` on the
+page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
+`--tt-*` declarations outside that scope or change Maritime `--color-*` values
+for a Tabletop need; `tokens.test.ts` enforces both and gates every Tabletop
+text pair at AA. The phone breakpoint is a literal `max-width: 760px`, since
+a custom property cannot sit in a media query. See DESIGN.md, "Adopting the
+Tabletop scope".
+
 ### Memoization
 
 Memoize when a measurement shows it is needed. Leave existing memoization in
@@ -314,7 +338,7 @@ Incident history, route catalogs, lock identifiers, the operator configuration
 reference, the assurance register, generated consent wording, release and
 screenshot procedure, and the full CI job inventory already have owners.
 
-Adopting Storybook, a design-system package, React Compiler, a second Go
+Adopting a design-system package, React Compiler, a second Go
 module, a route-chunk strategy, new dependency automation, or a permanent
 analyzer ban would each be its own decision. This standard does not make those
 decisions.

@@ -1,3 +1,5 @@
+import type { SeatEmote } from "./socket";
+
 export class ApiError extends Error {
   status: number;
   /** Seconds from the response's Retry-After header, when the server sent one. */
@@ -475,4 +477,9 @@ export function action<T = unknown>(
     body,
     extraHeaders,
   );
+}
+
+/** Shows an emote over the caller's seat. Not stored; 429 when sent too fast. */
+export function sendEmote(sessionId: string, emote: SeatEmote): Promise<void> {
+  return api<void>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, { emote });
 }

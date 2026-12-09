@@ -172,6 +172,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"CONNECT /api/sessions/{id}/actions/{action}": embedAllowed,
 	"OPTIONS /api/sessions/{id}/actions/{action}": embedAllowed,
 	"TRACE /api/sessions/{id}/actions/{action}":   embedAllowed,
+	"POST /api/sessions/{id}/emote":               embedAllowed,
 
 	// The caller's own standup mentions, which the room reads per caller
 	// because the broadcast is everyone's; asking is a dispatcher action.
