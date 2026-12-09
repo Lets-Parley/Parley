@@ -3313,6 +3313,21 @@ describe("StandupRoom Tabletop rebuild", () => {
     expect(screen.getByText("Under four people, not shown")).toBeTruthy();
   });
 
+  it("hands the speaker head over with motion: the outgoing head leaves as a hidden copy", () => {
+    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel() {} }) as unknown as Animation);
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true });
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      const ghost = document.querySelector(".tt-su-ghost")!;
+      expect(ghost.getAttribute("aria-hidden")).toBe("true");
+      expect(ghost.textContent).toContain("Dana Whitfield");
+      expect(within(screen.getByTestId("round-bar")).getAllByText("Marcus Okonjo").length).toBeGreaterThan(0);
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
+
   it("recaps how many spoke when the round ends", () => {
     renderApp(<StandupRoom env={doneEnv()} me={me} />);
     const recap = screen.getByRole("region", { name: /who spoke/i });

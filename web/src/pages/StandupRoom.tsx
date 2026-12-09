@@ -891,6 +891,53 @@ export function StandupRoom({
     }, () => {});
   }, [shownId]);
 
+  // The speaker head (avatar, name, clock) changes hands with the piece: a
+  // copy of the outgoing head slides off under friction toward its owner's
+  // side while the incoming one springs in from the new speaker's side. The
+  // head keeps its box, so nothing below it moves.
+  const headWrap = useRef<HTMLDivElement>(null);
+  const headSnap = useRef<{ id: string | null; node: Node | null }>({ id: null, node: null });
+  useLayoutEffect(() => {
+    const wrap = headWrap.current;
+    const prev = headSnap.current;
+    if (!wrap || !prev.node || !prev.id || !shownId || prev.id === shownId || motionReduced()) return;
+    const head = wrap.firstElementChild as HTMLElement | null;
+    if (!head || typeof head.animate !== "function") return;
+    const felt = wrap.closest<HTMLElement>("[data-felt]");
+    const f = felt?.getBoundingClientRect();
+    const sideOf = (id: string) => {
+      const r = felt?.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+      return r && f && r.left + r.width / 2 < f.left + f.width / 2 ? -1 : 1;
+    };
+    const ghost = prev.node as HTMLElement;
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.setAttribute("inert", "");
+    ghost.classList.add("tt-su-ghost");
+    wrap.appendChild(ghost);
+    const outDir = sideOf(prev.id);
+    const off = slideOff(180, 1500, 300);
+    const out = ghost.animate(
+      off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px)`, opacity: Math.max(0, 1 - x / 180).toFixed(3) })),
+      { duration: off.ms, easing: "linear", fill: "forwards" },
+    );
+    out.finished.then(() => ghost.remove(), () => ghost.remove());
+    const inDir = sideOf(shownId);
+    const k = springSettle();
+    const enter = head.animate(
+      k.map((x, i) => ({ transform: `translateX(${(x * 64 * inDir).toFixed(1)}px)`, opacity: Math.min(1, i / 12).toFixed(3) })),
+      { duration: k.length * FRAME_MS, easing: "linear" },
+    );
+    return () => {
+      out.cancel();
+      enter.cancel();
+      ghost.remove();
+    };
+  }, [shownId]);
+  useLayoutEffect(() => {
+    const head = headWrap.current?.firstElementChild;
+    headSnap.current = { id: shownId ?? null, node: head ? head.cloneNode(true) : null };
+  });
+
   // The baton is set down in the middle of the recap and bounces to rest.
   const restBaton = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -1105,6 +1152,7 @@ export function StandupRoom({
               </div>
             ) : (
               <div className="tt-su-stage" data-testid="round-bar" data-over={overtime || undefined}>
+                <div className="tt-su-head-wrap" ref={headWrap}>
                 {shown && (
                   <TurnClock
                     key={`${st.currentSpeakerId}:${st.speakerStartedAt}`}
@@ -1127,6 +1175,7 @@ export function StandupRoom({
                     onOvertime={setOvertime}
                   />
                 )}
+                </div>
                 <div className="tt-su-say-wrap" data-testid="speaker-card">
                   <div className="tt-su-say-stack" ref={sayStack}>
                     {st.entries.map((e) => {

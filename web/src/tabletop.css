@@ -1229,3 +1229,5 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-gather { display: contents; }
 /* Shared form labels arrive as mono caps; in the standup they read as plain sans. */
 [data-world="tabletop"].tt-su .font-mono.uppercase { font: 600 13px/18px var(--tt-font-sans); letter-spacing: 0; text-transform: none; color: var(--tt-ink-soft); }
+[data-world="tabletop"] .tt-su-head-wrap { position: relative; }
+[data-world="tabletop"] .tt-su-ghost { position: absolute; inset: 0 0 auto 0; pointer-events: none; }
