@@ -3744,13 +3744,13 @@ describe("PokerRoom own vote after a reload", () => {
 describe("PokerRoom Tabletop table", () => {
   /** Every WAAPI animation as a promise the test settles, so a flight can be caught mid-air. */
   function holdAnimations() {
-    const anims: { el: Element; finish: () => void }[] = [];
-    Element.prototype.animate = function (this: Element) {
+    const anims: { el: Element; frames: Keyframe[]; finish: () => void }[] = [];
+    Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null) {
       let finish!: () => void;
       let cancel!: (e: Error) => void;
       const finished = new Promise<void>((res, rej) => ((finish = res), (cancel = rej)));
       finished.catch(() => {});
-      anims.push({ el: this, finish });
+      anims.push({ el: this, frames: (frames ?? []) as Keyframe[], finish });
       return { finished, cancel: () => cancel(new Error("cancelled")) } as unknown as Animation;
     };
     Element.prototype.getAnimations = () => [];
@@ -3789,69 +3789,74 @@ describe("PokerRoom Tabletop table", () => {
     expect(mySlot().hasAttribute("data-throwing")).toBe(false);
   });
 
-  it("flies the old card home before throwing the new one when you change your vote", async () => {
+  const flyers = () => [...document.querySelectorAll<HTMLElement>("[data-flyer]")];
+  const settleAll = async (anims: { finish: () => void }[]) =>
+    waitFor(() => {
+      anims.forEach((a) => a.finish());
+      expect(flyers()).toHaveLength(0);
+    });
+
+  it("lands the thrown card at the slot card's own angle", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    const anims = holdAnimations();
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    // Marcus is the second seat: ROTATIONS[1] = 3deg.
+    expect(mySlot().dataset.rot).toBe("3");
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    const flight = anims.find((a) => a.el === flyer() && a.frames.some((f) => "translate" in f))!;
+    expect(flight.frames[flight.frames.length - 1].rotate).toBe("3deg");
+  });
+
+  it("sends the old card home and the new one out together when you change a landed vote", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     const anims = holdAnimations();
     renderApp(<PokerRoom env={envelope()} me={me} />);
     fireEvent.click(screen.getByRole("button", { name: "5" }));
     await waitFor(() => expect(flyer()?.textContent).toBe("5"));
-    // The throw lands, the slot squashes, and the copy is gone.
-    await waitFor(() => {
-      anims.forEach((a) => a.finish());
-      expect(flyer()).toBeNull();
-    });
+    await settleAll(anims);
     expect(mySlot().hasAttribute("data-throwing")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "3" }));
     await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3"]));
-    // The 5 goes home first: it is the copy in the air.
-    expect(flyer()?.textContent).toBe("5");
-    // It leaves the slot face-down and turns face-up on the way home.
-    expect(flyer()?.dataset.flyer).toBe("back");
-    await waitFor(() => {
-      anims.forEach((a) => a.finish());
-      expect(flyer()?.textContent).toBe("3");
-    });
+    // The 5 leaves the slot face-down at once; the 3 launches a beat later while it is still in the air.
+    expect(flyers().map((f) => f.dataset.flyer)).toEqual(["back"]);
+    await waitFor(() => expect(flyers()).toHaveLength(2));
+    expect(flyers().map((f) => `${f.dataset.flyer}:${f.textContent}`)).toEqual(["back:", ":3"]);
+    await settleAll(anims);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
   });
 
-  it("collapses clicks during a flight to the latest pick", async () => {
+  it("retargets the card in the air on a re-pick, so the first pick never lands", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     const anims = holdAnimations();
     renderApp(<PokerRoom env={envelope()} me={me} />);
     fireEvent.click(screen.getByRole("button", { name: "5" }));
     await waitFor(() => expect(flyer()?.textContent).toBe("5"));
+    const live = flyer();
     fireEvent.click(screen.getByRole("button", { name: "3" }));
     fireEvent.click(screen.getByRole("button", { name: "8" }));
     await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3", "8"]));
-    // One copy in the air at a time, and the 3 never flies.
-    expect(document.querySelectorAll("[data-flyer]")).toHaveLength(1);
-    const flown: string[] = [];
-    const step = () => {
-      const f = flyer();
-      const seen = f && `${f.textContent}${f.dataset.flyer}`;
-      if (seen && flown[flown.length - 1] !== seen) flown.push(seen);
-      anims.forEach((a) => a.finish());
-      return f;
-    };
-    await waitFor(() => {
-      step();
-      expect(flown.some((x) => x.startsWith("8"))).toBe(true);
-    });
-    await waitFor(() => expect(step()).toBeNull());
-    // Out with the 5, home with it, out with the 8: the 3 never flies.
-    expect(flown[0][0]).toBe("5");
-    expect(flown[flown.length - 1][0]).toBe("8");
-    expect(flown.filter((x) => x.startsWith("3"))).toEqual([]);
+    // The same card, now carrying the 8.
+    expect(flyers()).toEqual([live]);
+    expect(live?.textContent).toBe("8");
+    await settleAll(anims);
+    // Landed as the 8: picking 8 again throws nothing.
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    expect(flyers()).toHaveLength(0);
   });
 
-  it("drops the flight when the cards are revealed", async () => {
+  it("lets a card already thrown finish its flight when the cards are revealed", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
-    holdAnimations();
+    const anims = holdAnimations();
     const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
     fireEvent.click(screen.getByRole("button", { name: "5" }));
     await waitFor(() => expect(flyer()).toBeTruthy());
+    const live = flyer();
     rerender(<PokerRoom env={envelope({ revealed: true, version: 2 })} me={me} />);
-    await waitFor(() => expect(flyer()).toBeNull());
+    expect(flyer()).toBe(live);
+    await settleAll(anims);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
   });
 
   it("drops the flight when the round version moves on", async () => {

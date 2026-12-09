@@ -366,13 +366,14 @@ describe("Table", () => {
     expect(seat("Priya").queryByRole("img")).toBeNull();
   });
 
-  it("turns a departed seat's card over at the reveal like everybody else's", () => {
+  it("turns nothing over at the reveal for a departed seat that played nothing", () => {
     renderTable({
       online: new Set(["dana", "marcus"]), // priya has gone
       revealed: true,
       votes: new Map([["dana", "5"]]),
     });
-    expect(seat("Priya").getByRole("img", { name: "no card" })).toBeTruthy();
+    expect(seat("Priya").queryByRole("img")).toBeNull();
+    expect(seat("Marcus").getByRole("img", { name: "no card" })).toBeTruthy();
   });
 
   it("still turns a present seat's empty card face-up at the reveal", () => {
@@ -524,7 +525,8 @@ describe("Table", () => {
 
   it("hands the field back to the seats once the votes are up", () => {
     renderTable({ votedUserIds: ["dana"], revealed: true, cueState: "day" });
-    expect(screen.queryByTestId("waiting-count")).toBeNull();
+    // Hidden but still holding its height, so the seats do not rise at the reveal.
+    expect(screen.getByTestId("waiting-count").style.visibility).toBe("hidden");
     // The seats stay put on reveal — this test's name promises exactly that.
     expect(screen.getByTestId("seat-ranks").children.length).toBe(3);
     // After reveal the count is spoken only: the results panel prints the

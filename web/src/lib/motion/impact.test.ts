@@ -337,6 +337,11 @@ describe("flip (card)", () => {
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");
   });
 
+  it("skips the landing squash with settle off", async () => {
+    expect(await flip(document.createElement("div"), { swap: () => {}, reduced: false, settle: false })).toBe("finished");
+    expect(calls).toHaveLength(2);
+  });
+
   it("leaves nothing filled after it settles", async () => {
     await flip(document.createElement("div"), { swap: () => {}, reduced: false });
     expect(calls[1].opts.fill).toBeUndefined();

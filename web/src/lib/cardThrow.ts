@@ -3,36 +3,54 @@ import { THROW_MS, cancelMotion, flip, motionReduced, throwTo } from "./motion";
 
 /** The flip starts this long into a flight, so the card is face-down well before it lands. */
 const FLIP_DELAY_MS = 120;
+/** A changed vote: the old card leaves first, the new one this much later. */
+const CHANGE_STAGGER_MS = 80;
+/** Markup of a seat's face-down card (Table's SeatCard back), so the landing hands off pixel for pixel. */
+const BACK_CLASS = "flex items-center justify-center rounded-chip bg-card-back shadow-rest";
+const BACK_HTML = '<span class="h-3 w-3 rotate-45 border-2 border-pip opacity-55"></span>';
+
+type Flight = { el: HTMLElement; value: string; out: boolean; token: number; faceClass: string; faceHTML: string };
 
 /**
- * The card you play flies from your hand to your seat's slot; changing your
- * vote flies the old card home first, and `null` sends it home for good.
- * Purely cosmetic: the vote is sent at click time, before any of this runs.
- * Clicks during a flight collapse to the latest pick. A new `round` key
- * (story, round version, reveal) cancels every flight, so a stale throw never
- * lands on the next story.
+ * The card you play flies from your hand to your seat's slot. Purely
+ * cosmetic: the vote is sent at click time, before any of this runs.
  *
- * The copy turns over in the air (face-down onto the felt, face-up on the way
- * home) and lands at the slot card's own angle, so when it goes the real card
- * underneath is already in its place. Your seat's real card is hidden while
- * cards are in the air.
+ * - A pick while a card is in the air retargets that card: it becomes the new
+ *   pick and the first one never lands.
+ * - A change after landing sends the old card home and the new one out at the
+ *   same time, the new one a beat later.
+ * - `null` sends your card home for good (a vote the room never took).
+ * - A new `round` key (story, round version) drops every card in the air, so
+ *   a stale throw never lands on the next story. A reveal does not: the card
+ *   already thrown finishes its flight.
+ *
+ * The copy turns face-down in the air and lands at the slot card's own angle
+ * (`data-rot`) dressed as the slot's own back, so when it goes the real card
+ * underneath is the same picture. Your seat's real card is hidden while a card
+ * is on its way. Reduced motion: the card is face-down from the start and
+ * does not travel.
  */
 export function useCardThrow(round: string, meId: string) {
-  const live = useRef(round);
   const want = useRef<string | null>(null);
   const shown = useRef<string | null>(null);
-  const busy = useRef(false);
-  const ghosts = useRef(new Set<HTMLElement>());
+  const outbound = useRef<Flight | null>(null);
+  const homebound = useRef(new Set<Flight>());
+
+  const slotEl = useCallback(
+    () => document.querySelector<HTMLElement>(`[data-seat-user="${CSS.escape(meId)}"] [data-seat-slot]`),
+    [meId],
+  );
 
   useEffect(() => {
-    live.current = round;
-    const flying = ghosts.current;
+    const home = homebound.current;
     return () => {
-      for (const g of flying) {
-        cancelMotion(g);
-        g.remove();
+      for (const f of [outbound.current, ...home]) {
+        if (!f) continue;
+        cancelMotion(f.el);
+        f.el.remove();
       }
-      flying.clear();
+      outbound.current = null;
+      home.clear();
       want.current = shown.current = null;
       for (const s of document.querySelectorAll<HTMLElement>("[data-seat-slot][data-throwing]")) {
         cancelMotion(s, "squash");
@@ -41,55 +59,96 @@ export function useCardThrow(round: string, meId: string) {
     };
   }, [round]);
 
-  return useCallback(
-    async (value: string | null) => {
+  const play = useCallback(
+    (value: string | null) => {
       want.current = value;
-      if (busy.current) return;
-      busy.current = true;
-      const at = live.current;
-      const slot = document.querySelector<HTMLElement>(`[data-seat-user="${CSS.escape(meId)}"] [data-seat-slot]`);
-      const card = (v: string) => document.querySelector<HTMLElement>(`[data-hand-fan] [data-value="${CSS.escape(v)}"]`);
-      try {
-        if (slot) {
-          slot.dataset.throwing = "";
-          clearOfTray(slot);
-        }
-        while (slot && live.current === at && shown.current !== want.current) {
-          const back = shown.current;
-          const going = want.current;
-          const face = card(back ?? going!);
-          if (!face) break;
-          const seated = slot.querySelector<HTMLElement>("[role=img]") ?? slot;
-          const ghost = flyer(seated, (back ? slot : face).getBoundingClientRect(), back ? "back" : "", face);
-          ghosts.current.add(ghost);
-          // Hand size at the hand, slot size at the slot: the scale rides with the flight.
-          const k = seated.offsetWidth ? face.offsetWidth / seated.offsetWidth : 1;
-          if (k !== 1 && !motionReduced() && typeof ghost.animate === "function") {
-            ghost.animate([{ scale: back ? 1 : k }, { scale: back ? k : 1 }], { duration: THROW_MS, easing: "linear", fill: "forwards" });
+      const slot = slotEl();
+      if (!slot) return;
+      const settle = () => {
+        if (!outbound.current && shown.current === want.current) delete slot.dataset.throwing;
+      };
+      const fly = async (f: Flight, to: Element) => {
+        const token = ++f.token;
+        const status = await throwTo(f.el, to, f.out ? { land: false, endRotate: Number(slot.dataset.rot) || 0 } : { land: false, arc: 50, endRotate: 0 });
+        if (f.token !== token) return; // retargeted: the newer flight owns this card
+        f.el.remove();
+        if (status === "cancelled") return;
+        if (f.out) {
+          outbound.current = null;
+          shown.current = f.value;
+          if (want.current !== shown.current) play(want.current);
+        } else homebound.current.delete(f);
+        settle();
+      };
+      const launch = (v: string, out: boolean) => {
+        const face = card(v);
+        if (!face) return;
+        const seated = slot.querySelector<HTMLElement>("[role=img]") ?? slot;
+        const reduced = motionReduced();
+        const f: Flight = { el: flyer(seated, (out ? face : slot).getBoundingClientRect(), face), value: v, out, token: 0, faceClass: face.className, faceHTML: face.innerHTML };
+        const k = seated.offsetWidth ? face.offsetWidth / seated.offsetWidth : 1;
+        if (out) outbound.current = f;
+        else homebound.current.add(f);
+        if (out ? reduced : true) dress(f, true);
+        if (!reduced) {
+          if (k !== 1 && typeof f.el.animate === "function") {
+            f.el.animate([{ scale: out ? k : 1 }, { scale: out ? 1 : k }], { duration: THROW_MS, easing: "linear", fill: "forwards" });
           }
-          const [flew, turned] = await Promise.all([
-            throwTo(ghost, back ? face : slot, { land: false, ...(back ? { arc: 50, endRotate: 0 } : { endRotate: angleOf(slot) }) }),
-            flip(ghost, { delay: FLIP_DELAY_MS, swap: () => (ghost.dataset.flyer = back ? "" : "back") }),
-          ]);
-          ghosts.current.delete(ghost);
-          ghost.remove();
-          if (flew === "cancelled" || turned === "cancelled" || live.current !== at) break;
-          shown.current = back ? null : going;
+          void flip(f.el, { delay: FLIP_DELAY_MS, settle: false, swap: () => dress(f, out) });
         }
-      } finally {
-        if (slot && live.current === at) delete slot.dataset.throwing;
-        busy.current = false;
+        void fly(f, out ? slot : face);
+      };
+
+      slot.dataset.throwing = "";
+      clearOfTray(slot);
+      const air = outbound.current;
+      if (air) {
+        if (value === air.value) return;
+        if (value === null) {
+          // Turn it around: the card goes home.
+          outbound.current = null;
+          air.out = false;
+          homebound.current.add(air);
+          cancelMotion(air.el, "flip");
+          dress(air, false);
+          const face = card(air.value);
+          if (face) void fly(air, face);
+          return;
+        }
+        // Retarget the card in the air; it carries the new pick.
+        air.value = value;
+        const face = card(value);
+        if (face) Object.assign(air, { faceClass: face.className, faceHTML: face.innerHTML });
+        if (air.el.dataset.flyer === "") dress(air, false);
+        void fly(air, slot);
+        return;
       }
+      const leaving = shown.current;
+      if (leaving && leaving !== value) {
+        shown.current = null;
+        launch(leaving, false);
+      }
+      if (value && value !== shown.current) {
+        if (leaving && leaving !== value && !motionReduced()) {
+          window.setTimeout(() => {
+            if (want.current === value && !outbound.current && slotEl() === slot) launch(value, true);
+          }, CHANGE_STAGGER_MS);
+        } else launch(value, true);
+      }
+      settle();
     },
-    [meId],
+    [slotEl],
   );
+  return play;
 }
 
-/** The angle the slot's resting card is drawn at, in degrees. */
-function angleOf(slot: HTMLElement): number {
-  const el = slot.querySelector<HTMLElement>("[role=img]") ?? slot;
-  const m = /matrix\(([^,]+),\s*([^,]+)/.exec(getComputedStyle(el).transform);
-  return m ? +((Math.atan2(+m[2], +m[1]) * 180) / Math.PI).toFixed(2) : 0;
+const card = (v: string) => document.querySelector<HTMLElement>(`[data-hand-fan] [data-value="${CSS.escape(v)}"]`);
+
+/** Face-down as the slot's own back, or face-up as the hand card it came from. */
+function dress(f: Flight, back: boolean) {
+  f.el.className = back ? BACK_CLASS : f.faceClass;
+  f.el.innerHTML = back ? BACK_HTML : f.faceHTML;
+  f.el.dataset.flyer = back ? "back" : "";
 }
 
 /** On a phone the hand tray is fixed over the page bottom: bring the seat above it before throwing. */
@@ -100,12 +159,13 @@ function clearOfTray(slot: HTMLElement) {
 }
 
 /** A copy of hand card `face`, sized like `size` and fixed over `rect`, that nobody can click or hear. */
-function flyer(size: HTMLElement, rect: DOMRect, side: "" | "back", face: HTMLElement) {
+function flyer(size: HTMLElement, rect: DOMRect, face: HTMLElement) {
   const g = face.cloneNode(true) as HTMLElement;
   g.removeAttribute("data-value");
+  g.removeAttribute("aria-pressed");
   g.setAttribute("aria-hidden", "true");
   g.tabIndex = -1;
-  g.dataset.flyer = side;
+  g.dataset.flyer = "";
   Object.assign(g.style, {
     position: "fixed",
     left: `${rect.left + rect.width / 2 - size.offsetWidth / 2}px`,

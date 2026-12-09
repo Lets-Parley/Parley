@@ -381,7 +381,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  const throwCard = useCardThrow(`${current?.id}:${st.roundVersion ?? 0}:${env.revealed}`, me.id);
+  const throwCard = useCardThrow(`${current?.id}:${st.roundVersion ?? 0}`, me.id);
   async function castVote(value: string) {
     if (!current || env.revealed || ended) return;
     const prev = selected;

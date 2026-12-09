@@ -476,7 +476,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
 [data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
 [data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
-[data-world="tabletop"] [data-flyer] {
+[data-world="tabletop"] [data-flyer=""] {
   display: grid; place-items: center; border: 0; border-radius: 11px;
   background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play);
   font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em;
@@ -627,9 +627,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-name-text] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 [data-world="tabletop"] [data-seat-dot] { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tt-signal); }
 [data-world="tabletop"] [data-seat-remove] { opacity: 0; transition: opacity var(--tt-dur-quick); }
-[data-world="tabletop"] [data-seat-user]:hover [data-seat-remove],
-[data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; }
-[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: 0 2px 0 rgb(0 0 0 / 0.25); }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { opacity: 1; }
+}
+[data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
+[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); }
 [data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
 [data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; }
 [data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
@@ -637,9 +639,21 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-flyer="back"] {
   background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
 }
-[data-world="tabletop"] [data-flyer="back"] > * { visibility: hidden; }
 [data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
 [data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
-@media (hover: none) {
-  [data-world="tabletop"] [data-seat-remove] { opacity: 1; }
+/* Review round 2: on a phone the room tools hold the header's top-right
+   corner, so they never wrap onto a row of their own when the round's actions
+   grow at the reveal. The remove control: hidden and inert at rest; shown on
+   hover (fine pointers), keyboard focus, or a tap on the seat (touch), as a
+   flat chip with a hairline. */
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
 }
+[data-world="tabletop"] [data-seat-remove] { pointer-events: none; }
+[data-world="tabletop"] [data-seat-user]:focus-within [data-seat-remove] { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { pointer-events: auto; }
+}
+[data-world="tabletop"] [data-seat-remove] > span { box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18) !important; }
+[data-world="tabletop"] [data-seat-user]:focus { outline: 0; }

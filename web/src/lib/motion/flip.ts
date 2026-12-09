@@ -104,11 +104,12 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
  * (proto.js `TT.flip`). Resolves when settled. Cancelled before edge-on, it
  * does not swap; the call that cancelled it owns the face. Keep `swap`
  * idempotent: a flip cancelled after edge-on has already swapped. Under
- * `reduced`, swaps behind a 1ms animation.
+ * `reduced`, swaps behind a 1ms animation. `settle: false` skips the landing
+ * squash, for a card that turns in the air and lands somewhere else.
  */
 export async function flip(
   el: Element,
-  { swap, delay = 0, reduced = motionReduced() }: MotionOptions & { swap: () => void; delay?: number },
+  { swap, delay = 0, reduced = motionReduced(), settle = true }: MotionOptions & { swap: () => void; delay?: number; settle?: boolean },
 ): Promise<MotionStatus> {
   cancelMotion(el, "flip");
   if (reduced) {
@@ -133,6 +134,6 @@ export async function flip(
   turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
   if ((await turnOut!.status) === "cancelled") return "cancelled";
   // The turn is done; a later squash superseding this landing does not undo it.
-  await squash(el, { amount: 0.06, reduced });
+  if (settle) await squash(el, { amount: 0.06, reduced });
   return "finished";
 }

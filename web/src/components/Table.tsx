@@ -636,7 +636,7 @@ export function Table({
           transition: "background-color var(--dur-flip) var(--ease-settle)",
         }}
       >
-        {hasRound && (!revealed || reduced) && (
+        {hasRound && (
           // The projected-screen question is "are we waiting on anyone?", and
           // it used to be answered in 11px under the field. The numerals are
           // tabular so the row does not shimmer as votes land. aria-hidden:
@@ -644,6 +644,8 @@ export function Table({
           <p
             data-testid="waiting-count"
             aria-hidden="true"
+            // Kept in the layout through the reveal so the seats do not jump up.
+            style={revealed && !reduced ? { visibility: "hidden" } : undefined}
             className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
           >
             {votedCount}
@@ -694,6 +696,8 @@ export function Table({
               <div
                 key={p.userId}
                 data-seat-user={p.userId}
+                // A tap on a seat focuses it, which is what shows its remove control on touch.
+                tabIndex={onRemove && p.userId !== meId ? -1 : undefined}
                 className="group/seat relative flex w-[74px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
                 style={
                   p.userId === flying
@@ -741,6 +745,7 @@ export function Table({
                 {hasRound && (
                 <div
                   data-seat-slot
+                  data-rot={ROTATIONS[i % ROTATIONS.length]}
                   ref={(el) => {
                     if (el) slotRefs.current.set(p.userId, el);
                     else slotRefs.current.delete(p.userId);
@@ -767,8 +772,8 @@ export function Table({
                       }}
                     />
                   )}
-                  {/* Away with nothing played: no card is owed, so no empty slot is drawn. */}
-                  {!(dim && state === "empty") && (
+                  {/* Away with nothing played: no card is owed, and none is turned over. */}
+                  {!dim && (
                   <SeatCard
                       state={state}
                       value={votes.get(p.userId)}
