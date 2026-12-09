@@ -3850,8 +3850,8 @@ describe("PokerRoom Tabletop table", () => {
     expect(flyers()).toHaveLength(0);
   });
 
-  it("builds a reduced-motion card face-down before it is ever in the document", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  it("throws no copy under reduced motion: nothing appears at the hand, the seat shows the vote", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     holdAnimations();
     const seen: string[] = [];
     const watch = new MutationObserver((records) => {
@@ -3863,8 +3863,51 @@ describe("PokerRoom Tabletop table", () => {
     onTestFinished(() => document.documentElement.classList.remove("reduce"));
     watch.observe(document.body, { childList: true, subtree: true });
     fireEvent.click(screen.getByRole("button", { name: "5" }));
-    await waitFor(() => expect(seen).toEqual(["back:"]));
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5", "3"]));
     watch.disconnect();
+    expect(seen).toEqual([]);
+    expect(mySlot().hasAttribute("data-throwing")).toBe(false);
+  });
+
+  function trayScrolls(phone: boolean) {
+    const scrolled = vi.fn();
+    const originalScrollBy = window.scrollBy;
+    window.scrollBy = scrolled as unknown as typeof window.scrollBy;
+    const realMatch = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...realMatch(q), matches: q.includes("min-width") && !phone })) as typeof window.matchMedia;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.hasAttribute("data-poker-hand") ? 600 : this.hasAttribute("data-seat-slot") ? 620 : 0;
+      const height = this.hasAttribute("data-poker-hand") ? 200 : this.hasAttribute("data-seat-slot") ? 80 : 0;
+      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    onTestFinished(() => {
+      rectSpy.mockRestore();
+      window.scrollBy = originalScrollBy;
+      window.matchMedia = realMatch;
+    });
+    return scrolled;
+  }
+
+  it("never scrolls the page on a pick at desktop sizes, where the hand is docked in the flow", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const scrolled = trayScrolls(false);
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await waitFor(() => expect(voteBodies(spy)).toEqual(["5"]));
+    await waitFor(() => expect(flyer()).toBeTruthy());
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("on a phone brings your seat above the fixed hand tray before the throw", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    holdAnimations();
+    const scrolled = trayScrolls(true);
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    // Seat bottom 700 under tray top 600, plus a 16px gap.
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 116 }));
   });
 
   it("turns the card in the air face-up when the round is revealed under it", async () => {

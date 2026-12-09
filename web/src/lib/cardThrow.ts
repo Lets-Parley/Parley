@@ -27,8 +27,9 @@ type Flight = { el: HTMLElement; value: string; out: boolean; token: number; fac
  * The copy turns face-down in the air and lands at the slot card's own angle
  * (`data-rot`) dressed as the slot's own back, so when it goes the real card
  * underneath is the same picture. Your seat's real card is hidden while a card
- * is on its way. Reduced motion: the card is face-down from the start and
- * does not travel.
+ * is on its way. Reduced motion: no copy is made; the seat shows its card
+ * at once. Only a phone, where the hand tray is fixed, scrolls the seat into
+ * view first.
  */
 export function useCardThrow(round: string, meId: string, revealed = false) {
   const open = useRef(!revealed);
@@ -94,19 +95,20 @@ export function useCardThrow(round: string, meId: string, revealed = false) {
       const launch = (v: string, out: boolean) => {
         const face = card(v);
         if (!face) return;
+        // Reduced motion: no copy at all; the seat's own card shows the vote.
+        if (motionReduced()) {
+          if (out) shown.current = v;
+          return;
+        }
         const seated = slot.querySelector<HTMLElement>("[role=img]") ?? slot;
-        const reduced = motionReduced();
-        const back = !out || reduced;
-        const f: Flight = { el: flyer(seated, (out ? face : slot).getBoundingClientRect(), face, back), value: v, out, token: 0, faceClass: face.className, faceHTML: face.innerHTML };
+        const f: Flight = { el: flyer(seated, (out ? face : slot).getBoundingClientRect(), face, !out), value: v, out, token: 0, faceClass: face.className, faceHTML: face.innerHTML };
         const k = seated.offsetWidth ? face.offsetWidth / seated.offsetWidth : 1;
         if (out) outbound.current = f;
         else homebound.current.add(f);
-        if (!reduced) {
-          if (k !== 1 && typeof f.el.animate === "function") {
-            f.el.animate([{ scale: out ? k : 1 }, { scale: out ? 1 : k }], { duration: THROW_MS, easing: "linear", fill: "forwards" });
-          }
-          void flip(f.el, { delay: FLIP_DELAY_MS, settle: false, swap: () => dress(f, out && open.current) });
+        if (k !== 1 && typeof f.el.animate === "function") {
+          f.el.animate([{ scale: out ? k : 1 }, { scale: out ? 1 : k }], { duration: THROW_MS, easing: "linear", fill: "forwards" });
         }
+        void flip(f.el, { delay: FLIP_DELAY_MS, settle: false, swap: () => dress(f, out && open.current) });
         void fly(f, out ? slot : face);
       };
 
@@ -183,8 +185,9 @@ function dress(f: Flight, back: boolean) {
   f.el.dataset.flyer = back ? "back" : "";
 }
 
-/** On a phone the hand tray is fixed over the page bottom: bring the seat above it before throwing. */
+/** On a phone the hand tray is fixed over the page bottom: bring the seat above it before throwing. From lg up the hand is docked in the flow, so nothing scrolls. */
 function clearOfTray(slot: HTMLElement) {
+  if (window.matchMedia("(min-width: 1024px)").matches) return;
   const tray = document.querySelector("[data-poker-hand]")?.getBoundingClientRect();
   const r = slot.getBoundingClientRect();
   if (tray?.height && r.bottom > tray.top) window.scrollBy({ top: r.bottom - tray.top + 16 });
