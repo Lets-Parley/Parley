@@ -256,6 +256,8 @@ type Props = {
   actions?: ReactNode;
   /** Plugin UI for the space nav. Never shown to a link guest. */
   navExtra?: ReactNode;
+  /** Tabletop only: replaces the rooms and people lists in the space nav (the settings index). */
+  navContent?: ReactNode;
   /**
    * Set where a kudos wall is listening — the space page. Each member row
    * other than yours and a link guest's then carries a Thank that hands the
@@ -301,6 +303,7 @@ export function AppShell({
   guest = false,
   actions,
   navExtra,
+  navContent,
   onThank,
   onShowAllSessions,
   hideSessionList = false,
@@ -645,15 +648,16 @@ export function AppShell({
               if (!wide && (e.target as Element).closest("a[href], button")) setSideOpen(false);
             }}
           >
-            <div data-nav-head="">
+            {navContent}
+            {!navContent && <div data-nav-head="">
               Rooms
               {onNewRoom && (
                 <button type="button" aria-label="New room" data-tip="New room" onClick={onNewRoom}>
                   <TtIcon name="plus" size={16} />
                 </button>
               )}
-            </div>
-            {sessions?.slice(0, SIDEBAR_SESSIONS).map((s) => (
+            </div>}
+            {!navContent && sessions?.slice(0, SIDEBAR_SESSIONS).map((s) => (
               <Link
                 key={s.id}
                 to={`/session/${s.id}`}
@@ -671,14 +675,14 @@ export function AppShell({
                 )}
               </Link>
             ))}
-            {sessions?.some((s) => s.endedAt) && (
+            {!navContent && sessions?.some((s) => s.endedAt) && (
               <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="">
                 <TtIcon name="clock" />
                 <span>History</span>
                 <span data-end="">{sessions.filter((s) => s.endedAt).length}</span>
               </Link>
             )}
-            {members && (
+            {!navContent && members && (
               <>
                 <div data-nav-head="">People · {members.length}</div>
                 {members.map((m) => (

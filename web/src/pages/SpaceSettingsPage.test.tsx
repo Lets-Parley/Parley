@@ -26,6 +26,9 @@ let view: SpaceView = base;
 let decks: Deck[] = [];
 const calls: Array<[string, string, unknown]> = [];
 let meBehavior: "ok" | "pending" | "error" = "ok";
+// Guest links per session id, as GET /api/sessions/{id}/links answers.
+let links: Record<string, unknown[]> = {};
+let refuseLinks = false;
 // The space's standup schedule as the server holds it; null is "none yet".
 let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
@@ -57,6 +60,13 @@ vi.mock("../lib/api", async () => {
       // waiting for the viewer; answering either with the space view crashes
       // the wall if the read lands before the test unmounts.
       if (method === "GET" && /\/kudos(\?waiting=1)?$/.test(path)) return [];
+      if (path.startsWith("/api/sessions/")) {
+        if (method === "GET") return { links: links[path.split("/")[3]] ?? [] };
+        calls.push([method, path, body]);
+        if (refuseLinks) throw new actual.ApiError(403, "only the facilitator can do that");
+        if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
+        return undefined;
+      }
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
       calls.push([method, path, body]);
       return undefined;
@@ -80,6 +90,8 @@ beforeEach(() => {
     { id: "d1", name: "House deck", cards: ["S", "M", "L"], ordinal: true, createdAt: "2026-08-18T10:00:00.000Z" },
   ];
   meBehavior = "ok";
+  links = {};
+  refuseLinks = false;
   schedule = null;
   refuseSchedule = "";
 });
@@ -88,6 +100,7 @@ afterEach(() => {
   view = base;
 });
 
+const on = (el: Element) => el.getAttribute("aria-pressed") === "true" || (el as HTMLInputElement).checked === true;
 const writes = () => calls.filter(([method]) => method !== "GET");
 const passcodeUrl = "/api/orgs/acme/spaces/platform-team/passcode";
 
@@ -238,16 +251,19 @@ describe("SpaceSettingsPage", () => {
   it("indexes every section an owner has, in page order", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    const nav = within(await screen.findByRole("navigation", { name: "Settings sections" }));
-    expect(nav.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "#general", "#access", "#members", "#decks", "#standup", "#danger",
+    const nav = within(await screen.findByRole("navigation", { name: "Space" }));
+    await screen.findByRole("heading", { name: "Danger zone" });
+    expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
+      "#general", "#access", "#members", "#guests", "#decks", "#standup", "#danger",
     ]);
-    for (const id of ["general", "access", "members", "decks", "standup", "danger"]) {
+    // The index replaces the rooms list rather than sitting under an empty "Rooms".
+    expect(nav.queryByText("Rooms")).toBeNull();
+    for (const id of ["general", "access", "members", "guests", "decks", "standup", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "General", "Access", "Members", "Decks", "Standup schedule", "Danger zone",
+      "General", "Access", "Members", "Guest links", "Decks", "Standup schedule", "Danger zone",
     ]);
   });
 
@@ -320,13 +336,14 @@ describe("SpaceSettingsPage", () => {
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Back to Platform Team" })).toBeTruthy();
     expect(await screen.findByText("House deck")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New deck" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "Actions for House deck" })).toBe(null);
   });
 
   it("gives an owner the deck controls", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByRole("heading", { name: "Decks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New deck" })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Edit: House deck" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Actions for House deck" })).toBeTruthy();
   });
 
   it("sends a non-member to the space itself", async () => {
@@ -354,7 +371,91 @@ describe("SpaceSettingsPage", () => {
       unmount();
     }
   });
+  it("copies the exact invite link, join code in the fragment", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
+    expect(writeText).toHaveBeenCalledWith("http://localhost:3000/o/acme/s/platform-team#c=TEAM49");
+  });
+
+  it("goes home once the space is deleted", async () => {
+    renderApp(
+      <Routes>
+        <Route path="/" element={<p>Home table</p>} />
+        <Route path="/o/:org/s/:slug/settings" element={<SpaceSettingsPage />} />
+      </Routes>,
+      { route: "/o/acme/s/platform-team/settings" },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Delete space…" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Type Platform Team to confirm" }), "Platform Team");
+    await userEvent.click(screen.getByRole("button", { name: "Delete space" }));
+    expect(await screen.findByText("Home table")).toBeTruthy();
+  });
+
+  it("says at least 50 rooms when the room list is capped, and none when there are none", async () => {
+    view = { ...base, sessions: Array.from({ length: 50 }, (_, i) => ({ id: `s${i}`, title: `Room ${i}`, endedAt: "2026-12-01T10:00:00.000Z" })) } as unknown as SpaceView;
+    const { unmount } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByText("Removes at least 50 rooms and every result, for 2 members. This cannot be undone.")).toBeTruthy();
+    unmount();
+    view = base;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByText("Removes it for 2 members. It has no rooms or results yet. This cannot be undone.")).toBeTruthy();
+  });
 });
+
+describe("SpaceSettingsPage guest links", () => {
+  const rooms = [
+    { id: "s1", title: "Sprint 34 planning", endedAt: null },
+    { id: "s2", title: "Daily standup", endedAt: null },
+    { id: "s3", title: "Sprint 33 planning", endedAt: "2026-12-01T10:00:00.000Z" },
+  ];
+  const live = { id: "l1", sessionId: "s1", createdBy: "ada", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, redemptions: 3, createdAt: "2026-12-09T10:00:00.000Z" };
+
+  it("offers only open rooms and says when there are no links", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sprint 34 planning", "Daily standup"]);
+    expect(await screen.findByText("No guest links yet")).toBeTruthy();
+  });
+
+  it("creates a link for the chosen room and shows it once", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Room" }), "Daily standup");
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(writes()).toEqual([["POST", "/api/sessions/s2/links", undefined]]);
+    const url = (await screen.findByRole("textbox", { name: "Guest link for Daily standup" })) as HTMLInputElement;
+    expect(url.value).toBe("http://localhost:3000/link#t=tok123");
+  });
+
+  it("lists live links and revokes one only through the dialog", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    links = { s1: [live, { ...live, id: "l2", revokedAt: "2026-12-09T11:00:00.000Z" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const table = await screen.findByRole("table", { name: "Live guest links" });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByText("3 of 25")).toBeTruthy();
+    await userEvent.click(within(table).getByRole("button", { name: "Revoke the Sprint 34 planning link" }));
+    expect(writes()).toEqual([]);
+    const dialog = screen.getByRole("dialog", { name: "Revoke the Sprint 34 planning link?" });
+    expect(dialog.textContent).toMatch("It stops working now. 3 guests already inside stay seated until they leave.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
+    expect(writes()).toEqual([["DELETE", "/api/sessions/s1/links/l1", undefined]]);
+  });
+
+  it("shows the server's refusal when the owner is not the room's facilitator", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    refuseLinks = true;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Create link" }));
+    expect(await screen.findByText("only the facilitator can do that")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
+  });
+});
+
 describe("SpacePage after the split", () => {
   it("keeps a one-line invite strip and nothing that mutates", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team" });
@@ -433,11 +534,11 @@ describe("SpaceSettingsPage standup schedule", () => {
     }) as typeof api);
     try {
       renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-      await userEvent.click(await screen.findByRole("checkbox", { name: "Open standups on this schedule" }));
+      await userEvent.click(await screen.findByRole("switch", { name: "Start an async standup on schedule" }));
       await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
-      const monday = screen.getByRole("checkbox", { name: "Mon" }) as HTMLInputElement;
+      const monday = screen.getByRole("button", { name: "Mon" });
       await userEvent.click(monday);
-      expect(monday.checked).toBe(true);
+      expect(on(monday)).toBe(true);
       expect(screen.getByRole("button", { name: "Saving schedule…" })).toBeTruthy();
       release();
       await screen.findByRole("button", { name: "Save schedule" });
@@ -467,15 +568,15 @@ describe("SpaceSettingsPage standup schedule", () => {
   }
   const puts = () => calls.filter(([m, p]) => m === "PUT" && p === scheduleUrl);
   const checkbox = (p: Awaited<ReturnType<typeof panel>>, name: string) =>
-    p.getByRole("checkbox", { name }) as HTMLInputElement;
+    (p.queryByRole("switch", { name }) ?? p.getByRole("button", { name })) as HTMLElement;
 
   it("shows an unsaved schedule as inactive and saves only when edited", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
     const save = await p.findByRole("button", { name: "Save schedule" }) as HTMLButtonElement;
-    const enabled = checkbox(p, "Open standups on this schedule");
+    const enabled = checkbox(p, "Start an async standup on schedule");
     expect(p.getByText("Not saved")).toBeTruthy();
-    expect(enabled.checked).toBe(false);
+    expect(on(enabled)).toBe(false);
     expect(save.disabled).toBe(true);
     await userEvent.click(enabled);
     expect(save.disabled).toBe(false);
@@ -493,13 +594,13 @@ describe("SpaceSettingsPage standup schedule", () => {
     const key = ["standup-schedule", "acme", "platform-team"];
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false } });
     await p.findByText("Paused");
-    expect(checkbox(p, "Open standups on this schedule").checked).toBe(false);
+    expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(false);
     expect(save.disabled).toBe(true);
 
     await userEvent.click(checkbox(p, "Tue"));
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false, windowMinutes: 180 } });
     await waitFor(() => expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("180"));
-    expect(checkbox(p, "Tue").checked).toBe(true);
+    expect(on(checkbox(p, "Tue"))).toBe(true);
     await userEvent.click(save);
     expect(puts()[0][2]).toMatchObject({ weekdays: [1, 2, 3, 5], windowMinutes: 180, enabled: false });
   });
@@ -510,20 +611,20 @@ describe("SpaceSettingsPage standup schedule", () => {
     const p = await panel();
 
     // What was saved is what the form opens with.
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
-    expect(checkbox(p, "Tue").checked).toBe(false);
-    expect(checkbox(p, "Wed").checked).toBe(true);
-    expect(checkbox(p, "Fri").checked).toBe(true);
-    expect(checkbox(p, "Sun").checked).toBe(false);
-    expect((p.getByLabelText("Opens at") as HTMLInputElement).value).toBe("09:30");
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
+    expect(on(checkbox(p, "Tue"))).toBe(false);
+    expect(on(checkbox(p, "Wed"))).toBe(true);
+    expect(on(checkbox(p, "Fri"))).toBe(true);
+    expect(on(checkbox(p, "Sun"))).toBe(false);
+    expect((p.getByLabelText("Opens") as HTMLInputElement).value).toBe("09:30");
     expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/Berlin");
     expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("120");
-    expect(checkbox(p, "Open standups on this schedule").checked).toBe(true);
+    expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(true);
 
     await userEvent.click(checkbox(p, "Wed"));
     await userEvent.click(checkbox(p, "Tue"));
     await userEvent.click(checkbox(p, "Sun"));
-    const time = p.getByLabelText("Opens at");
+    const time = p.getByLabelText("Opens");
     await userEvent.clear(time);
     await userEvent.type(time, "10:15");
     const zone = p.getByLabelText("Time zone");
@@ -532,7 +633,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     const windowField = p.getByLabelText("Window (minutes)");
     await userEvent.clear(windowField);
     await userEvent.type(windowField, "90");
-    await userEvent.click(checkbox(p, "Open standups on this schedule"));
+    await userEvent.click(checkbox(p, "Start an async standup on schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
     await waitFor(() =>
@@ -551,8 +652,8 @@ describe("SpaceSettingsPage standup schedule", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
 
-    await waitFor(() => expect((p.getByLabelText("Opens at") as HTMLInputElement).value).toBe("09:30"));
-    const time = p.getByLabelText("Opens at");
+    await waitFor(() => expect((p.getByLabelText("Opens") as HTMLInputElement).value).toBe("09:30"));
+    const time = p.getByLabelText("Opens");
     fireEvent.change(time, { target: { value: "09:45:00" } });
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
@@ -578,7 +679,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     const p = await panel();
 
     await waitFor(() => expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Asia/Kolkata"));
-    await userEvent.click(checkbox(p, "Open standups on this schedule"));
+    await userEvent.click(checkbox(p, "Start an async standup on schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
     await waitFor(() =>
       expect(puts()).toEqual([
@@ -598,8 +699,8 @@ describe("SpaceSettingsPage standup schedule", () => {
     refuseSchedule = "timezone must be an IANA name such as America/New_York";
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
-    await userEvent.click(checkbox(p, "Open standups on this schedule"));
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
+    await userEvent.click(checkbox(p, "Start an async standup on schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
     const alert = await p.findByRole("alert");
@@ -615,7 +716,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     schedule = saved;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
 
     const windowField = p.getByLabelText("Window (minutes)");
     await userEvent.clear(windowField);
@@ -631,7 +732,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     schedule = saved;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
 
     const windowField = p.getByLabelText("Window (minutes)");
     await userEvent.clear(windowField);
@@ -647,7 +748,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     schedule = saved;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
     const windowField = p.getByLabelText("Window (minutes)") as HTMLInputElement;
     expect(windowField.min).toBe("1");
     expect(windowField.max).toBe("1440");
@@ -658,7 +759,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     schedule = saved;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(checkbox(p, "Mon").checked).toBe(true));
+    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
 
     const tue = checkbox(p, "Tue");
     for (let i = 0; i < 60 && document.activeElement !== tue; i += 1) await userEvent.tab();
@@ -687,7 +788,8 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(p.getByText(/Europe\/Berlin/)).toBeTruthy();
     expect(p.getByText(/120 minutes/)).toBeTruthy();
     expect(p.queryByRole("button", { name: "Save schedule" })).toBe(null);
-    expect(p.queryAllByRole("checkbox")).toEqual([]);
+    expect(p.queryAllByRole("switch")).toEqual([]);
+    expect(p.queryByRole("button", { name: "Mon" })).toBeNull();
     expect(p.queryAllByRole("combobox")).toEqual([]);
     expect(puts()).toEqual([]);
   });

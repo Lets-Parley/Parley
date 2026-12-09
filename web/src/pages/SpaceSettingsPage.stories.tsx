@@ -15,6 +15,12 @@ const members = [
   { userId: "rafael", name: "Rafael Ortiz", avatarHue: 60, avatarIcon: "wren", spectator: false, role: "member" },
 ] as SpaceView["members"];
 
+const sessions = [
+  { id: "s1", kind: "poker", title: "Sprint 34 planning", createdAt: "2026-12-08T15:00:00.000Z", endedAt: null, here: 2, lastActivityAt: "2026-12-09T15:00:00.000Z", present: [], progress: null },
+  { id: "s2", kind: "standup", title: "Daily standup", createdAt: "2026-12-08T15:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-12-09T15:00:00.000Z", present: [], progress: null },
+  { id: "s3", kind: "poker", title: "Sprint 33 planning", createdAt: "2026-12-01T15:00:00.000Z", endedAt: "2026-12-02T15:00:00.000Z", here: 0, lastActivityAt: "2026-12-02T15:00:00.000Z", present: [], progress: null },
+];
+
 /** Seeds every query the page asks for, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
@@ -24,11 +30,16 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
   qc.setQueryData(["space", "acme", "platform"], {
     slug: "platform", name: "Platform Team", protected: true, passcode: "K7QM4P", visibility: "org",
-    members: parameters.members ?? members, sessions: [], ...parameters.space,
+    members: parameters.members ?? members, sessions, ...parameters.space,
   });
-  qc.setQueryData(["decks", "acme", "platform"], [
+  qc.setQueryData(["decks", "acme", "platform"], parameters.decks ?? [
     { id: "d1", name: "Platform deck", cards: ["1", "2", "3", "5", "8", "13", "40"], ordinal: false, createdAt: "2026-11-02T10:00:00.000Z" },
+    { id: "d2", name: "Effort", cards: ["Trivial", "Small", "Medium", "Big"], ordinal: true, createdAt: "2026-11-03T10:00:00.000Z" },
   ]);
+  qc.setQueryData(["links", "s1"], { links: parameters.links ?? [
+    { id: "l1", sessionId: "s1", createdBy: "carrie", expiresAt: "2099-01-01T15:00:00.000Z", revokedAt: null, redemptions: 3, createdAt: "2026-12-09T10:00:00.000Z" },
+  ] });
+  qc.setQueryData(["links", "s2"], { links: [] });
   qc.setQueryData(["standup-schedule", "acme", "platform"], {
     schedule: { weekdays: [1, 2, 3, 4, 5], openTime: "09:00", timezone: "America/New_York", windowMinutes: 240, enabled: true },
   });
@@ -65,11 +76,18 @@ const wide = { viewport: { value: "wide", isRotated: false } };
 const phone = { viewport: { value: "phone", isRotated: false } };
 
 export const Default: Story = {};
-export const Wide: Story = { globals: wide };
-export const Phone: Story = { globals: phone };
+/** Nothing scrolls sideways at either end of the range. */
+const noSideScroll: Story["play"] = async () => {
+  await expect(document.documentElement.scrollWidth).toBe(window.innerWidth);
+  // The shell scrolls inside main, so main is where a sideways scroll would show.
+  const main = document.querySelector("main")!;
+  await expect(main.scrollWidth).toBe(main.clientWidth);
+};
+export const Wide: Story = { globals: wide, play: noSideScroll };
+export const Phone: Story = { globals: phone, play: noSideScroll };
 /** No join code, unlisted, and nobody else seated yet. */
 export const OpenAndAlone: Story = {
-  parameters: { space: { protected: false, passcode: undefined, visibility: "private" }, members: members!.slice(0, 1) },
+  parameters: { space: { protected: false, passcode: undefined, visibility: "private", sessions: [] }, members: members!.slice(0, 1), decks: [], links: [] },
 };
 export const Member: Story = {
   parameters: { members: members!.map((m) => ({ ...m, role: m.userId === "kyle" ? "owner" : "member" })) },

@@ -1,10 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorText } from "../lib/api";
-import { buttonQuiet, inputClass, labelClass } from "./Modal";
 import { standupScheduleApi } from "../lib/paths";
 import { useToast } from "../lib/ui";
-import { SettingsPanelHeading } from "./SettingsPanelHeading";
 
 /** The schedule as the server stores it. Weekdays count from 0, Sunday. */
 export type StandupSchedule = {
@@ -86,37 +84,35 @@ export function StandupSchedulePanel({
   const current = schedule.data?.schedule ?? null;
 
   return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading
-        title="Standup schedule"
-        description="Opens an async standup on the days below and closes it when the window runs out. Changes take effect for the next standup."
-      />
-      {schedule.error && (
-        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-stop">
-          <span>{errorText(schedule.error)}</span>
-          <button type="button" className={buttonQuiet} disabled={schedule.isFetching} onClick={() => void schedule.refetch()}>Retry schedule</button>
-        </div>
-      )}
-      {schedule.isLoading ? (
-        <p className="mt-3 text-[13px] text-ink-faint">Checking the calendar…</p>
-      ) : schedule.isError && !schedule.data ? null : canManage ? (
-        <ScheduleForm org={org} slug={slug} saved={current} />
-      ) : current ? (
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
-          <dt className="text-ink-faint">Days</dt>
-          <dd>{DAYS.filter((d) => current.weekdays.includes(d.n)).map((d) => d.name).join(", ")}</dd>
-          <dt className="text-ink-faint">Opens</dt>
-          <dd>
-            {current.openTime} {current.timezone}
-          </dd>
-          <dt className="text-ink-faint">Window</dt>
-          <dd>{current.windowMinutes} minutes</dd>
-          <dt className="text-ink-faint">Status</dt>
-          <dd>{current.enabled ? "On" : "Paused"}</dd>
-        </dl>
-      ) : (
-        <p className="mt-3 text-[13px] text-ink-faint">No schedule — standups here are started by hand.</p>
-      )}
+    <section id="standup" aria-labelledby="h-standup" data-settings-sec="">
+      <h2 id="h-standup">Standup schedule</h2>
+      <div className="tt-card" data-block="">
+        <p className="tt-hint">Opens an async standup on the days below and closes it when the window runs out. Changes apply from the next standup.</p>
+        {schedule.error && (
+          <div role="alert" data-acts="">
+            <span className="tt-alert">{errorText(schedule.error)}</span>
+            <button type="button" className="tt-btn tt-btn-quiet" disabled={schedule.isFetching} onClick={() => void schedule.refetch()}>Retry schedule</button>
+          </div>
+        )}
+        {schedule.isLoading ? (
+          <p>Checking the calendar…</p>
+        ) : schedule.isError && !schedule.data ? null : canManage ? (
+          <ScheduleForm org={org} slug={slug} saved={current} />
+        ) : current ? (
+          <dl data-kv="">
+            <dt>Days</dt>
+            <dd>{DAYS.filter((d) => current.weekdays.includes(d.n)).map((d) => d.name).join(", ")}</dd>
+            <dt>Opens</dt>
+            <dd>{current.openTime} {current.timezone}</dd>
+            <dt>Window</dt>
+            <dd>{current.windowMinutes} minutes</dd>
+            <dt>Status</dt>
+            <dd>{current.enabled ? "On" : "Paused"}</dd>
+          </dl>
+        ) : (
+          <p>No schedule. Standups here are started by hand.</p>
+        )}
+      </div>
     </section>
   );
 }
@@ -197,69 +193,53 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
     // spinner, not a native gate — the range check runs in save() so its
     // message lands in this form's own alert line instead of a browser
     // validation bubble.
-    <form onSubmit={save} className="mt-1" noValidate>
-      <p aria-live="polite" className="mt-3 w-fit rounded-chip border border-line px-2 py-1 text-xs font-semibold text-ink-soft">
-        {saved ? (saved.enabled ? "Active" : "Paused") : "Not saved"}
-      </p>
-      <fieldset className="border-0 p-0">
-        <legend className={labelClass}>Days</legend>
-        <div className="flex flex-wrap gap-2">
+    <form onSubmit={(e) => void save(e)} data-sched-form="" noValidate>
+      <div data-switch-row="">
+        <label>
+          <input type="checkbox" role="switch" className="tt-switch" disabled={busy} checked={enabled} onChange={(e) => edit("enabled", e.target.checked)} />
+          Start an async standup on schedule
+        </label>
+        <span aria-live="polite" className="tt-badge">{saved ? (saved.enabled ? "Active" : "Paused") : "Not saved"}</span>
+      </div>
+      <div className="tt-field">
+        <span id={`${id}-days`}>Days</span>
+        <div data-days="" role="group" aria-labelledby={`${id}-days`}>
           {DAYS.map((d) => (
-            <label
+            <button
               key={d.n}
-              className="flex items-center gap-1.5 rounded-chip border border-line px-2.5 py-1.5 text-[13px] font-semibold"
+              type="button"
+              disabled={busy}
+              aria-pressed={days.includes(d.n)}
+              onClick={() => edit("days", days.includes(d.n) ? days.filter((x) => x !== d.n) : [...days, d.n])}
             >
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={days.includes(d.n)}
-                onChange={(e) => edit("days", e.target.checked ? [...days, d.n] : days.filter((x) => x !== d.n))}
-              />
               {d.name}
-            </label>
+            </button>
           ))}
         </div>
-      </fieldset>
-
-      <div className="flex flex-wrap gap-3">
-        <div className="min-w-[120px] flex-1">
-          <label className={labelClass} htmlFor={`${id}-time`}>
-            Opens at
-          </label>
-          <input
-            id={`${id}-time`}
-            type="time"
-            disabled={busy}
-            step={60}
-            className={inputClass}
-            value={openTime}
-            onChange={(e) => edit("openTime", e.target.value)}
-          />
-        </div>
-        <div className="min-w-[200px] flex-[2]">
-          <label className={labelClass} htmlFor={`${id}-zone`}>
-            Time zone
-          </label>
+      </div>
+      <div data-sched="">
+        <label className="tt-field" htmlFor={`${id}-time`}>
+          Opens
+          <input id={`${id}-time`} type="time" disabled={busy} step={60} className="tt-input" value={openTime} onChange={(e) => edit("openTime", e.target.value)} />
+        </label>
+        <label className="tt-field" htmlFor={`${id}-zone`}>
+          Time zone
           <input
             id={`${id}-zone`}
             disabled={busy}
-            className={inputClass}
+            className="tt-input"
             list={`${id}-zones`}
             value={timezone}
             onChange={(e) => edit("timezone", e.target.value)}
             autoComplete="off"
             spellCheck={false}
           />
-          <datalist id={`${id}-zones`}>
-            {zones.map((z) => (
-              <option key={z} value={z} />
-            ))}
-          </datalist>
-        </div>
-        <div className="min-w-[120px] flex-1">
-          <label className={labelClass} htmlFor={`${id}-window`}>
-            Window (minutes)
-          </label>
+        </label>
+        <datalist id={`${id}-zones`}>
+          {zones.map((z) => <option key={z} value={z} />)}
+        </datalist>
+        <label className="tt-field" htmlFor={`${id}-window`}>
+          Window (minutes)
           <input
             id={`${id}-window`}
             type="number"
@@ -268,32 +248,19 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
             min={1}
             max={1440}
             step={1}
-            className={inputClass}
+            className="tt-input"
             value={windowMinutes}
             onChange={(e) => edit("windowMinutes", e.target.value)}
           />
-          {closes && (
-            <p className="mt-1 text-xs text-ink-soft">
-              Closes at {closes} {timezone}
-            </p>
-          )}
-        </div>
+        </label>
+        {closes && <p data-closes="">Closes at {closes} {timezone}</p>}
       </div>
-
-      <label className="mt-4 flex items-center gap-3 text-sm font-semibold">
-        <input type="checkbox" disabled={busy} checked={enabled} onChange={(e) => edit("enabled", e.target.checked)} />
-        Open standups on this schedule
-      </label>
-
-      {error && (
-        <p role="alert" className="mt-3 text-sm font-bold text-stop text-pretty">
-          {error}
-        </p>
-      )}
-
-      <button type="submit" className={buttonQuiet + " mt-3"} disabled={busy || !dirty}>
-        {busy ? "Saving schedule…" : "Save schedule"}
-      </button>
+      {error && <p role="alert" className="tt-alert">{error}</p>}
+      <div>
+        <button type="submit" className="tt-btn tt-btn-piece" disabled={busy || !dirty}>
+          {busy ? "Saving schedule…" : "Save schedule"}
+        </button>
+      </div>
     </form>
   );
 }
