@@ -3972,15 +3972,41 @@ describe("PokerRoom Tabletop table", () => {
     expect(document.querySelector('[data-seat-user="marcus"] [data-facilitator-dot]')).toBeNull();
   });
 
-  it("says the result in words once the cards are up", () => {
+  function revealedWith(votes: [string, string][]) {
     const env = envelope({ revealed: true });
+    const histogram = [...new Set(votes.map(([, v]) => v))].map((value) => ({ value, count: votes.filter(([, v]) => v === value).length }));
     Object.assign(env.state.stories[0], {
-      votedUserIds: ["dana", "marcus"],
-      votes: [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }],
-      results: { histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }], median: 5.5, average: 5.5, consensus: false },
+      votedUserIds: votes.map(([u]) => u),
+      votes: votes.map(([userId, value]) => ({ userId, value })),
+      results: { histogram, consensus: histogram.length === 1 },
     });
     renderApp(<PokerRoom env={env} me={me} />);
-    expect(document.querySelector("[data-result-line]")?.textContent).toBe("1 on 3, 1 on 8 · spread 3 to 8");
+    const stats = document.querySelector("[data-result-stats]");
+    return {
+      pairs: [...(stats?.querySelectorAll("dl > div") ?? [])].map((d) => `${d.querySelector("dt")?.textContent} ${d.querySelector("dd")?.textContent}`),
+      text: stats?.textContent ?? "",
+    };
+  }
+
+  it("lays the result out as labeled stats, the big card the most-voted one (the lower on a tie)", () => {
+    const { pairs } = revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(pairs).toEqual(["Most 3 / 8 (1 each)", "Median 5.5", "Mean 5.5", "Min 3", "Max 8"]);
+    expect(screen.getByText("most").nextElementSibling?.textContent).toBe("3");
+    expect(document.querySelector("[data-result-line]")).toBeNull();
+  });
+
+  it("says only who agreed when everyone played the same card", () => {
+    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "5"]]);
+    expect(pairs).toEqual([]);
+    expect(text).toBe("Everyone voted 5");
+    expect(screen.getByText("Everyone voted 5.", { selector: ".sr-only" })).toBeTruthy();
+  });
+
+  it("leaves an unsure card out of the math and says so on its own quiet line", () => {
+    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "?"]]);
+    expect(pairs).toEqual(["Most 5 (1 of 2)", "Median 5", "Mean 5", "Min 5", "Max 5"]);
+    expect(text.endsWith("1 unsure")).toBe(true);
+    expect(screen.getByText("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5.", { selector: ".sr-only" })).toBeTruthy();
   });
 
   it("opens the room tools from the shared toolbar", async () => {

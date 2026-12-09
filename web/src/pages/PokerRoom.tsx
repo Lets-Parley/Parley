@@ -24,7 +24,7 @@ import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
-import { resultLine, tally as voteResult } from "../lib/tally";
+import { resultStats, tally as voteResult } from "../lib/tally";
 import { StoryQueue } from "../components/StoryQueue";
 import { Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
@@ -1174,17 +1174,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </p>
         )}
 
-        {results && !ended && current && (
-          <p data-result-line className="text-center text-[15px] font-semibold">
-            {resultLine(
-              voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
-              (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
-            )}
-          </p>
-        )}
         {results && !ended && (
           <div ref={resultsArea} data-poker-results>
-            <ResultsPanel results={results} deck={st.deck.values} still={revealedOnLoad.current} />
+            <ResultsPanel
+              results={results}
+              deck={st.deck.values}
+              still={revealedOnLoad.current}
+              stats={resultStats(
+                voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
+                (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
+              )}
+            />
           </div>
         )}
         </div>
