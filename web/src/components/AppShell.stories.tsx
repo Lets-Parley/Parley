@@ -1,0 +1,162 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { AppShell } from "./AppShell";
+import { ToastProvider } from "../lib/ui";
+import type { OrgMembership, Person, SessionSummary } from "../lib/api";
+
+/** Seeds the org list the shell asks for, so a story makes no request. */
+const providers: Decorator = (Story, { parameters, globals }) => {
+    // The shell's theme hook reads the stored choice on mount; seed it so a
+    // Dark story is dark without emulating the OS.
+    localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
+    const role: OrgMembership["role"] = parameters.orgRole ?? "admin";
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData<OrgMembership[]>(["my-orgs"], [
+      { slug: "acme", name: "Acme", role },
+      { slug: "guild", name: "Platform Guild", role: "member" },
+    ]);
+    qc.setQueryData(["version"], { version: "0.23.0" });
+    return (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/session/s1"]}>
+          <ToastProvider>
+            <Story />
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+};
+
+const members: Person[] = [
+  { userId: "dana", name: "Dana Whitfield", avatarHue: 200, spectator: false, role: "owner" },
+  { userId: "ben", name: "Ben Alvarez", avatarHue: 30, spectator: false },
+];
+const sessions = [
+  { id: "s1", kind: "poker", title: "Sprint 34 planning" },
+  { id: "s2", kind: "standup", title: "Daily standup" },
+] as SessionSummary[];
+
+const meta = {
+  component: AppShell,
+  decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+  },
+  args: {
+    tabletop: true,
+    orgSlug: "acme",
+    spaceSlug: "platform-team",
+    spaceName: "Platform Team",
+    title: "Sprint 34 planning",
+    me: { id: "dana", name: "Dana Whitfield", avatarHue: 200 },
+    members,
+    presence: ["dana"],
+    sessions,
+    activeSessionId: "s1",
+    canManage: true,
+    children: <p style={{ padding: 24 }}>The table</p>,
+  },
+} satisfies Meta<typeof AppShell>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Owner: Story = {};
+export const OwnerDark: Story = { globals: { theme: "dark" } };
+
+export const OwnerInteraction: Story = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(page.getByRole("link", { name: "Back to Platform Team" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Acme, switch organization" }));
+    await expect(await body.findByRole("link", { name: "Org admin" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    // The rail's account panel opens beside the chip, inside the viewport.
+    await userEvent.click(page.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    const panel = (await page.findByRole("region", { name: "Account" })).getBoundingClientRect();
+    const view = canvasElement.ownerDocument.documentElement;
+    await expect(panel.left).toBeGreaterThanOrEqual(0);
+    await expect(panel.top).toBeGreaterThanOrEqual(0);
+    await expect(panel.right).toBeLessThanOrEqual(view.clientWidth);
+    await expect(panel.bottom).toBeLessThanOrEqual(view.clientHeight);
+  },
+};
+
+export const Member: Story = {
+  parameters: { orgRole: "member" },
+  args: { me: { id: "ben", name: "Ben Alvarez", avatarHue: 30 }, canManage: false },
+};
+export const MemberDark: Story = { ...Member, globals: { theme: "dark" } };
+
+/** A link holder: no rail, no space nav, plain-text crumbs and the banner. */
+export const Guest: Story = {
+  args: { guest: true, me: { id: "sam", name: "Sam", avatarHue: 120 }, canManage: false },
+};
+export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
+export const GuestInteraction: Story = {
+  ...Guest,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByText("Guest link")).toBeVisible();
+    await expect(page.queryByRole("link", { name: /Platform Team/ })).toBeNull();
+  },
+};
+
+/** 390px: the tab bar, the back crumb, and the drawer behind "Rooms and people". */
+export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
+export const PhoneDark: Story = { globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };
+export const PhoneInteraction: Story = {
+  ...Phone,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(canvasElement.ownerDocument.defaultView!.innerWidth).toBeLessThanOrEqual(760);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    const nav = canvasElement.querySelector("#space-nav")!;
+    const trigger = page.getByRole("button", { name: "Rooms and people" });
+    const h1 = page.getByRole("heading", { level: 1, name: "Sprint 34 planning" });
+    await expect(h1.scrollWidth).toBeLessThanOrEqual(h1.clientWidth);
+    await expect(page.getByRole("link", { name: "Back to Platform Team" })).toBeVisible();
+    await expect(nav).toHaveAttribute("inert");
+    await userEvent.click(trigger);
+    await expect(nav).not.toHaveAttribute("inert");
+    await expect(canvasElement.querySelector("main")).toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    await expect(nav).toHaveAttribute("inert");
+    await expect(trigger).toHaveFocus();
+  },
+};
+
+/** The Rooms "+" for a caller that can open a room, with its tooltip. */
+export const NewRoom: Story = { args: { onNewRoom: fn() } };
+export const NewRoomInteraction: Story = {
+  ...NewRoom,
+  play: async ({ canvasElement, args }) => {
+    const plus = within(canvasElement).getByRole("button", { name: "New room" });
+    await userEvent.hover(plus);
+    await expect(plus).toHaveAttribute("data-tip", "New room");
+    await userEvent.click(plus);
+    await expect(args.onNewRoom).toHaveBeenCalledOnce();
+  },
+};
+
+/** The org menu open inside the crumb. */
+export const OrgMenuInteraction: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Acme, switch organization" }));
+    await expect(await within(canvasElement.ownerDocument.body).findByRole("link", { name: "Platform Guild" })).toBeVisible();
+  },
+};
+
+/** One member away: a hollow ring and the word "away". */
+export const MemberAway: Story = {
+  args: { presence: ["dana"] },
+  play: async ({ canvasElement }) => {
+    const dots = canvasElement.querySelectorAll("[data-presence]");
+    await expect(dots.length).toBeGreaterThan(1);
+    for (const dot of dots) await expect(getComputedStyle(dot).overflow).toBe("visible");
+  },
+};
+export const MemberAwayDark: Story = { ...MemberAway, globals: { theme: "dark" } };

@@ -35,7 +35,7 @@ export const Menu: Story = {
     const page = within(canvasElement.ownerDocument.body);
     const trigger = page.getByRole("button", { name: "Room options" });
     await userEvent.click(trigger);
-    await expect(page.getByRole("menuitem", { name: "Hand off the room…" })).toHaveFocus();
+    await expect(await page.findByRole("menuitem", { name: "Hand off the room…" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     await expect(page.getByRole("menuitem", { name: "End room" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
