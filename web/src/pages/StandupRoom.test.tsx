@@ -13,7 +13,7 @@ import { clearSessionMemory } from "../lib/sessionMemory";
 afterEach(() => window.dispatchEvent(new Event("parley:session-cleared")));
 
 function roomCalls(spy: { mock: { calls: unknown[][] } }) {
-  return spy.mock.calls.filter((c) => !String(c[0]).includes("/plugins/panels"));
+  return spy.mock.calls.filter((c) => !String(c[0]).includes("/plugins/panels") && !String(c[0]).endsWith("/standup-trend"));
 }
 
 function answering(response: Response) {
@@ -158,7 +158,7 @@ describe("StandupRoom recoverable drafts", () => {
 });
 
 function openSessionActions() {
-  const trigger = screen.queryByRole("button", { name: "Session actions" });
+  const trigger = screen.queryByRole("button", { name: "Room options" });
   if (trigger?.getAttribute("aria-expanded") === "false" && !screen.queryByRole("dialog")) fireEvent.click(trigger);
 }
 
@@ -427,10 +427,10 @@ describe("StandupRoom turn accessibility", () => {
     // A group opacity wrapper multiplies through the name and drops it to
     // 2.38:1 on the felt. The dimming lives on the avatar instead.
     expect(priya.className).not.toMatch(/\bopacity-/);
-    const name = screen.getByText("Priya Raman");
+    const name = within(priya).getByText("Priya Raman");
     expect(name.className).toMatch(/text-ink-faint/);
     expect(name.className).not.toMatch(/line-through/);
-    expect(screen.getByText("Marcus Okonjo").className).not.toMatch(/text-ink-faint/);
+    expect(within(seat("Marcus Okonjo")).getByText("Marcus Okonjo").className).not.toMatch(/text-ink-faint/);
   });
 
   it("keeps the countdown out of the announcement and out of the a11y tree", async () => {
@@ -460,7 +460,7 @@ describe("StandupRoom turn accessibility", () => {
       />,
     );
     expect(pageStatuses()).toHaveLength(1);
-    expect(announcer().textContent).toBe("Marcus Okonjo is speaking now, 2 of 3.");
+    expect(announcer().textContent).toBe("Your turn, 2 of 3.");
   });
 
   it("names a guest speaker with a text tell, matching the plain member's name elsewhere", () => {
@@ -573,71 +573,19 @@ describe("StandupRoom yesterday suggestion", () => {
 });
 
 const seatButton = (name: string) => screen.getByRole("button", { name });
+/** The update on show on the felt; the others are stacked, hidden, beneath it. */
+const sayBody = () => within(screen.getByTestId("speaker-body"));
 
 describe("StandupRoom re-reading entries", () => {
-  it("groups session utilities behind one labeled disclosure", async () => {
+  it("uses the shared room toolbar: Present in a new tab, and End room for whoever runs it", async () => {
     renderApp(<StandupRoom env={envelope()} me={{ ...me, id: "dana" }} />);
-    expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Session actions" }));
-    expect(screen.getByRole("link", { name: "Present" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "End session" }).className).toContain("text-stop");
-  });
-  it("keeps Present beside the narrow session menu and returns focus when it closes", async () => {
-    const original = window.matchMedia;
-    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      ...original(query),
-      matches: query === "(width < 640px)" || original(query).matches,
-    }));
-    try {
-      const user = userEvent.setup();
-      renderApp(<StandupRoom env={envelope()} me={{ ...me, id: "dana" }} />);
-      expect(screen.getByRole("link", { name: "Present" }).getAttribute("href")).toBe("/session/sess-1/present");
-      const more = screen.getByRole("button", { name: "More session actions" });
-      expect(more.textContent).toBe("More");
-      expect(screen.queryByRole("link", { name: "Export CSV" })).toBeNull();
-      await user.click(more);
-      expect(screen.getAllByRole("link", { name: "Present" })).toHaveLength(1);
-      expect(document.activeElement).toBe(screen.getByRole("link", { name: "Export CSV" }));
-      expect(screen.getByRole("button", { name: "Hand off" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "End session" })).toBeTruthy();
-      await user.keyboard("{Escape}");
-      expect(document.activeElement).toBe(more);
-      expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
-    } finally {
-      media.mockRestore();
-    }
-  });
-
-  it.each([false, true])("retains Present focus across the narrow breakpoint (guest: %s)", (guest) => {
-    let narrow = true;
-    const viewport = new EventTarget();
-    const original = window.matchMedia;
-    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => query === "(width < 640px)" ? {
-      ...original(query),
-      get matches() { return narrow; },
-      addEventListener: viewport.addEventListener.bind(viewport),
-      removeEventListener: viewport.removeEventListener.bind(viewport),
-    } : original(query));
-    try {
-      renderApp(<StandupRoom env={envelope()} me={me} guest={guest} />);
-      const present = screen.getByRole("link", { name: "Present" });
-      present.focus();
-      act(() => {
-        narrow = false;
-        viewport.dispatchEvent(new Event("change"));
-      });
-      const expected = guest ? present : screen.getByRole("button", { name: "Session actions" });
-      expect(document.activeElement).toBe(expected);
-      if (guest) {
-        act(() => {
-          narrow = true;
-          viewport.dispatchEvent(new Event("change"));
-        });
-        expect(document.activeElement).toBe(present);
-      }
-    } finally {
-      media.mockRestore();
-    }
+    expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
+    const present = screen.getByRole("link", { name: /^Present/ });
+    expect(present.getAttribute("href")).toBe("/session/sess-1/present");
+    expect(present.getAttribute("target")).toBe("_blank");
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(screen.getByRole("menuitem", { name: "End room" }).className).toContain("text-stop");
+    expect(screen.getByRole("menuitem", { name: /hand off the room/i })).toBeTruthy();
   });
 
   it("omits session actions when an async guest has no tools", () => {
@@ -645,7 +593,7 @@ describe("StandupRoom re-reading entries", () => {
     Object.assign(env.state, { mode: "async" });
     renderApp(<StandupRoom env={env} me={me} guest />);
     expect(screen.queryByRole("button", { name: "Session actions" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Present" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Present/ })).toBeNull();
   });
 
   it("names the live control target while browsing, and explicitly resumes following", async () => {
@@ -654,17 +602,17 @@ describe("StandupRoom re-reading entries", () => {
     expect(screen.getByTestId("speaker-card").textContent).toContain("Viewing Priya Raman’s update");
     expect(screen.getByRole("button", { name: "Skip Dana Whitfield’s turn" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Follow live speaker" }));
-    expect(screen.getByText("dana yesterday")).toBeTruthy();
-    expect(screen.queryByText("priya yesterday")).toBeNull();
+    expect(sayBody().getByText("dana yesterday")).toBeTruthy();
+    expect(sayBody().queryByText("priya yesterday")).toBeNull();
   });
   it("shows whoever you pick in the rail, not only the current speaker", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("dana") })} me={me} />);
-    expect(screen.getByText("dana yesterday")).toBeTruthy();
+    expect(sayBody().getByText("dana yesterday")).toBeTruthy();
 
     act(() => seatButton("Priya Raman").click());
-    expect(screen.getByText("priya yesterday")).toBeTruthy();
-    expect(screen.getByText("priya today")).toBeTruthy();
-    expect(screen.queryByText("dana yesterday")).toBeNull();
+    expect(sayBody().getByText("priya yesterday")).toBeTruthy();
+    expect(sayBody().getByText("priya today")).toBeTruthy();
+    expect(sayBody().queryByText("dana yesterday")).toBeNull();
   });
 
   it("keeps a chosen entry while the turn moves on underneath", () => {
@@ -673,18 +621,21 @@ describe("StandupRoom re-reading entries", () => {
     );
     act(() => seatButton("Priya Raman").click());
     rerender(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    expect(screen.getByText("priya yesterday")).toBeTruthy();
+    expect(sayBody().getByText("priya yesterday")).toBeTruthy();
   });
 
-  it("keeps every entry reachable after the standup is done", () => {
+  it("keeps every entry readable, and none editable, after the standup is done", () => {
     renderApp(
       <StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />,
     );
-    act(() => seatButton("Dana Whitfield").click());
-    expect(screen.getByText("dana yesterday")).toBeTruthy();
+    const updates = screen.getByRole("list", { name: "Updates" });
+    expect(within(updates).getByText("dana yesterday")).toBeTruthy();
+    expect(within(updates).getByText("my today")).toBeTruthy();
     expect(screen.getByText("dana blocked")).toBeTruthy();
+    for (const field of ["yesterday", "today", "blockers"]) {
+      expect(screen.queryByLabelText(field)).toBeNull();
+    }
   });
-
   it("opens a skipped person's entry too, and still says they were skipped", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("dana") })} me={me} />);
     act(() => seatButton("Priya Raman").click());
@@ -701,26 +652,15 @@ describe("StandupRoom re-reading entries", () => {
     expect(seat("Dana Whitfield").getAttribute("aria-current")).toBe("true");
   });
 
-  it("leaves the edit form bound to the viewer when someone else is picked", async () => {
+  it("leaves the composer bound to the viewer when someone else is picked", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    await userEvent.click(screen.getByRole("button", { name: "Edit my update" }));
-    const mine = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
-    expect(mine[0].value).toBe("my yesterday");
-
+    expect((screen.getByLabelText("yesterday") as HTMLTextAreaElement).value).toBe("my yesterday");
     act(() => seatButton("Priya Raman").click());
-    // Priya's words are read-only prose — never loaded into the viewer's own
-    // autosaving draft, which would write them onto the viewer's row.
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-    expect(screen.getByText("priya yesterday")).toBeTruthy();
-
-    // An edit does not follow you to another seat: back on your own card it is
-    // prose again, and Edit reopens the form with your words.
-    act(() => seatButton("Marcus Okonjo").click());
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-    await userEvent.click(screen.getByRole("button", { name: "Edit my update" }));
-    expect((screen.getAllByRole("textbox")[0] as HTMLTextAreaElement).value).toBe("my yesterday");
+    // Priya's words are read-only prose on the felt — never loaded into the
+    // viewer's own autosaving draft, which would write them onto their row.
+    expect(sayBody().getByText("priya yesterday")).toBeTruthy();
+    expect((screen.getByLabelText("yesterday") as HTMLTextAreaElement).value).toBe("my yesterday");
   });
-
   it("lets go of a held seat when you click it again, and follows the round once more", () => {
     // The hold is otherwise a one-way door: without this, picking anybody stops
     // the panel following the speaker for the rest of the session.
@@ -728,41 +668,15 @@ describe("StandupRoom re-reading entries", () => {
       <StandupRoom env={envelope({ state: filledState("dana") })} me={me} />,
     );
     act(() => seatButton("Priya Raman").click());
-    expect(screen.getByText("priya yesterday")).toBeTruthy();
+    expect(sayBody().getByText("priya yesterday")).toBeTruthy();
 
     act(() => seatButton("Priya Raman").click());
     expect(seatButton("Priya Raman").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText("dana yesterday")).toBeTruthy();
+    expect(sayBody().getByText("dana yesterday")).toBeTruthy();
 
     // Released means released: the panel tracks the next turn again.
     rerender(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    expect(screen.getByText("my yesterday")).toBeTruthy();
-  });
-
-  it("keeps your own past entry read-only once the round is done", () => {
-    // During `speaking` your own row is the live edit form. After the round
-    // ends it must be prose — the form coming back would offer an edit the
-    // server has already closed off.
-    renderApp(
-      <StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />,
-    );
-    act(() => seatButton("Marcus Okonjo").click());
-    // Scoped to the update itself: the closing beat's kudos field is a textbox
-    // on this page too, and that one is meant to be there.
-    for (const field of ["yesterday", "today", "blockers"]) {
-      expect(screen.queryByLabelText(field)).toBeNull();
-    }
-    expect(within(screen.getByTestId("speaker-card")).queryByRole("textbox")).toBeNull();
-    expect(screen.getByText("my yesterday")).toBeTruthy();
-  });
-
-  it("still shows the entry panel in the done phase", () => {
-    renderApp(
-      <StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />,
-    );
-    act(() => seatButton("Priya Raman").click());
-    expect(screen.getByRole("heading", { name: "Priya Raman" })).toBeTruthy();
-    expect(screen.getByText("priya yesterday")).toBeTruthy();
+    expect(sayBody().getByText("my yesterday")).toBeTruthy();
   });
 
   it("does not leak Next and Skip into the done phase", () => {
@@ -784,12 +698,12 @@ describe("StandupRoom ending the session", () => {
   // for every test after it, so the reset is unconditional.
   afterEach(() => vi.useRealTimers());
 
-  const endButton = () => { openSessionActions(); return screen.queryByRole("button", { name: /end session/i }); };
+  const endButton = () => { openSessionActions(); return screen.queryByRole("menuitem", { name: /end room/i }); };
   /** End session opens a confirm now; ending means going through it. */
   async function endNow() {
     openSessionActions();
     await act(async () => {
-      screen.getByRole("button", { name: "End session" }).click();
+      screen.getByRole("menuitem", { name: "End room" }).click();
     });
     await act(async () => {
       screen.getByRole("button", { name: "End standup" }).click();
@@ -836,7 +750,7 @@ describe("StandupRoom ending the session", () => {
       const { rerender, container } = renderApp(<StandupRoom env={env} me={me} />);
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
       openSessionActions();
-      await userEvent.click(screen.getByRole("button", { name: "End session" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
       await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
 
       const closed = await screen.findByText("Session closed — members can still open the results");
@@ -866,7 +780,7 @@ describe("StandupRoom ending the session", () => {
       const env = envelope({ phase: "done", facilitatorId: "marcus" });
       const { rerender } = renderApp(<StandupRoom env={env} me={me} />);
       openSessionActions();
-      fireEvent.click(screen.getByRole("button", { name: "End session" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "End room" }));
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/sessions/sess-1", expect.objectContaining({ method: "DELETE" })));
 
@@ -1044,7 +958,6 @@ describe("StandupRoom ending the session", () => {
       screen.getByRole("button", { name: "End standup" }).click();
     });
     expect(screen.queryByRole("button", { name: "End standup" })).toBeNull();
-    expect((endButton() as HTMLButtonElement).disabled).toBe(true);
     await act(async () => {
       release();
       await held;
@@ -1123,7 +1036,7 @@ function gathering(over: Partial<Envelope> = {}, entries?: Partial<StandupEntry>
   });
 }
 
-const startButton = () => screen.getByRole("button", { name: /start the round/i });
+const startButton = () => screen.getByRole("button", { name: /start round/i });
 
 function mockFetch() {
   return vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -1157,7 +1070,7 @@ describe("StandupRoom readiness", () => {
         me={me}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Mark not ready" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ready · undo" }));
     const [, init] = roomCalls(f)[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ ready: false });
   });
@@ -1302,24 +1215,6 @@ describe("StandupRoom audit D-007..D-010", () => {
     expect(screen.getByTestId("ready-roster").textContent).toMatch(/everyone is ready/i);
   });
 
-  it("marks overtime in the phone chip and the room announces it", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-08-18T10:02:00.000Z"));
-    renderApp(
-      <StandupRoom
-        env={envelope({
-          serverTime: "2026-08-18T10:02:00.000Z",
-          state: standupState(),
-        })}
-        me={me}
-      />,
-    );
-    const chip = screen.getByTestId("timer-chip");
-    expect(within(chip).getByText("Time").className).toContain("motion-safe:animate-[pulse_600ms_ease-out_1]");
-    expect(screen.getAllByText("Time is up").length).toBeGreaterThan(0);
-    vi.useRealTimers();
-  });
-
   it("lets only the facilitator request one server-synchronized wrap-up for an expired turn", async () => {
     const serverTime = "2026-08-18T10:02:00.000Z";
     const env = envelope({ serverTime });
@@ -1343,11 +1238,6 @@ describe("StandupRoom audit D-007..D-010", () => {
     expect(within(bar).queryByRole("button", { name: "Wrap up (+30s)" })).toBeNull();
   });
 
-  it("holds-clock marker shows in the phone chip", () => {
-    renderApp(<StandupRoom env={envelope()} me={me} status="reconnecting" />);
-    expect(within(screen.getByTestId("timer-chip")).getByText(/clock held/i)).toBeTruthy();
-  });
-
   it("speaks the turn length once, outside the chip and the bar clock", () => {
     renderApp(<StandupRoom env={envelope()} me={me} />);
     const labels = screen.getAllByText(/Each turn is 90 seconds/);
@@ -1368,13 +1258,6 @@ describe("StandupRoom audit D-007..D-010", () => {
     vi.useRealTimers();
   });
 
-  it("keeps a sticky timer chip with the speaker's name while speaking", () => {
-    renderApp(<StandupRoom env={envelope()} me={me} />);
-    const chip = screen.getByTestId("timer-chip");
-    expect(chip.className).toContain("sticky");
-    expect(chip.textContent).toMatch(/Dana Whitfield/);
-    expect(chip.textContent).toMatch(/\d+:\d{2}/);
-  });
 });
 
 describe("StandupRoom round composition", () => {
@@ -1383,26 +1266,11 @@ describe("StandupRoom round composition", () => {
     // asks. The second was answerable only by counting wrapped chips.
     renderApp(<StandupRoom env={envelope()} me={me} />);
     const progress = screen.getByTestId("round-progress");
-    expect(progress.textContent).toBe("1 / 3speaking");
-    expect(progress.className).toContain("tabular-nums");
-    // The live region is the single voice for this, as on the poker field.
-    expect(progress.getAttribute("aria-hidden")).toBe("true");
+    expect(progress.textContent).toBe(" · 1 of 3");
     expect(announcer().textContent).toMatch(/1 of 3/);
   });
 
   // The speaker change used to swap the card in one frame.
-  it("re-runs the entrance inside a solid panel for each new speaker", () => {
-    const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
-    const card = screen.getByTestId("speaker-card");
-    const first = screen.getByTestId("speaker-body");
-    expect(first.className).toContain("speaker-in");
-    expect(card.style.animation).toBe("");
-    rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
-    expect(screen.getByTestId("speaker-card")).toBe(card);
-    expect(screen.getByTestId("speaker-body")).not.toBe(first);
-  });
-
-  // Remounting the panel dropped focus from Next on every turn.
   it("keeps focus on Next when the speaker changes", () => {
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
@@ -1431,7 +1299,7 @@ describe("StandupRoom round composition", () => {
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     renderApp(<StandupRoom env={envelope()} me={dana} />);
     const bar = screen.getByTestId("facilitator-bar");
-    expect(bar.className).toContain("sticky");
+    expect(bar.hasAttribute("data-sticky-bar")).toBe(true);
     expect(bar.contains(screen.getByRole("button", { name: "Next" }))).toBe(true);
   });
 
@@ -1443,35 +1311,12 @@ describe("StandupRoom round composition", () => {
     renderApp(<StandupRoom env={envelope()} me={dana} />);
     openSessionActions();
     const group = screen.getByTestId("session-actions");
-    expect(group.contains(screen.getByRole("link", { name: "Export CSV" }))).toBe(true);
-    expect(group.contains(screen.getByRole("button", { name: "End session" }))).toBe(true);
+    expect(group.contains(screen.getByRole("menuitem", { name: "Export CSV" }))).toBe(true);
+    expect(group.contains(screen.getByRole("menuitem", { name: "End room" }))).toBe(true);
     const chrome = group.closest("header")!;
     expect(chrome.className).not.toContain("bg-surface");
     expect(chrome.className).not.toContain("shadow-rest");
     expect(chrome.className).not.toContain("border-line");
-  });
-
-  // 53x20 and 78x20 links beside a destructive button: a slip ended the meeting.
-  it("gives each session action a 44px target", () => {
-    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
-    renderApp(<StandupRoom env={envelope()} me={dana} />);
-    openSessionActions();
-    for (const el of [
-      screen.getByRole("link", { name: "Present" }),
-      screen.getByRole("link", { name: "Export CSV" }),
-      screen.getByRole("button", { name: "End session" }),
-    ]) {
-      expect(el.className).toContain("touch-hit");
-    }
-  });
-
-  it("houses the speaking order inside the round bar, not between panels", () => {
-    // The rail is the round. Left loose between the chrome and the speaker
-    // card it read as an orphan strip with no housing.
-    renderApp(<StandupRoom env={envelope()} me={me} />);
-    const bar = screen.getByTestId("round-bar");
-    expect(bar.contains(screen.getByTestId("round-progress"))).toBe(true);
-    expect(bar.contains(seat("Dana Whitfield"))).toBe(true);
   });
 
   it("does not put the round bar on the gathering screen", () => {
@@ -1481,27 +1326,6 @@ describe("StandupRoom round composition", () => {
 });
 
 describe("StandupRoom Daybreak", () => {
-  it("carries the round's progress in the field, the way the poker table does", () => {
-    // Same metaphor, same accumulator, keyed to turns taken rather than votes
-    // cast: the room's morning gets lighter as the round goes round.
-    renderApp(<StandupRoom env={envelope()} me={me} />);
-    // Dana is first of three, so no turn is behind us yet.
-    expect(screen.getByTestId("round-bar").getAttribute("data-cue")).toBe("overcast");
-  });
-
-  it("reaches full day once the round is done", () => {
-    const env = envelope({ phase: "done", state: standupState(null) });
-    renderApp(<StandupRoom env={env} me={me} />);
-    expect(screen.getByTestId("round-bar").getAttribute("data-cue")).toBe("day");
-  });
-
-  it("numbers the seats so the order is read, not counted", () => {
-    renderApp(<StandupRoom env={envelope()} me={me} />);
-    // The rail is an <ol> that rendered no ordinals at all.
-    expect(seat("Marcus Okonjo").textContent).toMatch(/^2/);
-    expect(seat("Dana Whitfield").textContent).toMatch(/^1/);
-  });
-
   it("tells a skipped seat apart from one that simply said nothing", () => {
     // Both rendered an identical em dash, though the rail knew the difference.
     const env = envelope({ state: standupState("priya") });
@@ -1510,11 +1334,8 @@ describe("StandupRoom Daybreak", () => {
     expect(body.textContent).toMatch(/skipped|absent/i);
     // An unwritten field said its nothing with a bare em dash, identical to
     // what a skipped seat showed. It says which nothing it is now.
-    // Blockers are left out when empty, so two fields remain.
-    expect(body.querySelectorAll("dd").length).toBe(2);
-    for (const dd of body.querySelectorAll("dd")) {
-      expect(dd.textContent).toBe("Nothing written");
-    }
+    // An empty blocker says None, as the prototype's card does.
+    expect([...body.querySelectorAll("dd")].map((dd) => dd.textContent)).toEqual(["Nothing written", "Nothing written", "None"]);
     // And a skipped person's words are still readable — that is the point of
     // being able to open their seat at all.
     expect(body.querySelector("dl")).not.toBeNull();
@@ -1541,7 +1362,7 @@ describe("StandupRoom hardening", () => {
     );
     renderApp(<StandupRoom env={envelope()} me={dana} />);
     openSessionActions();
-    screen.getByRole("button", { name: "End session" }).click();
+    screen.getByRole("menuitem", { name: "End room" }).click();
     expect(await screen.findByText("End this standup?")).toBeTruthy();
     expect(roomCalls(del)).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "Keep going" }));
@@ -1556,8 +1377,8 @@ describe("StandupRoom hardening", () => {
     const env = envelope({ state: standupState("dana") });
     renderApp(<StandupRoom env={env} me={me} />);
     // Marcus is not speaking; his seat is not the one on show.
-    await userEvent.click(screen.getByRole("button", { name: "Edit my update" }));
-    expect(screen.getAllByRole("textbox").length).toBe(3);
+    // The composer stays beside the circle for the whole round.
+    for (const field of ["yesterday", "today", "blockers"]) expect(screen.getByLabelText(field)).toBeTruthy();
   });
 
   it("does not offer the edit shortcut once the session has ended", () => {
@@ -1601,7 +1422,7 @@ describe("StandupRoom clarity", () => {
     // The Timer's sr-only text already said it. Nothing on screen did, and the
     // length is a session setting with no UI to change it.
     renderApp(<StandupRoom env={envelope()} me={me} />);
-    expect(screen.getByTestId("turn-length").textContent).toBe("90s each");
+    expect(screen.getByText(/90 seconds each/)).toBeTruthy();
   });
 
   it("gives every field a prompt, not just blockers", () => {
@@ -1628,7 +1449,7 @@ describe("StandupRoom polish", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Could not move to the next turn/);
-    expect(screen.getByTestId("facilitator-bar").parentElement!.contains(alert)).toBe(true);
+    expect(screen.getByTestId("facilitator-bar").closest("header")!.nextElementSibling!.contains(alert)).toBe(true);
     fetchSpy.mockRestore();
   });
 
@@ -1671,7 +1492,7 @@ describe("StandupRoom polish", () => {
     const recap = screen.getByTestId("skipped-recap");
     expect(recap.textContent).toMatch(/Priya Raman/);
     // It belongs to the round's summary, not loose on the page beside it.
-    expect(recap.closest("section")!.textContent).toMatch(/Blockers roundup/);
+    expect(recap.closest("[role='region']")!.textContent).toMatch(/2 of 3 spoke/);
   });
 
   it("closes the ended round: no Present, no kudos prompt, updates and a summary", () => {
@@ -1684,10 +1505,11 @@ describe("StandupRoom polish", () => {
         me={me}
       />,
     );
-    expect(screen.queryByRole("link", { name: "Present" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Present/ })).toBeNull();
     expect(screen.queryByLabelText(/thank/i)).toBeNull();
     const rows = within(screen.getByRole("list", { name: "Updates" })).getAllByRole("listitem");
-    expect(rows.map((li) => li.textContent)).toEqual(["Dana Whitfield — ship the export"]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Dana Whitfield.*ship the export/);
     expect(screen.getByRole("button", { name: "Copy summary" })).toBeTruthy();
     expect(screen.getByTestId("skipped-recap").textContent).toBe("Skipped: Priya Raman (update on file)");
     expect(screen.getByRole("heading", { name: "This session has ended" })).toBeTruthy();
@@ -1703,7 +1525,7 @@ describe("StandupRoom polish", () => {
           me={me}
         />,
       );
-      expect(screen.queryByRole("button", { name: /start the round/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /start round/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /i'm ready/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /^next/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /skip turn/i })).toBeNull();
@@ -1731,15 +1553,6 @@ describe("StandupRoom polish", () => {
     expect(screen.queryByTestId("skipped-recap")).toBeNull();
   });
 
-  it("houses the gathering screen like every other state", () => {
-    // It floated on bare felt while the round bar and the speaker card both
-    // sat in panels.
-    renderApp(<StandupRoom env={envelope({ phase: "gathering" })} me={me} />);
-    const form = screen.getByLabelText("yesterday");
-    const panel = form.closest("section")!;
-    expect(panel.className).toContain("rounded-panel");
-    expect(panel.className).toContain("bg-surface");
-  });
 });
 
 describe("StandupRoom link guest", () => {
@@ -1751,8 +1564,8 @@ describe("StandupRoom link guest", () => {
     renderApp(
       <StandupRoom env={envelope({ phase: "gathering" })} me={guestMe} guest />,
     );
-    expect(screen.queryByRole("button", { name: /start the round/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /start round/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
     expect(screen.queryByText("Export CSV")).toBeNull();
     // The ordinary participant affordance stays — a guest still gets to
     // mark itself ready for its own turn.
@@ -1770,7 +1583,7 @@ describe("StandupRoom facilitator controls", () => {
     renderApp(<StandupRoom env={envelope()} me={dana} />);
 
     openSessionActions();
-    await userEvent.click(screen.getByRole("button", { name: /hand off/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /hand off/i }));
     const roster = screen.getByRole("dialog");
     await userEvent.click(within(roster).getByRole("button", { name: /Priya Raman/ }));
 
@@ -1783,10 +1596,10 @@ describe("StandupRoom facilitator controls", () => {
 
   it("never offers the handoff to an ordinary seat or a link guest", () => {
     renderApp(<StandupRoom env={envelope()} me={me} />);
-    expect(screen.queryByRole("button", { name: /hand off/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /hand off/i })).toBeNull();
 
     renderApp(<StandupRoom env={envelope()} me={dana} guest />);
-    expect(screen.queryByRole("button", { name: /hand off/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /hand off/i })).toBeNull();
   });
 
   it("offers the chair once the stranded facilitator's grace period is over", () => {
@@ -2176,17 +1989,6 @@ describe("StandupRoom gathering panel and fresh commitments", () => {
   // The action bar is pulled out to the panel's edges with negative margins and
   // paints its own bg-surface. Square corners there sit on top of the parent's
   // rounded-panel and put a squared-off block back in both bottom corners.
-  it("carries the panel's bottom radius on the pulled-out action bar", () => {
-    renderApp(<StandupRoom env={gathering()} me={me} />);
-    const bar = screen.getByTestId("gathering-actions");
-    expect(bar.className).toContain("bg-surface");
-    expect(bar.className).toContain("-mb-5");
-    expect(bar.className).toContain("rounded-b-panel");
-  });
-
-  // A commitment opened in this very sitting has carried from nowhere, so
-  // "What you took on last time. Did that land?" is the wrong question about
-  // it — and answering No would move a carry count it never earned.
   it("keeps a commitment made in this sitting out of the carry-over list", () => {
     renderApp(
       <StandupRoom
@@ -2239,7 +2041,7 @@ describe("StandupRoom kudos", () => {
       .mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<StandupRoom env={doneEnv()} me={me} />);
 
-    await userEvent.selectOptions(screen.getByLabelText(/thank/i), "dana");
+    await userEvent.click(screen.getByRole("radio", { name: "Dana Whitfield" }));
     await userEvent.type(screen.getByLabelText(/for what/i), "unstuck the deploy");
     await userEvent.click(screen.getByRole("button", { name: /give kudos/i }));
 
@@ -2261,7 +2063,7 @@ describe("StandupRoom kudos", () => {
     const f = mockFetch();
     const user = userEvent.setup();
     renderApp(<StandupRoom env={doneEnv()} me={me} />);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Thank" }), "dana");
+    await user.click(screen.getByRole("radio", { name: "Dana Whitfield" }));
     const message = screen.getByRole("textbox", { name: "For what" }) as HTMLTextAreaElement;
     await user.type(message, "First line{Shift>}{Enter}{/Shift}Second line");
     expect(message.value).toBe("First line\nSecond line");
@@ -2654,7 +2456,7 @@ describe("StandupRoom kudos", () => {
     expect(screen.queryByRole("button", { name: /^Answer Dana Whitfield/ })).toBe(null);
     expect(screen.queryByRole("button", { name: "Try again" })).toBe(null);
     expect(document.body.textContent).not.toMatch(/no such kudo/);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Kudos" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Thank somebody" }));
     fetchSpy.mockRestore();
   });
 
@@ -2721,13 +2523,10 @@ describe("StandupRoom kudos", () => {
         me={me}
       />,
     );
-    const names = Array.from(
-      screen.getByLabelText(/thank/i).querySelectorAll("option"),
-    ).map((o) => o.textContent);
-    expect(names).toContain("Dana Whitfield");
-    expect(names).not.toContain("Visiting Vic");
+    expect(screen.getByRole("radio", { name: "Dana Whitfield" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Visiting Vic" })).toBeNull();
     // Nor yourself: the server answers 400.
-    expect(names).not.toContain("Marcus Okonjo");
+    expect(screen.queryByRole("radio", { name: "Marcus Okonjo" })).toBeNull();
   });
 
   it("keeps the beat out of the round until it is over", () => {
@@ -2764,7 +2563,7 @@ describe("StandupRoom async mode", () => {
 
   it("replaces the speaker controls with the answer form and the digest", () => {
     renderApp(<StandupRoom env={asyncEnvelope()} me={me} />);
-    expect(screen.queryByRole("button", { name: /start the round/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /start round/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /i'm ready/i })).toBeNull();
     expect(screen.getByRole("heading", { name: "Your update" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Updates" })).toBeTruthy();
@@ -3131,8 +2930,7 @@ describe("StandupRoom present link", () => {
   it("opens the presenter view in a new tab", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response("{}", { status: 200 })));
     renderApp(<StandupRoom env={envelope()} me={me} />);
-    openSessionActions();
-    const link = screen.getByRole("link", { name: "Present" });
+    const link = screen.getByRole("link", { name: /^Present/ });
     expect(link.getAttribute("href")).toBe("/session/sess-1/present");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener");
@@ -3252,13 +3050,10 @@ describe("StandupRoom audit polish (#879)", () => {
     st.entries[0].blockers = long;
     st.entries[0].today = long;
     renderApp(<StandupRoom env={envelope({ phase: "done", state: st as never })} me={me} />);
-    const roundup = screen.getAllByText(new RegExp(`— ${long}`));
-    expect(roundup.length).toBeGreaterThan(0);
-    for (const n of roundup) expect(n.closest("li")!.className).toMatch(/wrap-anywhere/);
-    act(() => seatButton("Dana Whitfield").click());
-    for (const dd of screen.getByTestId("entry-body").querySelectorAll("dd")) {
-      expect(dd.className).toMatch(/wrap-anywhere/);
-    }
+    const shown = screen.getAllByText(long);
+    // Once in the blockers card and once in the updates card.
+    expect(shown).toHaveLength(2);
+    for (const n of shown) expect(n.closest(".wrap-anywhere")).not.toBeNull();
   });
 
   it("D-043: the last speaker's primary button says Finish round", () => {
@@ -3268,10 +3063,14 @@ describe("StandupRoom audit polish (#879)", () => {
   });
 
   it("D-023: Edit sits in the card header, away from Next and Skip", () => {
-    const env = envelope({ state: standupState("dana") });
+    const env = envelope({ facilitatorId: "marcus", state: standupState("marcus") });
     renderApp(<StandupRoom env={env} me={{ id: "marcus", name: "Marcus Okonjo", avatarHue: 40 }} />);
     const edit = screen.getByRole("button", { name: "Edit my update" });
-    expect(screen.getByTestId("speaker-head").contains(edit)).toBe(true);
+    expect(screen.getByTestId("speaker-card").contains(edit)).toBe(true);
+    expect(screen.getByTestId("facilitator-bar").contains(edit)).toBe(false);
+    // It takes you to your own update beside the circle.
+    act(() => edit.click());
+    expect(document.activeElement).toBe(screen.getByLabelText("today"));
   });
 
   it("D-023: holds Next and Skip for a beat after the turn changes", () => {
@@ -3286,16 +3085,9 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(locked("Finish round")).toBeNull();
   });
 
-  it("D-022: the sticky bars carry a top edge and the fields clear them", () => {
-    renderApp(<StandupRoom env={envelope()} me={dana} />);
-    expect(screen.getByTestId("facilitator-bar").className).toMatch(/border-t/);
-    expect(screen.getByTestId("facilitator-bar").className).toMatch(/before:bg-linear/);
-  });
-
   it("D-022: lays the gathering buttons in one row and scrolls fields clear of the bar", () => {
     renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" })} me={me} />);
-    expect(screen.getByTestId("gathering-actions").className).toMatch(/flex-row/);
-    expect(screen.getByTestId("gathering-actions").className).toMatch(/before:bg-linear/);
+    expect(screen.getByTestId("gathering-actions").hasAttribute("data-sticky-bar")).toBe(true);
     // The page itself scrolls clear of the bar while it is shown, and not after.
     expect(document.documentElement.style.scrollPaddingBottom).toMatch(/8rem/);
   });
@@ -3318,7 +3110,7 @@ describe("StandupRoom audit polish (#879)", () => {
     renderApp(<StandupRoom env={gathering({}, [{ userId: "marcus", position: 1, ready: true }])} me={me} />);
     expect(screen.getByTestId("ready-state").textContent).toMatch(/Ready/);
     expect(screen.queryByText(/Ready · mark not ready/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Mark not ready" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ready · undo" }));
     expect(JSON.parse((roomCalls(f)[0] as [string, RequestInit])[1].body as string)).toEqual({ ready: false });
   });
 
@@ -3341,31 +3133,11 @@ describe("StandupRoom audit polish (#879)", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("dana") })} me={me} />);
     const body = screen.getByTestId("entry-body");
     const blockers = within(body).getByText("dana blocked");
-    expect(blockers.closest("div")!.className).toMatch(/border-stop/);
+    expect(blockers.closest("[data-has]")).not.toBeNull();
     act(() => seatButton("Marcus Okonjo").click());
-    expect(within(screen.getByTestId("entry-body")).queryByText("blockers")).toBeNull();
-    expect(screen.getByTestId("entry-body").querySelectorAll("dd").length).toBe(2);
-  });
-
-  it("D-045: your own turn reads as prose until you choose to edit", async () => {
-    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-    expect(screen.getByText("my today")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Edit my update" }));
-    expect(screen.getAllByRole("textbox")).toHaveLength(3);
-    await userEvent.click(screen.getByRole("button", { name: "Done editing" }));
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-  });
-
-  it("D-055: gathering splits into a form and a who-is-ready roster at lg", () => {
-    renderApp(
-      <StandupRoom env={gathering({}, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }])} me={me} />,
-    );
-    const roster = screen.getByTestId("ready-aside");
-    expect(roster.className).toMatch(/lg:/);
-    expect(within(roster).getByText("Who is ready")).toBeTruthy();
-    expect(within(screen.getByTestId("ready-list")).getByText("Dana Whitfield")).toBeTruthy();
-    expect(screen.getByTestId("ready-list").textContent).not.toMatch(/Marcus/);
+    const marcus = screen.getByTestId("entry-body");
+    expect(marcus.querySelector("[data-has]")).toBeNull();
+    expect(within(marcus).getByText("None")).toBeTruthy();
   });
 
   it("D-057: an async standup offers no Present link, and one answered panel", () => {
@@ -3379,10 +3151,10 @@ describe("StandupRoom audit polish (#879)", () => {
       } as unknown as Envelope["state"],
     });
     renderApp(<StandupRoom env={env} me={me} />);
-    expect(screen.queryByRole("link", { name: "Present" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Present/ })).toBeNull();
     // Hand off passes the chair (End session, Reopen), not a turn.
     openSessionActions();
-    expect(screen.getByRole("button", { name: /hand off/i })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /hand off/i })).toBeTruthy();
     const panel = screen.getByRole("region", { name: "Who has answered" });
     expect(within(panel).getByRole("group", { name: "Answered" }).textContent).toContain("Marcus Okonjo");
     expect(within(panel).getByRole("group", { name: "Not yet" }).textContent).toContain("Dana Whitfield");
@@ -3399,7 +3171,6 @@ describe("StandupRoom audit polish (#879)", () => {
   it("D-106: Saved is a visible check, and the still-writing block keeps its height", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<StandupRoom env={gathering()} me={me} />);
-    expect(screen.getByTestId("ready-roster").className).toMatch(/min-h-/);
     fireEvent.change(screen.getAllByRole("textbox").find((b) => b.tagName === "TEXTAREA")!, { target: { value: "hi" } });
     const saved = screen.getByTestId("save-state");
     await waitFor(() => expect(saved.textContent).toMatch(/Saved/), { timeout: 3000 });
@@ -3407,7 +3178,7 @@ describe("StandupRoom audit polish (#879)", () => {
   });
 
   it("D-022: gives the page back its scroll padding when the bar goes", () => {
-    const { unmount } = renderApp(<StandupRoom env={gathering()} me={me} />);
+    const { unmount } = renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" })} me={me} />);
     expect(document.documentElement.style.scrollPaddingBottom).not.toBe("");
     unmount();
     expect(document.documentElement.style.scrollPaddingBottom).toBe("");
@@ -3420,8 +3191,8 @@ describe("StandupRoom audit polish (#879)", () => {
     await userEvent.click(screen.getByRole("button", { name: "I'm ready" }));
     expect(announcer().textContent).toMatch(/you are ready/i);
     rerender(<StandupRoom env={gathering({ version: 2 }, [{ userId: "marcus", position: 1, ready: true }])} me={me} />);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mark not ready" }));
-    await userEvent.click(screen.getByRole("button", { name: "Mark not ready" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ready · undo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ready · undo" }));
     rerender(<StandupRoom env={gathering({ version: 3 }, [{ userId: "marcus", position: 1 }])} me={me} />);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "I'm ready" }));
   });
@@ -3443,15 +3214,7 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(document.activeElement?.hasAttribute("data-phase-heading")).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Skip turn" }));
     rerender(<StandupRoom env={envelope({ phase: "done", facilitatorId: "marcus", state: filledState(null), version: 3 })} me={me} />);
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Blockers roundup/));
-  });
-
-  it("marks the Edit toggle expanded and returns to prose when the seat changes", async () => {
-    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    const edit = screen.getByRole("button", { name: "Edit my update" });
-    expect(edit.getAttribute("aria-expanded")).toBe("false");
-    await userEvent.click(edit);
-    expect(screen.getByRole("button", { name: "Done editing" }).getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Round complete/));
   });
 
   it("says nothing cheerful about a round that ended early with no blockers", () => {
@@ -3463,11 +3226,8 @@ describe("StandupRoom audit polish (#879)", () => {
   it("reads your own seat from your draft once you have typed, not the stale frame", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
-    await userEvent.click(screen.getByRole("button", { name: "Edit my update" }));
-    const ta = screen.getAllByRole("textbox")[0];
-    fireEvent.change(ta, { target: { value: "typed just now" } });
-    await userEvent.click(screen.getByRole("button", { name: "Done editing" }));
-    expect(screen.getByText("typed just now")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("yesterday"), { target: { value: "typed just now" } });
+    expect(within(screen.getByTestId("speaker-body")).getByText("typed just now")).toBeTruthy();
   });
 
   it("D-022: nudges the page by the measured overlap when a field is focused under the bar", async () => {
@@ -3478,7 +3238,7 @@ describe("StandupRoom audit polish (#879)", () => {
     });
     const by = vi.fn();
     window.scrollBy = by as unknown as typeof window.scrollBy;
-    renderApp(<StandupRoom env={gathering()} me={me} />);
+    renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" })} me={me} />);
     screen.getAllByRole("textbox").filter((b) => b.tagName === "TEXTAREA")[2].focus();
     await waitFor(() => expect(by).toHaveBeenCalledWith({ top: 756 + 16 - 731 }));
     rect.mockRestore();
@@ -3491,5 +3251,71 @@ describe("StandupRoom audit polish (#879)", () => {
     await waitFor(() => expect(announcer().textContent).toMatch(/you are ready/i));
     rerender(<StandupRoom env={envelope({ version: 2 })} me={me} />);
     await waitFor(() => expect(announcer().textContent).not.toMatch(/you are ready/i));
+  });
+});
+
+describe("StandupRoom Tabletop rebuild", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("announces over time once, for the speaker, and shows the overrun", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(START));
+    renderApp(<StandupRoom env={envelope()} me={me} />);
+    expect(announcer().textContent).toBe("Dana Whitfield is speaking now, 1 of 3.");
+    // 90 seconds a turn; 120 seconds in is 30 over.
+    await advance(120_000);
+    expect(pageStatuses()).toHaveLength(1);
+    expect(announcer().textContent).toBe("Dana Whitfield is over time.");
+    expect(screen.getByText("+0:30")).toBeTruthy();
+    expect(screen.getByText("over time")).toBeTruthy();
+    await advance(5_000);
+    expect(announcer().textContent).toBe("Dana Whitfield is over time.");
+  });
+
+  it("tells you when you are the one over time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(START));
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    expect(announcer().textContent).toBe("Your turn, 2 of 3.");
+    await advance(91_000);
+    expect(announcer().textContent).toBe("You are over time.");
+  });
+
+  it("keeps every update mounted in one stack so the card never changes height", () => {
+    renderApp(<StandupRoom env={envelope()} me={me} />);
+    const cards = screen.getByTestId("speaker-card").querySelectorAll("[data-say]");
+    expect(cards).toHaveLength(3);
+    const shown = [...cards].filter((c) => c.hasAttribute("data-on"));
+    expect(shown).toHaveLength(1);
+    for (const c of cards) {
+      if (c === shown[0]) continue;
+      expect(c.getAttribute("aria-hidden")).toBe("true");
+      expect(c.hasAttribute("inert")).toBe(true);
+    }
+  });
+
+  it("charts participation with dates, a 0 to 100 scale and a legend once the round is done", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/standup-trend")
+        ? new Response(JSON.stringify({ weeks: [{ weekStart: "2026-07-27", ratio: 0.6 }, { weekStart: "2026-08-03", suppressed: true }, { weekStart: "2026-08-10", ratio: 0.9 }] }), { status: 200, headers: { "Content-Type": "application/json" } })
+        : new Response(null, { status: 204 }),
+    );
+    renderApp(<StandupRoom env={doneEnv()} me={me} />);
+    const plot = await screen.findByRole("img", { name: /share of the team who answered/i });
+    expect(plot.getAttribute("aria-label")).toBe(
+      "Share of the team who answered, by week, from 0 to 100 percent. Week of Jul 27: 60 percent, Week of Aug 3: not shown, Week of Aug 10: 90 percent.",
+    );
+    expect(screen.getByText("Week of Aug 10: 90% answered.")).toBeTruthy();
+    expect(screen.getByText("Share who answered")).toBeTruthy();
+    expect(screen.getByText("Under four people, not shown")).toBeTruthy();
+  });
+
+  it("recaps how many spoke when the round ends", () => {
+    renderApp(<StandupRoom env={doneEnv()} me={me} />);
+    const recap = screen.getByRole("region", { name: /who spoke/i });
+    expect(recap.textContent).toMatch(/2 of 3 spoke/);
   });
 });

@@ -1,0 +1,179 @@
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { FRAME_MS, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
+import { Felt } from "./Felt";
+import { Seat } from "./Seat";
+
+export type CircleSeatState = "ready" | "writing" | "speaking" | "spoken" | "skipped" | "waiting" | "absent" | "away";
+export type CircleSeat = {
+  id: string;
+  name: string;
+  hue: number;
+  icon?: string;
+  state: CircleSeatState;
+  label: string;
+  me?: boolean;
+  facilitator?: boolean;
+};
+
+/**
+ * Seat positions on the felt, in percent. The seats sit on the two side arcs of
+ * an ellipse, leaving the top and bottom free for the middle of the table and
+ * the "Next" pill; the first seat is upper right and the rest go clockwise.
+ */
+export function ringSpots(n: number): { x: number; y: number }[] {
+  const step = 200 / Math.max(1, n);
+  return Array.from({ length: n }, (_, i) => {
+    const s = (i + 0.5) * step;
+    const deg = s < 100 ? -50 + s : 130 + (s - 100);
+    const a = (deg * Math.PI) / 180;
+    return { x: Math.round((50 + 42 * Math.cos(a)) * 10) / 10, y: Math.round((50 + 40 * Math.sin(a)) * 10) / 10 };
+  });
+}
+
+/** The talking piece: a marigold disc with five dots, authored for 20×20. */
+export function BatonArt() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="5.8" fill="none" stroke="#14171F" strokeWidth="1.9" />
+      <circle cx="10" cy="4.2" r="2.3" fill="#14171F" />
+      <circle cx="15" cy="12.9" r="1.8" fill="#14171F" />
+      <circle cx="5" cy="12.9" r="1.8" fill="#14171F" />
+    </svg>
+  );
+}
+
+function kick(el: Element | null | undefined, y: number) {
+  if (!el || motionReduced() || typeof (el as HTMLElement).animate !== "function") return;
+  const k = springKick();
+  (el as HTMLElement).animate(k.map((v) => ({ transform: `translateY(${(y * v).toFixed(2)}px)` })), {
+    duration: k.length * FRAME_MS,
+    easing: "linear",
+    composite: "add",
+  });
+}
+
+/**
+ * The standup circle: everyone's seat around the felt and one talking piece.
+ * When `holder` changes, the piece is thrown from wherever it is (mid-flight
+ * included) to the new holder on a simulated arc; the receiver takes the
+ * weight and the piece squashes on the catch. Nothing in the layout moves.
+ */
+export function StandupCircle({
+  seats,
+  holder,
+  label = "The circle",
+  children,
+  footer,
+}: {
+  seats: CircleSeat[];
+  /** Who holds the talking piece; null hides it. */
+  holder: string | null;
+  label?: string;
+  children?: ReactNode;
+  footer?: ReactNode;
+}) {
+  const ring = useRef<HTMLDivElement>(null);
+  const baton = useRef<HTMLSpanElement>(null);
+  const spots = ringSpots(seats.length);
+
+  const anchorOf = (id: string) => {
+    const r = ring.current;
+    const a = r?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`);
+    if (!r || !a) return null;
+    const rr = r.getBoundingClientRect();
+    const ar = a.getBoundingClientRect();
+    return { x: ar.left - rr.left, y: ar.top - rr.top };
+  };
+
+  useLayoutEffect(() => {
+    const el = baton.current;
+    const r = ring.current;
+    if (!el || !r) return;
+    const to = holder ? anchorOf(holder) : null;
+    if (!to) {
+      el.hidden = true;
+      return;
+    }
+    // Where the piece is on screen right now, flight included.
+    let from: { x: number; y: number } | null = null;
+    if (!el.hidden) {
+      const rr = r.getBoundingClientRect();
+      const br = el.getBoundingClientRect();
+      from = { x: br.left - rr.left, y: br.top - rr.top };
+    }
+    el.getAnimations?.().forEach((a) => a.cancel());
+    el.hidden = false;
+    el.style.left = `${to.x}px`;
+    el.style.top = `${to.y}px`;
+    const dist = from ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
+    if (!from || dist < 2 || motionReduced() || typeof el.animate !== "function") return;
+    // Arc height grows with the distance, capped by the room above both seats.
+    const rise = Math.max(40, Math.min(Math.min(from.y, to.y) + 20, Math.max(70, dist * 0.24)));
+    const { frames, ms } = batonFlight(from, to, rise);
+    const flight = el.animate(frames, { duration: ms, easing: "linear" });
+    const receiver = holder;
+    flight.finished.then(
+      () => {
+        void squash(el, { amount: 0.18 });
+        kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), 9);
+      },
+      () => {},
+    );
+    // The flight is cancelled only by the next throw, which starts from it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holder]);
+
+  // A resize moves the seats; the piece follows without a flight.
+  useEffect(() => {
+    const r = ring.current;
+    if (!r || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => {
+      const el = baton.current;
+      const to = holder ? anchorOf(holder) : null;
+      if (!el || !to || el.getAnimations?.().length) return;
+      el.style.left = `${to.x}px`;
+      el.style.top = `${to.y}px`;
+    });
+    ro.observe(r);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holder]);
+
+  return (
+    <Felt variant="table" className="tt-su-circle" role="region" aria-label={label}>
+      <div className="tt-su-ring" ref={ring}>
+        <div className="tt-su-orbit" aria-hidden="true" />
+        {seats.map((s, i) => (
+          <div
+            key={s.id}
+            className="tt-su-spot"
+            data-spot={s.id}
+            data-st={s.state}
+            style={{ "--x": `${spots[i].x}%`, "--y": `${spots[i].y}%` } as CSSProperties}
+          >
+            <Seat
+              name={s.name}
+              hue={s.hue}
+              icon={s.icon}
+              me={s.me}
+              facilitator={s.facilitator}
+              offline={s.state === "absent" || s.state === "away" || s.state === "skipped"}
+              state={s.label}
+            />
+            {(s.state === "ready" || s.state === "spoken") && (
+              <i className="tt-su-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </i>
+            )}
+            <i className="tt-su-anchor" data-anchor={s.id} aria-hidden="true" />
+          </div>
+        ))}
+        <span className="tt-su-baton" ref={baton} hidden aria-hidden="true">
+          <BatonArt />
+        </span>
+      </div>
+      <div className="tt-su-center">{children}</div>
+      {footer && <div className="tt-su-upnext">{footer}</div>}
+    </Felt>
+  );
+}

@@ -51,6 +51,7 @@ export function RoomToolbar({
   canExport = true,
   menuLabel,
   settings,
+  present: presentable = true,
 }: {
   kind: RoomKind;
   presentHref: string;
@@ -67,10 +68,12 @@ export function RoomToolbar({
   menuLabel?: string;
   /** More on/off rows for the room, listed with Calm celebrations. */
   settings?: ReactNode;
+  /** False where this room has nothing to put on a shared screen. */
+  present?: boolean;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
   const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
-  const canPresent = kind === "poker" || kind === "standup";
+  const canPresent = presentable && (kind === "poker" || kind === "standup");
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
     <div className="flex items-center gap-1" data-room-tools="">

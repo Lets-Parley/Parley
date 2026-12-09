@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
-import { spaceApi } from "../lib/paths";
+import { spaceApi, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
-import { useMediaQuery, useToast } from "../lib/ui";
-import { BREAKPOINTS } from "../lib/breakpoints";
+import { useToast } from "../lib/ui";
 import { Avatar } from "../components/Avatar";
 import {
   FacilitatorClaim,
@@ -17,14 +16,17 @@ import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText } from "../
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
-import { cueFor, cueVar } from "../lib/cue";
-import { EmptyTable } from "../components/EmptyTable";
 import { PluginChrome } from "../components/PluginChrome";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { KudoAnswer, KudoMessageField, KudoNote, type AnswerResult } from "../components/Kudos";
 import { AsyncDigest, type CommitmentChange, type ExpectedPerson } from "../components/AsyncDigest";
 import { AwayDays } from "../components/AwayDays";
-import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
+import { RoomToolbar } from "../components/RoomToolbar";
+import { Felt } from "../components/Felt";
+import { Seat } from "../components/Seat";
+import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
+import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
+import { FRAME_MS, FRICTION_EASE, fallFrames, motionReduced, slideMs, slideOff, springSettle } from "../lib/motion";
 
 export type StandupEntry = {
   userId: string;
@@ -206,6 +208,27 @@ function useOwnEntryDraft(env: Envelope, meId: string, status: ConnectionStatus)
   };
 }
 
+/**
+ * Seconds left in the turn by the server's clock: the offset is taken once per
+ * frame, so Date.now() advances against it rather than cancelling out. Ticks
+ * twice a second while live and holds while the socket is down.
+ */
+export function useRemaining({ startedAt, seconds, serverTime, live, wrapUntil }: {
+  startedAt: string; seconds: number; serverTime: string; live: boolean; wrapUntil?: string;
+}) {
+  const [clock, setClock] = useState(() => ({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() }));
+  if (clock.serverTime !== serverTime) {
+    setClock({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() });
+  }
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => setClock((previous) => ({ ...previous, now: Date.now() })), 500);
+    return () => clearInterval(t);
+  }, [live]);
+  const deadline = wrapUntil ? Date.parse(wrapUntil) : Date.parse(startedAt) + seconds * 1000;
+  return Math.ceil((deadline - clock.now - clock.offset) / 1000);
+}
+
 export function Timer({
   startedAt,
   seconds,
@@ -230,21 +253,7 @@ export function Timer({
   onWrapUp?: () => void;
   wrapping?: boolean;
 }) {
-  // Server clock offset estimated from the latest frame; the countdown is
-  // display-only and identical on every screen. Captured once per frame
-  // (not per render) so Date.now() actually advances against a fixed
-  // offset instead of canceling out on every tick.
-  const [clock, setClock] = useState(() => ({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() }));
-  if (clock.serverTime !== serverTime) {
-    setClock({ serverTime, offset: Date.parse(serverTime) - Date.now(), now: Date.now() });
-  }
-  useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => setClock((previous) => ({ ...previous, now: Date.now() })), 500);
-    return () => clearInterval(t);
-  }, [live]);
-  const deadline = wrapUntil ? Date.parse(wrapUntil) : Date.parse(startedAt) + seconds * 1000;
-  const remaining = Math.ceil((deadline - clock.now - clock.offset) / 1000);
+  const remaining = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
   const overtime = live && remaining <= 0;
   const shown = Math.max(0, remaining);
   // Brass marks the facilitator and nothing else (DESIGN.md, the One Brass
@@ -310,8 +319,6 @@ export function Timer({
   );
 }
 
-const narrowSessionActions = `(width < ${BREAKPOINTS.sm.min}px)`;
-
 export function StandupRoom({
   env,
   me,
@@ -344,8 +351,6 @@ export function StandupRoom({
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
-  // Your own turn reads as prose like everyone else's; the form is opt-in.
-  const [editingOwn, setEditingOwn] = useState(false);
   // Next and Skip hold for a beat after the turn changes: the new speaker's Skip
   // lands where the old one was, and a double click skipped two people.
   const [locked, setLocked] = useState(false);
@@ -398,6 +403,8 @@ export function StandupRoom({
   // and when its note clears the line falls silent rather than back to the
   // wrap-up, which would read that sentence out a second time.
   const [wrapUpSaid, setWrapUpSaid] = useState(false);
+  // Set by the speaker block as the turn crosses zero; said once per turn.
+  const [overtime, setOvertime] = useState(false);
   const people = new Map(env.participants.map((p) => [p.userId, p]));
   // The visual seat marks a guest with " · guest"; the text summaries below
   // (the live announcement, skipped names, blocker lines) are built from
@@ -435,27 +442,6 @@ export function StandupRoom({
   // Ending never moves the phase, so a room ended mid-round would keep its
   // turn controls and clock while the server refuses every one of them.
   const ended = Boolean(env.endedAt);
-  const narrow = useMediaQuery(narrowSessionActions);
-  const canPresent = !ended && !isAsync;
-  const presentHref = `/session/${env.id}/present`;
-  const sessionMenu = useRef<HTMLSpanElement>(null);
-  const lostPresentFocus = useRef(false);
-  const presentRef = useCallback((link: HTMLAnchorElement | null) => {
-    if (!link || guest) return;
-    return () => {
-      if (document.activeElement === link && typeof matchMedia === "function"
-        && matchMedia(narrowSessionActions).matches !== narrow) {
-        lostPresentFocus.current = true;
-      }
-    };
-  }, [guest, narrow]);
-  useLayoutEffect(() => {
-    if (!lostPresentFocus.current) return;
-    lostPresentFocus.current = false;
-    if (document.activeElement === document.body) {
-      sessionMenu.current?.querySelector("button")?.focus({ preventScroll: true });
-    }
-  }, [narrow]);
   const justEnded = useJustEnded(env.endedAt);
   const speaking = env.phase === "speaking" && !ended;
   const done = env.phase === "done" || ended;
@@ -494,11 +480,6 @@ export function StandupRoom({
   );
   // A skipped seat gets no turn, so it is not the answer to "who is next".
   const nextUp = st.entries.slice(orderIndex + 1).find((e) => !e.skipped);
-  // Daybreak, keyed to turns taken rather than votes cast: the same field the
-  // poker table lights, carrying the same fact — how far round the round is.
-  // `done` plays the part `revealed` plays there, so the last turn still has a
-  // step left to make.
-  const cue = cueFor(Math.max(0, position - 1), speakers.length, done);
   // Your own row stays writable for as long as the session accepts writes. It
   // used to render only during your own turn, so a blocker remembered while
   // someone else spoke had nowhere to go — and the roundup is built from that
@@ -512,11 +493,6 @@ export function StandupRoom({
     retry: false,
   });
   const yesterdaySuggestion = showSuggestion ? suggestion.data?.yesterday : undefined;
-  const nextLabel = done
-    ? "Round complete"
-    : nextUp
-      ? `Next: ${safeDisplayName(people.get(nextUp.userId)?.name ?? "Someone")}`
-      : "Last turn";
 
   // One polite line for the whole room. It never carries the countdown, so it
   // speaks on a turn change rather than on every 500ms tick, and it stays empty
@@ -532,7 +508,11 @@ export function StandupRoom({
             ? ""
             : "The standup has wrapped up."
           : speaking && current
-            ? `${nameOf(current.userId)} is speaking now, ${position} of ${speakers.length}.`
+            ? overtime
+              ? current.userId === me.id ? "You are over time." : `${nameOf(current.userId)} is over time.`
+              : current.userId === me.id
+                ? `Your turn, ${position} of ${speakers.length}.`
+                : `${nameOf(current.userId)} is speaking now, ${position} of ${speakers.length}.`
             : "";
 
   // Ending is a two-step await, so a second click can land between the flush
@@ -783,13 +763,9 @@ export function StandupRoom({
       document.querySelector<HTMLElement>("[data-phase-heading]")?.focus();
     }
   }, [env.phase]);
-  // An edit opened on your own card does not follow you to the next seat.
-  useEffect(() => {
-    if (shownId !== me.id) setEditingOwn(false);
-  }, [shownId, me.id]);
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
-  const barShown = (!isAsync && !speaking && !done) || (speaking && isFacilitator);
+  const barShown = !isAsync && !done && isFacilitator;
   useEffect(() => {
     if (!barShown) return;
     const root = document.documentElement;
@@ -818,772 +794,687 @@ export function StandupRoom({
       root.style.scrollPaddingBottom = before;
     };
   }, [barShown]);
-  const editingHere = canEditOwn && editingOwn && shown?.userId === me.id;
-  const fields = shown && shown.userId === me.id && saveState !== "idle" ? draft : shown ?? draft;
+  const isSpeaker = speakers.some((p) => p.userId === me.id);
+  const fieldsOf = (e: StandupEntry) => (e.userId === me.id && saveState !== "idle" ? { ...e, ...draft } : e);
+  const live = !isAsync && !done;
+  const gatheringPhase = live && !speaking;
+  const showComposer = live && (gatheringPhase || isSpeaker);
+  const composerId = "standup-today";
+  const focusComposer = () => document.getElementById(composerId)?.focus();
+  const personOf = (userId: string) => people.get(userId);
+  const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 
-  // The rail is the round, so it is housed in the round bar rather than left
-  // loose between the chrome and the speaker card.
-  const rail = <ol className="flex flex-wrap items-center gap-2">
-      {st.entries.map((e, i) => {
-        const p = people.get(e.userId);
-        const isCurrent = e.userId === st.currentSpeakerId;
-        const isShown = e.userId === shownId;
-        return (
-          <li
-            key={e.userId}
-            aria-current={isCurrent ? "true" : undefined}
-            className={
-              "flex items-center gap-1.5 rounded-full transition " +
-              (isCurrent ? "bg-accent-soft shadow-lift" : e.skipped ? "" : "bg-surface shadow-rest")
-            }
-          >
-            {/* The button carries only the name, so the sr-only asides
-                below stay out of its accessible name. */}
-            <button
-              type="button"
-              aria-pressed={isShown}
-              onClick={() => setPickedId((id) => (id === e.userId ? null : e.userId))}
-              className={
-                "flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 transition " +
-                (isShown ? "ring-2 ring-accent" : "")
-              }
-            >
-              {/* The order was semantic only: an <ol> that drew no numbers, so
-                  "am I next" meant counting wrapped chips. */}
-              <span className="ml-1 font-mono text-[11px] tabular-nums text-ink-faint" aria-hidden="true">
-                {e.position}
-              </span>
-              {/* The name sits in text beside it, so the chip is
-                  decorative here — otherwise it doubles the button's name. */}
-              {p && (
-                <span aria-hidden="true">
-                  <Avatar
-                    name={p.name}
-                    hue={p.avatarHue}
-                    icon={p.avatarIcon}
-                    size="sm"
-                    dim={e.skipped}
-                  />
-                </span>
-              )}
-              {/* A group opacity wrapper would multiply through the name and
-                  leave it at 2.38:1 on the felt. The dimming rides on the
-                  avatar and a faint-but-legible ink instead. */}
-              <span
-                className={
-                  "text-sm font-bold" +
-                  (e.skipped ? " text-ink-faint" : "") +
-                  (isShown ? " underline underline-offset-4" : "")
-                }
-              >
-                {p?.name != null && safeDisplayName(p.name)}
-                {p?.guest && <span className="font-normal text-ink-faint"> · guest</span>}
-              </span>
-              {/* A strike reads as removed; a skipped seat was passed over, and
-                  a seat that has spoken is ticked, so the rail doubles as
-                  progress. Both are words or shapes, never color alone. */}
-              {e.skipped && (
-                <span aria-hidden="true" className="text-[11px] font-semibold text-ink-faint">skipped</span>
-              )}
-              {!e.skipped && !isCurrent && (roundDone || i < orderIndex) && (
-                <span data-testid="seat-done" aria-hidden="true" className="text-xs font-bold text-accent">
-                  ✓
-                </span>
-              )}
-            </button>
-            {isCurrent && <span className="sr-only"> — speaking now</span>}
-            {e.skipped && <span className="sr-only"> — turn skipped</span>}
-            {!isCurrent && !e.skipped && (roundDone || i < orderIndex) && <span className="sr-only"> — has spoken</span>}
-          </li>
-        );
-      })}
-    </ol>;
+  // The seats around the felt, in speaking order.
+  const seatState = (e: StandupEntry, i: number): Pick<CircleSeat, "state" | "label"> => {
+    if (gatheringPhase) {
+      if (!env.presence.includes(e.userId) && e.userId !== me.id) return { state: "absent", label: "Not here yet" };
+      return readyIds.has(e.userId) ? { state: "ready", label: "Ready" } : { state: "writing", label: "Writing" };
+    }
+    if (e.skipped) return { state: "skipped", label: "Skipped" };
+    if (e.userId === st.currentSpeakerId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
+    if (i < orderIndex) return { state: "spoken", label: "Spoke" };
+    return { state: "waiting", label: nextUp?.userId === e.userId ? "Up next" : "" };
+  };
+  const circleSeats: CircleSeat[] = st.entries.flatMap((e, i) => {
+    const p = personOf(e.userId);
+    if (!p || p.spectator) return [];
+    return [{
+      id: e.userId,
+      name: safeDisplayName(p.name) + (p.guest ? " · guest" : ""),
+      hue: p.avatarHue,
+      icon: p.avatarIcon,
+      me: e.userId === me.id,
+      facilitator: e.userId === env.facilitatorId,
+      ...seatState(e, i),
+    }];
+  });
+
+  // "Next …" for every turn, stacked in one cell so the pill keeps the width
+  // of its longest line and never re-centers mid-round.
+  const nextLines = st.entries.map((_, i) => {
+    const rest = st.entries.slice(i + 1).filter((e) => !e.skipped);
+    return { rest, text: rest.length ? `Next: ${rest.map((e) => nameOf(e.userId)).join(", then ")}` : "Last turn" };
+  });
+
+  const rosterLine =
+    speakers.length === 0
+      ? env.participants.some((p) => !p.spectator && env.presence.includes(p.userId))
+        ? "Nobody has written an update yet"
+        : "Waiting for people to join"
+      : waitingOn.length === 0
+        ? "Everyone is ready."
+        : `${listNames(waitingOn.map((p) => nameOf(p.userId)))} ${waitingOn.length === 1 ? "is" : "are"} still writing.`;
+
+  // The update on the felt: every entry is stacked in one grid cell, so the
+  // card is always as tall as the longest update and a turn change never
+  // moves the speaker block. Only the shown one is visible.
+  const sayStack = useRef<HTMLDivElement>(null);
+  const prevShown = useRef(shownId);
+  useLayoutEffect(() => {
+    const from = prevShown.current;
+    prevShown.current = shownId;
+    const stack = sayStack.current;
+    if (!stack || !from || !shownId || from === shownId) return;
+    if (typeof stack.getAnimations === "function") for (const a of stack.getAnimations({ subtree: true })) a.cancel();
+    for (const el of stack.querySelectorAll<HTMLElement>("[data-say]")) el.style.visibility = "";
+    if (motionReduced()) return;
+    const felt = stack.closest<HTMLElement>("[data-felt]");
+    const oldEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(from)}"]`);
+    const newEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(shownId)}"]`);
+    if (!felt || !oldEl || !newEl || typeof oldEl.animate !== "function") return;
+    const f = felt.getBoundingClientRect();
+    const sideOf = (id: string) => {
+      const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+      return r && r.left + r.width / 2 < f.left + f.width / 2 ? -1 : 1;
+    };
+    const clearance = (el: HTMLElement, dir: number) => {
+      const r = el.getBoundingClientRect();
+      return (dir > 0 ? f.right - r.left : r.right - f.left) + 16;
+    };
+    // The old card goes back toward its owner's side, still moving as the rim
+    // takes it; then the new one slides in from its speaker's side and stops.
+    const outDir = sideOf(from);
+    const off = slideOff(clearance(oldEl, outDir));
+    oldEl.style.visibility = "visible";
+    newEl.style.visibility = "hidden";
+    const out = oldEl.animate(
+      off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px) rotate(${(x * outDir * 0.006).toFixed(2)}deg)` })),
+      { duration: off.ms, easing: "linear", fill: "forwards" },
+    );
+    out.finished.then(() => {
+      oldEl.style.visibility = "";
+      newEl.style.visibility = "";
+      out.cancel();
+      const inDir = sideOf(shownId);
+      const d = clearance(newEl, inDir);
+      newEl.animate([{ transform: `translateX(${d * inDir}px)` }, { transform: "none" }], { duration: slideMs(d, 4200), easing: FRICTION_EASE });
+    }, () => {});
+  }, [shownId]);
+
+  // The baton is set down in the middle of the recap and bounces to rest.
+  const restBaton = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = restBaton.current;
+    if (!el || motionReduced() || typeof el.animate !== "function") return;
+    const ys = fallFrames(120);
+    const a = el.animate(ys.map((y) => ({ transform: `translateY(${y.toFixed(1)}px)` })), { duration: ys.length * FRAME_MS, easing: "linear" });
+    return () => a.cancel();
+  }, [done]);
+
+  const trend = useQuery({
+    queryKey: ["standup-trend", env.orgSlug, env.spaceSlug],
+    queryFn: () => api<{ weeks: TrendWeek[] }>("GET", standupTrendApi(env.orgSlug!, env.spaceSlug!)),
+    enabled: done && !isAsync && !guest && Boolean(env.orgSlug && env.spaceSlug),
+    retry: false,
+  });
+
+  const phaseTitle = gatheringPhase
+    ? "Gathering"
+    : speaking
+      ? "The round"
+      : isAsync
+        ? done ? "Answers on file" : spectating ? "Answers so far" : "Answer when you can"
+        : roundDone
+          ? "Round complete"
+          : env.phase === "speaking"
+            ? "Round ended early"
+            : "Updates on file";
+  const spoke = st.entries.filter((e, i) => !e.skipped && (roundDone || i < orderIndex));
+  const phaseSub = gatheringPhase
+    ? isFacilitator
+      ? "Updates are written before the round"
+      : `${nameOf(env.facilitatorId ?? "")} starts the round`
+    : speaking
+      ? `${Math.max(0, position - 1)} of ${speakers.length} spoken · ${st.secondsPerPerson} seconds each`
+      : !isAsync && done
+        ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
+        : "";
+
+  const readyButton = (
+    <button
+      ref={readyBtn}
+      type="button"
+      data-testid="ready-state"
+      aria-pressed={iAmReady}
+      className={(iAmReady ? buttonQuiet : buttonPrimary) + " tt-su-ready"}
+      onClick={() => {
+        noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
+        void run(() => action(env.id, "ready", { ready: !iAmReady }), { where: "gathering" });
+      }}
+    >
+      <Check />
+      {iAmReady ? "Ready · undo" : "I'm ready"}
+    </button>
+  );
+
+  const commitments = (
+    <Commitments
+      commitments={st.commitments ?? []}
+      meId={me.id}
+      onAdd={(text) => run(() => action(env.id, "add", { text }), { where: "gathering" })}
+      onAnswer={(id, landed) => recordCommitment(id, "answer", landed)}
+      onRemove={(id) => run(() => action(env.id, "remove", { id }), { where: "gathering" })}
+      onDrop={(id) => recordCommitment(id, "drop")}
+      onUndo={(id, closedAt) => run(() => action(env.id, "undoCommitment", { id, closedAt }), { where: "gathering", retry: false })}
+      onNote={noteCommitment}
+    />
+  );
+  const entryForm = (
+    <EntryForm todayId={composerId} yesterdaySuggestion={yesterdaySuggestion} draft={draft} update={update} saveState={saveState} failed={failed} onRetry={retry} />
+  );
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6 p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]">
-      {/* Not a panel. The session's name lives in the shell header and the
-          countdown lives in the round bar, so a bordered, padded surface here
-          would be chrome around two tertiary links. */}
-      <header className="-mb-2 flex flex-wrap items-center justify-end gap-3">
-        <span data-testid="session-actions" className="flex flex-wrap items-center justify-end gap-2">
-          <PluginChrome slot="export-menu" env={env} />
-          {canPresent && (guest || narrow) && (
-            <a ref={presentRef} href={presentHref} target="_blank" rel="noopener" className={buttonQuiet + " inline-flex items-center justify-center"}>Present</a>
-          )}
-          {!guest && (
-            <span ref={sessionMenu} className="contents">
-              <ActionMenu
-                label={narrow ? "More session actions" : "Session actions"}
-                trigger={narrow ? "More" : "Session actions"}
-                triggerClassName={buttonQuiet}
-              >
-                {(close) => <>
-                  <div role="group" aria-label="Session tools" className="flex flex-col">
-                    {canPresent && !narrow && (
-                      <a ref={presentRef} href={presentHref} target="_blank" rel="noopener" className={menuItem + " touch-hit"} onClick={close}>Present</a>
-                    )}
-                    <a href={`/api/sessions/${env.id}/export.csv`} download className={menuItem + " touch-hit"} onClick={close}>Export CSV</a>
-                  </div>
-                  {isFacilitator && !env.endedAt && <>
-                    <button type="button" className={menuItem + " touch-hit"} onClick={() => { close(); setHandoffOpen(true); }}>Hand off</button>
-                    <MenuDivider />
-                    <button type="button" className={menuItem + " touch-hit text-stop hover:text-stop"} disabled={ending} onClick={() => { close(); setConfirmEnd(true); }}>End session</button>
-                  </>}
-                </>}
-              </ActionMenu>
-            </span>
-          )}
-        </span>
-      </header>
-      {isFacilitator && !env.endedAt && (
-        <FacilitatorHandoff
-          env={env}
-          open={handoffOpen}
-          onOpenChange={setHandoffOpen}
-          onTransfer={(person) => run(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: person.userId }), { where: "chrome" })}
-        />
-      )}
-      {failRow("chrome")}
-      <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-ink-soft" : "sr-only"}>
-        {closeAcknowledged && "Session closed — members can still open the results"}
-      </p>
-      {ended && (
-        <EndedBanner
-          env={env}
-          guest={guest}
-          isFacilitator={isFacilitator}
-          announce={justEnded}
-          onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`), { where: "chrome" })}
-        >
-          <Link
-            to={`/session/${encodeURIComponent(env.id)}?view=summary`}
-            className="inline-flex min-h-11 items-center font-bold text-accent underline underline-offset-4"
-          >
-            Open read-only summary
-          </Link>
-        </EndedBanner>
-      )}
-
-
-      {/* The stranded-facilitator card, identical to the poker room's: a
-          standup with nobody driving is stuck at exactly the same place. */}
-      <FacilitatorClaim
-        env={env}
-        isFacilitator={isFacilitator}
-        guest={guest}
-        onClaim={() =>
-          run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), { where: "chrome" })
-        }
-      />
-
-      {/* The round bar: how far in we are, who follows, and how long is left —
-          the three facts the room reads, at the scale it reads them from. */}
-      {/* Outside both clocks: one is display:none at every width. */}
-      {speaking && st.speakerStartedAt && (
-        <p className="sr-only">{`Each turn is ${st.secondsPerPerson} seconds. A countdown is shown on screen.`}</p>
-      )}
-      {speaking && st.speakerStartedAt && (
-        <div
-          data-testid="timer-chip"
-          className="sticky top-[env(safe-area-inset-top,0px)] z-10 flex items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-2 shadow-rest sm:hidden"
-        >
-          <span className="min-w-0 truncate text-sm font-semibold wrap-anywhere">
-            {safeDisplayName(people.get(st.currentSpeakerId ?? "")?.name ?? "Someone")}
-            {people.get(st.currentSpeakerId ?? "")?.guest && <span className="font-normal text-ink-faint"> · guest</span>}
-          </span>
-          <Timer
-            {...timerWrapUp}
-            compact
-            label={false}
-            startedAt={st.speakerStartedAt}
-            seconds={st.secondsPerPerson}
-            serverTime={env.serverTime}
-            live={status === "live"}
-          />
-        </div>
-      )}
-      {(speaking || roundDone) && (
-        <section
-          data-testid="round-bar"
-          data-cue={cue}
-          className="flex flex-col gap-4 rounded-panel border border-line px-5 py-4 shadow-rest has-[[data-overtime]]:[--overtime-tint:12%]"
-          style={{
-            background: `color-mix(in oklab, var(--color-stop) var(--overtime-tint, 0%), var(${cueVar(cue)}))`,
-            transition: "background-color var(--dur-flip) var(--ease-settle)",
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <p
-              data-testid="round-progress"
-              aria-hidden="true"
-              className="font-mono text-[length:var(--text-num-table)] font-semibold tabular-nums text-ink-soft"
-            >
-              {position}
-              <span className="text-ink-faint"> / {speakers.length}</span>
-              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-                {done ? "done" : "speaking"}
-              </span>
-            </p>
-            <p
-              data-testid="next-speaker"
-              className={`mt-1 text-[13px] font-semibold ${roundDone ? "text-accent motion-safe:animate-[pulse_600ms_ease-out_1]" : "text-ink-faint"}`}
-            >
-              {roundDone && <span aria-hidden="true">✓ </span>}
-              {nextLabel}
-            </p>
-            {/* The Timer said this to a screen reader and to nobody else. The
-                length is chosen when the session is created, so stating it is
-                how the room learns what it is. */}
-            {speaking && (
-              <p data-testid="turn-length" className="mt-0.5 font-mono text-[11px] tracking-[0.04em] text-ink-faint">
-                {st.secondsPerPerson}s each
-              </p>
-            )}
+    <div className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
+      <div className="tt-su-main">
+        <header className="tt-su-head">
+          <RingMark turn={speaking ? Math.max(0, orderIndex) : null} seats={Math.max(1, st.entries.length)} />
+          <div className="tt-su-title">
+            <h2 data-phase-heading tabIndex={-1}>{phaseTitle}</h2>
+            {phaseSub && <p className="tt-su-sub">{phaseSub}</p>}
           </div>
-          {speaking && st.speakerStartedAt && (
-            <div className="hidden sm:block">
-              <Timer
-                {...timerWrapUp}
-                label={false}
-                startedAt={st.speakerStartedAt}
-                seconds={st.secondsPerPerson}
-                serverTime={env.serverTime}
-                live={status === "live"}
-              />
-            </div>
-          )}
-          </div>
-          {/* The rail is for browsing — "let me open Dana's update" — which is
-              mostly a gathering and wrap-up activity. During a live turn the
-              three facts above are what the room is reading, so the rail is
-              put below a hairline and under a quiet label: still there, still
-              reachable, no longer competing with the countdown. */}
-          {speaking ? (
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-                The round
-              </p>
-              {rail}
-            </div>
-          ) : (
-            rail
-          )}
-        </section>
-      )}
-
-
-      {/* Async: no speaking order at all, so the answer form and the digest
-          replace the round. The server refuses start/next/skip here. A
-          spectator watches the digest and does not get the form. */}
-      {isAsync && !env.endedAt && !spectating && (
-        <section className="flex flex-col gap-4 rounded-panel border border-line bg-surface px-5 py-5 shadow-rest">
-          <div>
-            <h2 className="text-[19px] font-bold tracking-tight text-ink">Answer when you can</h2>
-            <p className="text-ink-soft">
-              Your notes save automatically and stay editable until the standup ends.
-            </p>
-            {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
-          </div>
-          <Commitments
-            commitments={st.commitments ?? []}
-            meId={me.id}
-            onAdd={(text) => run(() => action(env.id, "add", { text }), { where: "gathering" })}
-            onAnswer={(id, done) => recordCommitment(id, "answer", done)}
-            onRemove={(id) => run(() => action(env.id, "remove", { id }), { where: "gathering" })}
-            onDrop={(id) => recordCommitment(id, "drop")}
-            onUndo={(id, closedAt) => run(() => action(env.id, "undoCommitment", { id, closedAt }), { where: "gathering", retry: false })}
-            onNote={noteCommitment}
-          />
-          <EntryForm yesterdaySuggestion={yesterdaySuggestion} draft={draft} update={update} saveState={saveState} failed={failed} onRetry={retry} />
-          {!guest && askable.length > 0 && (
-            <fieldset className="flex flex-col gap-2">
-              <legend className={labelText}>Who do you need?</legend>
-              <p className="text-sm text-ink-faint">
-                Only the people you pick see that you asked, at the top of their digest.
-              </p>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                {askable.map((m) => (
-                  <li key={m.userId}>
-                    <label className="touch-hit inline-flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={asked.has(m.userId)}
-                        disabled={mentions.isPending}
-                        onChange={(e) =>
-                          void run(
-                            () => action(env.id, "mention", { to: m.userId, needed: e.target.checked }),
-                            { where: "gathering" },
-                          ).then(() => mentions.refetch())
-                        }
-                      />
-                      {safeDisplayName(m.name)}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </fieldset>
-          )}
-          {/* A link guest has no account to be away from. */}
-          {!guest && <AwayDays />}
-          {failRow("gathering")}
-        </section>
-      )}
-      {isAsync && (
-        <AsyncDigest
-          entries={st.entries}
-          participants={env.participants}
-          ended={Boolean(env.endedAt)}
-          changes={st.changes ?? []}
-          needsYou={mentions.data?.needsYou ?? []}
-          away={st.away ?? []}
-          expected={st.expected}
-        />
-      )}
-
-      {!isAsync && !speaking && !done && (
-        <section className="grid gap-4 rounded-panel border border-line bg-surface px-5 py-5 shadow-rest lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-8">
-          <div className="flex min-w-0 flex-col gap-4">
-          {/* The section's own head. Without it the only heading in the
-              gathering phase was the carry-over list's h3, which both skipped a
-              level under the shell's h1 and let the subordinate block outrank
-              the update the person actually came here to write. */}
-          <div>
-            <h2 className="text-[19px] font-bold tracking-tight text-ink">
-              Before your turn
-            </h2>
-            <p className="text-ink-soft">
-              Jot down your update while everyone gathers. Your notes save automatically.
-            </p>
-          </div>
-          {/* Beside the narrative, not inside it: the three fields keep their
-              one draft, one autosave and one render loop. */}
-          <Commitments
-            commitments={st.commitments ?? []}
-            meId={me.id}
-            onAdd={(text) => run(() => action(env.id, "add", { text }), { where: "gathering" })}
-            onAnswer={(id, done) => recordCommitment(id, "answer", done)}
-            onRemove={(id) => run(() => action(env.id, "remove", { id }), { where: "gathering" })}
-            onDrop={(id) => recordCommitment(id, "drop")}
-            onUndo={(id, closedAt) => run(() => action(env.id, "undoCommitment", { id, closedAt }), { where: "gathering", retry: false })}
-            onNote={noteCommitment}
-          />
-          <EntryForm yesterdaySuggestion={yesterdaySuggestion} draft={draft} update={update} saveState={saveState} failed={failed} onRetry={retry} />
-          {failRow("gathering")}
-          </div>
-          <aside data-testid="ready-aside" className="flex flex-col gap-3 lg:border-l lg:border-line lg:pl-6">
-          <h3 className={labelText}>Who is ready</h3>
-          {readyCount > 0 && (
-            <ul data-testid="ready-list" className="flex flex-col gap-1.5 text-sm">
-              {speakers.filter((p) => readyIds.has(p.userId)).map((p) => (
-                <li key={p.userId} className="flex items-center gap-1.5">
-                  <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" />
-                  <span className="font-bold wrap-anywhere">{safeDisplayName(p.name)}</span>
-                  <span aria-hidden="true" className="text-accent">✓</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {/* Who the room is waiting on, in words — a dot or a tint alone would
-              leave the only copy of this fact in color. The block keeps its
-              height as names come and go, so the buttons below do not jump. */}
-          <div data-testid="ready-roster" className="min-h-14 text-sm">
-            {speakers.length === 0 ? (
-              <p className="text-ink-faint">
-                {env.participants.some((p) => !p.spectator && env.presence.includes(p.userId))
-                  ? "Nobody has written an update yet"
-                  : "Waiting for people to join"}
-              </p>
-            ) : waitingOn.length === 0 ? (
-              <p className="font-bold text-accent">Everyone is ready.</p>
-            ) : (
-              <>
-                <p className="text-ink-faint">Still writing</p>
-                <ul className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {waitingOn.map((p) => (
-                    <li key={p.userId} className="flex items-center gap-1.5">
-                      <Avatar
-                        name={p.name}
-                        hue={p.avatarHue}
-                        icon={p.avatarIcon}
-                        size="sm"
-                      />
-                      <span className="font-bold">
-                        {safeDisplayName(p.name)}
-                        {p.guest && <span className="font-normal text-ink-faint"> · guest</span>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-          </aside>
-          {/* Pulled out to the panel's own edges, so it needs the panel's
-              bottom radius too: a square-cornered fill sitting on top of a
-              rounded-panel parent paints the corners back in. Not solved with
-              overflow-hidden on the section — this bar is sticky, and a
-              clipping ancestor kills that. */}
-          <div
-            data-testid="gathering-actions"
-            data-sticky-bar
-            className="sticky bottom-0 -mx-5 -mb-5 mt-2 flex flex-row flex-wrap items-center gap-2 rounded-b-panel border-t border-line bg-surface px-5 py-4 pb-[calc(1rem+var(--safe-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-surface before:to-transparent lg:col-span-2"
-          >
-          {/* One primary at a time: the member's own signal leads until it is
-              given, then Start takes over for the facilitator. */}
-          {iAmReady ? (
-            <>
-              <span data-testid="ready-state" className="text-sm font-bold text-accent">
-                <span aria-hidden="true">✓ </span>Ready
-              </span>
-              <button
-                className={buttonQuiet}
-                ref={readyBtn}
-                aria-label="Mark not ready"
-                onClick={() => {
-                  noteCommitment("You are no longer ready.");
-                  void run(() => action(env.id, "ready", { ready: false }), { where: "gathering" });
-                }}
-              >
-                Undo
+          {gatheringPhase && isFacilitator && (
+            <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
+              <button type="button" className={readyCount > 0 ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+                <Play />
+                {`Start round · ${readyCount} of ${speakers.length} ready`}
               </button>
-            </>
-          ) : (
-            <button
-              className={isFacilitator && readyCount > 0 ? buttonQuiet : buttonPrimary}
-              ref={readyBtn}
-              onClick={() => {
-                noteCommitment("You are ready.");
-                void run(() => action(env.id, "ready", { ready: true }), { where: "gathering" });
-              }}
-            >
-              I'm ready
-            </button>
-          )}
-          {isFacilitator && (
-            <button
-              className={readyCount > 0 ? buttonPrimary : buttonQuiet}
-              onClick={() => run(() => action(env.id, "start"), { where: "gathering" })}
-            >
-              {`Start the round · ${readyCount} of ${speakers.length} ready`}
-            </button>
-          )}
-          </div>
-        </section>
-      )}
-
-      {(speaking || roundDone) && shown && (
-        <section data-testid="speaker-card" className="flex flex-col gap-4 rounded-panel bg-surface p-6 shadow-rest">
-          {speaking && current && pickedId && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3 text-sm">
-              <p className="text-ink-soft">Viewing {nameOf(shown.userId)}’s update · {nameOf(current.userId)} is speaking.</p>
-              <button type="button" className={buttonQuiet} onClick={() => setPickedId(null)}>Follow live speaker</button>
             </div>
           )}
-          {/* Keyed and animated inside the panel: the surface and the
-              facilitator bar keep their identity (and focus) across turns. */}
-          <div key={shown.userId} data-testid="speaker-body" className="speaker-in flex flex-col gap-4">
-          <div data-testid="speaker-head" className="flex items-center gap-3">
-            {people.get(shown.userId) && (
-              <Avatar
-                name={people.get(shown.userId)!.name}
-                hue={people.get(shown.userId)!.avatarHue}
-                icon={people.get(shown.userId)!.avatarIcon}
-                size="lg"
-              />
-            )}
-            <h2 data-phase-heading tabIndex={-1} className="font-display text-2xl font-semibold outline-none">
-              {people.get(shown.userId) &&
-                safeDisplayName(people.get(shown.userId)!.name)}
-              {people.get(shown.userId)?.guest && (
-                <span className="ml-2 align-middle text-sm font-normal text-ink-faint">guest</span>
-              )}
-            </h2>
-            {/* In the header, a card's width from Next and Skip: beside them the
-                same pill sat one stray click from skipping somebody. */}
-            {canEditOwn && speakers.some((p) => p.userId === me.id) && (
-              <button
-                className={buttonQuiet + " ml-auto shrink-0 whitespace-nowrap"}
-                aria-expanded={editingHere}
-                onClick={() => {
-                  if (editingHere) setEditingOwn(false);
-                  else {
-                    setPickedId(me.id);
-                    setEditingOwn(true);
-                  }
-                }}
-              >
-                {editingHere ? "Done editing" : "Edit my update"}
-              </button>
-            )}
-          </div>
-          {editingHere ? (
-            <EntryForm yesterdaySuggestion={yesterdaySuggestion} draft={draft} update={update} saveState={saveState} failed={failed} onRetry={retry} />
-          ) : (
-            <div data-testid="entry-body" className="flex flex-col gap-3">
-              {/* An em dash per field said "nothing here" for a seat that was
-                  never asked. The rail knew the difference; the card did not.
-                  It sits above the fields rather than replacing them — a
-                  skipped person's written update is still worth reading, which
-                  is the whole point of being able to open their seat. */}
-              {shown.skipped && (
-                <p className="rounded-chip bg-felt-deep px-3 py-2 text-sm font-semibold text-ink-soft">
-                  Turn skipped.
-                </p>
-              )}
-              {(
-                <dl className="flex flex-col gap-3">
-                  {/* Blockers are the point of the ceremony, so they carry a
-                      rule and the stop hue's label, and an empty one is left out
-                      rather than saying nothing at length. */}
-                  {(["yesterday", "today", "blockers"] as const)
-                    .filter((f) => f !== "blockers" || fields.blockers)
-                    .map((f) => (
-                      <div key={f} className={f === "blockers" ? "border-l-2 border-stop pl-3" : undefined}>
-                        <dt className={`text-xs font-bold uppercase tracking-wide ${f === "blockers" ? "text-stop" : "text-ink-faint"}`}>{f}</dt>
-                        <dd className="whitespace-pre-wrap wrap-anywhere">
-                          {fields[f] || <span className="text-ink-faint">Nothing written</span>}
-                        </dd>
-                      </div>
-                    ))}
-                </dl>
-              )}
-            </div>
-          )}
-          </div>
           {speaking && current && isFacilitator && (
-            // Pinned, because the card above it is as tall as whatever the
-            // speaker typed — so this moved between speakers, six times a
-            // meeting, with a room watching.
-            <div
-              data-testid="facilitator-bar"
-              data-sticky-bar
-              className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-8 rounded-b-panel border-t border-line bg-surface px-6 py-4 pb-[calc(1rem+var(--safe-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-surface before:to-transparent"
-            >
-              <button className={buttonPrimary} aria-label={pickedId ? `Finish ${nameOf(current.userId)}’s turn` : undefined} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
-                {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : nextUp ? "Next" : "Finish round"}
-              </button>
-              <button className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
+            <div className="tt-su-acts" data-testid="facilitator-bar" data-sticky-bar>
+              <button type="button" className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
+                <SkipIcon />
                 {pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn"}
               </button>
+              <button type="button" className={buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
+                {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : nextUp ? "Next" : "Finish round"}
+                <ArrowRight />
+              </button>
             </div>
           )}
-          {failRow("round")}
-        </section>
-      )}
-
-      {/* An async room's digest is already its summary. */}
-      {done && !isAsync && (
-        <section className="flex flex-col gap-3 rounded-panel bg-surface p-6 shadow-rest">
-          <h2 data-phase-heading tabIndex={-1} className="font-display text-2xl font-semibold outline-none">
-            {roundDone ? "Blockers roundup" : env.phase === "speaking" ? "Round ended early" : "Updates on file"}
-          </h2>
-          {blockersText ? (
-            <>
-              {/* The roundup is people talking about their work, so it is set in the
-          body voice and structured as the list it is. blockersText survives as
-          the clipboard payload only — the copy buffer wants plain text, the
-          screen does not, and a name is never monospace. */}
-      <ul className="flex flex-col gap-2.5 rounded-chip bg-felt-deep p-4">
-        {blockerRows.map((r) => (
-          <li key={r.userId} className="text-sm wrap-anywhere">
-            <span className="font-bold text-ink">{r.name}</span>
-            <span className="text-ink-soft"> — {r.text}</span>
-          </li>
-        ))}
-      </ul>
-            </>
-          ) : (
-            <EmptyTable
-              art={<DaybreakArt />}
-              heading={env.phase === "speaking" ? "No blockers heard" : "No blockers today"}
-              body={env.phase === "speaking" ? "No blockers were heard before the round ended." : "Nothing is in anyone's way. Good round."}
-            />
-          )}
-          {skipped.length > 0 && (
-            // The panel is the round's outcome and this is one of them. It sat
-            // outside on bare felt, which made it read as a stray line rather
-            // than part of the summary.
-            <p
-              data-testid="skipped-recap"
-              className="border-t border-line pt-3 text-sm text-ink-soft"
-            >
-              <span className="font-bold">Skipped:</span> {skipped.map((e) => (
-                e.today.trim() || e.blockers.trim() ? `${nameOf(e.userId)} (update on file)` : nameOf(e.userId)
-              )).join(", ")}
-            </p>
-          )}
-          {updateRows.length > 0 && (
-            <>
-              <h3 id="standup-updates" className={labelText}>Updates</h3>
-              <ul aria-labelledby="standup-updates" className="flex flex-col gap-2.5">
-                {updateRows.map((r) => (
-                  <li key={r.userId} className="text-sm wrap-anywhere">
-                    <span className="font-bold text-ink">{r.name}</span>
-                    <span className="text-ink-soft"> — {r.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {/* The round is over: the facilitator's closing action leads, and
-              copying is the quiet thing done on the way out. */}
-          {(blockersText || updateRows.length > 0 || closing) && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          {done && !isAsync && (blockersText || updateRows.length > 0 || closing) && (
+            <div className="tt-su-acts">
+              {(blockersText || updateRows.length > 0) && (
+                <button type="button" className={closing ? buttonQuiet : buttonPrimary} onClick={() => void copy("summary", summaryText)}>
+                  <CopyIcon />
+                  {copied === "summary" ? "Copied!" : "Copy summary"}
+                </button>
+              )}
               {closing && (
-                <button className={buttonPrimary} disabled={ending} onClick={() => setConfirmEnd(true)}>
+                <button type="button" className={buttonPrimary} disabled={ending} onClick={() => setConfirmEnd(true)}>
+                  <FlagIcon />
                   End standup
                 </button>
               )}
-              {(blockersText || updateRows.length > 0) && (
-              <button className={closing ? buttonQuiet : buttonPrimary} onClick={() => void copy("summary", summaryText)}>
-                {copied === "summary" ? "Copied!" : "Copy summary"}
-              </button>
-              )}
-              {blockersText && (
-                <button className={buttonQuiet} onClick={() => void copy("blockers", blockersText)}>
-                  {copied === "blockers" ? "Copied!" : "Copy blockers"}
-                </button>
-              )}
             </div>
           )}
-          {copyFailed && (
-            <p role="alert" className="text-sm font-bold text-stop">
-              Could not copy — select the text above and copy it yourself.
-            </p>
-          )}
-        </section>
-      )}
+          <span data-testid="session-actions" className="tt-su-tools">
+            <PluginChrome slot="export-menu" env={env} />
+            <RoomToolbar
+              kind="standup"
+              presentHref={`/session/${env.id}/present`}
+              canManage={isFacilitator && !ended}
+              canExport={!guest}
+              present={!ended && !isAsync}
+              onAction={(a) => {
+                if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+                else if (a === "handoff") setHandoffOpen(true);
+                else if (a === "end") setConfirmEnd(true);
+              }}
+            />
+          </span>
+        </header>
+        {failRow("round")}
+        {copyFailed && (
+          <p role="alert" className="tt-su-alert">Could not copy — select the text and copy it yourself.</p>
+        )}
+        {isFacilitator && !env.endedAt && (
+          <FacilitatorHandoff
+            env={env}
+            open={handoffOpen}
+            onOpenChange={setHandoffOpen}
+            onTransfer={(person) => run(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: person.userId }), { where: "chrome" })}
+          />
+        )}
+        {failRow("chrome")}
+        <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-ink-soft" : "sr-only"}>
+          {closeAcknowledged && "Session closed — members can still open the results"}
+        </p>
+        {ended && (
+          <EndedBanner
+            env={env}
+            guest={guest}
+            isFacilitator={isFacilitator}
+            announce={justEnded}
+            onReopen={() => void run(() => api("POST", `/api/sessions/${env.id}/reopen`), { where: "chrome" })}
+          >
+            <Link to={`/session/${encodeURIComponent(env.id)}?view=summary`} className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+              Open read-only summary
+            </Link>
+          </EndedBanner>
+        )}
+        <FacilitatorClaim
+          env={env}
+          isFacilitator={isFacilitator}
+          guest={guest}
+          onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), { where: "chrome" })}
+        />
 
+        {/* The room's one status region: who is speaking, your turn, over
+            time — each said once. The countdown itself is never spoken. */}
+        <p role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
+        {speaking && st.speakerStartedAt && (
+          <p className="sr-only">{`Each turn is ${st.secondsPerPerson} seconds. A countdown is shown on screen.`}</p>
+        )}
 
-      {done && (givenKudos.length > 0 || canGiveKudos) && (
-        <section className="flex flex-col gap-3 rounded-panel bg-surface p-6 shadow-rest">
-          {/* Focusable for the one moment it is handed focus: when the note
-              an answer was being written on turns out to be withdrawn. */}
-          <h2 ref={kudosHeading} tabIndex={-1} className="font-display text-2xl font-semibold">
-            Kudos
-          </h2>
-          {/* No count, per person or in the heading: a number beside a name is
-              a leaderboard however quietly it is drawn. */}
-          {canGiveKudos && (
-            <p className="text-sm text-ink-soft text-pretty">
-              The round is done and you have just heard what everybody did. Thank somebody by name.
-            </p>
-          )}
-          {canGiveKudos && (
-            <form className="flex flex-wrap items-end gap-2" onSubmit={giveKudo}>
-              <label className="flex flex-col gap-1">
-                <span className={labelText}>Thank</span>
-                {/* A native select: keyboard-operable, announced and
-                    mobile-native for free. */}
-                <select
-                  className={inputClass}
-                  value={kudoTo}
-                  onChange={(e) => setKudoTo(e.target.value)}
-                >
-                  <option value="">Choose somebody</option>
-                  {kudoCandidates.map((p) => (
-                    <option key={p.userId} value={p.userId}>
-                      {safeDisplayName(p.name)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex min-w-48 flex-1 flex-col gap-1">
-                <span className={labelText}>For what</span>
-                <KudoMessageField
-                  value={kudoText}
-                  onChange={setKudoText}
-                  countId="standup-kudos-left"
-                  overLimit={kudoLeft < 0}
-                />
-              </label>
-              <button
-                type="submit"
-                className={buttonPrimary}
-                disabled={!kudoTo || !kudoText.trim() || kudoLeft < 0 || kudoBusy}
-              >
-                Give kudos
-              </button>
-              <span
-                id="standup-kudos-left"
-                className={`w-full text-xs ${kudoLeft < 0 ? "text-stop" : "text-ink-faint"}`}
-              >
-                <span className="font-mono tabular-nums">{kudoLeft}</span> characters left
-              </span>
-              <p aria-live="polite" aria-atomic="true" className="w-full text-sm text-ink-soft empty:sr-only">
-                {kudoStatus}
-              </p>
-            </form>
-          )}
-          {/* Absent, not empty-stated: a round where nobody thanked anybody has
-              nothing to say about it. */}
-          {givenKudos.length > 0 && (
-            <ul ref={kudoList} data-testid="standup-kudos" className="flex flex-col gap-2.5 rounded-chip bg-felt-deep p-4">
-              {/* Newest first, so a note that just arrived is where the eye already is. */}
-              {[...givenKudos].reverse().map((k) => {
-                // A link guest is never a recipient, so never "you".
-                const toMe = !guest && k.toUserId === me.id;
-                const fromMe = !guest && k.fromUserId === me.id;
-                const answer = (
-                  <KudoAnswer
-                    answer={k.answer}
-                    by={toMe ? "You" : nameOf(k.toUserId)}
-                    thanker={nameOf(k.fromUserId)}
-                    about={k.text}
-                    mine={toMe && !ended}
-                    fresh={env.version}
-                    onAnswer={(text) => answerKudo(k, { text })}
-                    onWithdraw={() => answerKudo(k, { withdraw: true })}
-                  />
-                );
-                return toMe ? (
-                  <li
-                    key={k.id}
-                    data-kudo={k.id}
-                    data-to-me
-                    className={`flex py-2 text-sm -mx-2 border-l-2 border-pip px-2 ${arrived[k.id] === "note" ? "*:animate-[note-set-down_790ms_linear_both]" : ""}`}
-                  >
-                    <KudoNote
-                      unsigned
-                      from={nameOf(k.fromUserId)}
-                      text={k.text}
-                      words="text-sm"
-                      foot={answer}
-                      head={
-                        <span className="min-w-0 flex-1 break-words text-ink-soft">
-                          <span className="font-bold text-ink">{nameOf(k.fromUserId)}</span> thanked{" "}
-                          <span className="font-bold text-ink">you</span>
+        {live && (
+          <StandupCircle
+            seats={circleSeats}
+            holder={speaking ? st.currentSpeakerId : null}
+            footer={
+              speaking && (
+                <span className="tt-su-next-stack">
+                  {nextLines.map((l, i) => (
+                    <span key={i} data-on={i === orderIndex || undefined} aria-hidden={i !== orderIndex || undefined}>
+                      {l.rest.length > 0 && (
+                        <span className="tt-su-faces" aria-hidden="true">
+                          {l.rest.slice(0, 3).map((e) => personOf(e.userId) && (
+                            <Avatar key={e.userId} name={personOf(e.userId)!.name} hue={personOf(e.userId)!.avatarHue} icon={personOf(e.userId)!.avatarIcon} size="xs" decorative />
+                          ))}
                         </span>
-                      }
-                    />
-                  </li>
-                ) : (
-                  <li
-                    key={k.id}
-                    data-kudo={k.id}
-                    className={`text-sm ${arrived[k.id] ? "animate-[set-down_var(--dur-lift)_var(--ease-settle)]" : ""}`}
-                  >
-                    <span className="text-ink-soft">
-                      <span className="font-bold text-ink">{fromMe ? "You" : nameOf(k.fromUserId)}</span> thanked{" "}
-                      <span className="font-bold text-ink">{nameOf(k.toUserId)}</span>
+                      )}
+                      <span data-testid={i === orderIndex ? "next-speaker" : undefined}>{l.text}</span>
                     </span>
-                    <span className="mt-0.5 block break-words whitespace-pre-line text-ink">{k.text}</span>
-                    {answer}
-                  </li>
-                );
-              })}
-            </ul>
+                  ))}
+                </span>
+              )
+            }
+          >
+            {gatheringPhase ? (
+              <div className="tt-su-gather">
+                <p className="tt-su-tally">
+                  {readyCount} <small>of {speakers.length} ready</small>
+                </p>
+                <div className="tt-su-track" aria-hidden="true">
+                  {speakers.map((p) => <i key={p.userId} data-on={readyIds.has(p.userId) || undefined} />)}
+                </div>
+                <p className="tt-su-line" data-testid="ready-roster">{rosterLine}</p>
+                <span className="tt-su-chip" data-testid="turn-length"><ClockIcon />{st.secondsPerPerson} seconds each</span>
+              </div>
+            ) : (
+              <div className="tt-su-stage" data-testid="round-bar" data-over={overtime || undefined}>
+                {shown && (
+                  <TurnClock
+                    key={`${st.currentSpeakerId}:${st.speakerStartedAt}`}
+                    person={personOf(shown.userId) ?? { name: shown.name || "Someone", avatarHue: 0 }}
+                    clockShown={!pickedId}
+                    sub={
+                      pickedId
+                        ? "Update on file"
+                        : shown.userId === me.id
+                          ? <><span className="tt-su-yours">Your turn</span><span data-testid="round-progress"> · {position} of {speakers.length}</span></>
+                          : <><span className="tt-su-speaking">Speaking</span><span data-testid="round-progress"> · {position} of {speakers.length}</span></>
+                    }
+                    startedAt={st.speakerStartedAt ?? env.serverTime}
+                    seconds={st.secondsPerPerson}
+                    serverTime={env.serverTime}
+                    live={status === "live" && Boolean(st.speakerStartedAt)}
+                    wrapUntil={st.speakerWrapUntil}
+                    onWrapUp={timerWrapUp.onWrapUp && (() => void wrapUp())}
+                    wrapping={wrapping}
+                    onOvertime={setOvertime}
+                  />
+                )}
+                <div className="tt-su-say-wrap" data-testid="speaker-card">
+                  <div className="tt-su-say-stack" ref={sayStack}>
+                    {st.entries.map((e) => {
+                      const on = e.userId === shownId;
+                      const f = fieldsOf(e);
+                      return (
+                        <div key={e.userId} className="tt-su-say" data-say={e.userId} data-on={on || undefined} aria-hidden={!on || undefined} inert={!on} data-testid={on ? "speaker-body" : undefined}>
+                          {on && <h3 className="sr-only" data-testid="speaker-head">{nameOf(e.userId)}</h3>}
+                          <div data-testid={on ? "entry-body" : undefined}>
+                          {e.skipped && <p className="tt-su-skipped">Turn skipped.</p>}
+                          <dl>
+                            {(["yesterday", "today", "blockers"] as const).map((k) => (
+                              <div key={k} data-has={k === "blockers" && f.blockers.trim() ? "" : undefined}>
+                                <dt>{k === "blockers" && f.blockers.trim() && <AlertIcon />}{FIELD_LABELS[k]}</dt>
+                                <dd className="wrap-anywhere">{f[k].trim() ? f[k] : <span className="tt-su-none">{k === "blockers" ? "None" : "Nothing written"}</span>}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="tt-su-say-foot">
+                  {current && pickedId ? (
+                    <>
+                      <span>Viewing {nameOf(pickedId)}’s update · {nameOf(current.userId)} is speaking.</span>
+                      <button type="button" className={buttonQuiet} onClick={() => setPickedId(null)}><MicIcon />Follow live speaker</button>
+                    </>
+                  ) : shown?.userId === me.id && canEditOwn ? (
+                    <button type="button" className={buttonQuiet} onClick={focusComposer}><PencilIcon />Edit my update</button>
+                  ) : null}
+                  </div>
+                </div>
+              </div>
+            )}
+          </StandupCircle>
+        )}
+
+        {/* Async: no speaking order at all, so the answer form and the digest
+            replace the round. The server refuses start/next/skip here. A
+            spectator watches the digest and does not get the form. */}
+        {isAsync && !env.endedAt && !spectating && (
+          <section className="tt-card tt-su-async">
+            <div>
+              <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
+              {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
+            </div>
+            {commitments}
+            {entryForm}
+            {!guest && askable.length > 0 && (
+              <fieldset className="flex flex-col gap-2">
+                <legend className={labelText}>Who do you need?</legend>
+                <p className="text-sm text-ink-faint">Only the people you pick see that you asked, at the top of their digest.</p>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                  {askable.map((m) => (
+                    <li key={m.userId}>
+                      <label className="touch-hit inline-flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={asked.has(m.userId)}
+                          disabled={mentions.isPending}
+                          onChange={(e) =>
+                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" }).then(() => mentions.refetch())
+                          }
+                        />
+                        {safeDisplayName(m.name)}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            )}
+            {/* A link guest has no account to be away from. */}
+            {!guest && <AwayDays />}
+            {failRow("gathering")}
+          </section>
+        )}
+        {isAsync && (
+          <AsyncDigest
+            entries={st.entries}
+            participants={env.participants}
+            ended={Boolean(env.endedAt)}
+            changes={st.changes ?? []}
+            needsYou={mentions.data?.needsYou ?? []}
+            away={st.away ?? []}
+            expected={st.expected}
+          />
+        )}
+
+        {done && !isAsync && (
+          <>
+            <Felt variant="slim" className="tt-su-recap" role="region" aria-label="Who spoke">
+              <div className="tt-su-recap-tally">
+                <div className="tt-su-recap-row">
+                  <span className="tt-su-baton tt-su-baton-rest" ref={restBaton} aria-hidden="true"><BatonArt /></span>
+                  <p className="tt-su-tally">{spoke.length} <small>of {st.entries.length} spoke</small></p>
+                </div>
+                {skipped.length > 0 && (
+                  <p data-testid="skipped-recap" className="tt-su-recap-line">
+                    <span className="font-bold">Skipped:</span> {skipped.map((e) => (
+                      e.today.trim() || e.blockers.trim() ? `${nameOf(e.userId)} (update on file)` : nameOf(e.userId)
+                    )).join(", ")}
+                  </p>
+                )}
+              </div>
+              <div className="tt-su-recap-seats" aria-hidden="true">
+                {st.entries.map((e) => {
+                  const p = personOf(e.userId);
+                  if (!p) return null;
+                  const didSpeak = spoke.includes(e);
+                  return (
+                    <div key={e.userId} className="tt-su-spot" data-st={didSpeak ? "spoken" : "skipped"}>
+                      <Seat name={safeDisplayName(p.name)} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : e.skipped ? "Skipped" : "No turn"} />
+                      {didSpeak && <i className="tt-su-mark"><svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></i>}
+                    </div>
+                  );
+                })}
+              </div>
+            </Felt>
+            <div className="tt-su-sum">
+              <div className="tt-su-sum-col">
+                <section className="tt-card tt-su-card" aria-labelledby="standup-blockers">
+                  <div className="tt-su-sec-head">
+                    <h3 id="standup-blockers">Blockers</h3>
+            {blockerRows.length > 0 && <span className="tt-su-badge" data-tone="stop" aria-label={`${blockerRows.length} raised`}>{blockerRows.length}</span>}
+                    {blockersText && (
+                      <button type="button" className={buttonQuiet} onClick={() => void copy("blockers", blockersText)}>
+                        <CopyIcon />
+                        {copied === "blockers" ? "Copied!" : "Copy blockers"}
+                      </button>
+                    )}
+                  </div>
+                  {blockerRows.length > 0 ? (
+                    <ul className="tt-su-list">
+                      {blockerRows.map((r) => {
+                        const p = personOf(r.userId);
+                        return (
+                          <li key={r.userId} className="tt-su-blk">
+                            {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="md" decorative />}
+                            <div className="wrap-anywhere"><b>{r.name}</b><p>{r.text}</p></div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <div className="tt-su-daybreak">
+                      <DaybreakArt />
+                      <div>
+                        <b>{env.phase === "speaking" ? "No blockers heard" : "No blockers today"}</b>
+                        <p>{env.phase === "speaking" ? "No blockers were heard before the round ended." : "Nothing is in anyone's way. Good round."}</p>
+                      </div>
+                    </div>
+                  )}
+                </section>
+                {updateRows.length > 0 && (
+                  <section className="tt-card tt-su-card" aria-labelledby="standup-updates">
+                    <div className="tt-su-sec-head">
+                      <h3 id="standup-updates">Updates</h3>
+                      <span className="tt-su-mute">{updateRows.length} on file</span>
+                    </div>
+                    <ul aria-labelledby="standup-updates" className="tt-su-list">
+                      {updateRows.map((r) => {
+                        const e = st.entries.find((x) => x.userId === r.userId)!;
+                        const p = personOf(r.userId);
+                        return (
+                          <li key={r.userId} className="tt-su-upd">
+                            {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="md" decorative />}
+                            <div className="tt-su-upd-name">
+                              <b>{r.name}</b>
+                              {e.blockers.trim() && <span className="tt-su-badge" data-tone="stop"><AlertIcon />Blocker</span>}
+                            </div>
+                            <div className="wrap-anywhere"><h4>Yesterday</h4><p>{e.yesterday.trim() || "Nothing written"}</p></div>
+                            <div className="wrap-anywhere"><h4>Today</h4><p>{r.text}</p></div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+              </div>
+              <div className="tt-su-sum-col">
+                {(st.changes ?? []).length > 0 && (
+                  <section className="tt-card tt-su-card" aria-labelledby="standup-commitments">
+                    <div className="tt-su-sec-head"><h3 id="standup-commitments">Commitments</h3></div>
+                    <ul className="tt-su-list">
+                      {(st.changes ?? []).map((c) => {
+                        const p = personOf(c.userId);
+                        return (
+                          <li key={c.id} className="tt-su-cm">
+                            {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" decorative />}
+                            <span>{c.text}</span>
+                            <span className="tt-su-badge" data-tone={c.outcome === "landed" ? "go" : undefined}>{OUTCOME[c.outcome]}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+                {(givenKudos.length > 0 || canGiveKudos) && (
+                  <section className="tt-card tt-su-card" aria-labelledby="standup-kudos-h">
+                    {/* Focusable for the one moment it is handed focus: when the note
+                        an answer was being written on turns out to be withdrawn. */}
+                    <h3 id="standup-kudos-h" ref={kudosHeading} tabIndex={-1}>Thank somebody</h3>
+                    {canGiveKudos && (
+                      <form className="tt-su-kudo-form" onSubmit={(e) => void giveKudo(e)}>
+                        <fieldset className="tt-su-thank">
+                          <legend className="sr-only">Thank</legend>
+                          {kudoCandidates.map((p) => (
+                            <label key={p.userId}>
+                              <input type="radio" name="standup-kudo-to" value={p.userId} checked={kudoTo === p.userId} onChange={() => setKudoTo(p.userId)} />
+                              <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="lg" decorative />
+                              <span>{safeDisplayName(p.name)}</span>
+                            </label>
+                          ))}
+                        </fieldset>
+                        <label className="tt-su-kudo-text">
+                          <span className={labelText}>For what</span>
+                          <KudoMessageField value={kudoText} onChange={setKudoText} countId="standup-kudos-left" overLimit={kudoLeft < 0} />
+                        </label>
+                        <div className="tt-su-kudo-send">
+                          <span id="standup-kudos-left" className={kudoLeft < 0 ? "text-stop" : "tt-su-mute"}>
+                            <span className="font-mono tabular-nums">{kudoLeft}</span> characters left
+                          </span>
+                          <button type="submit" className={buttonPrimary} disabled={!kudoTo || !kudoText.trim() || kudoLeft < 0 || kudoBusy}>
+                            <HeartIcon />
+                            Give kudos
+                          </button>
+                        </div>
+                        <p aria-live="polite" aria-atomic="true" className="w-full text-sm text-ink-soft empty:sr-only">{kudoStatus}</p>
+                      </form>
+                    )}
+                    {/* Absent, not empty-stated: a round where nobody thanked anybody has
+                        nothing to say about it. */}
+                    {givenKudos.length > 0 && (
+                      <ul ref={kudoList} data-testid="standup-kudos" className="tt-su-kudos">
+                        {/* Newest first, so a note that just arrived is where the eye already is. */}
+                        {[...givenKudos].reverse().map((k) => {
+                          // A link guest is never a recipient, so never "you".
+                          const toMe = !guest && k.toUserId === me.id;
+                          const fromMe = !guest && k.fromUserId === me.id;
+                          const answer = (
+                            <KudoAnswer
+                              answer={k.answer}
+                              by={toMe ? "You" : nameOf(k.toUserId)}
+                              thanker={nameOf(k.fromUserId)}
+                              about={k.text}
+                              mine={toMe && !ended}
+                              fresh={env.version}
+                              onAnswer={(text) => answerKudo(k, { text })}
+                              onWithdraw={() => answerKudo(k, { withdraw: true })}
+                            />
+                          );
+                          return toMe ? (
+                            <li
+                              key={k.id}
+                              data-kudo={k.id}
+                              data-to-me
+                              className={`flex py-2 text-sm -mx-2 border-l-2 border-pip px-2 ${arrived[k.id] === "note" ? "*:animate-[note-set-down_790ms_linear_both]" : ""}`}
+                            >
+                              <KudoNote
+                                unsigned
+                                from={nameOf(k.fromUserId)}
+                                text={k.text}
+                                words="text-sm"
+                                foot={answer}
+                                head={
+                                  <span className="min-w-0 flex-1 break-words text-ink-soft">
+                                    <span className="font-bold text-ink">{nameOf(k.fromUserId)}</span> thanked{" "}
+                                    <span className="font-bold text-ink">you</span>
+                                  </span>
+                                }
+                              />
+                            </li>
+                          ) : (
+                            <li key={k.id} data-kudo={k.id} className={`text-sm ${arrived[k.id] ? "animate-[set-down_var(--dur-lift)_var(--ease-settle)]" : ""}`}>
+                              <span className="text-ink-soft">
+                                <span className="font-bold text-ink">{fromMe ? "You" : nameOf(k.fromUserId)}</span> thanked{" "}
+                                <span className="font-bold text-ink">{nameOf(k.toUserId)}</span>
+                              </span>
+                              <span className="mt-0.5 block break-words whitespace-pre-line text-ink">{k.text}</span>
+                              {answer}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {failRow("kudos")}
+                  </section>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {!isAsync && (
+        <aside className="tt-su-aside" aria-label="Your update and the round">
+          {speaking && (
+            <section className="tt-su-aside-sec" aria-labelledby="standup-queue">
+              <div className="tt-su-aside-head">
+                <h3 id="standup-queue">The round</h3>
+                <span className="tt-su-mute">{Math.max(0, position - 1)} of {speakers.length} spoken</span>
+              </div>
+              <ol className="tt-su-queue">
+                {st.entries.map((e, i) => {
+                  const p = personOf(e.userId);
+                  const isCurrent = e.userId === st.currentSpeakerId;
+                  const hasSpoken = !e.skipped && !isCurrent && i < orderIndex;
+                  return (
+                    <li key={e.userId} aria-current={isCurrent ? "true" : undefined}>
+                      <button
+                        type="button"
+                        className="tt-su-q"
+                        data-now={isCurrent || undefined}
+                        data-off={e.skipped || undefined}
+                        aria-pressed={e.userId === shownId}
+                        onClick={() => setPickedId((id) => (id === e.userId || e.userId === st.currentSpeakerId ? null : e.userId))}
+                      >
+                        {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" dim={e.skipped} decorative />}
+                        <span className={e.skipped ? "text-ink-faint" : undefined}>
+                          {p?.name != null && safeDisplayName(p.name)}
+                          {p?.guest && <span className="font-normal text-ink-faint"> · guest</span>}
+                        </span>
+                        <span className="tt-su-q-end" aria-hidden="true">
+                          {e.skipped ? "Skipped" : isCurrent ? <span className="tt-su-badge" data-tone={e.userId === me.id ? "me" : undefined}>{e.userId === me.id ? "Your turn" : "Speaking"}</span> : hasSpoken ? <span data-testid="seat-done"><Check />Spoke</span> : nextUp?.userId === e.userId ? "Up next" : ""}
+                        </span>
+                      </button>
+                      {isCurrent && <span className="sr-only"> — speaking now</span>}
+                      {e.skipped && <span className="sr-only"> — turn skipped</span>}
+                      {hasSpoken && <span className="sr-only"> — has spoken</span>}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
           )}
-          {failRow("kudos")}
-        </section>
+          {showComposer && (
+            <section className="tt-su-aside-sec tt-su-composer">
+              {entryForm}
+              {gatheringPhase && readyButton}
+              {gatheringPhase && failRow("gathering")}
+            </section>
+          )}
+          {live && <section className="tt-su-aside-sec">{commitments}</section>}
+          {done && trend.data?.weeks && <ParticipationChart weeks={trend.data.weeks} />}
+        </aside>
       )}
-
-      <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-
-
 
       {confirmEnd && (
         <ConfirmDialog
@@ -1601,6 +1492,117 @@ export function StandupRoom({
           space and anyone can still open the results afterwards.
         </ConfirmDialog>
       )}
+    </div>
+  );
+}
+
+const FIELD_LABELS = { yesterday: "Yesterday", today: "Today", blockers: "Blockers" } as const;
+const OUTCOME = { landed: "Landed", dropped: "Dropped", carried: "Still on it" } as const;
+
+const icon = (d: string) => () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+const Check = icon("M5 10.5l3.2 3.2L15 6.8");
+const Play = icon("M7 5l8 5-8 5z");
+const SkipIcon = icon("M5 5l7 5-7 5zM15 5v10");
+const ArrowRight = icon("M4 10h12M11 5l5 5-5 5");
+const CopyIcon = icon("M7 7h9v9H7zM4 13V4h9");
+const FlagIcon = icon("M5 17V4M5 4h9l-2 3.5 2 3.5H5");
+const ClockIcon = icon("M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM10 6.5V10l2.5 1.5");
+const AlertIcon = icon("M10 3l7.5 13h-15zM10 8v3.5M10 14v.01");
+const MicIcon = icon("M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 10 3zM5.5 9.5a4.5 4.5 0 0 0 9 0M10 14v3");
+const PencilIcon = icon("M13.5 4.5l2 2L7 15H5v-2zM12 6l2 2");
+const HeartIcon = icon("M10 16s-6-3.6-6-8a3.3 3.3 0 0 1 6-1.9A3.3 3.3 0 0 1 16 8c0 4.4-6 8-6 8z");
+
+/**
+ * The room's mark: the circle of seats, with the marigold piece turned to the
+ * current turn. The turn is a spring transition (overshoot, then settle).
+ */
+function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
+  const rot = useRef<SVGGElement>(null);
+  const shown = useRef<number | null>(null);
+  const angle = turn === null ? null : (turn * 360) / seats;
+  useLayoutEffect(() => {
+    const el = rot.current;
+    const from = shown.current;
+    shown.current = angle;
+    if (!el || angle === null || from === null || from === angle || motionReduced() || typeof el.animate !== "function") return;
+    const k = springSettle();
+    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle - (angle - from) * x).toFixed(2)}deg)` })), { duration: k.length * FRAME_MS, easing: "linear" });
+    return () => a.cancel();
+  }, [angle]);
+  return (
+    <svg className="tt-su-ringmark" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="13" fill="none" stroke="currentColor" strokeWidth="3" />
+      <g fill="currentColor">
+        <circle cx="20" cy="7" r="3.6" /><circle cx="32.4" cy="16" r="3.6" /><circle cx="27.6" cy="30.5" r="3.6" /><circle cx="12.4" cy="30.5" r="3.6" /><circle cx="7.6" cy="16" r="3.6" />
+      </g>
+      {turn !== null && (
+        <g ref={rot} className="tt-su-ringmark-rot" style={{ transform: `rotate(${angle}deg)` }}>
+          <circle cx="20" cy="7" r="5" fill="#F0B429" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const ARC = 2 * Math.PI * 50;
+
+/**
+ * The speaker block: avatar inside the turn's progress ring, the name, and
+ * the countdown. Reports crossing into overtime so the room's one status
+ * region can say it once; the digits themselves stay silent.
+ */
+function TurnClock({
+  person, clockShown, sub, startedAt, seconds, serverTime, live, wrapUntil, onWrapUp, wrapping, onOvertime,
+}: {
+  person: { name: string; avatarHue: number; avatarIcon?: string; guest?: boolean };
+  clockShown: boolean;
+  sub: ReactNode;
+  startedAt: string;
+  seconds: number;
+  serverTime: string;
+  live: boolean;
+  wrapUntil?: string;
+  onWrapUp?: () => void;
+  wrapping: boolean;
+  onOvertime: (over: boolean) => void;
+}) {
+  const remaining = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
+  const over = live && remaining <= 0;
+  useEffect(() => onOvertime(over), [over, onOvertime]);
+  const total = wrapUntil ? Math.max(seconds, Math.round((Date.parse(wrapUntil) - Date.parse(startedAt)) / 1000)) : seconds;
+  const left = Math.max(0, remaining);
+  const fmt = (s: number) => `${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(s) % 60).padStart(2, "0")}`;
+  return (
+    <div className="tt-su-stage-head" data-overtime={over ? "" : undefined}>
+      <span className="tt-su-spk">
+        <svg viewBox="0 0 108 108" aria-hidden="true" style={{ visibility: clockShown ? undefined : "hidden" }}>
+          <circle className="tt-su-trk" cx="54" cy="54" r="50" />
+          <circle className="tt-su-arc" cx="54" cy="54" r="50" strokeDasharray={ARC.toFixed(2)} strokeDashoffset={(ARC * (1 - left / Math.max(1, total))).toFixed(1)} />
+        </svg>
+        <Avatar name={person.name} hue={person.avatarHue} icon={person.avatarIcon} size="xl" decorative />
+      </span>
+      <div className="tt-su-who">
+        <b>{safeDisplayName(person.name)}{person.guest && <span className="tt-su-guest"> · guest</span>}</b>
+        <span>{sub}</span>
+      </div>
+      <div className="tt-su-turn" style={{ visibility: clockShown ? undefined : "hidden" }}>
+        <div className="tt-su-digits" aria-hidden="true">{over ? `+${fmt(remaining)}` : fmt(left)}</div>
+        <div className="tt-su-of" aria-hidden="true">{!live ? "reconnecting · clock held" : over ? "over time" : `of ${fmt(total)}`}</div>
+        {onWrapUp && (over || wrapUntil) && (
+          <button
+            type="button"
+            className={buttonQuiet + " tt-su-wrap"}
+            aria-disabled={wrapping || !!wrapUntil}
+            onClick={() => { if (!wrapping && !wrapUntil) onWrapUp(); }}
+          >
+            {wrapUntil ? "Wrap-up used" : "Wrap up (+30s)"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1676,6 +1678,7 @@ export function Cutoff({ at, serverTime }: { at: string; serverTime: string }) {
 }
 
 function EntryForm({
+  todayId,
   yesterdaySuggestion,
   draft,
   update,
@@ -1683,6 +1686,7 @@ function EntryForm({
   failed,
   onRetry,
 }: {
+  todayId?: string;
   yesterdaySuggestion?: string;
   draft: { yesterday: string; today: string; blockers: string };
   update: (f: "yesterday" | "today" | "blockers", v: string) => void;
@@ -1700,6 +1704,7 @@ function EntryForm({
             <span className={labelText}>{f}</span>
             <textarea
               ref={f === "yesterday" ? yesterday : undefined}
+              id={f === "today" ? todayId : undefined}
               className={inputClass + " min-h-16 resize-y"}
               value={draft[f]}
               maxLength={2000}
