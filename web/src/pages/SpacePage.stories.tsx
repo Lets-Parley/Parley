@@ -86,7 +86,7 @@ export const HistoryPhone: Story = { ...History, globals: phone };
 export const AgreementInteraction: Story = {
   ...History,
   play: async ({ canvasElement }) => {
-    const cell = within(canvasElement).getByText("11 of 14 settled").closest<HTMLElement>("[data-agree]")!;
+    const cell = within(canvasElement).getAllByText("11 of 14 settled")[0].closest<HTMLElement>("[data-agree]")!;
     await expect(cell.querySelector<HTMLElement>("[data-ratio] i")!.style.width).toBe("79%");
   },
 };

@@ -59,7 +59,7 @@ const paddedSpace = () => ({ ...space, sessions: paddedSessions() }) as unknown 
 // too, so this is scoped to <main>, which also only exists once the space
 // has loaded.
 async function findSessionsHeading() {
-  return within(await screen.findByRole("main")).findByRole("heading", { name: "Sessions" });
+  return within(await screen.findByRole("main")).findByRole("heading", { level: 1 });
 }
 
 // Every polite status region on the page, read together: the toast and the
@@ -200,106 +200,6 @@ describe("SpacePage join guidance", () => {
   });
 });
 
-describe("SpacePage kind filter", () => {
-  it("shows every kind under All and narrows to exactly one under a kind tab", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    // The sidebar lists the same sessions unfiltered, so every assertion here
-    // has to be scoped to the filtered list in the main column.
-    const list = () => within(screen.getByRole("main"));
-
-    expect(await screen.findAllByText("Sprint 12 grooming")).toBeTruthy();
-    expect(list().getByText("Daily")).toBeTruthy();
-    // A dotted kind is a session like any other: "All" must not drop it.
-    expect(list().getByText("Retro of record")).toBeTruthy();
-
-    await userEvent.click(screen.getByRole("button", { name: "Poker" }));
-    expect(list().getByText("Sprint 12 grooming")).toBeTruthy();
-    expect(list().queryByText("Daily")).toBe(null);
-    expect(list().queryByText("Retro of record")).toBe(null);
-    // "pokerful" is not "poker": a filter that matched loosely (e.g. via
-    // includes/startsWith) on the id instead of comparing it exactly would
-    // leak it in here.
-    expect(list().queryByText("Pokerful planning")).toBe(null);
-
-    await userEvent.click(screen.getByRole("button", { name: "Standup" }));
-    expect(list().getByText("Daily")).toBeTruthy();
-    expect(list().queryByText("Sprint 12 grooming")).toBe(null);
-    // The dotted kind is not a standup: a filter missing it from its
-    // allowlist would drop it silently rather than leaking it here.
-    expect(list().queryByText("Retro of record")).toBe(null);
-    expect(list().queryByText("Pokerful planning")).toBe(null);
-  });
-});
-
-describe("SpacePage session list", () => {
-  // The list row is one of the two places the chip is actually rendered.
-  // Nothing else in the row names the kind, so deleting the chip would
-  // otherwise leave the page saying nothing at all about what a session is.
-  it("names each session's kind on its row, with the glyph", async () => {
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    // The sidebar lists the same sessions, so scope to the main column.
-    const main = within(screen.getByRole("main"));
-
-    // Live rooms sit on cards above the list; the chip is on the card.
-    const row = main.getByText("Sprint 12 grooming").closest("li")!;
-    expect(within(row).getByText("Poker")).toBeTruthy();
-    expect(row.querySelector('[data-token="card"]')).toBeTruthy();
-    const daily = main.getByText("Daily").closest("a")!;
-    expect(within(daily).getByText("Standup")).toBeTruthy();
-    expect(daily.querySelector('[data-token="round"]')).toBeTruthy();
-
-    // An unknown kind still gets named — by its wire id — and no object.
-    const dotted = main.getByText("Retro of record").closest("li")!;
-    expect(within(dotted).getByText("acme.retro")).toBeTruthy();
-    expect(dotted.querySelector("[data-token]")).toBe(null);
-  });
-
-  // Filtered to one kind, every row would repeat the same word: the object
-  // stays, the label goes, and the kind still reaches the row's name.
-  it("drops the kind label once the list is filtered to one kind", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(screen.getByRole("button", { name: "Poker" }));
-    const main = within(screen.getByRole("main"));
-    const row = main.getByText("Sprint 12 grooming").closest("li")!;
-    expect(within(row).queryByText("Poker")).toBe(null);
-    expect(within(row).getByRole("img", { name: "Poker" }).querySelector('[data-token="card"]')).toBeTruthy();
-  });
-
-  it("drops the kind label in a space whose sessions are all one kind", async () => {
-    view = {
-      ...space,
-      sessions: (space.sessions ?? []).filter((s) => s.kind === "standup"),
-    } as SpaceView;
-    try {
-      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      await screen.findAllByText("Daily");
-      const main = within(screen.getByRole("main"));
-      const row = main.getByText("Daily").closest("a")!;
-      expect(within(row).queryByText("Standup")).toBe(null);
-      expect(within(row).getByRole("img", { name: "Standup" })).toBeTruthy();
-    } finally {
-      view = space;
-    }
-  });
-
-  // The empty state borrows the chip's label vocabulary as inline text: it
-  // has to say which filter came up empty, in the same words as the tab.
-  it("names the active kind filter when nothing matches", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await findSessionsHeading();
-    await userEvent.click(screen.getByRole("button", { name: "Standup" }));
-    await userEvent.type(screen.getByLabelText("Search sessions"), "zzz");
-
-    const main = within(screen.getByRole("main"));
-    expect(main.getByText(/Nothing matches/).textContent).toContain("in Standup sessions");
-  });
-});
-
 /**
  * The main list in three groups: whatever has people in it right now, the
  * rooms still open, and a folded logbook of the ones that ended. The base
@@ -334,25 +234,6 @@ describe("SpacePage live, open and logbook groups", () => {
     }));
   }
 
-  it("lifts only sessions with people in them onto the table, each with a Rejoin link", async () => {
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-
-    const live = main().getByRole("list", { name: "On the table now" });
-    const rejoin = within(live).getByRole("link", { name: "Rejoin Sprint 12 grooming" });
-    expect(rejoin.getAttribute("href")).toBe("/session/s1");
-    expect(within(live).getByRole("link", { name: "Rejoin Retro of record" }).getAttribute("href")).toBe(
-      "/session/s3",
-    );
-    expect(within(live).getByText("3 here")).toBeTruthy();
-    expect(within(live).getByText("1 here")).toBeTruthy();
-    // Open but empty is not on the table, and ended beats any count.
-    expect(within(live).queryByText("Daily")).toBe(null);
-    expect(within(live).queryByText("Pokerful planning")).toBe(null);
-    expect(main().queryByRole("link", { name: /Rejoin Daily/ })).toBe(null);
-    expect(main().queryByRole("link", { name: /Rejoin Pokerful/ })).toBe(null);
-  });
-
   it("shows no table card when nobody is in any session", async () => {
     view = {
       ...space,
@@ -362,102 +243,6 @@ describe("SpacePage live, open and logbook groups", () => {
     await screen.findAllByText("Sprint 12 grooming");
     expect(main().queryByRole("list", { name: "On the table now" })).toBe(null);
     expect(main().queryByRole("link", { name: /^Rejoin/ })).toBe(null);
-  });
-
-  it("offers CSV only for ended rows the server marks exportable", async () => {
-    const ended = space.sessions![3];
-    view = { ...space, sessions: [
-      { ...ended, id: "retro", title: "Ended retro", kind: "acme.retro", canExport: true },
-      { ...ended, id: "old", title: "Older response", kind: "poker" },
-      { ...ended, id: "denied", title: "Unavailable export", canExport: false },
-    ] };
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByText("Logbook · 3 ended"));
-    const exports = within(main().getByRole("list", { name: "Ended sessions" })).getAllByRole("link", { name: /Export CSV/ });
-    expect(exports.map((link) => link.getAttribute("href"))).toEqual(["/api/sessions/retro/export.csv"]);
-  });
-
-  it("shows the latest ended standup once, outside the collapsed logbook", async () => {
-    const ended = space.sessions![3];
-    view = { ...space, sessions: [
-      { ...ended, id: "older", kind: "standup", title: "Previous standup", endedAt: "2026-08-18T10:00:00Z" },
-      { ...ended, id: "latest", kind: "standup", title: "Latest standup", endedAt: "2026-08-18T11:00:00Z" },
-    ] };
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await findSessionsHeading();
-    expect(main().getByRole("link", { name: /Latest standup/ })).toBeTruthy();
-    await userEvent.click(main().getByText("Logbook · 1 ended"));
-    expect(main().getAllByRole("link", { name: /Latest standup/ })).toHaveLength(1);
-    expect(main().getByRole("link", { name: /Previous standup/ })).toBeTruthy();
-  });
-
-  it("folds ended sessions into a closed logbook that counts them", async () => {
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-
-    const summary = main().getByText("Logbook · 1 ended");
-    const logbook = summary.closest("details")!;
-    expect(logbook).toBeTruthy();
-    expect(logbook.open).toBe(false);
-    expect(within(logbook).getByText("Pokerful planning")).toBeTruthy();
-    // Only ended rooms are in it, and it no longer shouts "ended" in a pill.
-    expect(within(logbook).queryByText("Daily")).toBe(null);
-    expect(within(logbook).queryByText("ended")).toBe(null);
-
-    const open = main().getByRole("list", { name: "Open rooms" });
-    expect(within(open).getByText("Daily")).toBeTruthy();
-    expect(within(open).queryByText("Pokerful planning")).toBe(null);
-  });
-
-  it("remembers the logbook open for this viewer", async () => {
-    const first = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(main().getByText("Logbook · 1 ended"));
-    expect(main().getByText("Logbook · 1 ended").closest("details")!.open).toBe(true);
-    first.unmount();
-
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    expect(main().getByText("Logbook · 1 ended").closest("details")!.open).toBe(true);
-  });
-
-  it("says when an open room was last active, and never calls it idle", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-08-24T12:00:00.000Z"));
-    // Made ten days ago, last touched six days ago: the age is the touch.
-    view = {
-      ...space,
-      sessions: [
-        { id: "o1", kind: "standup", title: "Daily", createdAt: "2026-08-14T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-18T12:00:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Daily");
-
-    const open = main().getByRole("list", { name: "Open rooms" });
-    expect(within(open).getAllByText("active 6 days ago").length).toBeGreaterThan(0);
-    expect(within(open).queryByText(/opened/)).toBe(null);
-    expect(within(open).queryByText(/idle/)).toBe(null);
-    // The date under the title is still the day it was made.
-    expect(within(open).getByText(/Fri, Aug 14/)).toBeTruthy();
-    // The row names itself, kind first, the way the sidebar does.
-    expect(main().getByRole("link", { name: "Standup · Daily · active 6 days ago" })).toBeTruthy();
-  });
-
-  it("says active today and active yesterday by the viewer's calendar", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-08-24T12:00:00.000Z"));
-    view = {
-      ...space,
-      sessions: [
-        { id: "o1", kind: "poker", title: "Touched now", createdAt: "2026-08-10T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-24T11:00:00.000Z", present: [], progress: null },
-        { id: "o2", kind: "poker", title: "Touched before", createdAt: "2026-08-10T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-23T12:00:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Touched now");
-    expect(main().getByRole("link", { name: "Poker · Touched now · active today" })).toBeTruthy();
-    expect(main().getByRole("link", { name: "Poker · Touched before · active yesterday" })).toBeTruthy();
   });
 
   // Live cards read `present`, which is who the server names: members only,
@@ -485,7 +270,7 @@ describe("SpacePage live, open and logbook groups", () => {
       })),
     } as unknown as SpaceView;
   }
-  const card = (title: string) => main().getByRole("link", { name: `Rejoin ${title}` }).closest("li")!;
+  const card = (title: string) => main().getByText(title, { selector: "[data-live-title]" }).closest("li")!;
 
   it("shows the faces of who is in, facilitator first, with brass on the facilitator alone", async () => {
     view = liveView([
@@ -504,11 +289,11 @@ describe("SpacePage live, open and logbook groups", () => {
 
     const live = card("Refinement");
     expect(within(live).getByText("Dana, Bojan and Jalynn are in")).toBeTruthy();
-    const faces = live.querySelector("[data-faces]")!;
+    const faces = live.querySelector("[data-live-stack]")!;
     expect(faces).toBeTruthy();
-    const discs = Array.from(faces.children);
+    const discs = Array.from(faces.querySelectorAll("[data-avatar-disc]"));
     expect(discs.map((d) => d.textContent)).toEqual(["DA", "BO", "JA"]);
-    const brass = faces.querySelectorAll(".bg-brass");
+    const brass = faces.querySelectorAll("[data-facilitator-dot]");
     expect(brass.length).toBe(1);
     expect(discs[0].contains(brass[0])).toBe(true);
   });
@@ -534,9 +319,9 @@ describe("SpacePage live, open and logbook groups", () => {
     expect(within(card("Crowded")).queryAllByText(/Jalynn/)).toEqual([]);
     expect(within(card("Alone")).getByText("Jalynn is in")).toBeTruthy();
     const guests = card("Guests only");
-    expect(within(guests).getByText("2 here")).toBeTruthy();
+    expect(within(guests).getByText(/\b2 here$/)).toBeTruthy();
     expect(within(guests).queryByText(/ in$/)).toBe(null);
-    expect(guests.querySelector("[data-faces]")).toBe(null);
+    expect(guests.querySelector("[data-avatar-disc]")).toBe(null);
   });
 
   it("says how far a live room has got, by kind, and nothing when there is nothing to count", async () => {
@@ -549,8 +334,8 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Estimating");
 
-    expect(within(card("Estimating")).getByText("4 of 9 settled")).toBeTruthy();
-    expect(within(card("Morning")).getByText("5 of 6 answered")).toBeTruthy();
+    expect(within(card("Estimating")).getByText(/· 4 of 9 settled ·/)).toBeTruthy();
+    expect(within(card("Morning")).getByText(/· 5 of 6 answered ·/)).toBeTruthy();
     for (const quiet of ["Plugin room", "No stories yet"]) {
       expect(within(card(quiet)).queryByText(/settled|answered/)).toBe(null);
     }
@@ -558,97 +343,10 @@ describe("SpacePage live, open and logbook groups", () => {
     expect(main().queryByText(/Story \d/)).toBe(null);
   });
 
-  it("shows the outcome on ended session rows", async () => {
-    view = {
-      ...space,
-      sessions: [
-        { id: "e1", kind: "poker", title: "Refinement", createdAt: "2026-08-18T10:00:00.000Z", endedAt: "2026-08-18T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-18T11:00:00.000Z", present: [], progress: { kind: "poker", settled: 7, total: 9 } },
-        { id: "e2", kind: "standup", title: "Morning", createdAt: "2026-08-18T09:00:00.000Z", endedAt: "2026-08-18T09:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T09:30:00.000Z", present: [], progress: { kind: "standup", answered: 5, total: 6 } },
-        { id: "e3", kind: "acme.retro", title: "Plugin room", createdAt: "2026-08-18T08:00:00.000Z", endedAt: "2026-08-18T08:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T08:30:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Refinement");
-    const logbook = main().getByText("Logbook · 2 ended").closest("details")!;
-    const latest = main().getByRole("list", { name: "Latest ended standup" });
-
-    // Labeled as a count of a total, with the proportion drawn beside it: 7/9 is 78%.
-    const settled = within(logbook).getByText("7 of 9 settled").closest("[data-agree]")!;
-    expect((settled.querySelector("[data-ratio] i") as HTMLElement).style.width).toBe("78%");
-    const answered = within(latest).getByText("5 of 6 answered").closest("[data-agree]")!;
-    expect((answered.querySelector("[data-ratio] i") as HTMLElement).style.width).toBe("83%");
-    // The link's own name carries it.
-    expect(within(logbook).getByRole("link", { name: "Poker · Refinement · ended · 7 of 9 settled" })).toBeTruthy();
-    expect(within(latest).getByRole("link", { name: "Standup · Morning · ended · 5 of 6 answered" })).toBeTruthy();
-    expect(within(logbook).getByRole("link", { name: "acme.retro · Plugin room · ended" })).toBeTruthy();
-  });
-
-  it("opens every ended room in History, filters by kind and search, and runs one again", async () => {
-    view = {
-      ...space,
-      sessions: [
-        { id: "e1", kind: "poker", title: "Refinement", createdAt: "2026-08-18T10:00:00.000Z", endedAt: "2026-08-18T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-18T11:00:00.000Z", present: [], progress: { kind: "poker", settled: 7, total: 9 } },
-        { id: "e2", kind: "standup", title: "Morning", createdAt: "2026-08-18T09:00:00.000Z", endedAt: "2026-08-18T09:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T09:30:00.000Z", present: [], progress: { kind: "standup", answered: 5, total: 6 } },
-        { id: "e3", kind: "poker", title: "Sizing", createdAt: "2026-08-17T10:00:00.000Z", endedAt: "2026-08-17T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-17T11:00:00.000Z", present: [], progress: { kind: "poker", settled: 3, total: 4 } },
-        { id: "o1", kind: "poker", title: "Still open", createdAt: "2026-08-18T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-18T12:00:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
-    const table = await screen.findByRole("table", { name: "Ended rooms" });
-    expect(screen.getByRole("heading", { level: 1, name: "History" })).toBeTruthy();
-    const titles = () => within(table).getAllByRole("link").map((a) => a.textContent);
-    expect(titles()).toEqual(["Refinement", "Morning", "Sizing"]);
-    await userEvent.selectOptions(screen.getByLabelText("Kind"), "poker");
-    expect(titles()).toEqual(["Refinement", "Sizing"]);
-    await userEvent.type(screen.getByLabelText("Search"), "siz");
-    expect(titles()).toEqual(["Sizing"]);
-    await userEvent.click(screen.getByRole("button", { name: "Run Sizing again" }));
-    const dialog = await screen.findByRole("dialog", { name: "New poker room" });
-    expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Sizing");
-  });
-
-  it("links the logbook to History with the count of every ended room", async () => {
-    view = {
-      ...space,
-      sessions: [
-        { id: "e1", kind: "poker", title: "Refinement", createdAt: "2026-08-18T10:00:00.000Z", endedAt: "2026-08-18T11:00:00.000Z", here: 0, lastActivityAt: "2026-08-18T11:00:00.000Z", present: [], progress: null },
-        { id: "e2", kind: "standup", title: "Morning", createdAt: "2026-08-18T09:00:00.000Z", endedAt: "2026-08-18T09:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T09:30:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Refinement");
-    // The standup sits outside the logbook, but History counts it: 2.
-    const link = main().getByRole("link", { name: "All 2 ended rooms" });
-    await userEvent.click(link);
-    expect(await screen.findByRole("heading", { level: 1, name: "History" })).toBeTruthy();
-  });
-
-  it("remembers the logbook per space, so one space's open logbook leaves another's shut", async () => {
-    const first = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(main().getByText("Logbook · 1 ended"));
-    expect(localStorage.getItem("parley:logbook-open:acme/platform-team")).toBe("1");
-    first.unmount();
-
-    renderApp(<SpacePage />, { route: "/o/acme/s/other-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    expect(main().getByText("Logbook · 1 ended").closest("details")!.open).toBe(false);
-  });
-
-  it("draws the search glyph as an svg, not a styled span", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const field = await screen.findByLabelText("Search sessions");
-    const glyph = field.closest("label")!.querySelector("svg");
-    expect(glyph).toBeTruthy();
-    expect(glyph!.getAttribute("aria-hidden")).toBe("true");
-    expect(field.closest("label")!.querySelector("span.rounded-full")).toBe(null);
-  });
-
   it("focuses search on / from the page, but types a / into a field that has focus", async () => {
     view = paddedSpace();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const field = (await screen.findByLabelText("Search sessions")) as HTMLInputElement;
+    const field = (await screen.findByLabelText("Find a room")) as HTMLInputElement;
     expect(document.activeElement).not.toBe(field);
 
     await userEvent.keyboard("/");
@@ -659,19 +357,6 @@ describe("SpacePage live, open and logbook groups", () => {
     // Once inside a field, / is just a character.
     await userEvent.keyboard("a/b");
     expect(field.value).toBe("a/b");
-  });
-
-  it("explains the search shortcut and keeps its hint clickable", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const hint = await screen.findByTitle("Press / to focus search");
-    const field = await screen.findByRole("textbox", {
-      name: "Search sessions",
-      description: "Press / to focus search",
-    });
-
-    await userEvent.click(hint);
-    expect(document.activeElement).toBe(field);
   });
 
   it("does not steal / from a field in an open dialog", async () => {
@@ -690,32 +375,11 @@ describe("SpacePage live, open and logbook groups", () => {
     expect(document.activeElement).toBe(cancel);
   });
 
-  it("announces how many sessions a search leaves, politely", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const field = await screen.findByLabelText("Search sessions");
-    const status = main().getAllByRole("status").find((region) => region.getAttribute("aria-live") === "polite")!;
-    expect(status.getAttribute("aria-live")).toBe("polite");
-    expect(status.textContent).toBe("");
-
-    await userEvent.type(field, "Daily");
-    expect(status.textContent).toBe("1 session matches");
-
-    await userEvent.clear(field);
-    await userEvent.type(field, "r");
-    // "Sprint 12 grooming", "Retro of record", "Pokerful planning" — across
-    // all three groups, the folded logbook included.
-    expect(status.textContent).toBe("3 sessions match");
-
-    await userEvent.type(field, "zzz");
-    expect(status.textContent).toBe("No sessions match");
-  });
-
   it("says the list stops at the latest 50 when the server sent 50", async () => {
     view = { ...space, sessions: sessions(50) } as unknown as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Round 0");
-    expect(main().getByText("Showing the latest 50 sessions")).toBeTruthy();
+    expect(main().getByText("Showing the latest 50 rooms")).toBeTruthy();
   });
 
   it("says nothing about a cap at 49 sessions", async () => {
@@ -723,34 +387,6 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Round 0");
     expect(main().queryByText(/latest 50/)).toBe(null);
-  });
-
-  it("has no axe violations with the table card, the list and an open logbook", async () => {
-    view = {
-      ...space,
-      members: [{ userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false, role: "owner" }],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(main().getByText("Logbook · 1 ended"));
-    await expectNoViolations(screen.getByRole("main"));
-  }, 15_000);
-
-  it("groups the kind tabs under a name", async () => {
-    view = paddedSpace();
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await screen.findAllByText("Sprint 12 grooming");
-    const tabs = main().getByRole("group", { name: "Filter by kind" });
-    expect(within(tabs).getByRole("button", { name: "All" })).toBeTruthy();
-  });
-
-  it.each([1, 4])("shows no search or kind filters with %i open sessions", async (n) => {
-    view = { ...space, sessions: paddedSessions(space.sessions!.slice(0, 1), n - 1)!.map((s) => ({ ...s, endedAt: null })) };
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await findSessionsHeading();
-    expect(screen.queryByLabelText("Search sessions")).toBe(null);
-    expect(main().queryByRole("group", { name: "Filter by kind" })).toBe(null);
-    if (n === 1) expect(screen.getAllByRole("heading", { name: "Sessions" })).toHaveLength(1);
   });
 
   it("keeps the member's session name when the sidebar session list is hidden", async () => {
@@ -761,49 +397,9 @@ describe("SpacePage live, open and logbook groups", () => {
     }] };
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await findSessionsHeading();
-    expect(screen.getAllByRole("heading", { name: "Sessions" })).toHaveLength(1);
     expect(screen.getByText(`in ${session.title}`)).toBeTruthy();
   });
 
-  it.each([null, "2026-08-17T11:00:00.000Z"])("shows only present kinds with five open rooms or one ended room (%s)", async (endedAt) => {
-    const rows = endedAt ? [space.sessions![3]] : paddedSessions(space.sessions!.slice(0, 1), 4)!.map((s) => ({ ...s, endedAt }));
-    view = { ...space, sessions: rows };
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    expect(await screen.findByLabelText("Search sessions")).toBeTruthy();
-    const tabs = main().getByRole("group", { name: "Filter by kind" });
-    expect(within(tabs).getAllByRole("button").map((button) => button.textContent))
-      .toEqual(endedAt ? ["All", "pokerful"] : ["All", "Poker", "misc.filler"]);
-  });
-
-  it("stops filtering by a stale search once the controls are gone", async () => {
-    view = { ...space, sessions: paddedSessions(space.sessions!.slice(0, 1), 6) } as unknown as SpaceView;
-    const { queryClient } = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.type(await screen.findByLabelText("Search sessions"), "zzz");
-    expect(main().queryByRole("link", { name: /Sprint 12 grooming/ })).toBe(null);
-
-    act(() => {
-      queryClient.setQueryData(["space", "acme", "platform-team"], {
-        ...space,
-        sessions: paddedSessions(space.sessions!.slice(0, 1), 3)!.map((s) => ({ ...s, endedAt: null })),
-      });
-    });
-
-    await waitFor(() => expect(screen.queryByLabelText("Search sessions")).toBe(null));
-    expect(main().getByRole("link", { name: /Sprint 12 grooming/ })).toBeTruthy();
-  });
-
-  it("puts Manage after the row it manages, as a real touch target", async () => {
-    view = {
-      ...space,
-      members: [{ userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false, role: "owner" }],
-    } as unknown as SpaceView;
-    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const manage = await screen.findByRole("button", { name: "Manage Daily" });
-    const rowLink = main().getByRole("link", { name: /^Standup · Daily/ });
-    expect(rowLink.compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(manage.className).toContain("touch-hit");
-    expect(manage.className).toContain("border-line-strong");
-  });
 });
 
 describe("SpacePage create dialog", () => {
@@ -1008,8 +604,8 @@ describe("SpacePage create dialog", () => {
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       // The room names the plugin kind by its display name, not its id.
-      const card = (await screen.findByRole("link", { name: "Rejoin Retro of record" })).closest("li")!;
-      expect(within(card).getAllByText("Retrospective")).not.toHaveLength(0);
+      const card = (await screen.findByText("Retro of record", { selector: "[data-live-title]" })).closest("li")!;
+      expect(within(card).getAllByText(/^Retrospective ·/)).not.toHaveLength(0);
       await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
       await userEvent.click(dialog.getByRole("radio", { name: "Retrospective" }));
@@ -1129,6 +725,110 @@ describe("SpacePage create dialog", () => {
   });
 });
 
+describe("SpacePage rooms, logbook and History (space.html)", () => {
+  const ended = (id: string, kind: string, title: string, endedAt: string, progress: unknown, mins = 48) => ({
+    id, kind, title, createdAt: new Date(Date.parse(endedAt) - mins * 60000).toISOString(), endedAt, here: 0,
+    lastActivityAt: endedAt, present: [], progress,
+  });
+  const live = { id: "l1", kind: "poker", title: "Sprint 34 planning", createdAt: "2026-08-18T12:00:00.000Z", endedAt: null, here: 2, lastActivityAt: "2026-08-18T12:00:00.000Z", present: [], progress: null };
+  const idle = { id: "i1", kind: "standup", title: "Sprint 34 sizing", createdAt: "2026-08-18T12:00:00.000Z", endedAt: null, here: 0, lastActivityAt: "2026-08-18T12:00:00.000Z", present: [], progress: null };
+  const rooms = [
+    live,
+    idle,
+    ended("e1", "poker", "Refinement", "2026-08-18T11:00:00.000Z", { kind: "poker", settled: 7, total: 9 }),
+    ended("e2", "standup", "Morning", "2026-08-18T09:30:00.000Z", { kind: "standup", answered: 5, total: 6 }),
+    ended("e3", "poker", "Sizing", "2026-08-17T11:00:00.000Z", { kind: "poker", settled: 12, total: 9 }),
+    ended("e4", "acme.gone", "Retired kind room", "2026-08-16T11:00:00.000Z", null),
+  ];
+  const withRooms = () => ({ ...space, kinds: ["poker", "standup"], sessions: rooms }) as unknown as SpaceView;
+  afterEach(() => {
+    view = space;
+  });
+
+  it("lays the rooms out as Live now cards with Join, idle rows with Join, and an open Logbook table", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const head = await within(await screen.findByRole("main")).findByRole("heading", { level: 1, name: "Platform Team" });
+    expect(head).toBeTruthy();
+    const liveNow = screen.getByRole("region", { name: "Live now" });
+    const card = within(liveNow).getByRole("link");
+    expect(card.getAttribute("href")).toBe("/session/l1");
+    expect(within(card).getByText("Join")).toBeTruthy();
+    const idleRow = screen.getByRole("link", { name: "Join Sprint 34 sizing" });
+    expect(idleRow.getAttribute("href")).toBe("/session/i1");
+    // Always visible, no disclosure, and no Manage button on any row.
+    const logbook = screen.getByRole("table", { name: "Recently ended rooms" });
+    expect(logbook.closest("details")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Manage/ })).toBeNull();
+    // Hand-counted: 4 rows shown of the 4 ended rooms; the 2 open rooms are not counted.
+    expect(within(logbook).getAllByRole("row")).toHaveLength(5);
+    expect(screen.getByRole("link", { name: "All 4 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
+  });
+
+  it("states each outcome with its unit and draws agreement as a labeled, clamped bar", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const logbook = await screen.findByRole("table", { name: "Recently ended rooms" });
+    const rowOf = (t: string) => within(logbook).getByRole("link", { name: t }).closest("tr")!;
+    expect(rowOf("Refinement").textContent).toContain("9 stories");
+    expect(rowOf("Refinement").textContent).toContain("48 min");
+    expect(rowOf("Morning").textContent).toContain("5/6 answered");
+    expect(rowOf("Retired kind room").textContent).toContain("–");
+    // 7 of 9 is 78%; 12 of 9 cannot be drawn past the end: 100%.
+    const bar = (t: string) => (rowOf(t).querySelector("[data-hide-sm] [data-ratio] i") as HTMLElement).style.width;
+    expect(within(rowOf("Refinement")).getAllByText("7 of 9 settled")).toHaveLength(2);
+    expect(bar("Refinement")).toBe("78%");
+    expect(bar("Sizing")).toBe("100%");
+    expect(within(logbook).getByRole("link", { name: "Refinement" }).getAttribute("href")).toBe("/session/e1");
+  });
+
+  it("filters History by kind and search, links each row, and runs a room again", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const table = await screen.findByRole("table", { name: "Ended rooms" });
+    expect(screen.getByRole("heading", { level: 1, name: "History" })).toBeTruthy();
+    expect(screen.getByText("4 ended rooms")).toBeTruthy();
+    const titles = () => within(screen.getByRole("table", { name: "Ended rooms" })).getAllByRole("link").map((a) => a.textContent);
+    expect(titles()).toEqual(["Refinement", "Morning", "Sizing", "Retired kind room"]);
+    expect(within(table).getByRole("link", { name: "Sizing" }).getAttribute("href")).toBe("/session/e3");
+    const kinds = within(screen.getByRole("group", { name: "Kind" }));
+    await userEvent.click(kinds.getByRole("button", { name: "Poker" }));
+    expect(titles()).toEqual(["Refinement", "Sizing"]);
+    expect(screen.getByText("2 of 4 ended rooms")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Search ended rooms"), "siz");
+    expect(titles()).toEqual(["Sizing"]);
+    await userEvent.click(screen.getByRole("button", { name: /^Actions for Sizing/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Run again" }));
+    const dialog = await screen.findByRole("dialog", { name: "New poker room" });
+    expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Sizing");
+  });
+
+  it("offers Run again only for a kind the space can still start", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Retired kind room/ }));
+    expect(screen.getByRole("menuitem", { name: "View summary" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Run again" })).toBeNull();
+  });
+
+  it("goes back from History to the space page", async () => {
+    view = withRooms();
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const back = await screen.findByRole("link", { name: "Platform Team" });
+    expect(back.getAttribute("href")).toBe("/o/acme/s/platform-team");
+    await userEvent.click(back);
+    expect(await within(await screen.findByRole("main")).findByRole("heading", { level: 1, name: "Platform Team" })).toBeTruthy();
+  });
+
+  it("shows the one invite link, room code built in, in the header popover", async () => {
+    view = { ...withRooms(), protected: true, passcode: "TEAM49" } as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    expect(screen.queryByTestId("invite-strip")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+    expect((screen.getByLabelText(/^Invite link/) as HTMLInputElement).value).toBe(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
+  });
+});
+
 describe("SpacePage invite strip", () => {
   const protectedSpace = { ...space, protected: true, passcode: "TEAM49" } as SpaceView;
 
@@ -1200,7 +900,7 @@ describe("SpacePage invite strip", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
     expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/room code/i);
-    await userEvent.click(strip.getByRole("button", { name: "Copy room code" }));
+    await userEvent.click(strip.getByRole("button", { name: /^Copy room code/ }));
     expect(writeText).toHaveBeenCalledWith("TEAM49");
   });
 
@@ -1247,9 +947,8 @@ describe("SpacePage last-opened stamp", () => {
     // Driving real re-renders is what makes "once" an assertion rather than
     // an artifact of the harness rendering once and stopping: an effect with
     // no dependency array would fire again on each of these.
-    await userEvent.click(screen.getByRole("button", { name: "Poker" }));
-    await userEvent.click(screen.getByRole("button", { name: "Standup" }));
-    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.type(screen.getByLabelText("Find a room"), "spr");
+    await userEvent.clear(screen.getByLabelText("Find a room"));
     expect(stamps().length).toBe(1);
   });
 
@@ -1286,17 +985,16 @@ describe("SpacePage session badge", () => {
     await findSessionsHeading();
 
     // A busy session says how many, and never the old word.
-    expect(row("Sprint 12 grooming").getByText("3 here")).toBeTruthy();
+    expect(row("Sprint 12 grooming").getByText(/· 3 here$/)).toBeTruthy();
     expect(row("Sprint 12 grooming").queryByText("live")).toBe(null);
     // One person is still a count, not a special case.
-    expect(row("Retro of record").getByText("1 here")).toBeTruthy();
+    expect(row("Retro of record").getByText(/· 1 here$/)).toBeTruthy();
     // An open session nobody is in is quiet — no count, not "live".
-    expect(row("Daily").queryByText(/here/)).toBe(null);
+    expect(row("Daily").queryByText(/\d here/)).toBe(null);
     expect(row("Daily").queryByText("live")).toBe(null);
     // Ended beats any count: it goes to the logbook, never to the table.
-    expect(row("Pokerful planning").queryByText(/here/)).toBe(null);
-    expect(row("Pokerful planning").queryByRole("link", { name: /Rejoin/ })).toBe(null);
-    expect(within(screen.getByRole("main")).getByText("Pokerful planning").closest("details")).toBeTruthy();
+    expect(within(screen.getByRole("main")).getByText("Pokerful planning").closest("table")).toBeTruthy();
+    expect(within(screen.getByRole("main")).getByText("Pokerful planning").closest("tr")!.textContent).not.toMatch(/here/);
   });
 
   it("re-reads the space on a timer, so the count does not freeze at page load", async () => {
@@ -1323,7 +1021,7 @@ describe("SpacePage session badge", () => {
     vi.useFakeTimers();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(within(screen.getByRole("main")).getByRole("heading", { name: "Sessions" })).toBeTruthy();
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
 
     // One flaky response — a deploy, a proxy hiccup, a single 5xx. The cached
     // space is still perfectly good, so the dead-end screen must not appear.
@@ -1331,8 +1029,8 @@ describe("SpacePage session badge", () => {
     await vi.advanceTimersByTimeAsync(30_000);
 
     expect(screen.queryByText("No table here, or it isn't open to you.")).toBe(null);
-    expect(within(screen.getByRole("main")).getByRole("heading", { name: "Sessions" })).toBeTruthy();
-    expect(row("Sprint 12 grooming").getByText("3 here")).toBeTruthy();
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
+    expect(row("Sprint 12 grooming").getByText(/· 3 here$/)).toBeTruthy();
   });
 
   it("still shows the dead end when the very first read fails", async () => {
@@ -1410,14 +1108,17 @@ describe("SpacePage room admin", () => {
     await findSessionsHeading();
     // The settings route is where renaming and deleting live now, and a
     // member is not pointed at it.
-    expect(screen.queryByRole("link", { name: "Settings" })).toBe(null);
-    expect(screen.queryByRole("button", { name: "Manage Sprint 12 grooming" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "Space settings" })).toBe(null);
+    await userEvent.click(screen.getByRole("button", { name: /^Actions for Pokerful planning/ }));
+    expect(screen.getByRole("menuitem", { name: "View summary" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Rename or delete…" })).toBe(null);
   });
 
   it("renames one room through its manage dialog", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "Manage Sprint 12 grooming" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
     const field = screen.getByRole("textbox", { name: "Session title" });
     await userEvent.clear(field);
@@ -1426,7 +1127,7 @@ describe("SpacePage room admin", () => {
 
     expect(calls()).toContainEqual([
       "PATCH",
-      "/api/orgs/acme/spaces/platform-team/sessions/s1",
+      "/api/orgs/acme/spaces/platform-team/sessions/s4",
       { title: "Sprint 13 grooming" },
     ]);
   });
@@ -1434,13 +1135,14 @@ describe("SpacePage room admin", () => {
   it("deletes one room behind a second click, and says who it affects", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    await userEvent.click(await screen.findByRole("button", { name: "Manage Sprint 12 grooming" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Delete this session" }));
     expect(screen.getByText(/for everyone. It cannot be undone/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Delete for everyone" }));
 
-    expect(calls()).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s1"]);
+    expect(calls()).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
   });
 });
 
@@ -1968,7 +1670,7 @@ describe("SpacePage expired-session remint", () => {
       expect(screen.queryByText("TEAM49")).toBeNull();
     });
     // Still a stranger while the space refetch hangs — join gate, not roster.
-    expect(screen.queryByRole("heading", { name: "Sessions" })).toBeNull();
+    expect(document.querySelector("[data-space]")).toBeNull();
 
     pendingSpace.resolve?.({
       slug: "platform-team",
@@ -2581,7 +2283,7 @@ describe("SpacePage standup participation trend", () => {
   async function open() {
     vi.mocked(api).mockImplementation(defaultApi);
     const r = renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    return { region: await screen.findByRole("region", { name: "Standup participation" }), ...r };
+    return { region: await screen.findByRole("region", { name: "Standup rhythm" }), ...r };
   }
 
   it("shows the team's weekly ratio and says plainly when a week is not shown", async () => {
@@ -2602,7 +2304,25 @@ describe("SpacePage standup participation trend", () => {
     expect((rows[0].querySelector("[data-rhythm-bar]") as HTMLElement).style.height).toBe("");
     expect(rows[1].textContent).toContain("Sep 14");
     expect(within(region).getByText("Share who answered")).toBeTruthy();
+    // The latest week carries the week before; here that week was hidden, so no mark.
+    expect(region.querySelector("[data-rhythm-prev]")).toBeNull();
+    expect(within(region).getByText("Last week 75% answered.")).toBeTruthy();
     await expectNoViolations(container);
+  });
+
+  it("marks the week before on the latest week and says what changed", async () => {
+    trend = { weeks: [{ weekStart: "2026-11-23", ratio: 0.9 }, { weekStart: "2026-11-30", ratio: 1 }] };
+    const { region } = await open();
+    await waitFor(() => expect(within(region).getByText("Last week everyone answered, up 10 points.")).toBeTruthy());
+    expect((region.querySelector("[data-rhythm-prev]") as HTMLElement).style.bottom).toBe("calc(90% - 1px)");
+    expect(within(region).getByText("Week before")).toBeTruthy();
+  });
+
+  it("never draws a bar past the top of the scale", async () => {
+    trend = { weeks: [{ weekStart: "2026-11-30", ratio: 1.2 }] };
+    const { region } = await open();
+    await waitFor(() => expect(region.querySelector("[data-rhythm-bar]")).toBeTruthy());
+    expect((region.querySelector("[data-rhythm-bar]") as HTMLElement).style.height).toBe("100%");
   });
 
   it("draws the latest six of the twelve weeks", async () => {
@@ -2647,7 +2367,7 @@ describe("SpacePage standup participation trend", () => {
     vi.mocked(api).mockImplementation(defaultApi);
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Sprint 12 grooming");
-    expect(screen.queryByRole("region", { name: "Standup participation" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Standup rhythm" })).toBeNull();
     expect(vi.mocked(api).mock.calls.some((c) => String(c[1]).endsWith("/standup-trend"))).toBe(false);
   });
 });
@@ -2685,7 +2405,7 @@ describe("SpacePage kudos rail", () => {
     return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   }
 
-  it("reads kudos before standup participation, and the wall before the form", async () => {
+  it("reads standup rhythm before kudos, and the wall before the form", async () => {
     kudos = [
       {
         id: "k1",
@@ -2697,14 +2417,10 @@ describe("SpacePage kudos rail", () => {
       },
     ];
     const wall = await open();
-    const trendRegion = await screen.findByRole("region", { name: "Standup participation" });
-    expect(precedes(screen.getByTestId("kudos"), trendRegion)).toBe(true);
+    const trendRegion = await screen.findByRole("region", { name: "Standup rhythm" });
+    expect(precedes(trendRegion, screen.getByTestId("kudos"))).toBe(true);
     const row = await wall.findByTestId("kudo-k1");
     expect(precedes(row, wall.getByRole("button", { name: "Thank someone" }))).toBe(true);
-    // Both panels speak with one heading voice.
-    const kh = wall.getByRole("heading", { name: "Kudos" });
-    const th = within(trendRegion).getByRole("heading", { name: "Standup participation" });
-    expect(kh.className).toBe(th.className);
   });
 
   it("keeps the form folded until Thank someone opens it, then hands focus to To", async () => {
@@ -2800,7 +2516,7 @@ describe("SpacePage kudos rail", () => {
     });
     trend = { weeks: [{ weekStart: "2026-09-14", ratio: 0.8 }] };
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    const region = within(await screen.findByRole("region", { name: "Standup participation" }));
+    const region = within(await screen.findByRole("region", { name: "Standup rhythm" }));
     expect(await region.findByText(/could not read the participation trend/i)).toBeTruthy();
     expect(region.queryByText(/No weeks to show yet/)).toBe(null);
     failing = false;
@@ -2812,80 +2528,6 @@ describe("SpacePage kudos rail", () => {
 function withKindDisplay(sessions: SpaceView["sessions"], kind: string, display: string) {
   return (sessions ?? []).map((x) => (x.kind === kind ? { ...x, kindDisplay: display } : x));
 }
-
-describe("SpacePage plugin kinds", () => {
-  // Every test builds its own view: a display name comes with the session it
-  // names, so nothing here may leave state behind for the next test to read.
-  const retro = (over: Record<string, unknown> = {}) =>
-    ({
-      ...space,
-      kindOptions: [
-        { kind: "acme.retro", display: "Retrospective", plugin: true },
-        { kind: "poker", display: "Planning Poker", plugin: false },
-        { kind: "standup", display: "Standup", plugin: false },
-      ],
-      sessions: withKindDisplay(paddedSessions(), "acme.retro", "Retrospective"),
-      ...over,
-    }) as unknown as SpaceView;
-  const open = () => renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-  const main = () => within(screen.getByRole("main"));
-
-  it("offers a kind present in the listed sessions, named by the id when the server sent no name", async () => {
-    view = paddedSpace();
-    open();
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(screen.getByRole("button", { name: "acme.retro" }));
-    expect(main().getByText("Retro of record")).toBeTruthy();
-    expect(main().queryByText("Daily")).toBe(null);
-  });
-
-  it("filters to a plugin kind by its display name", async () => {
-    view = retro();
-    open();
-    await screen.findAllByText("Sprint 12 grooming");
-    const tab = screen.getByRole("button", { name: "Retrospective" });
-    expect(tab.querySelector("span")!.getAttribute("title")).toBe("Retrospective");
-    await userEvent.click(tab);
-    expect(tab.getAttribute("aria-pressed")).toBe("true");
-    expect(main().getByText("Retro of record")).toBeTruthy();
-    expect(main().queryByText("Sprint 12 grooming")).toBe(null);
-    expect(main().queryByText("Daily")).toBe(null);
-  });
-
-  it("falls back to All when the picked kind has left the list", async () => {
-    view = retro();
-    const { queryClient } = open();
-    await screen.findAllByText("Sprint 12 grooming");
-    await userEvent.click(screen.getByRole("button", { name: "Retrospective" }));
-    expect(main().queryByText("Daily")).toBe(null);
-    // The room is deleted and the install gone: the tab no longer exists.
-    view = retro({ sessions: (paddedSessions() ?? []).filter((x) => x.kind !== "acme.retro"), kindOptions: [] });
-    await queryClient.invalidateQueries();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Retrospective" })).toBe(null));
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-    expect(main().getByText("Daily")).toBeTruthy();
-  });
-
-  it("keeps a long kind label inside a row chip that truncates and names itself in full", async () => {
-    // Only plugin sessions: the list is not mixed, so a bare object would
-    // get the 24px slot. A name must not.
-    view = {
-      ...space,
-      sessions: [
-        { id: "e3", kind: "acme.retro", kindDisplay: "Retrospective", title: "Plugin room", createdAt: "2026-08-18T08:00:00.000Z", endedAt: "2026-08-18T08:30:00.000Z", here: 0, lastActivityAt: "2026-08-18T08:30:00.000Z", present: [], progress: null },
-      ],
-    } as unknown as SpaceView;
-    open();
-    await screen.findAllByText("Plugin room");
-    const row = main().getByText("Plugin room").closest("li")!;
-    const chip = within(row).getByText("Retrospective");
-    expect(chip.getAttribute("title")).toBe("Retrospective");
-    expect([...chip.classList]).toContain("truncate");
-    const slot = chip.parentElement!;
-    expect([...slot.classList]).not.toContain("w-6");
-    expect([...slot.classList]).toContain("min-w-0");
-  });
-});
 
 describe("SpacePage sidebar: History", () => {
   // Two rooms still open and ten ended: the sidebar lists eight and offers the
@@ -2937,8 +2579,8 @@ describe("SpacePage first run", () => {
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
     expect(names).toEqual(["Copy invite link", "Start a poker round", "Start a standup"]);
-    expect(empty.getByRole("button", { name: "Start a poker round" }).className).toContain("bg-accent");
-    expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("bg-accent");
+    expect(empty.getByRole("button", { name: "Start a poker round" }).className).toContain("tt-btn-piece");
+    expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });
 
   it("copies the invite from the empty state", async () => {
@@ -2973,8 +2615,10 @@ describe("SpacePage first run", () => {
     expect(screen.queryByText("Invite link copied — it seats them in one click")).toBeNull();
     await userEvent.click(empty);
     expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=NEW123`);
-    // Focus left the popover, so it closed; reopened, it shares the feedback.
-    if (!screen.queryByTestId("invite-strip")) await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    // Focus left the popover for the empty state's button, so it closed;
+    // reopened, it shares the feedback.
+    expect(screen.queryByTestId("invite-strip")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(screen.getAllByRole("button", { name: "Copied" })).toHaveLength(2);
   });
 

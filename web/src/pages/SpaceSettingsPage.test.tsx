@@ -413,9 +413,9 @@ describe("SpacePage after the split", () => {
     const { container } = renderApp(routed, { route: "/o/acme/s/platform-team" });
 
     const main = within(await screen.findByRole("main"));
-    expect(main.getByRole("heading", { name: "Sessions" })).toBeTruthy();
+    expect(main.getByRole("heading", { level: 1 })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    expect(screen.getByText(/Open — anyone with the link/)).toBeTruthy();
+    expect(screen.getByText(/Open: anyone with the link/)).toBeTruthy();
     expect(within(screen.getByTestId("invite-strip")).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     expect(container.querySelector('[data-testid="invite-strip"]')).toBeTruthy();
   });
@@ -437,7 +437,7 @@ describe("SpacePage after the split", () => {
     } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    await within(await screen.findByRole("main")).findByRole("heading", { name: "Sessions" });
+    await within(await screen.findByRole("main")).findByRole("heading", { level: 1 });
     expect(screen.queryByRole("link", { name: "Space settings" })).toBe(null);
   });
 

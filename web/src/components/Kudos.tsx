@@ -635,6 +635,7 @@ export function Kudos({
   return (
     <section
       data-testid="kudos"
+      data-kudos=""
       aria-labelledby={headingId}
       // Clipped: a letter lands tilted and must not overlap the panel's border.
       className="overflow-clip rounded-panel border border-line bg-surface px-5 py-5"

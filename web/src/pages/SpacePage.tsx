@@ -1,5 +1,5 @@
 import { progressText } from "../lib/derive";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -24,7 +24,6 @@ import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
   buttonDanger,
-  buttonGo,
   buttonPrimary,
   buttonQuiet,
   inputClass,
@@ -32,7 +31,6 @@ import {
   labelText,
 } from "../components/Modal";
 import { useCopy, useToast } from "../lib/ui";
-import { TOUCH_HIT } from "../lib/breakpoints";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
 import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
@@ -48,7 +46,8 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
-import { ActionMenu } from "../components/ActionMenu";
+import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
+import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
 import { Pending } from "../components/Pending";
 
@@ -171,19 +170,6 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// English, like every other word on the page. `auto` is what says "today" and
-// "yesterday" rather than "0 days ago" and "1 day ago".
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
-/** "today", "yesterday", "6 days ago", "3 weeks ago": the page's one way of
- *  saying how long ago something was. */
-function ago(iso: string): string {
-  const days = daysAgo(iso);
-  if (days < 14) return relative.format(-days, "day");
-  if (days < 60) return relative.format(-Math.round(days / 7), "week");
-  return relative.format(-Math.round(days / 30), "month");
-}
-
 // British English only for the serial comma: "Dana, Bojan and Jalynn", which
 // is how the page has always joined a list of names.
 const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
@@ -212,16 +198,6 @@ function whoIsIn(s: SessionSummary): string {
   return `${names.format(all)} ${all.length === 1 ? "is" : "are"} in`;
 }
 
-/** The viewer's own memory of one space's Logbook. Storage can refuse, and
- *  closed is where the Logbook starts anyway. */
-function logbookRemembered(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function SpacePage() {
   const { org = "", slug = "" } = useParams();
   const qc = useQueryClient();
@@ -238,16 +214,7 @@ export function SpacePage() {
   const showHistory = params.get("state") === "history";
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [picked, setKind] = useState("");
-  // Per space: a logbook opened in one space says nothing about another's.
-  // Held by key, not as one flag, because moving between spaces keeps this
-  // component mounted.
-  const logbookKey = `parley:logbook-open:${org}/${slug}`;
-  const [logbookToggled, setLogbookToggled] = useState<Record<string, boolean>>({});
-  const logbookOpen = logbookToggled[logbookKey] ?? logbookRemembered(logbookKey);
   const searchRef = useRef<HTMLInputElement>(null);
-  const searchHintId = useId();
-  const searchHint = "Press / to focus search";
   // Held across the name prompt so a joiner presents the invite exactly once.
   const [pending, setPending] = useState<Invite>({});
   // Read on the first render, before anything can navigate: an invite link
@@ -440,37 +407,13 @@ export function SpacePage() {
   }
 
   const all = sp.sessions ?? [];
-  const kindTabs = [{ id: "", label: "All" }];
-  for (const { kind: id, kindDisplay } of all)
-    if (!kindTabs.some((t) => t.id === id)) kindTabs.push({ id, label: kindLabel(id, kindDisplay) });
-  const hasFilters = all.length >= 5 || all.some((s) => s.endedAt !== null);
-  const kind = hasFilters && kindTabs.some((t) => t.id === picked) ? picked : "";
-  // A kind's name only tells rows apart when the list mixes kinds.
-  const mixedKinds = !kind && all.some((o) => o.kind !== all[0].kind);
-  const q = hasFilters ? query.trim().toLowerCase() : "";
-  const filtered = all
-    // Kinds compare by exact wire id — a namespaced id like "acme.retro" has
-    // no label to lowercase, and "pokerful" is not "poker".
-    // Newest first, as the server returns it; the groups below already put
-    // live rooms first and ended ones last.
-    .filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
-  // Ended beats any count: a room that has ended is never "on the table".
-  const live = filtered.filter((s) => !s.endedAt && s.here > 0);
-  const open = filtered.filter((s) => !s.endedAt && s.here === 0);
-  const latestStandup = all.reduce<SessionSummary | undefined>((latest, session) => (
-    session.kind === "standup" && session.endedAt &&
-      (!latest || Date.parse(session.endedAt) > Date.parse(latest.endedAt!))
-      ? session : latest
-  ), undefined);
-  const inlineStandup = latestStandup && filtered.includes(latestStandup) ? latestStandup : undefined;
-  const ended = filtered.filter((s) => s.endedAt && s !== inlineStandup);
-  const narrowed = !!q || !!kind;
-  const matchCount =
-    filtered.length === 0
-      ? "No sessions match"
-      : filtered.length === 1
-        ? "1 session matches"
-        : `${filtered.length} sessions match`;
+  // Find a room narrows the rooms still open; the logbook keeps ended ones.
+  const q = query.trim().toLowerCase();
+  const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
+  // Ended beats any count: a room that has ended is never live.
+  const live = open.filter((s) => s.here > 0);
+  const idle = open.filter((s) => s.here === 0);
+  const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.
   // Plugin kinds follow the built-ins, offered by the server's display name.
@@ -483,6 +426,12 @@ export function SpacePage() {
   // Hiding a control is a courtesy; the server enforces the same rule and
   // answers 403 to a member who reaches the route another way.
   const canManage = (sp.members ?? []).find((m) => m.userId === me.data?.id)?.role === "owner";
+  const canStart = (k: string) => offered.some((o) => o.id === k);
+  const runAgain = (s: SessionSummary) => {
+    setStartKind(s.kind);
+    setStartTitle(s.title);
+    setCreating(true);
+  };
 
   return (
     <>
@@ -507,259 +456,128 @@ export function SpacePage() {
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
     >
-      {/* Two columns from xl: the sessions, and beside them the space's own
-          things — kudos, then standup participation. Narrower, the same
-          order stacks, so the source order is the reading order at every
-          width. */}
       {showHistory ? (
         <History
           name={sp.name}
-          sessions={all.filter((s) => s.endedAt)}
-          canStart={(k) => offered.some((o) => o.id === k)}
-          onRunAgain={(s) => {
-            setStartKind(s.kind);
-            setStartTitle(s.title);
-            setCreating(true);
-          }}
+          back={spacePath(org, sp.slug)}
+          sessions={ended}
+          canStart={canStart}
+          onRunAgain={runAgain}
+          onManage={canManage ? setManaging : undefined}
         />
       ) : (
-      <div data-space className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
-        <div className="min-w-0">
-
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <h2 className="text-[22px] font-bold tracking-tight">
-            Sessions
-          </h2>
-          {offered.length > 0 && (
-            <button
-              className={buttonPrimary}
-              onClick={() => {
-                setStartKind(undefined);
-                setStartTitle(undefined);
-                setCreating(true);
-              }}
-            >
-              New room
-            </button>
-          )}
-        </div>
-
-        {hasFilters && (
-          <div className="mb-5 flex flex-wrap items-center gap-2.5">
-            <label className="flex min-h-[50px] min-w-[180px] flex-1 items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-ink-faint focus-within:border-accent">
-              <svg
-                aria-hidden="true"
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                className="shrink-0"
-              >
-                <circle cx="7" cy="7" r="4.6" />
-                <path d="M10.4 10.4 14 14" />
-              </svg>
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search sessions"
-                aria-label="Search sessions"
-                aria-keyshortcuts="/"
-                aria-describedby={searchHintId}
-                className="-my-2 w-full bg-transparent py-2 text-[13px] text-ink"
-              />
-              <kbd
-                aria-hidden="true"
-                title={searchHint}
-                className="hidden shrink-0 cursor-help rounded-[6px] border border-line-strong px-1.5 font-mono text-[11px] leading-[18px] text-ink-faint sm:inline-block"
-              >
-                /
-              </kbd>
-              <span id={searchHintId} className="sr-only">{searchHint}</span>
-            </label>
-            <div role="group" aria-label="Filter by kind" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-felt-deep p-[3px]">
-              {kindTabs.map((k) => (
-                <button
-                  key={k.id}
-                  onClick={() => setKind(k.id)}
-                  aria-pressed={kind === k.id}
-                  className={
-                    `${TOUCH_HIT} inline-flex max-w-[11rem] shrink-0 items-center rounded-full px-4 text-xs font-bold ` +
-                    (kind === k.id ? "bg-surface text-ink shadow-rest" : "text-ink-soft")
-                  }
-                >
-                  <span className="truncate" title={k.label}>
-                    {k.label}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {narrowed && (
+      <div data-space="">
+        <div data-space-col="">
+          <div data-space-head="">
+            <h1>{sp.name}</h1>
+            {all.some((s) => !s.endedAt) && (
+              <label data-find="">
+                <span className="sr-only">Find a room</span>
+                <TtIcon name="search" size={16} />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a room"
+                  aria-keyshortcuts="/"
+                />
+              </label>
+            )}
+            {offered.length > 0 && (
               <button
+                type="button"
+                className="tt-btn tt-btn-quiet"
                 onClick={() => {
-                  setQuery("");
-                  setKind("");
+                  setStartKind(undefined);
+                  setStartTitle(undefined);
+                  setCreating(true);
                 }}
-                className={`${TOUCH_HIT} inline-flex items-center px-3 text-xs font-bold text-accent`}
               >
-                Clear
+                <TtIcon name="plus" size={16} />
+                New room
               </button>
             )}
           </div>
-        )}
 
-        {/* Sighted viewers see the list change; this says how much it did. */}
-        <p role="status" aria-live="polite" className="sr-only">
-          {narrowed ? matchCount : ""}
-        </p>
-
-        {all.length === 0 ? (
-          <EmptyTable
-            heading="Nothing on the table yet"
-            body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
-            actions={
-              <>
-                <button
-                  className={buttonQuiet}
-                  onClick={() => void copyInvite()}
-                >
-                  {copiedInvite ? "Copied" : "Copy invite link"}
-                </button>
-                {offered.some((k) => k.id === "poker") && (
-                  <button
-                    className={buttonPrimary}
-                    onClick={() => {
-                      setStartKind("poker");
-                      setStartTitle(undefined);
-                      setCreating(true);
-                    }}
-                  >
-                    Start a poker round
+          {all.length === 0 ? (
+            <EmptyTable
+              heading="Nothing on the table yet"
+              body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              actions={
+                <>
+                  <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyInvite()}>
+                    {copiedInvite ? "Copied" : "Copy invite link"}
                   </button>
-                )}
-                {offered.some((k) => k.id === "standup") && (
-                  <button
-                    className={buttonQuiet}
-                    onClick={() => {
-                      setStartKind("standup");
-                      setStartTitle(undefined);
-                      setCreating(true);
-                    }}
-                  >
-                    Start a standup
-                  </button>
-                )}
-              </>
-            }
-          />
-        ) : filtered.length === 0 ? (
-          <p className="px-2 py-9 text-center text-sm text-ink-soft">
-            Nothing matches {q ? `“${query}”` : "these filters"}
-            {kind ? ` in ${kindTabs.find((t) => t.id === kind)!.label} sessions` : ""}.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-5">
-            {live.length > 0 && (
-              <ul aria-label="On the table now" className="flex flex-col gap-3">
-                {live.map((s) => (
-                  <LiveCard
-                    key={s.id}
-                    s={s}
-                    members={sp.members ?? []}
-                    showKind={mixedKinds}
-                    onManage={canManage ? () => setManaging(s) : undefined}
-                  />
-                ))}
-              </ul>
-            )}
-
-            {open.length > 0 && (
-              <ul
-                aria-label="Open rooms"
-                className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface"
-              >
-                {open.map((s) => (
-                  <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
-                ))}
-              </ul>
-            )}
-
-            {inlineStandup && (
-              <ul aria-label="Latest ended standup" className="overflow-hidden rounded-card border border-line bg-surface">
-                <SessionRow s={inlineStandup} showKind={mixedKinds} onManage={canManage ? () => setManaging(inlineStandup) : undefined} />
-              </ul>
-            )}
-
-            {ended.length > 0 && (
-              <details
-                open={logbookOpen}
-                onToggle={(e) => {
-                  const next = e.currentTarget.open;
-                  setLogbookToggled((t) => ({ ...t, [logbookKey]: next }));
-                  try {
-                    localStorage.setItem(logbookKey, next ? "1" : "0");
-                  } catch {
-                    // Remembering is a convenience; the logbook still opens and closes.
-                  }
-                }}
-                className="group overflow-hidden rounded-card border border-line bg-surface"
-              >
-                <summary className="flex min-h-11 list-none items-center gap-2 px-5 py-2.5 text-[13px] font-bold text-ink-soft hover:bg-surface-hi [&::-webkit-details-marker]:hidden">
-                  <svg
-                    aria-hidden="true"
-                    width="12"
-                    height="12"
-                    viewBox="0 0 12 12"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    className="shrink-0 transition-transform group-open:rotate-90"
-                  >
-                    <path d="M4.5 2.5 8 6l-3.5 3.5" />
-                  </svg>
-                  {`Logbook · ${ended.length} ended`}
-                </summary>
-                <ul aria-label="Ended sessions" className="divide-y divide-line border-t border-line">
-                  {ended.map((s) => (
-                    <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
-                  ))}
+                  {offered.some((k) => k.id === "poker") && (
+                    <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a poker round
+                    </button>
+                  )}
+                  {offered.some((k) => k.id === "standup") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("standup"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a standup
+                    </button>
+                  )}
+                </>
+              }
+            />
+          ) : (
+            <>
+              {live.length > 0 && (
+                <section aria-labelledby="live-now" data-space-section="">
+                  <h2 id="live-now">Live now</h2>
+                  <ul data-live-grid="">
+                    {live.map((s) => <LiveRoom key={s.id} s={s} members={sp.members ?? []} />)}
+                  </ul>
+                </section>
+              )}
+              {idle.length > 0 && (
+                <ul aria-label="Open rooms" data-idle-rows="">
+                  {idle.map((s) => <IdleRow key={s.id} s={s} />)}
                 </ul>
-                <Link to="?state=history" data-logbook-all className="flex min-h-11 items-center border-t border-line px-5 text-[13px] font-bold">
-                  {`All ${all.filter((s) => s.endedAt).length} ended rooms`}
-                </Link>
-              </details>
-            )}
-          </div>
-        )}
-
-        {/* The server sends the newest 50 and no more, so a search that finds
-            nothing at the cap has not proven the session never existed. */}
-        {all.length >= SESSION_CAP && (
-          <p className="mt-3 px-1 text-xs text-ink-faint">{`Showing the latest ${SESSION_CAP} sessions`}</p>
-        )}
-
+              )}
+              {q && open.length === 0 && (
+                <p data-space-quiet="">No room here matches. The logbook below keeps ended rooms.</p>
+              )}
+              {/* Sighted viewers see the rooms narrow; this says how far. */}
+              <p role="status" aria-live="polite" className="sr-only">
+                {q ? `${open.length} ${open.length === 1 ? "room matches" : "rooms match"}` : ""}
+              </p>
+              {ended.length > 0 && (
+                <section aria-labelledby="logbook" data-space-section="">
+                  <div data-section-head="">
+                    <h2 id="logbook">Logbook</h2>
+                    <span>What each room produced</span>
+                  </div>
+                  <Logbook
+                    caption="Recently ended rooms"
+                    rows={ended.slice(0, LOGBOOK_ROWS)}
+                    canStart={canStart}
+                    onRunAgain={runAgain}
+                    onManage={canManage ? setManaging : undefined}
+                    foot={
+                      <Link to="?state=history" data-logbook-all="">
+                        <TtIcon name="clock" size={16} />
+                        {`All ${ended.length} ended rooms`}
+                        <TtIcon name="chev" size={16} />
+                      </Link>
+                    }
+                  />
+                </section>
+              )}
+              {/* The server sends the newest 50 and no more. */}
+              {all.length >= SESSION_CAP && <p data-space-quiet="">{`Showing the latest ${SESSION_CAP} rooms`}</p>}
+            </>
+          )}
         </div>
 
-        {/* Sticky only where a viewport is tall enough to hold the column
-            whole; a shorter one scrolls it with the page rather than hiding
-            its foot. */}
-        <div className="mt-8 flex flex-col gap-6 xl:mt-0 [@media(min-width:80rem)_and_(min-height:56rem)]:sticky [@media(min-width:80rem)_and_(min-height:56rem)]:top-6">
-          {/* Ceremony-independent on purpose: the wall sits on the space
-              itself, so thanking somebody never waits for a session to be
-              open. */}
-          <Kudos
-            org={org}
-            slug={sp.slug}
-            members={sp.members}
-            meId={me.data?.id ?? ""}
-            thank={thank}
-          />
+        {/* The space's own things: standup rhythm, then kudos. Below the rooms
+            on narrower screens, in the same reading order. */}
+        <aside aria-label="Team" data-space-aside="">
           {all.some((s) => s.kind === "standup") && <StandupTrend org={org} slug={sp.slug} />}
-        </div>
+          <Kudos org={org} slug={sp.slug} members={sp.members} meId={me.data?.id ?? ""} thank={thank} />
+        </aside>
       </div>
       )}
 
@@ -792,163 +610,64 @@ export function SpacePage() {
   );
 }
 
+/** Ended rooms the space page shows before "All N ended rooms". */
+const LOGBOOK_ROWS = 4;
+
+function KindGlyph({ s }: { s: SessionSummary }) {
+  return <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />;
+}
+
 /**
- * A room with people in it right now, lifted above the list. The Rejoin link
- * is the card's one way in and names the room it opens, so a screen reader
- * hears "Rejoin Sprint 12 grooming" rather than a row of bare "Rejoin"s.
+ * A live room: a felt card the whole of which is the link in, with what is
+ * happening, who is there and a signal Join.
  */
-function LiveCard({
-  s,
-  members,
-  showKind,
-  onManage,
-}: {
-  s: SessionSummary;
-  /** The roster, for each named person's face: `present` carries names only. */
-  members: Person[];
-  showKind: boolean;
-  onManage?: () => void;
-}) {
+function LiveRoom({ s, members }: { s: SessionSummary; members: Person[] }) {
   const progress = progressText(s.progress);
   const who = whoIsIn(s);
+  const more = s.here - s.present.length;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-line border-l-[3px] border-l-go bg-surface-hi py-4 pl-5 pr-4 shadow-lift">
-      {/* A 14rem basis, so on a phone the buttons wrap under the title
-          rather than squeezing it down to an ellipsis. */}
-      <div className="min-w-0 flex-[1_1_14rem]">
-        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-soft">
-          On the table now
-        </p>
-        <p className="mt-1 truncate text-[19px] font-bold tracking-tight">{s.title}</p>
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
-          <KindChip kind={s.kind} display={s.kindDisplay} label={showKind} />
-          <span className="font-mono text-[12px] font-semibold">{`${s.here} here`}</span>
-          {progress && <span className="tabular-nums">{progress}</span>}
-          <span>{sessionDate(s.createdAt)}</span>
-        </p>
-        {who && (
-          <p className="mt-2.5 flex items-center gap-2.5 text-[13px] text-ink-soft">
-            {/* Decoration beside the sentence that names them. Each face sits
-                over the one after it, so the facilitator's brass dot, first
-                in line, is never covered by its neighbor. */}
-            <span data-faces aria-hidden="true" className="flex shrink-0">
-              {s.present.map((p, i) => {
-                const m = members.find((x) => x.userId === p.id);
-                return (
-                  <span key={p.id} className={"relative flex" + (i > 0 ? " -ml-[7px]" : "")} style={{ zIndex: s.present.length - i }}>
-                    <Avatar
-                      name={p.name}
-                      hue={m?.avatarHue ?? 0}
-                      icon={m?.avatarIcon}
-                      size="sm"
-                      facilitator={p.facilitator}
-                      decorative
-                    />
-                  </span>
-                );
-              })}
-            </span>
-            <span className="min-w-0 text-pretty">{who}</span>
-          </p>
-        )}
-      </div>
-      {/* Its own line on a phone, with Rejoin taking the width. */}
-      <div className="flex shrink-0 items-center gap-2 max-sm:w-full">
-        <Link
-          to={`/session/${s.id}`}
-          aria-label={`Rejoin ${s.title}`}
-          className={`${buttonGo} ${TOUCH_HIT} inline-flex items-center justify-center whitespace-nowrap max-sm:flex-1`}
-        >
-          Rejoin
-        </Link>
-        {onManage && (
-          <button onClick={onManage} aria-label={`Manage ${s.title}`} className={`${buttonQuiet} ${TOUCH_HIT} shrink-0`}>
-            Manage
-          </button>
-        )}
-      </div>
+    <li>
+      <Link to={`/session/${s.id}`} data-felt="slim" data-live-room="">
+        <span data-live-title="">
+          <KindGlyph s={s} />
+          {s.title}
+        </span>
+        <span data-live-meta="">
+          {[kindLabel(s.kind, s.kindDisplay), progress, `${s.here} here`].filter(Boolean).join(" · ")}
+        </span>
+        <span data-live-foot="">
+          <span data-live-stack="" aria-hidden="true">
+            {s.present.map((p) => {
+              const m = members.find((x) => x.userId === p.id);
+              return <Avatar key={p.id} name={p.name} hue={m?.avatarHue ?? 0} icon={m?.avatarIcon} size="sm" facilitator={p.facilitator} decorative />;
+            })}
+            {more > 0 && <span data-live-more="">{`+${more}`}</span>}
+          </span>
+          {who && <span className="sr-only">{who}</span>}
+          <span className="tt-btn tt-btn-signal" data-live-join="">
+            Join
+            <TtIcon name="arrow-r" size={16} />
+          </span>
+        </span>
+      </Link>
     </li>
   );
 }
 
-/**
- * One row of the open list or the logbook. The link is named outright, kind
- * first, the way the sidebar names it, and Manage follows it as a sibling:
- * a control nested in an anchor is neither reliably clickable nor announced
- * as its own thing, and after the link is the order the eye reads them in.
- */
-function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: boolean; onManage?: () => void }) {
-  const ended = !!s.endedAt;
-  const age = `active ${ago(s.lastActivityAt)}`;
-  // Labeled as a count of a total, never a bare number.
-  const outcome = ended ? progressText(s.progress) : "";
-  const exportable = ended && s.canExport === true;
+/** A room still open with nobody in it: one quiet row, Join at its end. */
+function IdleRow({ s }: { s: SessionSummary }) {
+  const meta = [kindLabel(s.kind, s.kindDisplay), progressText(s.progress), "nobody here"].filter(Boolean).join(" · ");
   return (
-    // With Manage beside it the row must be taller than the 44px button, or
-    // neighboring buttons meet across the divider.
-    <li className={"flex items-center gap-2 " + (onManage || exportable ? "py-1.5 pr-3" : "")}>
-      <Link
-        to={`/session/${s.id}`}
-        aria-label={[kindLabel(s.kind, s.kindDisplay), s.title, ended ? "ended" : age, outcome].filter(Boolean).join(" · ")}
-        // On a phone the chip sits above the title, so the title keeps the
-        // row's width instead of truncating beside it.
-        className={
-          "flex min-w-0 flex-1 items-center gap-3.5 px-5 hover:bg-surface-hi max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:pr-2 " +
-          (ended ? "py-2.5" : "py-3.5")
-        }
-      >
-        {/* A fixed column, so titles line up whether the kind reads "Poker"
-            or "Standup" — or shows its object alone. */}
-        <span
-          className={
-            "flex min-w-0 shrink-0 max-sm:w-auto max-sm:max-w-full " +
-            (showKind || !getKind(s.kind) ? "w-24" : "w-6 justify-center")
-          }
-        >
-          <KindChip kind={s.kind} display={s.kindDisplay} label={showKind} />
+    <li>
+      <Link to={`/session/${s.id}`} data-idle-row="" aria-label={`Join ${s.title}`}>
+        <KindGlyph s={s} />
+        <span data-idle-title="">{s.title}</span>
+        <span data-idle-meta="">{meta}</span>
+        <span className="tt-btn tt-btn-quiet" data-idle-join="" aria-hidden="true">
+          Join
+          <TtIcon name="arrow-r" size={16} />
         </span>
-        {ended ? (
-          <>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-soft max-sm:w-full">
-              <span className="font-semibold">{s.title}</span>
-              {` · ${sessionDate(s.createdAt)}`}
-            </span>
-            {/* What the room came to. Settled estimates are the agreed
-                outcome, so plum; a standup's answers are a count, not a
-                decision, so they stay quiet ink. */}
-            {outcome && s.progress && <Agreement text={outcome} part={s.progress.kind === "poker" ? s.progress.settled : s.progress.answered} of={s.progress.total} />}
-          </>
-        ) : (
-          <>
-            <span className="min-w-0 flex-1 max-sm:w-full">
-              <span className="block truncate text-[15px] font-bold">{s.title}</span>
-              <span className="mt-0.5 block truncate text-xs text-ink-faint">
-                {sessionDate(s.createdAt)}
-                {/* No room for a second column on a phone: the age joins
-                    the date line instead. */}
-                <span className="sm:hidden">{` · ${age}`}</span>
-              </span>
-            </span>
-            <span className="hidden shrink-0 text-xs text-ink-faint sm:inline">
-              {age}
-            </span>
-          </>
-        )}
       </Link>
-      {exportable && (
-        <a
-          href={`/api/sessions/${s.id}/export.csv`}
-          aria-label={`Export CSV for ${s.title}`}
-          className={`${TOUCH_HIT} flex shrink-0 items-center px-2 text-xs font-bold text-accent hover:underline`}
-        >
-          Export CSV
-        </a>
-      )}
-      {onManage && (
-        <button onClick={onManage} aria-label={`Manage ${s.title}`} className={`${buttonQuiet} ${TOUCH_HIT} shrink-0`}>
-          Manage
-        </button>
-      )}
     </li>
   );
 }
@@ -956,88 +675,185 @@ function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: bo
 /** "7 of 9 settled" as text, with the same proportion drawn beside it. */
 function Agreement({ text, part, of }: { text: string; part: number; of: number }) {
   return (
-    <span data-agree className="shrink-0">
-      <span className="tabular-nums">{text}</span>
-      <span data-ratio aria-hidden="true">
-        <i style={{ width: `${of ? Math.round((part / of) * 100) : 0}%` }} />
+    <span data-agree="">
+      <span>{text}</span>
+      <span data-ratio="" aria-hidden="true">
+        <i style={{ width: `${of ? Math.min(100, Math.round((part / of) * 100)) : 0}%` }} />
       </span>
     </span>
   );
 }
 
+/** What a room produced, as a big number and its unit. */
+function Outcome({ s }: { s: SessionSummary }) {
+  const p = s.progress;
+  if (!p || p.total === 0) return <span data-outcome-none="">–</span>;
+  return p.kind === "poker" ? (
+    <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>
+  ) : (
+    <span><b data-outcome="">{`${p.answered}/${p.total}`}</b> <span>answered</span></span>
+  );
+}
+
+function Details({ s }: { s: SessionSummary }) {
+  const p = s.progress;
+  return p?.kind === "poker" && p.total > 0 ? <Agreement text={progressText(p)} part={p.settled} of={p.total} /> : null;
+}
+
+/** Minutes a room ran, from its creation to its close. */
+function ranFor(s: SessionSummary): string {
+  const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
+  return `${min} min`;
+}
+
+/**
+ * The logbook: one table, on the space page (latest few) and in History
+ * (every ended room). Each row's actions sit behind its ⋯ menu.
+ */
+function Logbook({
+  caption,
+  rows,
+  canStart,
+  onRunAgain,
+  onManage,
+  foot,
+}: {
+  caption: string;
+  rows: SessionSummary[];
+  canStart: (kind: string) => boolean;
+  onRunAgain: (s: SessionSummary) => void;
+  onManage?: (s: SessionSummary) => void;
+  foot?: ReactNode;
+}) {
+  return (
+    <div data-logbook="">
+      <table>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            <th><span className="sr-only">Kind</span></th>
+            <th>Room</th>
+            <th>Outcome</th>
+            <th data-hide-sm="">Details</th>
+            <th><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => {
+            const label = kindLabel(s.kind, s.kindDisplay);
+            return (
+              <tr key={s.id}>
+                <td><span role="img" aria-label={label}><KindGlyph s={s} /></span></td>
+                <td>
+                  <Link to={`/session/${s.id}`} data-logbook-room="">{s.title}</Link>
+                  <div data-logbook-sub="">{`${sessionDate(s.endedAt!)} · ${ranFor(s)}`}</div>
+                </td>
+                <td>
+                  <Outcome s={s} />
+                  <div data-show-sm=""><Details s={s} /></div>
+                </td>
+                <td data-hide-sm=""><Details s={s} /></td>
+                <td data-logbook-act="">
+                  <ActionMenu
+                    label={`Actions for ${s.title}, ${sessionDate(s.endedAt!)}`}
+                    triggerTip="Room actions"
+                    trigger={<TtIcon name="more" />}
+                    triggerClassName="tt-btn tt-btn-icon"
+                    menu
+                  >
+                    {(close) => (
+                      <>
+                        <Link role="menuitem" to={`/session/${s.id}`} className={menuItem} onClick={close}>View summary</Link>
+                        {s.canExport && (
+                          <a role="menuitem" href={`/api/sessions/${s.id}/export.csv`} className={menuItem} onClick={close}>Download CSV</a>
+                        )}
+                        {canStart(s.kind) && (
+                          <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onRunAgain(s))}>Run again</button>
+                        )}
+                        {onManage && (
+                          <>
+                            <MenuDivider />
+                            <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onManage(s))}>Rename or delete…</button>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </ActionMenu>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {foot && <div data-logbook-foot="">{foot}</div>}
+    </div>
+  );
+}
+
 /**
  * Every ended room, newest first, with a kind filter and a search
- * (`?state=history`). Run again opens New room on the same kind and title.
+ * (`?state=history`).
  */
 function History({
   name,
+  back,
   sessions,
   canStart,
   onRunAgain,
+  onManage,
 }: {
   name: string;
+  /** The space page this History belongs to. */
+  back: string;
   sessions: SessionSummary[];
   canStart: (kind: string) => boolean;
   onRunAgain: (s: SessionSummary) => void;
+  onManage?: (s: SessionSummary) => void;
 }) {
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const kinds = [...new Map(sessions.map((s) => [s.kind, kindLabel(s.kind, s.kindDisplay)])).entries()];
   const q = query.trim().toLowerCase();
   const shown = sessions.filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
+  const count = shown.length === sessions.length ? `${sessions.length} ended rooms` : `${shown.length} of ${sessions.length} ended rooms`;
   return (
-    <div data-space data-history className="mx-auto max-w-[1180px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))]">
-      <Link to="?" data-history-back className="text-[13px] font-bold">{`‹ ${name}`}</Link>
-      <h1 className="mt-2 text-[26px] font-bold tracking-tight">History</h1>
-      <div data-history-tools className="mt-4 flex flex-wrap items-center gap-3">
-        <label className="flex flex-col gap-1">
-          <span className={labelText}>Kind</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value)} className={inputClass}>
-            <option value="">All kinds</option>
-            {kinds.map(([id, label]) => (
-              <option key={id} value={id}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className={labelText}>Search</span>
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Room name" className={inputClass} />
-        </label>
-      </div>
-      {shown.length === 0 ? (
-        <p data-history-empty className="mt-6 text-sm text-ink-soft">
-          {sessions.length === 0 ? "No room has ended yet." : "No ended room matches."}
-        </p>
-      ) : (
-        <div data-history-card className="mt-5 overflow-x-auto">
-          <table data-logbook-table>
-            <caption className="sr-only">Ended rooms</caption>
-            <thead>
-              <tr><th>Room</th><th>Kind</th><th>Agreement</th><th>Ended</th><th><span className="sr-only">Actions</span></th></tr>
-            </thead>
-            <tbody>
-              {shown.map((s) => {
-                const outcome = progressText(s.progress);
-                return (
-                  <tr key={s.id}>
-                    <td><Link to={`/session/${s.id}`} className="font-semibold">{s.title}</Link></td>
-                    <td><KindChip kind={s.kind} display={s.kindDisplay} label /></td>
-                    <td>{outcome && s.progress ? <Agreement text={outcome} part={s.progress.kind === "poker" ? s.progress.settled : s.progress.answered} of={s.progress.total} /> : "–"}</td>
-                    <td className="whitespace-nowrap">{sessionDate(s.endedAt!)}</td>
-                    <td>
-                      {canStart(s.kind) && (
-                        <button type="button" className={buttonQuiet} onClick={() => onRunAgain(s)} aria-label={`Run ${s.title} again`}>
-                          Run again
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+    <div data-space="" data-history="">
+      <div data-space-col="">
+        <Link to={back} data-history-back="">
+          <TtIcon name="chev-l" size={16} />
+          {name}
+        </Link>
+        <div data-space-head="">
+          <h1>History</h1>
+          <span data-space-quiet="" aria-live="polite">{count}</span>
         </div>
-      )}
+        <div data-history-tools="">
+          <div role="group" aria-label="Kind" data-btn-group="">
+            {[["", "All"] as [string, string], ...kinds].map(([id, label]) => (
+              <button key={id} type="button" className="tt-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <label data-find="">
+            <span className="sr-only">Search ended rooms</span>
+            <TtIcon name="search" size={16} />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ended rooms" />
+          </label>
+        </div>
+        {shown.length === 0 ? (
+          <div data-history-empty="">
+            <b>{sessions.length === 0 ? "No room has ended yet" : q ? `No ended rooms match “${query.trim()}”` : "No ended rooms of this kind"}</b>
+            {sessions.length > 0 && (
+              <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setKind(""); setQuery(""); }}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <Logbook caption="Ended rooms" rows={shown} canStart={canStart} onRunAgain={onRunAgain} onManage={onManage} />
+        )}
+      </div>
     </div>
   );
 }
@@ -1146,43 +962,34 @@ function Gate({
 function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
   const linkId = useId();
+  const codeId = useId();
 
   return (
-    <div
-      data-testid="invite-strip"
-      data-invite
-      className="flex w-[340px] max-w-full flex-wrap items-end gap-x-3 gap-y-2 p-2"
-    >
-      {/* The one link, with the room code built in. */}
-      <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
-        <label htmlFor={linkId} className={labelText}>Invite link</label>
-        <input id={linkId} readOnly value={url} className={inputClass + " font-mono text-[13px]"} onFocus={(e) => e.currentTarget.select()} />
+    <div data-testid="invite-strip" data-invite="">
+      <label htmlFor={linkId}>
+        Invite link
+        <span>{passcode ? "The room code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
+      </label>
+      <div data-invite-row="">
+        <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <button
+          type="button"
+          className="tt-btn tt-btn-piece"
+          title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
+          onClick={onCopyInvite}
+        >
+          {copied ? "Copied" : "Copy invite link"}
+        </button>
       </div>
-      <button
-        className={buttonQuiet}
-        title={
-          passcode
-            ? "Copies the link with the room code inside, so one click seats them"
-            : "Copies the link to this space"
-        }
-        onClick={onCopyInvite}
-      >
-        {copied ? "Copied" : "Copy invite link"}
-      </button>
-      <p className="basis-full text-[13px] text-ink-soft">
-        {passcode ? (
-          <>
-            {"Room code "}
-            {/* Never break the code itself — it is read out loud. */}
-            <span className="whitespace-nowrap font-mono text-[15px] font-semibold tracking-[0.16em] text-ink">{passcode}</span>{" "}
-            <button className="font-bold underline" onClick={() => void copyText(passcode, "Room code copied")}>
-              Copy room code
-            </button>
-          </>
-        ) : (
-          "Open — anyone with the link can take a seat."
-        )}
-      </p>
+      {passcode && (
+        <div data-invite-code="">
+          <span id={codeId}>Room code</span>
+          {/* Never break the code itself — it is read out loud. */}
+          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy room code ${passcode}`} onClick={() => void copyText(passcode, "Room code copied")}>
+            {passcode}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
