@@ -77,7 +77,7 @@ describe("ProfileDialog", () => {
     // Unsetting is a choice of its own, not a missing option.
     expect((screen.getByRole("radio", { name: "Initials" }) as HTMLInputElement).checked).toBe(true);
     // One group, one grid: the dev pack retired with the maritime set.
-    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.getAllByRole("group", { name: /mark/i })).toHaveLength(1);
     expect(screen.getAllByRole("radio")).toHaveLength(31);
   });
 
@@ -196,7 +196,7 @@ describe("ProfileDialog saving", () => {
   it("saves notification sounds through the same profile Save action", async () => {
     const fetchMock = mockFetch();
     renderApp(<ProfileDialog me={me} onClose={() => {}} />);
-    const sounds = screen.getByRole("checkbox", { name: "Notification sounds" });
+    const sounds = screen.getByRole("switch", { name: "Notification sounds" });
     expect((sounds as HTMLInputElement).checked).toBe(false);
     await userEvent.click(sounds);
     await userEvent.click(save());
@@ -310,7 +310,7 @@ describe("ProfileDialog saving", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     renderApp(<ProfileDialog me={me} onClose={() => {}} />);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Notification sounds" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Notification sounds" }));
     await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
     await userEvent.click(save());
     await screen.findByText("avatar failed");
@@ -340,11 +340,46 @@ describe("ProfileDialog randomize", () => {
     mockFetch();
     renderApp(<ProfileDialog me={me} onClose={() => {}} />);
     expect((save() as HTMLButtonElement).disabled).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Randomize" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
     const chosen = screen.getAllByRole("radio").find((r) => (r as HTMLInputElement).checked)!;
     // A portrait, not the None card — a random avatar you cannot see is no help.
     expect((chosen as HTMLInputElement).value).not.toBe("");
     expect((save() as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("ProfileDialog shuffle source", () => {
+  it("picks the face the random source points at", async () => {
+    mockFetch();
+    const { unmount } = renderApp(<ProfileDialog me={me} onClose={() => {}} random={() => 0.5} />);
+    await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect((screen.getByRole("radio", { name: "Pia" }) as HTMLInputElement).checked).toBe(true);
+    unmount();
+    renderApp(<ProfileDialog me={me} onClose={() => {}} random={() => 0.99} />);
+    await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect((screen.getByRole("radio", { name: "Dot" }) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("ProfileDialog preferences", () => {
+  it("offers Test only while sounds are on", async () => {
+    mockFetch();
+    renderApp(<ProfileDialog me={me} onClose={() => {}} />);
+    const test = screen.getByRole("button", { name: "Test" }) as HTMLButtonElement;
+    expect(test.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("switch", { name: "Notification sounds" }));
+    expect(test.disabled).toBe(false);
+  });
+
+  it("labels the sign-out row with who is signed in", async () => {
+    mockFetch("oidc");
+    renderApp(<ProfileDialog me={me} onClose={() => {}} />);
+    const out = await screen.findByRole("button", { name: "Sign out" });
+    expect(screen.getByText("Signed in as Dana Whitfield")).toBeTruthy();
+    expect(out.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(out.getAttribute("aria-describedby")!)!.textContent).toBe(
+      "Signs out of Parley on this browser, not your organization.",
+    );
   });
 });
 
@@ -519,7 +554,7 @@ describe("ProfileDialog renaming", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "Dana W.");
     await userEvent.click(screen.getByRole("radio", { name: "Ada" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Notification sounds" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Notification sounds" }));
 
     await userEvent.click(save());
     await waitFor(() => expect(writes(fetchMock)).toHaveLength(3));

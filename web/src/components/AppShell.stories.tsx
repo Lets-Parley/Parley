@@ -30,8 +30,8 @@ const providers: Decorator = (Story, { parameters, globals }) => {
 };
 
 const members: Person[] = [
-  { userId: "dana", name: "Dana Whitfield", avatarHue: 200, spectator: false, role: "owner" },
-  { userId: "ben", name: "Ben Alvarez", avatarHue: 30, spectator: false },
+  { userId: "carrie", name: "Carrie Whitfield", avatarHue: 200, spectator: false, role: "owner" },
+  { userId: "kyle", name: "Kyle Alvarez", avatarHue: 30, spectator: false },
 ];
 const sessions = [
   { id: "s1", kind: "poker", title: "Sprint 34 planning" },
@@ -51,9 +51,9 @@ const meta = {
     spaceSlug: "platform-team",
     spaceName: "Platform Team",
     title: "Sprint 34 planning",
-    me: { id: "dana", name: "Dana Whitfield", avatarHue: 200 },
+    me: { id: "carrie", name: "Carrie Whitfield", avatarHue: 200 },
     members,
-    presence: ["dana"],
+    presence: ["carrie"],
     sessions,
     activeSessionId: "s1",
     canManage: true,
@@ -75,7 +75,7 @@ export const OwnerInteraction: Story = {
     await expect(await body.findByRole("link", { name: "Org admin" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     // The rail's account panel opens beside the chip, inside the viewport.
-    await userEvent.click(page.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(page.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     const panel = (await page.findByRole("region", { name: "Account" })).getBoundingClientRect();
     const view = canvasElement.ownerDocument.documentElement;
     await expect(panel.left).toBeGreaterThanOrEqual(0);
@@ -87,13 +87,13 @@ export const OwnerInteraction: Story = {
 
 export const Member: Story = {
   parameters: { orgRole: "member" },
-  args: { me: { id: "ben", name: "Ben Alvarez", avatarHue: 30 }, canManage: false },
+  args: { me: { id: "kyle", name: "Kyle Alvarez", avatarHue: 30 }, canManage: false },
 };
 export const MemberDark: Story = { ...Member, globals: { theme: "dark" } };
 
 /** A link holder: no rail, no space nav, plain-text crumbs and the banner. */
 export const Guest: Story = {
-  args: { guest: true, me: { id: "sam", name: "Sam", avatarHue: 120 }, canManage: false },
+  args: { guest: true, me: { id: "sam", name: "Levi", avatarHue: 120 }, canManage: false },
 };
 export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
 export const GuestInteraction: Story = {
@@ -152,7 +152,7 @@ export const OrgMenuInteraction: Story = {
 
 /** One member away: a hollow ring and the word "away". */
 export const MemberAway: Story = {
-  args: { presence: ["dana"] },
+  args: { presence: ["carrie"] },
   play: async ({ canvasElement }) => {
     const dots = canvasElement.querySelectorAll("[data-presence]");
     await expect(dots.length).toBeGreaterThan(1);
