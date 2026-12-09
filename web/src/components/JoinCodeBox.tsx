@@ -14,6 +14,9 @@ export const JOIN_CODE_LIMITED = "Too many tries from here. Wait an hour, then t
 /** Anything else is the server or the network, not the code. */
 export const JOIN_CODE_FAILED = "Couldn’t check that code just now. Try again in a moment.";
 
+/** The shape store.slugify produces: lowercase letters and digits, single dashes between. */
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 function lookupError(err: unknown): string {
   if (err instanceof ApiError && err.status === 404) return JOIN_CODE_MISS;
   if (err instanceof ApiError && err.status === 429) return JOIN_CODE_LIMITED;
@@ -38,6 +41,11 @@ export function JoinCodeBox() {
     setError(undefined);
     try {
       const r = await api<Lookup>("POST", "/api/join-codes/lookup", { code });
+      // Anything else is not an address this app makes: say the check failed
+      // rather than park a handle for it or navigate somewhere odd.
+      if (typeof r?.org !== "string" || typeof r.space !== "string" || !SLUG.test(r.org) || !SLUG.test(r.space)) {
+        throw new Error("malformed lookup");
+      }
       setFound(true);
       // The address is built here from org and slug (lib/paths), never taken
       // whole from the response, and the handle is parked for that same space.

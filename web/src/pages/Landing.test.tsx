@@ -1597,14 +1597,38 @@ describe("Landing, a stranger with a join code", () => {
     expect(line.closest("[data-dres]")?.className ?? "").not.toMatch(/hidden/);
   });
 
-  it("holds the demo mid-move on Pause and lets it go on Play", async () => {
+  it("holds every moving layer of the demo on Pause and lets them all go on Play", async () => {
     renderApp(<Landing />);
     await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
-    const face = document.querySelector<HTMLElement>("[data-demo-face]")!;
-    expect(face.style.animationPlayState).toBe("paused");
-    expect(face.style.animation).not.toMatch(/infinite/);
+    const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-demo-wrap] [style*='animation']"));
+    // 5 deals + 5 faces + 5 backs + result + 6 voting steps + "Revealed" + Dana's hand card.
+    expect(layers.length).toBe(24);
+    expect(layers.filter((l) => l.style.animationPlayState !== "paused")).toEqual([]);
+    expect(layers.some((l) => /infinite/.test(l.style.animation))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Play" }));
-    expect(face.style.animationPlayState).toBe("running");
+    expect(layers.filter((l) => l.style.animationPlayState !== "running")).toEqual([]);
+  });
+
+  it("slides a far card for longer than a near one", async () => {
+    renderApp(<Landing />);
+    await screen.findByText("Dana", { selector: "[data-dname]" });
+    const deal = (who: string) =>
+      screen.getByText(who, { selector: "[data-dname]" }).closest("[data-dseat]")!.querySelector<HTMLElement>("[data-deal]")!.style.animation;
+    // t = 80 * sqrt(distance in felt percent) from (50, 96):
+    // Dana at (50, 80) is 16 away -> 320ms; Ben at (20, 22) is ~79.85 away -> 715ms.
+    expect(deal("Dana")).toMatch(/^tt-demo-deal 320ms /);
+    expect(deal("Ben")).toMatch(/^tt-demo-deal 715ms /);
+  });
+
+  it("refuses a lookup answer whose address is not slug-shaped", async () => {
+    lookup = () => ({ org: "../evil", space: "platform-team", handle: "h-123" });
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    expect(await screen.findByText("Couldn’t check that code just now. Try again in a moment.")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
   });
 
   it("turns Pause into Replay in the same place once the result lands, and Replay plays again", async () => {

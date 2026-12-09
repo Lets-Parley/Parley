@@ -64,3 +64,61 @@ describe("AvatarPicker carousel", () => {
     expect(spy).toHaveBeenLastCalledWith("");
   });
 });
+
+describe("AvatarPicker carousel motion", () => {
+  function withAnimate() {
+    const anims: { el: Element; frames: Keyframe[]; cancel: ReturnType<typeof vi.fn> }[] = [];
+    const real = (Element.prototype as { animate?: unknown }).animate;
+    (Element.prototype as unknown as { animate: unknown }).animate = function (this: Element, frames: Keyframe[]) {
+      const a = { el: this, frames, cancel: vi.fn(), onfinish: null, finished: new Promise(() => {}) };
+      anims.push(a);
+      return a;
+    };
+    return { anims, restore: () => ((Element.prototype as { animate?: unknown }).animate = real) };
+  }
+  const slides = <T extends { el: Element }>(anims: T[]) => anims.filter((a) => a.el.hasAttribute("data-strip"));
+
+  it("continues a mid-slide change from where the strip is, not from a fresh offset", async () => {
+    const { anims, restore } = withAnimate();
+    const realStyle = window.getComputedStyle;
+    try {
+      render(<Carousel start="bo" spy={() => {}} />);
+      await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+      expect(slides(anims)[0].frames[0].transform).toBe("translateX(50px)");
+      // Halfway back: the strip sits at 20px when the next click lands.
+      window.getComputedStyle = ((el: Element) =>
+        el.hasAttribute("data-strip") ? ({ transform: "matrix(1, 0, 0, 1, 20, 0)" } as CSSStyleDeclaration) : realStyle(el)) as typeof window.getComputedStyle;
+      await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+      expect(slides(anims)[0].cancel).toHaveBeenCalled();
+      expect(slides(anims)[1].frames[0].transform).toBe("translateX(70px)");
+    } finally {
+      window.getComputedStyle = realStyle;
+      restore();
+    }
+  });
+
+  it("cancels the slide on unmount", async () => {
+    const { anims, restore } = withAnimate();
+    try {
+      const { unmount } = render(<Carousel start="bo" spy={() => {}} />);
+      await userEvent.click(screen.getByRole("button", { name: "Next face" }));
+      unmount();
+      expect(slides(anims)[0].cancel).toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it("springs the preview on each change", async () => {
+    const { anims, restore } = withAnimate();
+    try {
+      render(<Carousel start="bo" spy={() => {}} />);
+      await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+      const squashes = anims.filter((a) => a.el.hasAttribute("data-preview"));
+      expect(squashes).toHaveLength(1);
+      expect(String(squashes[0].frames[0].transform)).toMatch(/^scale\(/);
+    } finally {
+      restore();
+    }
+  });
+});

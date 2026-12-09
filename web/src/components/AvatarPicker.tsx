@@ -5,6 +5,7 @@ import { TtIcon } from "./TtIcon";
 import { buttonQuiet } from "./Modal";
 import { motionReduced, squash } from "../lib/motion";
 import { springDurationMs, springEasing } from "../lib/fanMotion";
+import { useMotionPreference } from "../lib/motionPreference";
 
 const FACES = ["", ...avatarIconIds];
 const faceLabel = (id: string) => (id ? avatarIconLabels[id] : "Initials");
@@ -47,9 +48,9 @@ export function AvatarPicker({
             key={id}
             className={
               "relative flex min-h-11 flex-col items-center justify-center gap-1.5 rounded-chip border-2 p-2 text-center text-[11px] font-bold focus-within:outline focus-within:outline-2 focus-within:outline-accent " +
-              // Never color alone: the selected card takes the accent
+              // Never color alone: the selected card takes the ink
               // border and the corner pip below.
-              (value === id ? "border-accent bg-felt-deep" : "border-line hover:bg-felt-deep") +
+              (value === id ? "border-ink bg-felt-deep" : "border-line hover:bg-felt-deep") +
               // No portrait is a real choice, and a dashed card says so.
               (id === "" ? " border-dashed" : "")
             }
@@ -66,7 +67,7 @@ export function AvatarPicker({
             <Avatar name={name} hue={hue} icon={id} size="md" decorative />
             <span data-picker-name>{id ? avatarIconLabels[id] : "Initials"}</span>
             {value === id && (
-              <span data-pip aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" />
+              <span data-pip aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-ink" />
             )}
           </label>
         ))}
@@ -76,7 +77,14 @@ export function AvatarPicker({
 }
 
 const STRIP_SPRING = { stiffness: 320, damping: 32 };
+/** One face slot plus its gap: 44px + 6px. */
 const STRIP_STEP_PX = 50;
+
+/** The strip's translateX right now, mid-slide included. */
+function currentX(el: HTMLElement): number {
+  const m = /matrix\(([^)]+)\)/.exec(getComputedStyle(el).transform);
+  return m ? Number(m[1].split(",")[4]) || 0 : 0;
+}
 
 /**
  * The join screen's picker: a radiogroup of faces (the checked one is the only
@@ -102,6 +110,8 @@ function FaceCarousel({
   const strip = useRef<HTMLDivElement>(null);
   const last = useRef(value);
   const focusAfter = useRef(false);
+  const slide = useRef<Animation | null>(null);
+  const { calm } = useMotionPreference();
   const at = Math.max(0, FACES.indexOf(value));
   const pick = (id: string, focus = false) => {
     focusAfter.current = focus;
@@ -118,19 +128,31 @@ function FaceCarousel({
     if (focusAfter.current) strip.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     focusAfter.current = false;
     const p = preview.current;
-    const reduced = motionReduced();
+    const reduced = calm || motionReduced();
     if (p && reduced) p.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160 });
-    else if (p) void squash(p, { amount: 0.18 });
+    else if (p) void squash(p, { amount: 0.18, reduced: false });
     // The shorter way round the ring, one face width per step, settling on a spring.
     let d = to - from;
     if (Math.abs(d) > FACES.length / 2) d -= Math.sign(d) * FACES.length;
-    if (!reduced && strip.current) {
-      strip.current.animate?.([{ transform: `translateX(${Math.max(-3, Math.min(3, d)) * STRIP_STEP_PX}px)` }, { transform: "none" }], {
-        duration: springDurationMs(STRIP_SPRING),
-        easing: springEasing(STRIP_SPRING),
-      });
+    const el = strip.current;
+    if (reduced || !el?.animate) return;
+    // A change mid-slide continues from where the strip is now, not from a
+    // fresh offset: read it, drop the old slide, start the new one from there.
+    let now = 0;
+    if (slide.current) {
+      now = currentX(el);
+      slide.current.cancel();
     }
-  }, [value]);
+    const fromX = Math.max(-4, Math.min(4, now / STRIP_STEP_PX + d)) * STRIP_STEP_PX;
+    slide.current = el.animate([{ transform: `translateX(${fromX}px)` }, { transform: "none" }], {
+      duration: springDurationMs(STRIP_SPRING),
+      easing: springEasing(STRIP_SPRING),
+    });
+    slide.current.onfinish = () => {
+      slide.current = null;
+    };
+  }, [value, calm]);
+  useEffect(() => () => slide.current?.cancel(), []);
 
   const onKey = (e: KeyboardEvent) => {
     const moves: Record<string, () => void> = {
@@ -166,10 +188,19 @@ function FaceCarousel({
         </button>
       </div>
       <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
-        <div className="max-w-full shrink-0 overflow-hidden p-1">
+        <div data-strip-clip className="max-w-full shrink-0 overflow-hidden py-1">
           <div ref={strip} data-strip role="radiogroup" aria-labelledby={labelId} onKeyDown={onKey} className="flex gap-1.5">
-            {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
+            {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((d) => {
               const id = FACES[(at + d + FACES.length) % FACES.length];
+              // The outer pair sit past the clip: they exist so a face slides
+              // in and out through the edge instead of popping.
+              if (Math.abs(d) === 4) {
+                return (
+                  <span key={id} aria-hidden data-offstage className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                    <Avatar name={name} hue={hue} icon={id} size="sm" decorative />
+                  </span>
+                );
+              }
               const checked = id === value;
               return (
                 <button
