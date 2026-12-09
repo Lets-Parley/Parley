@@ -117,6 +117,12 @@ export const ToolsInteraction: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(page.getByRole("menu")).toBeVisible();
     await waitFor(() => expect(getComputedStyle(trigger).backgroundColor).toBe(SUNKEN));
+    // Even with the trigger focused, the open menu hides its tip so it cannot cover the first row.
+    trigger.focus({ focusVisible: true } as FocusOptions);
+    await expect(trigger.matches(":focus-visible")).toBe(true);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(tip()).toBe("none");
+    await userEvent.click(trigger);
     await rest(body);
     await waitFor(() => expect(getComputedStyle(trigger).backgroundColor).toBe("rgba(0, 0, 0, 0)"));
   },
@@ -130,6 +136,14 @@ export const Phone: Story = {
     await expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
     await expect(within(canvasElement).queryByRole("link", { name: /Present/ })).toBeNull();
     await expect(within(canvasElement).getByRole("button", { name: "Invite" })).toBeVisible();
+    // The options tooltip on keyboard focus must not widen the page either.
+    const trigger = within(canvasElement).getByRole("button", { name: "Room options" });
+    trigger.focus({ focusVisible: true } as FocusOptions);
+    await expect(getComputedStyle(trigger, "::after").content).toBe('"Room options"');
+    // Anchored to the trigger's right edge, not centered past it.
+    await expect(getComputedStyle(trigger, "::after").right).toBe("0px");
+    await expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
+    trigger.blur();
   },
 };
 export const PhoneInteraction: Story = {

@@ -333,6 +333,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   background: var(--tt-ink); color: var(--tt-ground); font: 600 12px/16px var(--tt-font-sans); padding: 5px 8px;
   border-radius: var(--tt-r-tooltip); white-space: nowrap; z-index: var(--tt-z-tooltip); pointer-events: none;
 }
+/* A menu trigger sits at the right edge: anchor its tip right so it never pushes the page sideways,
+   and drop the tip while its menu is open so it cannot cover the first row. */
+[data-world="tabletop"] [data-tip][aria-haspopup]::after { left: auto; right: 0; transform: none; }
+[data-world="tabletop"] [data-tip][aria-expanded="true"]::after { content: none; }
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-phone-only { display: none; }
 }
