@@ -3682,9 +3682,9 @@ describe("PokerRoom empty table", () => {
     env.state.currentStoryId = null;
     renderApp(<PokerRoom env={env} me={me} />);
     const seats = screen.getByTestId("table-field");
-    expect(within(seats).getByText("Dana")).toBeTruthy();
-    expect(within(seats).getByText("Marcus")).toBeTruthy();
-    expect(within(seats).queryByText("Priya")).toBeNull();
+    expect(within(seats).getByText(/^Dana Whitfield/)).toBeTruthy();
+    expect(within(seats).getByText(/^Marcus Okonjo/)).toBeTruthy();
+    expect(within(seats).queryByText(/^Priya/)).toBeNull();
     expect(screen.getByText("Nothing on the table")).toBeTruthy();
     expect(screen.getByText("Pick a story from the queue and the table opens for votes.")).toBeTruthy();
     expect(screen.queryByTestId("waiting-count")).toBeNull();
@@ -3696,8 +3696,8 @@ describe("PokerRoom empty table", () => {
     env.state.stories = [];
     renderApp(<PokerRoom env={env} me={me} />);
     const seats = screen.getByTestId("table-field");
-    expect(within(seats).getByText("Dana")).toBeTruthy();
-    expect(within(seats).getByText("Marcus")).toBeTruthy();
+    expect(within(seats).getByText(/^Dana Whitfield/)).toBeTruthy();
+    expect(within(seats).getByText(/^Marcus Okonjo/)).toBeTruthy();
     expect(screen.getByText("Deal the first story")).toBeTruthy();
     expect(screen.getByText("Add a story to the queue and start pointing. Keep the numbers wherever you already track them.")).toBeTruthy();
     expect(screen.queryByTestId("waiting-count")).toBeNull();

@@ -484,3 +484,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-flyer] svg { width: 56%; height: auto; }
 [data-world="tabletop"] [data-flyer] [data-maritime-only] { display: none; }
 [data-world="tabletop"] [data-result-line] { color: var(--tt-ink); font-family: var(--tt-font-sans); }
+/* Seats in the poker table fill their column; a long name ellipsizes on its
+   own line (no ancestor of the emote clips). The waiting count takes the
+   prototype's felt count: felt ink is 5.0:1 or better on the lightest felt in
+   both themes. */
+[data-world="tabletop"] [data-seat-user] > [data-seat] { width: 100%; }
+[data-world="tabletop"] [data-seat-user] [data-seat-name] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-seat-user] [data-seat-state] { min-height: 14px; }
+[data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { SeatEmote } from "../lib/socket";
 import { EMOTE_HOLD_MS, EMOTE_REDUCED_MS, EMOTE_SINK_MS, motionReduced, simulateEmote } from "../lib/motion";
 import { Avatar } from "./Avatar";
@@ -67,8 +67,10 @@ export function Seat({
   icon,
   state,
   me = false,
+  facilitator = false,
   offline = false,
   emote,
+  avatarStyle,
   children,
 }: {
   name: string;
@@ -76,8 +78,12 @@ export function Seat({
   icon?: string;
   state?: string;
   me?: boolean;
+  facilitator?: boolean;
+  /** Dims the avatar; says "Offline" unless `state` says something else. */
   offline?: boolean;
   emote?: Emote | null;
+  /** Style on the avatar's box, for table animations that move the face. */
+  avatarStyle?: CSSProperties;
   /** The seat's card, usually a PlayingCard. */
   children?: ReactNode;
 }) {
@@ -89,18 +95,20 @@ export function Seat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   const clear = useCallback(() => setShown(null), []);
-  const shownState = offline ? "Offline" : state;
+  const shownState = state ?? (offline ? "Offline" : undefined);
   return (
     <div data-seat data-me={me || undefined}>
-      <span data-seat-av className="relative">
-        <Avatar name={name} hue={hue} icon={icon} size="lg" dim={offline} decorative />
+      <span data-seat-av data-avatar className="relative" style={avatarStyle}>
+        <Avatar name={name} hue={hue} icon={icon} size="lg" dim={offline} facilitator={facilitator} decorative />
         {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
       </span>
       <span data-seat-name>
         {name}
         {me && " (you)"}
+        {facilitator && <span className="sr-only">, facilitator</span>}
       </span>
-      {shownState && <span data-seat-state>{shownState}</span>}
+      {/* Always reserved, so seats with and without a state line up their cards. */}
+      <span data-seat-state data-testid="seat-state">{shownState}</span>
       {children}
     </div>
   );

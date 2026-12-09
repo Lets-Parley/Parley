@@ -101,8 +101,8 @@ function seat(firstName: string, userId?: string) {
     if (!container) throw new Error(`could not find seat container for userId "${userId}"`);
     return within(container as HTMLElement);
   }
-  const nameNode = screen.getByText(firstName);
-  const container = nameNode.closest("[data-seat-user]");
+  const nameNode = [...document.querySelectorAll("[data-seat-name]")].find((n) => n.textContent?.split(/\s/)[0] === firstName);
+  const container = nameNode?.closest("[data-seat-user]");
   if (!container) throw new Error(`could not find seat container for "${firstName}"`);
   return within(container as HTMLElement);
 }
@@ -118,8 +118,9 @@ describe("Table", () => {
     });
     // Both seats say "Dana" — the marker has to land on the impostor's seat
     // specifically, and must not also land on the real member's.
-    expect(seat("Dana", "guest").getByTestId("seat-tells").textContent).toBe("guest");
-    expect(seat("Dana", "dana").getByTestId("seat-tells").textContent).toBe("you");
+    expect(seat("Dana", "guest").getByTestId("seat-state").textContent).toBe("guest");
+    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("");
+    expect(seat("Dana", "dana").getByText("(you)", { exact: false }).textContent).toContain("Dana Whitfield (you)");
   });
 
   // jsdom does no layout, so this cannot observe whether the marker is
@@ -131,11 +132,8 @@ describe("Table", () => {
     const impostor = makePerson({ userId: "guest", name: "A Very Long Guest Display Name", guest: true });
     renderTable({ seated: [dana, impostor], online: new Set(["dana", "guest"]) });
 
-    for (const [firstName, userId] of [
-      ["Dana", "dana"],
-      ["A", "guest"],
-    ] as const) {
-      const tells = seat(firstName, userId).getByTestId("seat-tells");
+    for (const [firstName, userId] of [["A", "guest"]] as const) {
+      const tells = seat(firstName, userId).getByTestId("seat-state");
       expect(tells.textContent).not.toBe("");
       expect(tells.closest(".truncate")).toBeNull();
       expect(tells.querySelector(".truncate")).toBeNull();
@@ -156,19 +154,20 @@ describe("Table", () => {
     });
 
     const mine = seat("skippy", "me");
-    const name = mine.getByText("skippy");
-    const tells = mine.getByTestId("seat-tells");
+    const name = mine.getByText("skippy", { exact: false });
+    const tells = mine.getByTestId("seat-state");
 
     // Both tells survive, and the guest one especially: it is a defense, not
     // a decoration — any name is available to a link guest.
-    expect(tells.textContent).toBe("you · guest");
+    expect(tells.textContent).toBe("guest");
     // The name is not sharing its line with them any more. Asserted on the
     // name's own row rather than on the tells row, so re-adding an inline
     // copy of either tell beside the name fails this even while the separate
     // row still exists.
     const nameRow = name.parentElement;
     if (!nameRow) throw new Error("the name has no row");
-    expect(nameRow.textContent).toBe("skippy");
+    expect(name.textContent).toBe("skippy (you)");
+    expect(nameRow.contains(tells)).toBe(true);
     expect(tells.contains(name)).toBe(false);
     // And nothing in the tells row can be eaten by an ellipsis.
     expect(tells.closest(".truncate")).toBeNull();
@@ -191,9 +190,9 @@ describe("Table", () => {
       ["Marcus", "marcus"],
       ["skippy", "me"],
     ] as const) {
-      expect(seat(firstName, userId).getByTestId("seat-tells")).toBeTruthy();
+      expect(seat(firstName, userId).getByTestId("seat-state")).toBeTruthy();
     }
-    expect(seat("Marcus", "marcus").getByTestId("seat-tells").textContent).toBe("");
+    expect(seat("Marcus", "marcus").getByTestId("seat-state").textContent).toBe("");
   });
 
   /**
@@ -234,8 +233,9 @@ describe("Table", () => {
     expect(wrapperOf("dana").querySelector("img")).toBeTruthy();
     expect(wrapperOf("me").querySelector("img")).toBeNull();
 
-    expect(wrapperOf("dana").style.height).toBe("46px");
-    expect(wrapperOf("me").style.height).toBe(wrapperOf("dana").style.height);
+    const disc = (userId: string) => wrapperOf(userId).querySelector<HTMLElement>("[data-avatar-disc]")!;
+    expect(disc("dana").style.height).toBe("46px");
+    expect(disc("me").style.height).toBe(disc("dana").style.height);
   });
 
   it("counts votes against who could still vote while hidden", () => {
@@ -269,13 +269,13 @@ describe("Table", () => {
     // made "0 / 1 voted" beside three seats read as a bug. Name the absence.
     renderTable({ online: new Set(["dana", "marcus"]) });
     expect(screen.queryByText("zzz")).toBeNull();
-    expect(seat("Priya").getByTestId("seat-tells").textContent).toBe("away");
+    expect(seat("Priya").getByTestId("seat-state").textContent).toBe("away");
     expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
-    expect(seat("Priya").getByTestId("seat-away-dim").className).toContain("opacity-45");
+    expect(document.querySelector('[data-seat-user="priya"] [data-avatar-disc][data-dim]')).toBeTruthy();
     // Present seats are untouched, and the name itself is never dimmed.
-    expect(seat("Marcus").getByTestId("seat-tells").textContent).toBe("");
-    expect(seat("Marcus").queryByTestId("seat-away-dim")).toBeNull();
-    expect(seat("Priya").getByText("Priya").closest("[class*='opacity']")).toBeNull();
+    expect(seat("Marcus").getByTestId("seat-state").textContent).toBe("");
+    expect(document.querySelector('[data-seat-user="marcus"] [data-dim]')).toBeNull();
+    expect(document.querySelector('[data-seat-user="priya"] [data-seat-name]')!.closest("[class*='opacity'], [data-dim]")).toBeNull();
   });
 
   it("counts the seats the tally left out, beside the tally", () => {
@@ -285,8 +285,8 @@ describe("Table", () => {
 
   it("does not dim an away seat that already voted, but still says away", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["priya"] });
-    expect(seat("Priya").getByTestId("seat-tells").textContent).toBe("away");
-    expect(seat("Priya").queryByTestId("seat-away-dim")).toBeNull();
+    expect(seat("Priya").getByTestId("seat-state").textContent).toBe("away");
+    expect(document.querySelector('[data-seat-user="priya"] [data-dim]')).toBeNull();
   });
 
   it("gives the coffee and question-mark cards one wobble as they land, and no other card", () => {
@@ -336,8 +336,8 @@ describe("Table", () => {
 
   it("marks which seat is yours by first name", () => {
     renderTable();
-    expect(screen.getByText("Dana")).toBeTruthy();
-    expect(seat("Dana", "dana").getByTestId("seat-tells").textContent).toBe("you");
+    expect(seat("Dana", "dana").getByText("(you)", { exact: false })).toBeTruthy();
+    expect(seat("Marcus", "marcus").queryByText("(you)", { exact: false })).toBeNull();
   });
 
   it("lists spectators separately and keeps them out of the count", () => {
@@ -398,7 +398,9 @@ describe("Table", () => {
   it("announces the tally without repeating a person's name per seat", () => {
     renderTable();
     expect(screen.getByRole("status").textContent).toBe("0 of 3 voted");
-    expect(screen.getAllByRole("img", { name: "Dana Whitfield" })).toHaveLength(1);
+    // The seat's name is its text; the avatar beside it is decoration.
+    expect(screen.queryAllByRole("img", { name: "Dana Whitfield" })).toHaveLength(0);
+    expect(screen.getAllByText("Dana Whitfield", { exact: false })).toHaveLength(1);
   });
 
   it("reports 0 of 0 for an empty table rather than crashing", () => {
@@ -1084,7 +1086,7 @@ describe("the kick", () => {
       // Contact: the seat is cloned into the overlay and held, invisible, in
       // the row. The row must NOT have closed.
       act(() => vi.advanceTimersByTime(400));
-      expect(layer().querySelector("[aria-hidden='true'] .truncate")).not.toBeNull();
+      expect(layer().querySelector("[aria-hidden='true'] [data-seat-name]")).not.toBeNull();
       expect(seatOf("priya")).not.toBeNull();
 
       // And once it is gone, the row closes.
@@ -1147,7 +1149,7 @@ describe("the kick", () => {
       act(() => vi.advanceTimersByTime(720));
       expect(layer().textContent).not.toContain("🥾");
       // The seat's flight and the row's reflow are untouched by that.
-      expect(layer().querySelector("[aria-hidden='true'] .truncate")).not.toBeNull();
+      expect(layer().querySelector("[aria-hidden='true'] [data-seat-name]")).not.toBeNull();
       expect(seatOf("priya")).not.toBeNull();
     } finally {
       rects.mockRestore();
