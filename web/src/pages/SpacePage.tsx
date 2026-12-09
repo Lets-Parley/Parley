@@ -678,11 +678,11 @@ function IdleRow({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSum
   const meta = [kindLabel(s.kind, s.kindDisplay), progressText(s.progress), "nobody here"].filter(Boolean).join(" · ");
   return (
     <li>
-      <Link to={`/session/${s.id}`} data-idle-row="" aria-label={`Join ${s.title}`}>
+      <Link to={`/session/${s.id}`} data-idle-row="">
         <KindGlyph s={s} />
         <span data-idle-title="">{s.title}</span>
         <span data-idle-meta="">{meta}</span>
-        <span className="tt-btn tt-btn-quiet" data-idle-join="" aria-hidden="true">
+        <span className="tt-btn tt-btn-quiet" data-idle-join="">
           Join
           <TtIcon name="arrow-r" size={16} />
         </span>

@@ -757,7 +757,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     const card = within(liveNow).getByRole("link");
     expect(card.getAttribute("href")).toBe("/session/l1");
     expect(within(card).getByText("Join")).toBeTruthy();
-    const idleRow = screen.getByRole("link", { name: "Join Sprint 34 sizing" });
+    const idleRow = screen.getByRole("link", { name: /^Sprint 34 sizing.*nobody hereJoin$/ });
     expect(idleRow.getAttribute("href")).toBe("/session/i1");
     // Always visible, no disclosure.
     const logbook = screen.getByRole("table", { name: "Recently ended rooms" });
@@ -1142,7 +1142,7 @@ describe("SpacePage room admin", () => {
       await userEvent.keyboard("{Escape}");
     }
     // Join stays the card's own action.
-    expect(screen.getByRole("link", { name: "Join Daily" }).getAttribute("href")).toBe("/session/s2");
+    expect(screen.getByRole("link", { name: /^Daily.*nobody hereJoin$/ }).getAttribute("href")).toBe("/session/s2");
     r.unmount();
     view = asMember;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
