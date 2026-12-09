@@ -46,7 +46,7 @@ function kick(el: Element | null | undefined, y: number) {
   if (!el || motionReduced() || typeof (el as HTMLElement).animate !== "function") return;
   const k = springKick();
   (el as HTMLElement).animate(k.map((v) => ({ transform: `translateY(${(y * v).toFixed(2)}px)` })), {
-    duration: k.length * FRAME_MS,
+    duration: (k.length - 1) * FRAME_MS,
     easing: "linear",
     composite: "add",
   });
@@ -64,6 +64,7 @@ export function StandupCircle({
   label = "The circle",
   children,
   footer,
+  onThrow,
 }: {
   seats: CircleSeat[];
   /** Who holds the talking piece; null hides it. */
@@ -71,6 +72,8 @@ export function StandupCircle({
   label?: string;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Called on every holder change with the flight time in ms (0 when nothing flies). */
+  onThrow?: (ms: number) => void;
 }) {
   const ring = useRef<HTMLDivElement>(null);
   const baton = useRef<HTMLSpanElement>(null);
@@ -92,6 +95,7 @@ export function StandupCircle({
     const to = holder ? anchorOf(holder) : null;
     if (!to) {
       el.hidden = true;
+      onThrow?.(0);
       return;
     }
     // Where the piece is on screen right now, flight included.
@@ -106,11 +110,15 @@ export function StandupCircle({
     el.style.left = `${to.x}px`;
     el.style.top = `${to.y}px`;
     const dist = from ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
-    if (!from || dist < 2 || motionReduced() || typeof el.animate !== "function") return;
+    if (!from || dist < 2 || motionReduced() || typeof el.animate !== "function") {
+      onThrow?.(0);
+      return;
+    }
     // Arc height grows with the distance, capped by the room above both seats.
     const rise = Math.max(40, Math.min(Math.min(from.y, to.y) + 20, Math.max(70, dist * 0.24)));
     const { frames, ms } = batonFlight(from, to, rise);
     const flight = el.animate(frames, { duration: ms, easing: "linear" });
+    onThrow?.(ms);
     const receiver = holder;
     flight.finished.then(
       () => {

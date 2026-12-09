@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batonFlight, fallFrames, riseFrames, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
+import { batonFlight, fallFrames, launchOff, riseFrames, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
 
 const xy = (k: Keyframe) => {
   const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) rotate\((-?[\d.]+)deg\)/.exec(String(k.transform))!;
@@ -71,5 +71,18 @@ describe("slideIn", () => {
     expect(xs[60]).toBeCloseTo(0, 6);
     // Halfway in time, a friction slide has covered three quarters: 450px left.
     expect(xs[30]).toBeCloseTo(450, 6);
+  });
+});
+
+describe("launchOff", () => {
+  it("starts from rest and crosses d at the exit speed: 900px, μ 2400, exit 600, a 6000", () => {
+    // v0² (1 + 2400/6000) = 600² + 2·2400·900  →  v0² = 4,680,000 / 1.4 = 3,342,857, v0 = 1828.3
+    // push: t1 = 1828.3/6000 = 0.30472s; slide: (1828.3 − 600)/2400 = 0.51179s; T = 816.5ms
+    const { xs, ms } = launchOff(900, 2400, 600, 6000);
+    expect(ms).toBeCloseTo(816.5, 0);
+    expect(xs[0]).toBe(0);
+    // From rest: the first frame moves ½·6000·(T/n)² with n = 49 frames, about 0.83px, not a full-speed step.
+    expect(xs[1]).toBeCloseTo(0.833, 2);
+    expect(xs[xs.length - 1]).toBeCloseTo(900, 3);
   });
 });

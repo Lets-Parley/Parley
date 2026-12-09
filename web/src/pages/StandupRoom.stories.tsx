@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect, within } from "storybook/test";
+import { expect } from "storybook/test";
 import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
@@ -40,7 +40,9 @@ const providers: Decorator = (Story, { globals }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData(["standup-trend", "acme", "platform"], { weeks: [
-    { weekStart: "2026-11-02", ratio: 0.8 }, { weekStart: "2026-11-09", ratio: 0.9 }, { weekStart: "2026-11-16", ratio: 1 },
+    ...["09-07", "09-14", "09-21", "09-28", "10-05", "10-12"].map((d) => ({ weekStart: `2026-${d}`, suppressed: true })),
+    { weekStart: "2026-10-19", ratio: 0.8 }, { weekStart: "2026-10-26", ratio: 0.8 }, { weekStart: "2026-11-02", ratio: 0.7 },
+    { weekStart: "2026-11-09", suppressed: true }, { weekStart: "2026-11-16", ratio: 0.9 }, { weekStart: "2026-11-23", ratio: 1 },
   ] });
   return (
     <QueryClientProvider client={qc}>
@@ -74,13 +76,19 @@ type Story = StoryObj<typeof meta>;
 
 export const Round: Story = {
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status").textContent).toBe("Kyle Ford is speaking now, 2 of 4.");
+    await expect(canvasElement.querySelector("p[role=status]")?.textContent).toBe("Kyle Ford is speaking now, 2 of 5.");
   },
 };
 export const RoundDark: Story = { globals: { theme: "dark" } };
-export const Gathering: Story = { args: { env: env("lobby") } };
-export const Ended: Story = { args: { env: env("done") } };
+/** Nothing on the page may push it wider than the window. */
+const noSidewaysScroll: Story["play"] = async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
+};
+export const Gathering: Story = { args: { env: env("lobby") }, play: noSidewaysScroll };
+export const Ended: Story = { args: { env: env("done") }, play: noSidewaysScroll };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
-export const PhoneEnded: Story = { ...Phone, args: { env: env("done") } };
-export const Empty: Story = { args: { env: env("lobby", 0) } };
+export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: noSidewaysScroll };
+export const PhoneGathering: Story = { ...Phone, args: { env: env("lobby") }, play: noSidewaysScroll };
+export const Empty: Story = { args: { env: env("lobby", 0) }, play: noSidewaysScroll };

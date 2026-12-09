@@ -27,7 +27,7 @@ export function ParticipationChart({ weeks }: { weeks: TrendWeek[] }) {
     const bars = plot.current?.querySelectorAll<HTMLElement>("[data-bar]") ?? [];
     const running = [...bars].filter((b) => typeof b.animate === "function").map((b) => {
       const s = riseFrames(b.offsetHeight || 1);
-      return b.animate(s.map((k) => ({ transform: `scaleY(${k.toFixed(4)})` })), { duration: s.length * FRAME_MS, easing: "linear" });
+      return b.animate(s.map((k) => ({ transform: `scaleY(${k.toFixed(4)})` })), { duration: (s.length - 1) * FRAME_MS, easing: "linear" });
     });
     return () => running.forEach((a) => a.cancel());
   }, [weeks.length]);
@@ -56,11 +56,13 @@ export function ParticipationChart({ weeks }: { weeks: TrendWeek[] }) {
               <span>0%</span>
             </div>
             <div className="tt-trend-bars" style={{ height: PLOT_PX }}>
-              {weeks.map((w) => {
+              {weeks.map((w, i) => {
                 const v = pct(w);
+                // Past six weeks a figure over every bar collides: only the latest keeps one.
+                const labeled = weeks.length <= 6 || i === weeks.length - 1;
                 return (
                   <div key={w.weekStart} className="tt-trend-wk" data-thin={v === null || undefined}>
-                    <span className="tt-trend-pct" aria-hidden="true">{v === null ? "n/a" : `${v}%`}</span>
+                    <span className="tt-trend-pct" aria-hidden="true">{labeled ? (v === null ? "n/a" : `${v}%`) : ""}</span>
                     {v === null ? <span className="tt-trend-gap" /> : <span data-bar style={{ height: (v / 100) * PLOT_PX }} />}
                   </div>
                 );

@@ -1706,10 +1706,10 @@ describe("StandupRoom carrying over", () => {
     expect(badge.textContent).toMatch(/carried over/i);
     // About the work, never about the person keeping it.
     expect(badge.textContent).not.toMatch(/\byou\b/i);
-    // The numeral is the only data in the sentence, so it is mono and tabular
-    // while the words around it stay sans.
+    // The numeral is tabular but stays in the sentence's sans: mono is for
+    // codes and timers, not a count inside prose.
     const count = within(badge).getByText("2");
-    expect(count.className).toMatch(/font-mono/);
+    expect(count.className).not.toMatch(/font-mono/);
     expect(count.className).toMatch(/tabular-nums/);
     // Not stop, and not any state hue at all: stop is reserved for destructive
     // and stop actions, and this is quiet prose rather than a pill.

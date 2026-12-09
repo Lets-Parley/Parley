@@ -1246,3 +1246,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-spot [data-seat-state] { white-space: normal; text-align: center; }
   [data-world="tabletop"] .tt-su-spot [data-seat-name-text] { min-width: 0; }
 }
+/* Headings take focus only to move the reader there; no ring on arrival. */
+[data-world="tabletop"] :is(.tt-su-summary-head h1, [data-phase-heading]):focus-visible { box-shadow: none; }
+/* The speaker head hands over inside its own box: the outgoing copy leaves by
+   crossing the clipped edge, never by fading. */
+[data-world="tabletop"] .tt-su-head-wrap { overflow: clip; overflow-clip-margin: 8px; }
+[data-world="tabletop"] .tt-su-q { transition: background-color 120ms linear var(--tt-catch, 0ms), box-shadow 120ms linear var(--tt-catch, 0ms); }
+[data-world="tabletop"] .tt-su-digits { transition: color var(--tt-dur-move); }
+[data-world="tabletop"] .tt-trend { min-width: 0; overflow: clip; }
+[data-world="tabletop"] .tt-trend-pct { white-space: nowrap; }
+[data-world="tabletop"] .tt-trend-wk:last-child .tt-trend-pct { align-self: flex-end; }

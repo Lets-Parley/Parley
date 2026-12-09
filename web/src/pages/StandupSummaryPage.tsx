@@ -73,6 +73,13 @@ export function StandupSummaryPage({ id }: { id: string }) {
           Standup summary · Ended <time dateTime={endedAt}>{endedAtText(endedAt)}</time>
         </p>
       </header>
+      {entries.length === 0 ? (
+        <section className="tt-card tt-su-card" aria-labelledby="summary-empty">
+          <h2 id="summary-empty">Nobody posted an update</h2>
+          <p className="tt-su-mute">This standup ended before anyone wrote in. There is nothing on file.</p>
+        </section>
+      ) : (
+      <>
       <Felt variant="slim" className="tt-su-recap" role="region" aria-label="Who spoke">
         <div className="tt-su-recap-tally">
           <div className="tt-su-recap-row">
@@ -129,6 +136,8 @@ export function StandupSummaryPage({ id }: { id: string }) {
           </ul>
         </section>
       </div>
+      </>
+      )}
       <div>{back}</div>
     </main>
   );

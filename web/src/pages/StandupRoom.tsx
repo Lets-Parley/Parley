@@ -26,7 +26,7 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, fallFrames, motionReduced, slideIn, slideOff, springSettle } from "../lib/motion";
+import { FRAME_MS, fallFrames, launchOff, motionReduced, slideIn, springSettle } from "../lib/motion";
 
 export type StandupEntry = {
   userId: string;
@@ -310,7 +310,7 @@ export function Timer({
       {!live && (
         <span
           aria-hidden="true"
-          className="mt-0.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-accent"
+          className="mt-0.5 block text-[13px] font-semibold text-accent"
         >
           reconnecting · clock held
         </span>
@@ -863,9 +863,28 @@ export function StandupRoom({
         ? "Everyone is ready."
         : `${listNames(waitingOn.map((p) => nameOf(p.userId)))} ${waitingOn.length === 1 ? "is" : "are"} still writing.`;
 
+  // One felt, one friction: every card on it slides under the same mu.
+  const CARD_MU = 2400;
+  // The flight time of the throw the circle just started. The circle is a
+  // child, so its layout effect has run before the ones below read this.
+  const catchMs = useRef(0);
+  const roomRoot = useRef<HTMLDivElement>(null);
+  const onThrow = (ms: number) => {
+    catchMs.current = ms;
+    // The side queue's highlight moves on the catch, not on the click.
+    roomRoot.current?.style.setProperty("--tt-catch", `${Math.round(ms)}ms`);
+  };
+  const sideOfIn = (felt: HTMLElement, id: string) => {
+    const f = felt.getBoundingClientRect();
+    const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+    return r && r.left + r.width / 2 < f.left + f.width / 2 ? -1 : 1;
+  };
+
   // The update on the felt: every entry is stacked in one grid cell, so the
   // card is always as tall as the longest update and a turn change never
-  // moves the speaker block. Only the shown one is visible.
+  // moves the speaker block. Only the shown one is visible. On a turn change
+  // the old card is pushed off as the baton is released and slides out past
+  // the rim; the new one starts in from its speaker's side on the catch.
   const sayStack = useRef<HTMLDivElement>(null);
   const prevShown = useRef(shownId);
   useLayoutEffect(() => {
@@ -881,81 +900,67 @@ export function StandupRoom({
     const newEl = stack.querySelector<HTMLElement>(`[data-say="${CSS.escape(shownId)}"]`);
     if (!felt || !oldEl || !newEl || typeof oldEl.animate !== "function") return;
     const f = felt.getBoundingClientRect();
-    const sideOf = (id: string) => {
-      const r = felt.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
-      return r && r.left + r.width / 2 < f.left + f.width / 2 ? -1 : 1;
-    };
     const clearance = (el: HTMLElement, dir: number) => {
       const r = el.getBoundingClientRect();
       return (dir > 0 ? f.right - r.left : r.right - f.left) + 16;
     };
-    // The old card goes back toward its owner's side, still moving as the rim
-    // takes it; then the new one slides in from its speaker's side and stops.
-    const outDir = sideOf(from);
-    const off = slideOff(clearance(oldEl, outDir));
+    const outDir = sideOfIn(felt, from);
+    const off = launchOff(clearance(oldEl, outDir), CARD_MU, 520, 9000);
     oldEl.style.visibility = "visible";
-    newEl.style.visibility = "hidden";
     const out = oldEl.animate(
       off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px) rotate(${(x * outDir * 0.006).toFixed(2)}deg)` })),
-      { duration: off.ms, easing: "linear", fill: "forwards" },
+      { duration: (off.xs.length - 1) * FRAME_MS, easing: "linear", fill: "forwards" },
     );
     out.finished.then(() => {
       oldEl.style.visibility = "";
-      newEl.style.visibility = "";
       out.cancel();
-      const inDir = sideOf(shownId);
-      const d = clearance(newEl, inDir);
-      const xs = slideIn(d, 4200);
-      newEl.animate(xs.map((x) => ({ transform: `translateX(${(x * inDir).toFixed(1)}px)` })), { duration: (xs.length - 1) * FRAME_MS, easing: "linear" });
     }, () => {});
+    const inDir = sideOfIn(felt, shownId);
+    const xs = slideIn(clearance(newEl, inDir), CARD_MU);
+    newEl.animate(xs.map((x) => ({ transform: `translateX(${(x * inDir).toFixed(1)}px)` })), {
+      duration: (xs.length - 1) * FRAME_MS,
+      delay: catchMs.current,
+      easing: "linear",
+      fill: "backwards",
+    });
   }, [shownId]);
 
-  // The speaker head (avatar, name, clock) changes hands with the piece: a
-  // copy of the outgoing head slides off under friction toward its owner's
-  // side while the incoming one springs in from the new speaker's side. The
-  // head keeps its box, so nothing below it moves.
+  // The speaker head (avatar, name, clock) is handed over with the piece: on
+  // the catch the incoming head pushes the outgoing one out of a clipped box,
+  // the two moving as one body a head-width apart, so their text never meets.
+  // The outgoing head is copied during render, while the DOM still shows it.
   const headWrap = useRef<HTMLDivElement>(null);
-  const headSnap = useRef<{ id: string | null; node: Node | null }>({ id: null, node: null });
+  const headShown = useRef(shownId);
+  const headGhost = useRef<Node | null>(null);
+  if (headShown.current !== shownId && headGhost.current === null) {
+    const old = headWrap.current?.firstElementChild;
+    if (old && headShown.current) headGhost.current = old.cloneNode(true);
+  }
   useLayoutEffect(() => {
+    const ghost = headGhost.current as HTMLElement | null;
+    headGhost.current = null;
+    headShown.current = shownId;
     const wrap = headWrap.current;
-    const prev = headSnap.current;
-    if (!wrap || !prev.node || !prev.id || !shownId || prev.id === shownId || motionReduced()) return;
-    const head = wrap.firstElementChild as HTMLElement | null;
-    if (!head || typeof head.animate !== "function") return;
-    const felt = wrap.closest<HTMLElement>("[data-felt]");
-    const f = felt?.getBoundingClientRect();
-    const sideOf = (id: string) => {
-      const r = felt?.querySelector(`[data-spot="${CSS.escape(id)}"]`)?.getBoundingClientRect();
-      return r && f && r.left + r.width / 2 < f.left + f.width / 2 ? -1 : 1;
-    };
-    const ghost = prev.node as HTMLElement;
+    const head = wrap?.firstElementChild as HTMLElement | null;
+    const felt = wrap?.closest<HTMLElement>("[data-felt]");
+    if (!ghost || !wrap || !head || !felt || !shownId || motionReduced() || typeof head.animate !== "function") return;
     ghost.setAttribute("aria-hidden", "true");
     ghost.setAttribute("inert", "");
     ghost.classList.add("tt-su-ghost");
     wrap.appendChild(ghost);
-    const outDir = sideOf(prev.id);
-    const off = slideOff(180, 1500, 300);
-    const out = ghost.animate(
-      off.xs.map((x) => ({ transform: `translateX(${(x * outDir).toFixed(1)}px)`, opacity: Math.max(0, 1 - x / 180).toFixed(3) })),
-      { duration: off.ms, easing: "linear", fill: "forwards" },
-    );
-    out.finished.then(() => ghost.remove(), () => ghost.remove());
-    const inDir = sideOf(shownId);
-    const k = springSettle();
-    const enter = head.animate(
-      k.map((x, i) => ({ transform: `translateX(${(x * 64 * inDir).toFixed(1)}px)`, opacity: Math.min(1, i / 12).toFixed(3) })),
-      { duration: k.length * FRAME_MS, easing: "linear" },
-    );
+    const w = wrap.clientWidth;
+    const dir = sideOfIn(felt, shownId);
+    const xs = slideIn(w, CARD_MU);
+    const timing = { duration: (xs.length - 1) * FRAME_MS, delay: catchMs.current, easing: "linear" } as const;
+    const enter = head.animate(xs.map((x) => ({ transform: `translateX(${(x * dir).toFixed(1)}px)` })), { ...timing, fill: "backwards" });
+    const leave = ghost.animate(xs.map((x) => ({ transform: `translateX(${((x - w) * dir).toFixed(1)}px)` })), { ...timing, fill: "both" });
+    leave.finished.then(() => ghost.remove(), () => ghost.remove());
     return () => {
-      out.cancel();
       enter.cancel();
+      leave.cancel();
       ghost.remove();
     };
   }, [shownId]);
-  useLayoutEffect(() => {
-    const head = headWrap.current?.firstElementChild;
-    headSnap.current = { id: shownId ?? null, node: head ? head.cloneNode(true) : null };
-  });
 
   // The baton is set down in the middle of the recap and bounces to rest.
   const restBaton = useRef<HTMLSpanElement>(null);
@@ -963,7 +968,7 @@ export function StandupRoom({
     const el = restBaton.current;
     if (!el || motionReduced() || typeof el.animate !== "function") return;
     const ys = fallFrames(120);
-    const a = el.animate(ys.map((y) => ({ transform: `translateY(${y.toFixed(1)}px)` })), { duration: ys.length * FRAME_MS, easing: "linear" });
+    const a = el.animate(ys.map((y) => ({ transform: `translateY(${y.toFixed(1)}px)` })), { duration: (ys.length - 1) * FRAME_MS, easing: "linear" });
     return () => a.cancel();
   }, [done]);
 
@@ -1030,7 +1035,7 @@ export function StandupRoom({
   );
 
   return (
-    <div data-world="tabletop" className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
+    <div ref={roomRoot} data-world="tabletop" className="tt-su" data-standup={isAsync ? "async" : gatheringPhase ? "gathering" : speaking ? "round" : "ended"}>
       <div className="tt-su-main">
         <header className="tt-su-head">
           <RingMark turn={speaking ? Math.max(0, orderIndex) : null} seats={Math.max(1, st.entries.length)} />
@@ -1145,7 +1150,7 @@ export function StandupRoom({
         )}
 
         {live && (
-          <StandupCircle
+          <StandupCircle onThrow={onThrow}
             seats={circleSeats}
             holder={speaking ? st.currentSpeakerId : null}
             footer={
@@ -1287,6 +1292,7 @@ export function StandupRoom({
           </section>
         )}
         {isAsync && (
+          <div className="flex flex-col gap-4">
           <AsyncDigest
             entries={st.entries}
             participants={env.participants}
@@ -1296,6 +1302,7 @@ export function StandupRoom({
             away={st.away ?? []}
             expected={st.expected}
           />
+          </div>
         )}
 
         {done && !isAsync && (
@@ -1424,7 +1431,7 @@ export function StandupRoom({
                             <label key={p.userId}>
                               <input type="radio" name="standup-kudo-to" value={p.userId} checked={kudoTo === p.userId} onChange={() => setKudoTo(p.userId)} />
                               <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="lg" decorative />
-                              <span>{safeDisplayName(p.name)}</span>
+                              <span aria-hidden="true">{firstName(safeDisplayName(p.name))}</span><span className="sr-only">{safeDisplayName(p.name)}</span>
                             </label>
                           ))}
                         </fieldset>
@@ -1625,7 +1632,7 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
     shown.current = angle;
     if (!el || angle === null || from === null || from === angle || motionReduced() || typeof el.animate !== "function") return;
     const k = springSettle();
-    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle - (angle - from) * x).toFixed(2)}deg)` })), { duration: k.length * FRAME_MS, easing: "linear" });
+    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle - (angle - from) * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
     return () => a.cancel();
   }, [angle]);
   return (

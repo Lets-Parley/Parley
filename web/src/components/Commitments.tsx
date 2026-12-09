@@ -73,7 +73,22 @@ const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-fl
 /* All three answers are outlined until one is chosen, so the undecided row does
    not look like a pre-selected "Done"; green arrives on hover and focus only. */
 const buttonGoOutline =
-  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:border-go hover:bg-go hover:text-accent-ink focus-visible:border-go disabled:opacity-50";
+  "touch-hit inline-flex items-center gap-1.5 rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink transition hover:brightness-110 disabled:opacity-50";
+
+const glyph = (d: string) => () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+const CheckGlyph = glyph("M5 10.5l3.2 3.2L15 6.8");
+const ArrowGlyph = glyph("M4 10h11M11 6l4 4-4 4");
+const CrossGlyph = glyph("M6 6l8 8M14 6l-8 8");
+const PlusGlyph = glyph("M10 4.5v11M4.5 10h11");
+const DotsGlyph = () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
+    <circle cx="4.5" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="15.5" cy="10" r="1.6" />
+  </svg>
+);
 
 const buttonBare =
   "touch-hit inline-flex items-center justify-center whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold text-ink-faint transition hover:bg-felt-deep hover:text-ink disabled:opacity-50";
@@ -288,6 +303,7 @@ export function Commitments({
         {/* The section's one submit, and a different task from answering a row:
             it gets the primary weight, not the same quiet pill as everything. */}
         <button type="submit" className={buttonPrimary} disabled={!text.trim() || adding}>
+          <PlusGlyph />
           Add
         </button>
         {/* Typing that simply stops at the ceiling reads as a broken field, so
@@ -295,7 +311,7 @@ export function Commitments({
             matter, and with the numeral as data. */}
         {left <= 50 && (
           <span id={countId} className="w-full text-[13px] text-ink-faint">
-            <span className="font-mono tabular-nums">{left}</span> characters left
+            <span className="tabular-nums">{left}</span> characters left
           </span>
         )}
       </form>
@@ -457,7 +473,7 @@ function CommitmentRow({
          it reads as a well without the inset that would justify one. Stacked
          below sm, where 216px of content cannot hold text and controls on one
          line without orphaning the controls onto their own row. */
-      className={`flex flex-col gap-2 rounded-card border border-line px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3 ${
+      className={`flex flex-col gap-2 rounded-card border border-line px-3 py-2.5 ${
         leaving && !retained?.receipt ? LEAVING : ""
       }`}
     >
@@ -484,12 +500,12 @@ function CommitmentRow({
             data-testid="stuck-badge"
             className="mt-0.5 block text-[13px] leading-snug text-ink-soft"
           >
-            Carried over <span className="font-mono tabular-nums">{c.carried}</span> times — this
+            Carried over <span className="tabular-nums">{c.carried}</span> times — this
             one looks stuck.
           </span>
         )}
       </span>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:ml-auto sm:shrink-0 sm:flex-nowrap sm:justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         {answerable && (
           <span
             data-testid="answer-group"
@@ -509,6 +525,7 @@ function CommitmentRow({
                   aria-describedby={textId}
                   onClick={() => answered("landed")}
                 >
+                  <CheckGlyph />
                   Done
                 </button>
                 <button
@@ -518,6 +535,7 @@ function CommitmentRow({
                   aria-describedby={textId}
                   onClick={() => answered("carried")}
                 >
+                  <ArrowGlyph />
                   Still on it
                 </button>
                 {/* Quiet like Still on it: letting go of a piece of work is a
@@ -529,6 +547,7 @@ function CommitmentRow({
                   aria-describedby={textId}
                   onClick={() => answered("dropped")}
                 >
+                  <CrossGlyph />
                   Dropped
                 </button>
               </>
@@ -626,7 +645,7 @@ function CommitmentRow({
             <div className={`flex items-center ${divider}`}>
               <ActionMenu
                 label="Commitment actions"
-                trigger={<span aria-hidden="true">···</span>}
+                trigger={<DotsGlyph />}
                 triggerClassName={buttonBare + " touch-hit whitespace-nowrap"}
                 triggerRef={actions}
                 triggerDescriptionId={textId}
