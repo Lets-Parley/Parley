@@ -895,7 +895,125 @@ func (a *app) handleListOrgSpaces(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not load this org's spaces"}`, http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, page)
+	rows, err := a.orgSpaceViews(r, page.Spaces)
+	if err != nil {
+		slog.Error("could not preview an org's spaces", "error", err)
+		http.Error(w, `{"error":"could not load this org's spaces"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Spaces []orgSpaceView `json:"spaces"`
+		Next   string         `json:"next,omitempty"`
+	}{rows, page.Next})
+}
+
+// memberPreviewLimit is how many faces a directory row shows; the rest are in
+// memberCount.
+const memberPreviewLimit = 5
+
+// orgSpaceView is a directory row. The embedded pointer is nil, and so every
+// one of its fields absent, on a row the caller is not a member of: listing
+// is not entry, so a listed or passcode space a stranger can see names
+// nobody, no room and no title.
+type orgSpaceView struct {
+	store.OrgSpace
+	*SpaceInside
+}
+
+// SpaceInside is exported only so encoding/json flattens the embedded pointer.
+type SpaceInside struct {
+	Role          string                `json:"role"`
+	LiveSessions  []liveSession         `json:"liveSessions"`
+	MemberCount   int                   `json:"memberCount"`
+	MemberPreview []store.MemberPreview `json:"memberPreview"`
+	LastSession   *store.EndedSession   `json:"lastSession"`
+}
+
+// liveSession is the slice of sessionView a directory row needs, computed
+// the same way the space page computes it.
+type liveSession struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	KindDisplay string `json:"kindDisplay"`
+	Title       string `json:"title"`
+	Status      string `json:"status"`
+	Here        int    `json:"here"`
+	Progress    any    `json:"progress"`
+}
+
+// orgSpaceViews fills in the member-only fields for the page's member rows
+// with a fixed number of queries, however many spaces the page holds.
+func (a *app) orgSpaceViews(r *http.Request, spaces []store.OrgSpace) ([]orgSpaceView, error) {
+	ctx := r.Context()
+	out := make([]orgSpaceView, len(spaces))
+	var ids []string
+	for i, sp := range spaces {
+		out[i].OrgSpace = sp
+		if sp.Member {
+			ids = append(ids, sp.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	live, err := a.sessions.LiveSummaries(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	open := make([]string, len(live))
+	kinds := make([]string, len(live))
+	for i, sess := range live {
+		open[i], kinds[i] = sess.ID, sess.Kind
+	}
+	// InSessions asks nothing for no open rooms; KindDisplays is skipped
+	// the same way, so a page with no live room costs three queries.
+	here, err := a.presence.InSessions(ctx, open)
+	if err != nil {
+		return nil, err
+	}
+	displays := map[string]string{}
+	if len(kinds) > 0 {
+		if displays, err = a.sessions.KindDisplays(ctx, orgFrom(ctx).ID, kinds); err != nil {
+			return nil, err
+		}
+	}
+	members, err := a.spaces.MembersPreview(ctx, ids, memberPreviewLimit)
+	if err != nil {
+		return nil, err
+	}
+	last, err := a.sessions.LastEnded(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	bySpace := map[string][]liveSession{}
+	for _, sess := range live {
+		display, ok := displays[sess.Kind]
+		if !ok {
+			display = sess.Kind
+		}
+		bySpace[sess.SpaceID] = append(bySpace[sess.SpaceID], liveSession{
+			ID: sess.ID, Kind: sess.Kind, KindDisplay: display, Title: sess.Title,
+			Status: sess.Phase, Here: len(here[sess.ID]), Progress: progressOf(sess),
+		})
+	}
+	for i, sp := range spaces {
+		if !sp.Member {
+			continue
+		}
+		m := members[sp.ID]
+		in := &SpaceInside{Role: sp.Role, LiveSessions: bySpace[sp.ID], MemberCount: m.Count, MemberPreview: m.Preview}
+		if in.LiveSessions == nil {
+			in.LiveSessions = []liveSession{}
+		}
+		if in.MemberPreview == nil {
+			in.MemberPreview = []store.MemberPreview{}
+		}
+		if e, ok := last[sp.ID]; ok {
+			in.LastSession = &e
+		}
+		out[i].SpaceInside = in
+	}
+	return out, nil
 }
 
 // handleSetVisibility lists a space to its org, or takes it back out of the

@@ -12,7 +12,7 @@ CSV. This package is that guest, plus the iframe UI.
 ## Build, sign and install
 
 ```sh
-make test bundle                     # dist/retrospective-0.2.0.parley, unsigned
+make test bundle                     # dist/retrospective-0.3.0.parley, unsigned
 make bundle KEY=path/to/signing.key  # the same, signed
 ```
 
@@ -21,7 +21,7 @@ make bundle KEY=path/to/signing.key  # the same, signed
 `plugin.wasm`, and packs it with `manifest.json` and `ui.js`. Make a key with
 `node ../../sdk/plugin-sdk/src/cli.js keygen <prefix>` (or
 `parley plugin keygen`); check a bundle with
-`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.2.0.parley`.
+`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.3.0.parley`.
 
 To install, an admin of the default org uploads the `.parley` file on the
 **Plugin catalog** page (`/catalog`), then an
@@ -45,8 +45,8 @@ The grants it asks for:
 - `session:act` — so the iframe can propose the kind's actions
 
 `make dist` also writes the legacy `PLUGIN_DIR` files:
-`dist/retrospective-0.2.0.ui.js` and `dist/retrospective-0.2.0.slots.json`,
-which are committed, and `dist/retrospective-0.2.0.wasm`, which is build output
+`dist/retrospective-0.3.0.ui.js` and `dist/retrospective-0.3.0.slots.json`,
+which are committed, and `dist/retrospective-0.3.0.wasm`, which is build output
 and is not.
 
 ## The board UI
@@ -116,13 +116,15 @@ The frame's whole interface is `window.parley`:
   `selfId` as "unknown", never as "nobody": with it, only the facilitator is
   offered facilitator controls; without it, they are shown and the host's
   refusal is put into words.
-- **Theme tokens.** `parley.onTokens(fn)` hands the frame the host's
-  `--color-*` tokens, and `parley.scheme()` says whether they are light or
-  dark. Only colors come from the host. Radii, shadows and type sizes are the
-  values from `web/src/tokens.css` written out in `ui/styles/tokens.js`, with both
-  palettes as the fallback until the tokens arrive. `applyScheme` in
+- **Theme.** The board wears the Tabletop palette, mirrored from
+  `web/src/tabletop.css` into `ui/styles/tokens.js`, because the frame cannot
+  read the host's stylesheet: cool neutral chrome, the lanes on one felt, the
+  notes cream cards on it, and marigold only for "me / now". The host still
+  writes its `--color-*` tokens on the root through `parley.onTokens(fn)`;
+  the board reads `--c-*` instead, so they cannot repaint it, and takes only
+  the scheme: `parley.scheme()` says light or dark, and `applyScheme` in
   `ui/main.js` falls back to the surface token's luminance on a host that
-  sends no scheme.
+  sends no scheme. Without either, the system preference decides.
 - **`parley.ready()`** is called last, once the shell is built and both
   listeners are attached.
 
@@ -292,15 +294,15 @@ its `rev` changes.
 
 Adding actions does not change the grants. The host decides whether an upgrade
 needs a new consent from the capabilities alone, so 0.1.0 to 0.2.0 applies
-without one.
+without one, and so does 0.2.0 to 0.3.0, which changes only the look.
 
 `slots.json` is `["room"]`: the board is the room of a retrospective session and
 is not offered as a side panel in other rooms.
 
 ### Fonts
 
-`ui.fonts.js` embeds Instrument Sans and JetBrains Mono (latin subset) as
-`data:` URIs, the only font source the frame's policy allows. Both are licensed
+`ui.fonts.js` embeds Instrument Sans, Geist and Geist Mono (latin subset) as
+`data:` URIs, the only font source the frame's policy allows. All are licensed
 under the SIL Open Font License 1.1. The copyright notices and the full license
 text are in the header comment of `ui.fonts.js`, so they travel inside `ui.js`
 in every bundle; `OFL.txt` holds the same text as a file for anyone reading the

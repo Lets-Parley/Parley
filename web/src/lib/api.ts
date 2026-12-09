@@ -223,6 +223,26 @@ export type OrgSpace = {
   protected: boolean;
   /** Whether the caller is already a member. */
   member: boolean;
+  /* The fields below are present only when `member` is true: listing is not
+     entry, so a space the caller has not joined names nobody and no room. */
+  /** The caller's role in the space. */
+  role?: "owner" | "member";
+  /** Up to ten open rooms, newest first, computed as on the space page. `status` is the room's phase. */
+  liveSessions?: {
+    id: string;
+    kind: string;
+    kindDisplay: string;
+    title: string;
+    status: string;
+    here: number;
+    progress: SessionProgress | null;
+  }[];
+  /** Members, link holders excluded. */
+  memberCount?: number;
+  /** The first few members by name; the rest are in `memberCount`. */
+  memberPreview?: { userId: string; name: string; avatarHue: number; avatarIcon: string }[];
+  /** The most recently ended room, or null when none has ended. */
+  lastSession?: { title: string; endedAt: string } | null;
 };
 /**
  * One page of an org's directory.
