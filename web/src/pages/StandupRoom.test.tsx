@@ -1585,10 +1585,10 @@ describe("StandupRoom turn controls per role", () => {
       fireEvent.pointerDown(next);
       act(() => void vi.advanceTimersByTime(400));
       expect(next.hasAttribute("aria-disabled")).toBe(false);
-      fireEvent.click(next);
+      fireEvent.click(next, { detail: 1 });
       expect(sentUrls(send)).toEqual([]);
       fireEvent.pointerDown(next);
-      fireEvent.click(next);
+      fireEvent.click(next, { detail: 1 });
       expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
     } finally {
       send.mockRestore();
@@ -1598,7 +1598,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("treats losing the Done and Next race as done: no error, no retry", async () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(
-      answering(new Response(JSON.stringify({ error: "turn moved on" }), { status: 409 })),
+      answering(new Response(JSON.stringify({ error: "the turn has already moved on" }), { status: 409 })),
     );
     renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -1606,6 +1606,89 @@ describe("StandupRoom turn controls per role", () => {
     expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    send.mockRestore();
+  });
+
+  it("sends an assistive-tech click after a touch cancelled while locked", () => {
+    vi.useFakeTimers();
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
+      rerender(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
+      const next = screen.getByRole("button", { name: "Next" });
+      fireEvent.pointerDown(next);
+      fireEvent.pointerCancel(next);
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(next, { detail: 0 });
+      expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends an assistive-tech click after a stray Escape pressed while locked", () => {
+    vi.useFakeTimers();
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
+      rerender(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
+      const next = screen.getByRole("button", { name: "Next" });
+      fireEvent.keyDown(next, { key: "Escape" });
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(next, { detail: 0 });
+      expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a pressed Done in its pressed look, never disabled, through the exit", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+      const done = screen.getByRole("button", { name: "Done" });
+      const look = () => [done.getAttribute("aria-disabled"), done.getAttribute("data-pressed")];
+      fireEvent.click(done);
+      expect(look()).toEqual([null, "true"]);
+      rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={me} />);
+      for (const ms of [0, 200, 500]) {
+        act(() => void vi.advanceTimersByTime(ms));
+        expect(screen.getByTestId("speaker-bar").querySelector("button")).toBe(done);
+        expect(look()).toEqual([null, "true"]);
+      }
+    } finally {
+      circleThrow.ms = null;
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears a turn's error and its retry when the turn moves on", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "boom" }), { status: 500 })),
+    );
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={me} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    send.mockRestore();
+  });
+
+  it("shows any other 409 while the turn is still current", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "the session has ended" }), { status: 409 })),
+    );
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/the session has ended/);
     send.mockRestore();
   });
 

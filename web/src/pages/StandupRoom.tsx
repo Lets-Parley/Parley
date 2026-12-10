@@ -344,7 +344,11 @@ export function StandupRoom({
   // Where it failed, not just that it did. One string at the foot of the page
   // took failures from ready, start, next, skip and end alike — the same shape
   // the poker room shed in #223.
-  const [fail, setFail] = useState<(Fail & { where: Where }) | null>(null);
+  const [fail, setFail] = useState<(Fail & { where: Where; turn?: string | null }) | null>(null);
+  // A turn action's error belongs to that turn: it goes when the turn does.
+  useEffect(() => {
+    setFail((f) => (f?.turn !== undefined && f.turn !== st.currentSpeakerId ? null : f));
+  }, [st.currentSpeakerId]);
   // Which entry is on show. Read-only, and deliberately separate from the
   // viewer's own draft above: reusing that would autosave someone else's words
   // onto your row. Null means "follow the turn"; a pick holds against it, so a
@@ -380,22 +384,34 @@ export function StandupRoom({
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
   // carried across a handoff) is not a press of this bar.
+  // One press per live gesture: it ends with the gesture, so a cancelled touch
+  // never stands in for a later click from assistive tech.
   const operableAt = useRef(0);
   const pressAt = useRef<number | null>(null);
   const notePress = (e: { repeat?: boolean; preventDefault(): void }) => {
     if (e.repeat) return e.preventDefault();
     pressAt.current = performance.now();
   };
+  const endPress = () => void setTimeout(() => (pressAt.current = null));
+  const dropPress = () => void (pressAt.current = null);
+  const pressHandlers = {
+    onPointerDown: notePress, onKeyDown: notePress, onPointerUp: endPress, onKeyUp: endPress,
+    onPointerCancel: dropPress, onLostPointerCapture: dropPress, onBlur: dropPress,
+  };
+  // My own Done, once pressed, holds its fill in a pressed look through the exit.
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
   const speakerNow = useRef(st.currentSpeakerId);
   speakerNow.current = st.currentSpeakerId;
-  const turnAction = (name: "next" | "skip") => {
+  const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
-    if (began !== null && began < operableAt.current) return;
+    // Only a click this gesture produced (detail > 0) can predate the bar.
+    if (e.detail > 0 && began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
     if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
+    if (name === "next" && myTurn) setPressedKey(turnBtnKey);
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
@@ -403,11 +419,12 @@ export function StandupRoom({
     void run(async () => {
       try {
         await action(env.id, name, { expectedSpeakerId: expected });
-      } catch (e) {
-        if ((e instanceof ApiError && e.status === 409) || speakerNow.current !== expected) return;
-        throw e;
+      } catch (err) {
+        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
+        if (moved || speakerNow.current !== expected) return;
+        throw err;
       }
-    });
+    }, { turn: expected });
   };
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
@@ -629,7 +646,7 @@ export function StandupRoom({
 
   async function run(
     fn: () => Promise<unknown>,
-    { where = "round", retry = true }: { where?: Where; retry?: boolean } = {},
+    { where = "round", retry = true, turn }: { where?: Where; retry?: boolean; turn?: string | null } = {},
   ) {
     try {
       setFail(null);
@@ -638,7 +655,7 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, msg: errorText(e), retry: retry ? () => run(fn, { where, retry }) : undefined });
+      setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
       return false;
     }
   }
@@ -1191,14 +1208,14 @@ export function StandupRoom({
               inert={!turnBar.shown || undefined}
             >
               {turnBar.skip && (
-                <button type="button" className={buttonQuiet} aria-disabled={barLocked || undefined} onPointerDown={notePress} onKeyDown={notePress} onClick={() => turnAction("skip")}>
+                <button type="button" className={buttonQuiet} aria-disabled={barLocked || undefined} {...pressHandlers} onClick={(e) => turnAction("skip", e)}>
                   <SkipIcon />
                   {turnBar.skip}
                 </button>
               )}
               {/* A new node on each rise or tone change, so no fill tweens from
                   one tone into another; the same node on the hide. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={barLocked || undefined} onPointerDown={notePress} onKeyDown={notePress} onClick={() => turnAction("next")}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && pressedKey !== turnBtnKey) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
