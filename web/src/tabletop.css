@@ -1280,6 +1280,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-acts[data-turn-bar], [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: none; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 }
+html.reduce [data-world="tabletop"] .tt-su-arc { transition: none; }
+html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar], html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: none; }
+html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 [data-world="tabletop"] .tt-su-gather { display: contents; }
 [data-world="tabletop"] .tt-su-head-wrap { position: relative; }
 [data-world="tabletop"] .tt-su-ghost { position: absolute; inset: 0 0 auto 0; pointer-events: none; }

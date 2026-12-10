@@ -364,8 +364,7 @@ export function StandupRoom({
   const [locked, setLocked] = useState(false);
   // The ref is the guard (two clicks in one tick read stale state); the state
   // only marks the buttons. aria-disabled, not disabled, so focus stays put.
-  // My own turn's button (Done, or Finish round) is never marked: greyed for a
-  // beat it would flash, and the ref still swallows a double click.
+  // Every lock is marked, so no press is ever dropped behind a live-looking button.
   const lockedRef = useRef(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lockBriefly = useCallback((visible = true) => {
@@ -378,14 +377,37 @@ export function StandupRoom({
     }, 400);
   }, []);
   useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // When the turn bar last became pressable, and when the press now under way
+  // began. A press that started before the bar was there (a held key or button
+  // carried across a handoff) is not a press of this bar.
+  const operableAt = useRef(0);
+  const pressAt = useRef<number | null>(null);
+  const notePress = (e: { repeat?: boolean; preventDefault(): void }) => {
+    if (e.repeat) return e.preventDefault();
+    pressAt.current = performance.now();
+  };
+  const speakerNow = useRef(st.currentSpeakerId);
+  speakerNow.current = st.currentSpeakerId;
   const turnAction = (name: "next" | "skip") => {
+    const began = pressAt.current;
+    pressAt.current = null;
+    if (began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
     if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
     // Names the turn being ended, so a Done and a Next sent together move
-    // the round on once.
-    void run(() => action(env.id, name, { expectedSpeakerId: st.currentSpeakerId }));
+    // the round on once. Losing that race (409) is the outcome asked for, and
+    // an answer for a turn that has since moved on says nothing about this one.
+    const expected = st.currentSpeakerId;
+    void run(async () => {
+      try {
+        await action(env.id, name, { expectedSpeakerId: expected });
+      } catch (e) {
+        if ((e instanceof ApiError && e.status === 409) || speakerNow.current !== expected) return;
+        throw e;
+      }
+    });
   };
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
@@ -519,9 +541,9 @@ export function StandupRoom({
   useEffect(() => {
     if (prevCaught.current === caughtId) return;
     prevCaught.current = caughtId;
-    // A bar rising from hidden has nothing to mis-click yet, and the flight
-    // already greyed the old turn's buttons: guard, don't grey my own Done.
-    lockBriefly(turnBarWasShown.current && caughtId !== me.id);
+    // A bar rising from hidden has nothing to mis-click yet: a press begun
+    // before it rose is refused by its start time instead.
+    if (turnBarWasShown.current && caughtId !== me.id) lockBriefly();
   }, [caughtId, lockBriefly, me.id]);
   // Your own row stays writable for as long as the session accepts writes. It
   // used to render only during your own turn, so a blocker remembered while
@@ -553,9 +575,12 @@ export function StandupRoom({
           : speaking && current
             ? overtime
               ? current.userId === me.id ? "You are over time." : `${nameOf(current.userId)} is over time.`
-              : current.userId === me.id
-                ? `Your turn, ${position} of ${speakers.length}.`
-                : `${nameOf(current.userId)} is speaking now, ${position} of ${speakers.length}.`
+              : caughtId !== current.userId
+                // Said on the catch, with the turn controls, not ahead of them.
+                ? ""
+                : current.userId === me.id
+                  ? `Your turn, ${position} of ${speakers.length}.`
+                  : `${nameOf(current.userId)} is speaking now, ${position} of ${speakers.length}.`
             : "";
 
   // Ending is a two-step await, so a second click can land between the flush
@@ -834,9 +859,9 @@ export function StandupRoom({
     ? {
         shown: true,
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
-        label: pickedId && !mineCaught
-          ? `Finish ${nameOf(caught.userId)}’s turn`
-          : !caughtNext && isFacilitator ? "Finish round" : mineCaught ? "Done" : caughtNext ? "Next" : "Finish round",
+        label: !caughtNext
+          ? "Finish round"
+          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
         signal: mineCaught && !!caughtNext,
       }
     : null;
@@ -857,8 +882,12 @@ export function StandupRoom({
     if (turnBtnFocused && turnBar.shown) turnBtn.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnBtnKey]);
-  // Locked from the press until the catch; my own Done is never greyed.
+  // Locked from the press until the catch.
   const barLocked = turnBar.shown && (locked || inFlight);
+  const operable = turnBar.shown && !barLocked;
+  useLayoutEffect(() => {
+    if (operable) operableAt.current = performance.now();
+  }, [operable, turnBtnKey]);
   // A bar that drops away with focus inside (Done was pressed) hands focus to
   // the heading, as a phase change does, rather than to <body>.
   const turnBarRef = useRef<HTMLDivElement>(null);
@@ -1162,14 +1191,14 @@ export function StandupRoom({
               inert={!turnBar.shown || undefined}
             >
               {turnBar.skip && (
-                <button type="button" className={buttonQuiet} aria-disabled={barLocked || undefined} onClick={() => turnAction("skip")}>
+                <button type="button" className={buttonQuiet} aria-disabled={barLocked || undefined} onPointerDown={notePress} onKeyDown={notePress} onClick={() => turnAction("skip")}>
                   <SkipIcon />
                   {turnBar.skip}
                 </button>
               )}
               {/* A new node on each rise or tone change, so no fill tweens from
                   one tone into another; the same node on the hide. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && !myTurn) || undefined} onClick={() => turnAction("next")}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={barLocked || undefined} onPointerDown={notePress} onKeyDown={notePress} onClick={() => turnAction("next")}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

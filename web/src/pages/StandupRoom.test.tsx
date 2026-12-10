@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Cutoff, StandupRoom, Timer, useRemaining } from "./StandupRoom";
 import { makePerson, pageStatus, pageStatuses, renderApp } from "../test/render";
@@ -1424,11 +1424,19 @@ describe("StandupRoom hardening", () => {
 });
 
 describe("StandupRoom turn controls per role", () => {
+  // Marcus mid-round: Priya still to speak, so his turn ends with Done.
+  const midState = (fill = standupState) => {
+    const st = fill("marcus");
+    const [dana, marcus, priya] = (st as unknown as { entries: StandupEntry[] }).entries;
+    Object.assign(st, { entries: [dana, marcus, { ...priya, skipped: false }] });
+    return st;
+  };
+  const sentUrls = (send: { mock: { calls: unknown[][] } }) => send.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/actions/"));
   // The server takes next from the facilitator or the current speaker, and
   // skip from the facilitator only (internal/standup/routes.go).
   it("shows Done, and nothing else, to a speaker who does not facilitate", async () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     const bar = screen.getByTestId("speaker-bar");
     expect(bar.querySelectorAll("button").length).toBe(1);
     expect(screen.queryByRole("button", { name: "Skip turn" })).toBeNull();
@@ -1449,9 +1457,21 @@ describe("StandupRoom turn controls per role", () => {
   });
 
   it("shows Done to a link guest on their own turn", () => {
-    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} guest />);
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} guest />);
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Skip turn" })).toBeNull();
+  });
+
+  it("lets the last link guest Finish round and land in the recap", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} guest />);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Finish round" }));
+    expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
+    rerender(<StandupRoom env={envelope({ phase: "done", version: 2, state: standupState(null) })} me={me} guest />);
+    expect(screen.getByRole("region", { name: /who spoke/i }).textContent).toMatch(/2 of 3 spoke/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    send.mockRestore();
   });
 
   it("keeps the speaker's bar, and its Done, through the turn passing", () => {
@@ -1461,7 +1481,7 @@ describe("StandupRoom turn controls per role", () => {
     rerender(<StandupRoom env={envelope({ state: standupState("dana") })} me={me} />);
     expect(screen.getByTestId("speaker-bar")).toBe(bar);
     expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
-    expect(bar.textContent).toBe("Done");
+    expect(bar.textContent).toBe("Finish round");
   });
 
   // The leaving Done falls (phone) or fades (desktop) as itself: a fresh node
@@ -1471,7 +1491,7 @@ describe("StandupRoom turn controls per role", () => {
     circleThrow.ms = 700;
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
-      const done = screen.getByRole("button", { name: "Done" });
+      const done = screen.getByRole("button", { name: "Finish round" });
       rerender(<StandupRoom env={envelope({ state: standupState("dana") })} me={me} />);
       // Leaves on the throw, not 700ms later on the catch.
       const bar = screen.getByTestId("speaker-bar");
@@ -1519,26 +1539,107 @@ describe("StandupRoom turn controls per role", () => {
     }
   });
 
-  // The 400ms post-turn lock must not paint the arriving Done grey (it would
-  // flip to its signal color one beat later); clicks inside it still send nothing.
-  it("brings the new speaker's Done in unlocked, and still holds clicks for 400ms", () => {
-    vi.useFakeTimers();
+  // No silent guard: a deliberate click the moment Done rises is sent.
+  it("sends the first click on the new speaker's Done", () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    const sent = () => send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).length;
     const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
-    rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    rerender(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.hasAttribute("aria-disabled")).toBe(false);
     fireEvent.click(done);
-    fireEvent.click(done);
-    act(() => void vi.advanceTimersByTime(399));
-    fireEvent.click(done);
-    expect(sent()).toBe(0);
-    act(() => void vi.advanceTimersByTime(1));
-    fireEvent.click(done);
-    expect(sent()).toBe(1);
+    expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
     send.mockRestore();
-    vi.useRealTimers();
+  });
+
+  it("sends nothing for an Enter held across the handoff", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const user = userEvent.setup();
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
+    act(() => screen.getByRole("button", { name: "Next" }).focus());
+    await user.keyboard("{Enter>}");
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={dana} />);
+    // The new turn's control is live again once its lock has passed.
+    await act(() => new Promise((r) => setTimeout(r, 450)));
+    expect(screen.getByRole("button", { name: "Finish round" }).hasAttribute("aria-disabled")).toBe(false);
+    // The same key, still down, repeating onto the new turn. A browser
+    // activates a button from an Enter keydown unless its default is prevented.
+    for (let i = 0; i < 3; i++) {
+      const repeat = createEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true });
+      fireEvent(document.activeElement!, repeat);
+      expect(repeat.defaultPrevented).toBe(true);
+    }
+    expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).map((c) => JSON.parse(String((c[1] as RequestInit).body)))).toEqual([{ expectedSpeakerId: "marcus" }]);
+    send.mockRestore();
+  });
+
+  it("drops a click whose press began while the bar was locked", () => {
+    vi.useFakeTimers();
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
+      rerender(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
+      const next = screen.getByRole("button", { name: "Next" });
+      expect(next.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerDown(next);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(next.hasAttribute("aria-disabled")).toBe(false);
+      fireEvent.click(next);
+      expect(sentUrls(send)).toEqual([]);
+      fireEvent.pointerDown(next);
+      fireEvent.click(next);
+      expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats losing the Done and Next race as done: no error, no retry", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "turn moved on" }), { status: 409 })),
+    );
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await act(async () => {});
+    expect(sentUrls(send)).toEqual(["/api/sessions/sess-1/actions/next"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    send.mockRestore();
+  });
+
+  it("paints no error from a turn that has moved on by the time it fails", async () => {
+    let fail!: () => void;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      () => new Promise<Response>((res) => { fail = () => res(new Response(JSON.stringify({ error: "boom" }), { status: 500 })); }),
+    );
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={me} />);
+    await act(async () => fail());
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    send.mockRestore();
+  });
+
+  it("says Your turn in the same commit Done becomes pressable, not before", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      rerender(<StandupRoom env={envelope({ version: 2, state: midState() })} me={me} />);
+      act(() => void vi.advanceTimersByTime(699));
+      expect(announcer().textContent).toBe("");
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      act(() => void vi.advanceTimersByTime(1));
+      expect(announcer().textContent).toBe("Your turn, 2 of 3.");
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+    } finally {
+      circleThrow.ms = null;
+      vi.useRealTimers();
+    }
   });
 
   it("brings the facilitator's own Done in marigold, not locked grey", () => {
@@ -1596,7 +1697,7 @@ describe("StandupRoom turn controls per role", () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
-      rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      rerender(<StandupRoom env={envelope({ state: midState() })} me={me} />);
       act(() => void vi.advanceTimersByTime(699));
       const bar = screen.getByTestId("speaker-bar");
       expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
@@ -1615,7 +1716,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("hands focus to the heading when Done drops the bar away", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
-    act(() => screen.getByRole("button", { name: "Done" }).focus());
+    act(() => screen.getByRole("button", { name: "Finish round" }).focus());
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     rerender(<StandupRoom env={envelope()} me={me} />);
     expect(document.activeElement).toBe(document.querySelector("[data-phase-heading]"));
@@ -1637,15 +1738,16 @@ describe("StandupRoom turn controls per role", () => {
     expect(document.documentElement.style.scrollPaddingBottom).toMatch(/8rem/);
   });
 
-  it("gives a member speaking last a plain Done", () => {
+  it("gives a member speaking last a plain Finish round", () => {
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
-    const done = screen.getByRole("button", { name: "Done" });
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    const done = screen.getByRole("button", { name: "Finish round" });
     expect(done.className).toContain("tt-btn-piece");
     expect(done.className).not.toContain("tt-btn-signal");
   });
 
   it("keeps Done on the speaker's own turn while they view another seat", async () => {
-    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
+    renderApp(<StandupRoom env={envelope({ state: midState(filledState) })} me={me} />);
     await userEvent.click(seatButton("Dana Whitfield"));
     expect(screen.getByTestId("speaker-card").textContent).toContain("Viewing Dana Whitfield’s update");
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
@@ -1653,9 +1755,16 @@ describe("StandupRoom turn controls per role", () => {
   });
 
   it("names the speaker when the facilitator ends their turn from another seat", async () => {
-    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={{ ...me, id: "dana" }} />);
+    renderApp(<StandupRoom env={envelope({ state: midState(filledState) })} me={{ ...me, id: "dana" }} />);
     await userEvent.click(seatButton("Priya Raman"));
     expect(screen.getByRole("button", { name: "Finish Marcus Okonjo’s turn" })).toBeTruthy();
+  });
+
+  it("says Finish round when the facilitator ends the last turn from another seat", async () => {
+    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={{ ...me, id: "dana" }} />);
+    await userEvent.click(seatButton("Dana Whitfield"));
+    expect(screen.getByRole("button", { name: "Finish round" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Finish Marcus/ })).toBeNull();
   });
 
   it("shows Skip and Next to the facilitator on someone else's turn", () => {
