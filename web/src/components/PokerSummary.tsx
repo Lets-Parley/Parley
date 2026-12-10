@@ -24,6 +24,8 @@ export function PokerSummary({
   nameOf: (userId: string) => string;
 }) {
   const done = stories.filter(estimated);
+  // Votes survive only on some stories; no column of "No votes" when none do.
+  const hasVotes = stories.some((s) => s.votes?.length);
   const skipped = stories.filter((s) => !estimated(s) && s.status === "voting");
   const never = stories.length - done.length - skipped.length;
   const headline = done.length
@@ -32,7 +34,7 @@ export function PokerSummary({
   const parts = [skipped.length && `${skipped.length} left unestimated`, never && `${never} never dealt`].filter(Boolean);
   return (
     <div className="mt-5 flex flex-col gap-6 text-left">
-      <Felt variant="slim" aria-label="What the room produced" role="region" className="flex flex-col gap-5 px-6 py-6 sm:px-8">
+      <Felt variant="slim" aria-label="What the room produced" role="region" className="flex flex-col gap-5" style={{ padding: "24px clamp(20px, 4vw, 32px)" }}>
         <div>
           <h2 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] text-[var(--tt-felt-ink)]">{headline}</h2>
           <p className="mt-1 text-[15px] font-medium text-[var(--tt-felt-ink-soft)]">{parts.join(" · ") || (stories.length ? "Every story was estimated." : "No stories were in this room.")}</p>
@@ -57,7 +59,7 @@ export function PokerSummary({
           <div className="overflow-x-auto rounded-panel border border-line bg-surface shadow-rest">
             <table aria-labelledby="poker-stories" className="w-full text-left text-[13px]">
               <thead className="text-xs font-semibold text-ink-soft">
-                <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th><th className="px-4 py-2.5">Final votes</th></tr>
+                <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Final votes</th>}</tr>
               </thead>
               <tbody>
                 {stories.map((s) => {
@@ -73,14 +75,14 @@ export function PokerSummary({
                         {estimated(s) ? <span className="font-display text-[22px] leading-none font-extrabold">{s.estimate}</span>
                           : <span className="text-ink-soft">{skipped.includes(s) ? "Unestimated" : "Not dealt"}</span>}
                       </td>
-                      <td className="px-4 py-3">
+                      {hasVotes && <td className="px-4 py-3">
                         {!r ? <span className="text-ink-soft">No votes</span> : r.headline ? <span className="font-semibold">{r.headline}</span> : (
                           <dl className="flex flex-wrap gap-x-3 gap-y-0.5">
                             {r.stats.map((x) => <div key={x.label} className="flex gap-1"><dt className="text-ink-soft">{x.label}</dt><dd className="font-semibold tabular-nums">{x.value}</dd></div>)}
                           </dl>
                         )}
                         {r?.note && <span className="block text-xs text-ink-soft">{r.note}</span>}
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })}

@@ -478,7 +478,7 @@ describe("PokerRoom ended session", () => {
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
     expect(screen.getByText("1 never dealt")).toBeTruthy();
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1);
-    expect(rows.map((tr) => tr.textContent)).toEqual(["First5No votes", "Second3No votes", "ThirdNot dealtNo votes"]);
+    expect(rows.map((tr) => tr.textContent)).toEqual(["First5", "Second3", "ThirdNot dealt"]);
     expect(screen.getByText(/^Ended Aug 18, /)).toBeTruthy();
     // The way out comes after the summary, not between the heading and it.
     const back = screen.getByRole("link", { name: "Back to the space" });
