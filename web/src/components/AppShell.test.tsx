@@ -779,6 +779,21 @@ describe("audit polish (#882)", () => {
     expect(screen.getByText("in Sprint 42 planning")).toBeTruthy();
   });
 
+  it("keeps an owner's name visible and truncates where they are", () => {
+    stubAuthMode("open");
+    renderShell({
+      tabletop: true,
+      members: [makePerson({ userId: "marcus", name: "Marcus Okonjo", role: "owner", at: { sessionId: "s1" } as never })],
+      sessions: [{ id: "s1", kind: "poker", title: "Sprint 34 planning", createdAt: "", endedAt: null }] as never,
+      activeSessionId: "s9",
+    });
+    const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
+    expect(within(row as HTMLElement).getByText("Marcus Okonjo")).toBeTruthy();
+    const end = row.querySelector("[data-end]")!;
+    expect(end.textContent).toBe("in Sprint 34 planning · Owner");
+    expect(end.classList.contains("truncate")).toBe(true);
+  });
+
   it("opens the profile from an account menu", async () => {
     stubAuthMode("open");
     renderShell();

@@ -700,7 +700,7 @@ export function AppShell({
                         ? `in ${sessions?.find((x) => x.id === m.at?.sessionId)?.title ?? "a room"}`
                         : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
                       return (where || m.role === "owner") && (
-                        <span data-end="">
+                        <span data-end="" className="truncate">
                           {where}
                           {where && m.role === "owner" && " · "}
                           {m.role === "owner" && <span>Owner</span>}
