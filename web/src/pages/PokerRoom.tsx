@@ -34,6 +34,19 @@ import { FRAME_MS } from "../lib/motion";
 const LEAVE_MS = 420;
 const LEAVE_STAGGER_MS = 50;
 const LEAVE_REDUCED_MS = 160;
+/** The summary starts rising this long before the last piece has fallen. */
+const ENTER_LEAD_MS = 200;
+
+/**
+ * When the summary comes in (`overlap`) and when the live stage is gone
+ * (`done`), for a stage of `pieces` children: the last piece starts after
+ * every stagger before it. Reduced motion is one crossfade.
+ */
+export function leaveTimes(pieces: number, reduced: boolean): { overlap: number; done: number } {
+  if (reduced) return { overlap: 0, done: LEAVE_REDUCED_MS };
+  const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS;
+  return { overlap: Math.max(0, done - ENTER_LEAD_MS), done };
+}
 /** Free fall from rest (g = 2600px/s², a slight tip as it goes); it fades only over its last third. */
 function dropFrames(i: number): Keyframe[] {
   const n = Math.round(LEAVE_MS / FRAME_MS);
@@ -151,10 +164,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const justEnded = useJustEnded(env.endedAt);
   // Watched the room end: the live table plays its exit first, still drawn
   // as live (and inert), then the summary enters. Opened ended, no exit.
-  const [exit, setExit] = useState<"none" | "exiting" | "done">("none");
+  // `overlap`: the last pieces are still falling while the summary rises in over them.
+  const [exit, setExit] = useState<"none" | "exiting" | "overlap" | "done">("none");
   if (env.endedAt !== null && justEnded && exit === "none") setExit("exiting");
   else if (env.endedAt === null && exit !== "none") setExit("none");
-  const exiting = exit === "exiting";
+  const exiting = exit === "exiting" || exit === "overlap";
+  const overlap = exit === "overlap";
   const ended = env.endedAt !== null && !exiting;
 
   const [selected, setSelected] = useState<string | null>(null);
@@ -436,8 +451,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : i * LEAVE_STAGGER_MS, easing: "linear", fill: "forwards",
       });
     }
-    const t = window.setTimeout(() => setExit("done"), motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS + Math.min(parts.length, 4) * LEAVE_STAGGER_MS);
-    return () => clearTimeout(t);
+    const at = leaveTimes(parts.length, motionReduced());
+    const a = window.setTimeout(() => setExit((x) => (x === "exiting" ? "overlap" : x)), at.overlap);
+    const b = window.setTimeout(() => setExit((x) => (x === "overlap" ? "done" : x)), at.done);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
   }, [exiting]);
   const reflowFan = useFanReflow(stage, isMotionHeld);
 
@@ -994,7 +1014,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       status={status}
       kicked={hasRound ? kicked : null}
       emotes={emotes}
-      onReact={!ended && status === "live" ? react : undefined}
+      onReact={status === "live" ? react : undefined}
       reactClosing={exiting}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
@@ -1143,16 +1163,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           />
         )}
 
-        {ended && (
+        {(ended || overlap) && (
+          <div data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
           <PokerSummary
             env={env}
             stories={planningStories}
             guest={guest}
             isFacilitator={isFacilitator}
             announce={justEnded}
-            enter={exit === "done"}
+            enter={exit !== "none"}
+            ready={!exiting}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
+          </div>
         )}
 
         <FacilitatorClaim
@@ -1271,7 +1294,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         stories={planningStories}
         allStories={st.stories}
         currentStoryId={ended ? null : st.currentStoryId}
-        ended={ended}
+        ended={ended || overlap}
         shownSplitId={ended ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
           setUndoneParentId(null);

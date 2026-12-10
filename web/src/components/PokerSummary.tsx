@@ -39,6 +39,7 @@ export function PokerSummary({
   isFacilitator,
   announce = false,
   enter = false,
+  ready = true,
   onReopen,
 }: {
   env: Envelope;
@@ -49,6 +50,8 @@ export function PokerSummary({
   announce?: boolean;
   /** The live table just left: rise into place on a spring (a short fade under reduced motion). */
   enter?: boolean;
+  /** False while the live table is still leaving over it: focus waits for this. */
+  ready?: boolean;
   onReopen: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -68,8 +71,8 @@ export function PokerSummary({
   }, []);
   // Watched it end: the controls in use are gone, so focus lands on what replaced them.
   useEffect(() => {
-    if (announce) heading.current?.focus();
-  }, [announce]);
+    if (announce && ready) heading.current?.focus();
+  }, [announce, ready]);
   const person = (id: string) => env.participants.find((p) => p.userId === id);
   const personName = (id: string) => safeDisplayName(person(id)?.name ?? "someone");
   const deck = env.state.deck;
@@ -83,14 +86,15 @@ export function PokerSummary({
     : `${plural(done.length, "story", "stories")} estimated`;
   const parts = [
     count("review") && `${count("review")} need review`,
-    count("skipped") && `${count("skipped")} left unestimated`,
+    count("skipped") && `${count("skipped")} unestimated`,
     count("never") && `${count("never")} never dealt`,
   ].filter(Boolean);
   const facilitator = person(env.facilitatorId);
   const voters = new Set(stories.flatMap((s) => (s.votes ?? []).map((v) => v.userId)));
   const hasVotes = voters.size > 0;
   // Someone who voted and then left the room is still someone who was here.
-  const attendees = [...env.participants, ...[...voters].filter((id) => !person(id)).map((userId) => ({ userId, name: "Someone who left", avatarHue: 0, spectator: false, guest: false, avatarIcon: undefined }))];
+  const attendees = env.participants;
+  const gone = [...voters].filter((id) => !person(id)).length;
   const meta = [`Ended ${endedAtText(env.endedAt!)}`, facilitator && `Facilitated by ${safeDisplayName(facilitator.name)}`, deckLabel(deck.name)]
     .filter(Boolean).join(" · ");
   return (
@@ -101,7 +105,7 @@ export function PokerSummary({
             {env.title || "Planning poker"}
           </h1>
           <p className="flex flex-nowrap items-start gap-2 text-[13px] font-medium text-ink-soft">
-            {facilitator && <Avatar name={facilitator.name} hue={facilitator.avatarHue} icon={facilitator.avatarIcon} size="xs" decorative />}
+            {facilitator && <span className="mt-0.5 shrink-0"><Avatar name={facilitator.name} hue={facilitator.avatarHue} icon={facilitator.avatarIcon} size="xs" decorative /></span>}
             <span className="min-w-0">{meta}</span>
           </p>
         </div>
@@ -188,7 +192,7 @@ export function PokerSummary({
         </div>
       )}
 
-      {attendees.length > 0 && (
+      {(attendees.length > 0 || gone > 0) && (
         <div>
           <h2 id="poker-attend" className="mb-3 font-display text-lg font-bold">Who was here</h2>
           <ul aria-labelledby="poker-attend" className="flex flex-wrap gap-5">
@@ -206,6 +210,7 @@ export function PokerSummary({
               );
             })}
           </ul>
+          {gone > 0 && <p className="mt-3 text-xs font-medium text-ink-soft">{gone === 1 ? "1 other voted, then left" : `${gone} others voted, then left`}</p>}
         </div>
       )}
       </div>

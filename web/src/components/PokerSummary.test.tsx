@@ -37,7 +37,7 @@ describe("PokerSummary", () => {
       row("5", "Export", null, "pending"),
     ]);
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
-    expect(screen.getByText("1 need review · 1 left unestimated · 1 never dealt")).toBeTruthy();
+    expect(screen.getByText("1 need review · 1 unestimated · 1 never dealt")).toBeTruthy();
     expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsunestimated", "Copyneeds review", "Exportnot dealt"]);
     const blanks = [...document.querySelectorAll("[data-pl-blank]")].map((el) => `${el.getAttribute("data-pl-blank")}:${el.querySelector("[data-pcard]")!.getAttribute("aria-label")}`);
     expect(blanks).toEqual(["skipped:face-down card", "skipped:face-down card", "slot:empty slot"]);
@@ -79,9 +79,10 @@ describe("PokerSummary", () => {
   it("lists a voter who left the room, and gives everyone a meta line", () => {
     const e = env();
     e.participants.push(makePerson({ userId: "rafael", name: "Rafael Soto" }));
-    show([row("1", "A", "5", "estimated", { votes: [{ userId: "kyle", value: "5" }, { userId: "gone", value: "5" }] })], e);
+    show([row("1", "A", "5", "estimated", { votes: [{ userId: "kyle", value: "5" }, { userId: "gone", value: "5" }, { userId: "gone2", value: "3" }] })], e);
     const people = within(screen.getByRole("list", { name: "Who was here" })).getAllByRole("listitem").map((li) => li.textContent);
-    expect(people).toEqual(["CMCarrie Mitchellfacilitated", "KBKyle Brennanvoted", "LTLevi Turnerwatched", "RSRafael Sotojoined", "SLSomeone who leftvoted"]);
+    expect(people).toEqual(["CMCarrie Mitchellfacilitated", "KBKyle Brennanvoted", "LTLevi Turnerwatched", "RSRafael Sotojoined"]);
+    expect(screen.getByText("2 others voted, then left")).toBeTruthy();
   });
 
   it("says the room had no stories, with no table", () => {

@@ -58,11 +58,11 @@ function EmoteBadge({ emote, name, onDone }: { emote: Emote; name: string; onDon
     const arrive = el.animate(frames.map((f) => ({ transform: at(f.x, f.y, f.ang, f.sc) })), { duration: frames.length * 16.7, easing: "linear" });
     const running = [arrive];
     const hold = window.setTimeout(() => {
-      // Fades over the sink's last 40%, so it never vanishes in one frame.
+      // Lifts off and shrinks away above the avatar (clear of the D chip), fading over its last 40%.
       const sink = el.animate([
         { transform: at(last.x, last.y, 0, 1), opacity: 1 },
-        { transform: at(last.x, last.y + 22 * 0.6, 0, 1 - 0.8 * 0.6), opacity: 1, offset: 0.6 },
-        { transform: at(last.x, last.y + 22, 0, 0.2), opacity: 0 },
+        { transform: at(last.x, last.y - 14 * 0.6, 0, 1 - 0.8 * 0.6), opacity: 1, offset: 0.6 },
+        { transform: at(last.x, last.y - 14, 0, 0.2), opacity: 0 },
       ], {
         duration: EMOTE_SINK_MS, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
       });

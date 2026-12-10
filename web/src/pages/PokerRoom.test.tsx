@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PokerRoom } from "./PokerRoom";
+import { PokerRoom, leaveTimes } from "./PokerRoom";
 import { makePerson, pageStatus, renderApp } from "../test/render";
 import type { Envelope, Me } from "../lib/api";
 import { expectNoViolations } from "../test/axe";
@@ -4094,7 +4094,8 @@ describe("PokerRoom seat emotes", () => {
     const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
     expect(screen.getByRole("button", { name: "React" })).toBeTruthy();
     rerender(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z", version: 2 })} me={me} />);
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Sprint 12" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-room-leaving]")).toBeNull());
+    expect(screen.getByRole("heading", { level: 1, name: "Sprint 12" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "React" })).toBeNull();
   });
 
@@ -4106,8 +4107,12 @@ describe("PokerRoom seat emotes", () => {
     // The live room is still drawn, inert, while it leaves; the bar closes on its own.
     expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 1, name: "Sprint 12" })).toBeNull();
+    expect(container.querySelector("[data-room-leaving]")!.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull());
+    // Closed by the room leaving, not by the table unmounting under it.
+    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
     await waitFor(() => expect(container.querySelector("[data-summary][data-enter]")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-room-leaving]")).toBeNull());
     expect(container.querySelector("[data-room-leaving]")).toBeNull();
   });
 
@@ -4136,5 +4141,14 @@ describe("PokerRoom seat emotes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Heart" }));
     expect(spy.mock.calls.filter(([u]) => String(u).endsWith("/emote"))).toHaveLength(1);
     expect(await screen.findByText("One reaction a second")).toBeTruthy();
+  });
+});
+
+describe("PokerRoom leave timing", () => {
+  it("waits for the last of every stage piece to land, and brings the summary in 200ms before", () => {
+    // 420ms fall; seven pieces start 50ms apart, so the last lands at 420 + 6 * 50 = 720ms.
+    expect(leaveTimes(7, false)).toEqual({ overlap: 520, done: 720 });
+    expect(leaveTimes(1, false)).toEqual({ overlap: 220, done: 420 });
+    expect(leaveTimes(7, true)).toEqual({ overlap: 0, done: 160 });
   });
 });

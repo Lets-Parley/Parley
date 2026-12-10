@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { action, errorText, type Story } from "../lib/api";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
@@ -8,6 +8,40 @@ import { faceOf } from "./Table";
 import { cardNumber } from "../lib/tally";
 import { ActionMenu, menuItem } from "./ActionMenu";
 import { FRAME_MS, flipDeltas, motionReduced, springSettle, type Box } from "../lib/motion";
+
+/**
+ * When the room ends the queue changes all at once (no Deal or Reorder, new
+ * legend, new height). The panel as it was is laid over it as an inert copy
+ * and faded out while the new one fades in and the height eases between them.
+ */
+function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) {
+  const last = useRef<{ ended: boolean; html: string; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const prev = last.current;
+    last.current = { ended, html: el.outerHTML, h: el.offsetHeight };
+    if (!prev || prev.ended === ended || typeof el.animate !== "function") return;
+    const r = el.getBoundingClientRect();
+    const holder = document.createElement("div");
+    holder.innerHTML = prev.html;
+    const ghost = holder.firstElementChild as HTMLElement;
+    ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    ghost.removeAttribute("aria-labelledby");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
+    el.parentElement?.appendChild(ghost);
+    const ms = motionReduced() ? 160 : 280;
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
+    if (!motionReduced() && prev.h !== el.offsetHeight) {
+      el.animate(QUEUE_SPRING.map((x) => ({ height: `${(el.offsetHeight + (prev.h - el.offsetHeight) * x).toFixed(1)}px`, overflow: "hidden" })), {
+        duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear",
+      });
+    }
+  });
+}
 
 /** Prototype flipMove: springFrames(420, 30), here run through to rest. */
 const QUEUE_SPRING = springSettle(420, 30);
@@ -150,6 +184,7 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
+  useEndedCrossfade(flipRoot, ended);
 
   async function run(fn: () => Promise<unknown>, retryable = true) {
     try {
