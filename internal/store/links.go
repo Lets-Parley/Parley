@@ -22,6 +22,37 @@ const (
 
 var ErrNoLink = errors.New("no such link")
 
+// ErrNotLinkManager means the caller is no longer the room's facilitator or an
+// owner of its space by the time the write runs.
+var ErrNotLinkManager = errors.New("not the facilitator or a space owner")
+
+// authorizeLinkManager rechecks, inside the write transaction, that actorID is
+// the session's facilitator or an owner of the session's own space. It locks
+// the session row and the member row, so a demotion, removal or org revoke
+// that commits first is seen, and one that comes later waits for this write.
+func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID string) error {
+	var facilitatorID, spaceID string
+	if err := tx.QueryRow(ctx,
+		"select facilitator_id, space_id from sessions where id = $1 for update", sessionID,
+	).Scan(&facilitatorID, &spaceID); err != nil {
+		return fmt.Errorf("locking the session: %w", err)
+	}
+	if facilitatorID == actorID {
+		return nil
+	}
+	var role string
+	err := tx.QueryRow(ctx,
+		"select role from members where space_id = $1 and user_id = $2 for share", spaceID, actorID,
+	).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && role != RoleOwner) {
+		return ErrNotLinkManager
+	}
+	if err != nil {
+		return fmt.Errorf("reading member role: %w", err)
+	}
+	return nil
+}
+
 // SessionLink is a link as anyone but its minter ever sees it: the token is
 // absent by construction, so no list response or broadcast state can leak one.
 type SessionLink struct {
@@ -60,10 +91,10 @@ func (s *Links) Create(ctx context.Context, sessionID, createdBy string, tokenHa
 		return SessionLink{}, err
 	}
 	defer tx.Rollback(ctx)
-	// Lock the room so two concurrent mints cannot both read a count one under
-	// the cap and both insert.
-	if _, err := tx.Exec(ctx, "select id from sessions where id = $1 for update", sessionID); err != nil {
-		return SessionLink{}, fmt.Errorf("locking the session: %w", err)
+	// Locking the room also keeps two concurrent mints from both reading a
+	// count one under the cap and both inserting.
+	if err := authorizeLinkManager(ctx, tx, sessionID, createdBy); err != nil {
+		return SessionLink{}, err
 	}
 	var count int
 	if err := tx.QueryRow(ctx,
@@ -119,12 +150,15 @@ func (s *Links) ListForSession(ctx context.Context, sessionID string) ([]Session
 // holding — revocation that only stops future redemptions would leave the
 // people already inside there until their tokens expired. The users themselves
 // stay: their votes and updates belong to the meeting.
-func (s *Links) Revoke(ctx context.Context, sessionID, linkID string) ([][]byte, error) {
+func (s *Links) Revoke(ctx context.Context, sessionID, actorID, linkID string) ([][]byte, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := authorizeLinkManager(ctx, tx, sessionID, actorID); err != nil {
+		return nil, err
+	}
 
 	tag, err := tx.Exec(ctx,
 		"update session_links set revoked_at = coalesce(revoked_at, now()) where id = $1 and session_id = $2",

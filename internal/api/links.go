@@ -23,6 +23,10 @@ func (a *app) handleCreateSessionLink(w http.ResponseWriter, r *http.Request) {
 
 	plain, hash := store.NewToken()
 	link, err := a.links.Create(r.Context(), sess.ID, p.UserID, hash, time.Now().Add(store.LinkLifetime), a.limits.LinksPerSession)
+	if errors.Is(err, store.ErrNotLinkManager) {
+		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+		return
+	}
 	if errors.Is(err, store.ErrQuotaExceeded) {
 		http.Error(w, `{"error":"link limit reached for this room"}`, http.StatusConflict)
 		return
@@ -51,7 +55,12 @@ func (a *app) handleListSessionLinks(w http.ResponseWriter, r *http.Request) {
 // handleRevokeSessionLink is idempotent: revoking a link that is already
 // revoked is a 204, so a retried request never reads as a failure.
 func (a *app) handleRevokeSessionLink(w http.ResponseWriter, r *http.Request) {
-	revoked, err := a.links.Revoke(r.Context(), sessionFrom(r.Context()).ID, chi.URLParam(r, "linkId"))
+	p, _ := PrincipalFrom(r.Context())
+	revoked, err := a.links.Revoke(r.Context(), sessionFrom(r.Context()).ID, p.UserID, chi.URLParam(r, "linkId"))
+	if errors.Is(err, store.ErrNotLinkManager) {
+		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+		return
+	}
 	if errors.Is(err, store.ErrNoLink) {
 		http.Error(w, `{"error":"no such link"}`, http.StatusNotFound)
 		return

@@ -185,6 +185,11 @@ func TestSpaceOwnerManagesLinksWithoutFacilitating(t *testing.T) {
 		t.Errorf("member owning another space revoke: got %d, want 403", resp.StatusCode)
 	}
 
+	// The facilitator, who owns nothing, revokes a link the owner minted.
+	if resp, _ := doJSON(t, srv, "DELETE", "/api/sessions/"+id+"/links/"+ownLink["id"].(string), "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("facilitator revoke of owner link: got %d, want 204", resp.StatusCode)
+	}
+
 	// Plain-member status (a demoted owner) is 403; a removed owner, which is
 	// what an org revoke leaves behind, is not a member at all and gets 404.
 	ctx := context.Background()

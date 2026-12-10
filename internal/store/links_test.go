@@ -59,7 +59,7 @@ func TestLinkByTokenRefusesExpiredRevokedAndExhausted(t *testing.T) {
 
 	_, expiredToken := newLink(t, links, sess.ID, members[0].ID, -time.Minute)
 	revoked, revokedToken := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, revoked.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, revoked.ID); err != nil {
 		t.Fatal(err)
 	}
 	exhausted, exhaustedToken := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
@@ -90,16 +90,16 @@ func TestLinkRevokeIsIdempotentAndScopedToItsSession(t *testing.T) {
 	links := &Links{Pool: pool}
 
 	link, _ := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, link.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
 		t.Fatalf("first revoke: %v", err)
 	}
-	if _, err := links.Revoke(ctx, sess.ID, link.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
 		t.Fatalf("second revoke: %v", err)
 	}
 	// A link belonging to another room must not be revocable through this one,
 	// and the mismatch must not read as a successful no-op either.
 	foreign, _ := newLink(t, links, other.ID, otherMembers[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, foreign.ID); !errors.Is(err, ErrNoLink) {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, foreign.ID); !errors.Is(err, ErrNoLink) {
 		t.Fatalf("cross-session revoke = %v, want ErrNoLink", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestLinkCreateHoldsThePerSessionCap(t *testing.T) {
 	}
 	// Revoking frees the slot: the cap counts live links, not the whole
 	// history, which is never deleted.
-	if _, err := links.Revoke(ctx, sess.ID, first.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := links.Create(ctx, sess.ID, members[0].ID, hash, time.Now().Add(LinkLifetime), 1); err != nil {
@@ -233,7 +233,7 @@ func TestRevokeClosesTheLinkSessionsItOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	revoked, err := links.Revoke(ctx, sess.ID, link.ID)
+	revoked, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestIsMemberOrLinkGuestIgnoresDeadLinks(t *testing.T) {
 		"update session_links set expires_at = now() - interval '1 minute' where id = $1", expired.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := links.Revoke(ctx, sess.ID, revoked.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, revoked.ID); err != nil {
 		t.Fatal(err)
 	}
 	stranger, _ := newUser(t, pool, "Sal")
@@ -392,5 +392,52 @@ func TestLinkRedemptionStillHitsTheGlobalCeiling(t *testing.T) {
 	var limited *IdentityRateLimitError
 	if _, err := users.CreateForLink(ctx, "Gus", link.ID, hash, link.ExpiresAt, LinkRedemptionCap, "10.0.0.11", LinkRedemptionCap, 1); !errors.As(err, &limited) {
 		t.Fatalf("over-ceiling redemption = %v, want IdentityRateLimitError", err)
+	}
+}
+
+// A demotion that holds the owner's member row while a mint and a revoke wait
+// on it must win: once it commits, both writes see the plain-member role and
+// refuse, rather than acting on the role the middleware read earlier.
+func TestLinkWritesRecheckRoleAfterConcurrentDemotion(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	sess, members := newSession(t, pool, "Fay", "Olu")
+	owner := members[1]
+	if _, err := pool.Exec(ctx, "update members set role = 'owner' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, owner.ID, LinkLifetime)
+
+	demote, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer demote.Rollback(ctx)
+	if _, err := demote.Exec(ctx, "update members set role = 'member' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	mint := make(chan error, 1)
+	go func() {
+		_, err := links.Create(ctx, sess.ID, owner.ID, []byte("concurrent-hash"), time.Now().Add(LinkLifetime), 10)
+		mint <- err
+	}()
+	select {
+	case err := <-mint:
+		t.Fatalf("mint finished while the demotion held the member row: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := demote.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-mint; !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("mint after demotion: got %v, want ErrNotLinkManager", err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("revoke after demotion: got %v, want ErrNotLinkManager", err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
+		t.Fatalf("facilitator revoke: %v", err)
 	}
 }
