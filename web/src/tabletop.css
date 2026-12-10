@@ -1832,7 +1832,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-present] .tt-p-num[data-tie] { font-size: 4.5em; }
   [data-world="tabletop"][data-present] .tt-p-num[data-tie="3"] { font-size: 3.5em; }
   [data-world="tabletop"][data-present] .tt-p-num[data-tie="4"] { font-size: 2.5em; white-space: normal; }
-  [data-world="tabletop"][data-present] .tt-p-stats { gap: 0.25em 1em; }
+  [data-world="tabletop"][data-present] .tt-p-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 0.25em 1em; }
+  [data-world="tabletop"][data-present] .tt-p-stats > div:first-child { grid-column: 1 / -1; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
   [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
   [data-world="tabletop"][data-present] .tt-p-room { white-space: normal; overflow-wrap: anywhere; }
