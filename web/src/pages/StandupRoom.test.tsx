@@ -606,7 +606,7 @@ describe("StandupRoom re-reading entries", () => {
     renderApp(<StandupRoom env={envelope()} me={{ ...me, id: "dana" }} />);
     expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
     const present = screen.getByRole("link", { name: /^Present/ });
-    expect(present.getAttribute("href")).toBe("/session/sess-1/present");
+    expect(present.getAttribute("href")).toBe("/session/sess-1/present?kind=standup");
     expect(present.getAttribute("target")).toBe("_blank");
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     expect(screen.getByRole("menuitem", { name: "End room" }).className).toContain("text-stop");
@@ -3396,7 +3396,7 @@ describe("StandupRoom present link", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response("{}", { status: 200 })));
     renderApp(<StandupRoom env={envelope()} me={me} />);
     const link = screen.getByRole("link", { name: /^Present/ });
-    expect(link.getAttribute("href")).toBe("/session/sess-1/present");
+    expect(link.getAttribute("href")).toBe("/session/sess-1/present?kind=standup");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener");
   });

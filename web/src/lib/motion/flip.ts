@@ -100,7 +100,7 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
 
 /**
  * Card flip (face-down to face-up) in perspective, lifting off the felt: 170ms
- * in, `swap` the face edge-on, 300ms out, then a small landing squash
+ * in, `swap` the face edge-on, 300ms out (`ms` rescales both), then a small landing squash
  * (proto.js `TT.flip`). Resolves when settled. Cancelled before edge-on, it
  * does not swap; the call that cancelled it owns the face. Keep `swap`
  * idempotent: a flip cancelled after edge-on has already swapped. Under
@@ -109,7 +109,7 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
  */
 export async function flip(
   el: Element,
-  { swap, delay = 0, reduced = motionReduced(), settle = true }: MotionOptions & { swap: () => void; delay?: number; settle?: boolean },
+  { swap, delay = 0, reduced = motionReduced(), settle = true, ms = 470 }: MotionOptions & { swap: () => void; delay?: number; settle?: boolean; ms?: number },
 ): Promise<MotionStatus> {
   cancelMotion(el, "flip");
   if (reduced) {
@@ -120,7 +120,7 @@ export async function flip(
   }
   // composite "add": the turn rides on top of the card's own transform.
   const turnIn = track(el, "flip", [{ transform: CARD_IN }, { transform: CARD_EDGE }], {
-    duration: 170, delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards", composite: "add",
+    duration: Math.round((ms * 170) / 470), delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards", composite: "add",
   });
   if (!turnIn) {
     swap();
@@ -129,7 +129,7 @@ export async function flip(
   if ((await turnIn.status) === "cancelled") return "cancelled";
   swap();
   const turnOut = track(el, "flip", [{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
-    duration: 300, easing: "cubic-bezier(.16,1,.3,1)", composite: "add",
+    duration: ms - Math.round((ms * 170) / 470), easing: "cubic-bezier(.16,1,.3,1)", composite: "add",
   });
   turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
   if ((await turnOut!.status) === "cancelled") return "cancelled";

@@ -1241,7 +1241,7 @@ export function StandupRoom({
             <PluginChrome slot="export-menu" env={env} />
             <RoomToolbar
               kind="standup"
-              presentHref={`/session/${env.id}/present`}
+              presentHref={`/session/${env.id}/present?kind=standup`}
               canManage={isFacilitator && !ended}
               canExport={!guest}
               present={!ended && !isAsync}

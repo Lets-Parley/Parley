@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { flip } from "../lib/motion";
+import { flip, motionReduced } from "../lib/motion";
 import { TableIcon } from "./TableIcon";
 
 export type CardState = "back" | "face" | "slot";
@@ -15,32 +15,39 @@ export function CardFace({ value }: { value?: string }) {
  * perspective flip, which swaps the face edge-on and lands with a squash; the
  * reduced-motion path inside `flip` swaps at once.
  */
-export function PlayingCard({ state, value, width = 46 }: { state: CardState; value?: string; width?: number }) {
+export function PlayingCard({
+  state, value, width = 46, flipMs, settle = true,
+}: { state: CardState; value?: string; width?: number; flipMs?: number; settle?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(state);
   const prev = useRef(state);
   const latest = useRef(state);
+  // Read when a turn starts: a new pace never restarts or cuts short a turn already under way.
+  const pace = useRef({ ms: flipMs, settle });
   useLayoutEffect(() => {
     latest.current = state;
-  }, [state]);
+    pace.current = { ms: flipMs, settle };
+  }, [state, flipMs, settle]);
   useEffect(() => {
     const from = prev.current;
     prev.current = state;
     if (from === "back" && state === "face" && ref.current) {
       // The swap and a cancelled flip both settle on whatever the card is now,
       // not on the state that started the turn.
-      void flip(ref.current, { swap: () => setShown(latest.current) }).then((status) => {
+      void flip(ref.current, { swap: () => setShown(latest.current), ...pace.current }).then((status) => {
         if (status === "cancelled") setShown(latest.current);
       });
     } else {
       setShown(state);
     }
   }, [state]);
+  // Under reduced motion there is no turn to wait for: the face shows with the state.
+  const face = motionReduced() ? state : shown;
   const label =
     state === "face" ? (value === "coffee" ? "card Coffee break" : `card ${value ?? "none"}`) : state === "back" ? "face-down card" : "empty slot";
   return (
-    <span ref={ref} role="img" aria-label={label} data-pcard={shown} style={{ "--w": `${width}px` } as CSSProperties}>
-      {shown === "face" && <CardFace value={value} />}
+    <span ref={ref} role="img" aria-label={label} data-pcard={face} style={{ "--w": `${width}px` } as CSSProperties}>
+      {face === "face" && <CardFace value={value} />}
     </span>
   );
 }

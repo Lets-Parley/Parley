@@ -457,3 +457,30 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     endMs: Math.max(boot.durationMs, exitMs + KICK_REFLOW_MS + KICK_TEARDOWN_MS),
   };
 }
+
+/**
+ * The reveal's order: out from the facilitator's seat, nearest first, ties
+ * broken clockwise. Seat `i`'s turn starts at `start[i]` and takes `ms[i]`,
+ * each its own pace (cardFlipMs), so no two seats move in lockstep.
+ */
+export function flipPlan(n: number, fac: number) {
+  const cw = (i: number) => (i - fac + n) % n;
+  const seats = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.min(cw(a), n - cw(a)) - Math.min(cw(b), n - cw(b)) || cw(a) - cw(b));
+  const start: number[] = [];
+  const ms: number[] = [];
+  seats.forEach((seat, rank) => {
+    start[seat] = flipStartsAt(rank);
+    ms[seat] = cardFlipMs(rank);
+  });
+  return { start, ms };
+}
+
+/**
+ * Opacity per frame for something fading in over `n` frames: eased open over
+ * ten frames, or the whole run if it is shorter, so it is always fully opaque
+ * by its last frame.
+ */
+export function fadeInRamp(n: number): number[] {
+  const ramp = Math.max(1, Math.min(10, n - 1));
+  return Array.from({ length: n }, (_, i) => Math.min(1, (i / ramp) ** 2));
+}

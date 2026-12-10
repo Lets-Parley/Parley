@@ -2,9 +2,11 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Swap = { swap: () => void };
+const reduced = vi.hoisted(() => ({ on: false }));
 const flips = vi.hoisted(() => [] as { swap: () => void; resolve: (s: "finished" | "cancelled") => void }[]);
 vi.mock("../lib/motion", () => ({
   flip: vi.fn((_el: Element, { swap }: Swap) => new Promise((resolve) => flips.push({ swap, resolve }))),
+  motionReduced: () => reduced.on,
 }));
 
 import { flip } from "../lib/motion";
@@ -45,6 +47,28 @@ describe("PlayingCard", () => {
     rerender(<PlayingCard state="face" value="3" />);
     await act(async () => flips[0].resolve("cancelled"));
     expect(card().getAttribute("data-pcard")).toBe("face");
+  });
+
+  it("turns at the pace it was given, and a new pace mid-turn neither restarts nor swaps it", () => {
+    const { rerender } = render(<PlayingCard state="back" value="5" flipMs={345} />);
+    rerender(<PlayingCard state="face" value="5" flipMs={345} />);
+    expect(flipMock).toHaveBeenCalledTimes(1);
+    expect(flipMock.mock.calls[0][1]).toMatchObject({ ms: 345 });
+    rerender(<PlayingCard state="face" value="5" flipMs={255} />);
+    expect(flipMock).toHaveBeenCalledTimes(1);
+    expect(card().getAttribute("data-pcard")).toBe("back");
+  });
+
+  it("shows the face in the same render under reduced motion, without waiting on the turn", () => {
+    reduced.on = true;
+    try {
+      const { rerender } = render(<PlayingCard state="back" value="8" />);
+      rerender(<PlayingCard state="face" value="8" />);
+      expect(card().getAttribute("data-pcard")).toBe("face");
+      expect(card().textContent).toBe("8");
+    } finally {
+      reduced.on = false;
+    }
   });
 
   it("draws the coffee card and keeps its name", () => {
