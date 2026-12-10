@@ -1079,6 +1079,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-spk > :not(svg) { box-shadow: 0 4px 0 rgb(0 0 0 / 0.25); border-radius: 50%; }
 [data-world="tabletop"] .tt-su-who { min-width: 0; }
 [data-world="tabletop"] .tt-su-who b { display: block; overflow-wrap: anywhere; font: 700 1.75rem/2rem var(--tt-font-display); letter-spacing: -0.02em; }
+[data-world="tabletop"] .tt-su-who :is([data-testid="round-progress"], .tt-su-yours, .tt-su-speaking) { white-space: nowrap; }
 [data-world="tabletop"] .tt-su-who > span { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] .tt-su-guest { font-weight: 500; color: var(--tt-felt-ink-soft); font-size: 1rem; }
 [data-world="tabletop"] .tt-su-yours, [data-world="tabletop"] .tt-su-speaking { color: var(--tt-felt-ink); font-weight: 700; }
