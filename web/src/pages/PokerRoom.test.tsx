@@ -2729,6 +2729,75 @@ describe("estimating a committed split one story after another", () => {
     const toggle = (name: string) => screen.getByRole("button", { name });
     afterEach(() => window.sessionStorage.clear());
 
+    /** Records every WAAPI call, and lays rail items 220px apart so the marker has somewhere to travel. */
+    function recordMotion() {
+      const calls: { el: Element; frames: Keyframe[] }[] = [];
+      Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null) {
+        calls.push({ el: this, frames: (frames ?? []) as Keyframe[] });
+        return { id: "", cancel() {}, finished: Promise.resolve(), effect: null } as unknown as Animation;
+      };
+      Element.prototype.getAnimations = () => [];
+      const offsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetLeft")!;
+      Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+        configurable: true,
+        get(this: HTMLElement) {
+          const item = this.parentElement;
+          return this.hasAttribute("data-split-marker") && item ? [...item.parentElement!.children].indexOf(item) * 220 : 0;
+        },
+      });
+      onTestFinished(() => {
+        delete (Element.prototype as Partial<Element>).animate;
+        delete (Element.prototype as Partial<Element>).getAnimations;
+        Object.defineProperty(HTMLElement.prototype, "offsetLeft", offsetLeft);
+      });
+      return calls;
+    }
+    const nextRoom = (env: Envelope, state: Partial<Envelope["state"]>): Envelope => ({ ...env, version: env.version + 1, state: { ...env.state, ...state } });
+
+    it("carries the one table marker from the story on the table to the story dealt next, on the marker spring", async () => {
+      const calls = recordMotion();
+      const { env } = committed({ revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      expect(rail().querySelectorAll("[data-split-marker]").length).toBe(1);
+      await Promise.resolve();
+      view.rerender(<PokerRoom env={nextRoom(env, { currentStoryId: "c" })} me={me} />);
+      expect(rail().querySelectorAll("[data-split-marker]").length).toBe(1);
+      const travel = calls.filter((call) => call.el.hasAttribute("data-split-marker"));
+      expect(travel.length).toBe(1);
+      // From the first item (0px) to the third (440px); 600 ms of the 250/21 spring is 36 frames plus the start.
+      expect(travel[0].frames.length).toBe(37);
+      expect(travel[0].frames[0].transform).toBe("translate(-440px, 0px) scale(1, 1)");
+      expect(travel[0].frames[36].transform).toBe("translate(0px, 0px) scale(1, 1)");
+    });
+
+    it("drops an estimate onto its card under gravity when it is accepted, and wipes its words in after the landing", () => {
+      const calls = recordMotion();
+      const { env } = committed({ current: "b", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const stories = env.state.stories.map((row) => (row.id === "c" ? { ...row, estimate: "5", estimateProvenance: "poker" as const } : row));
+      view.rerender(<PokerRoom env={nextRoom(env, { stories })} me={me} />);
+      const card = within(rail()).getAllByRole("listitem")[2].querySelector("[data-est]");
+      const landing = calls.filter((call) => call.el === card);
+      expect(landing.length).toBe(1);
+      expect(landing[0].frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
+      expect(landing[0].frames[10].transform).toBe("translateY(0px) rotate(0deg)");
+      const words = calls.filter((call) => call.el === card?.nextElementSibling);
+      expect(words.map((call) => call.frames[0].clipPath)).toEqual(["inset(0 100% 0 0)"]);
+    });
+
+    it("lands the estimate at once, with no motion at all, when reduced motion is asked for", () => {
+      const calls = recordMotion();
+      const media = window.matchMedia;
+      vi.stubGlobal("matchMedia", (query: string) => ({ ...media(query), matches: query.includes("min-width") || query.includes("reduce") }));
+      const { env } = committed({ current: "b", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const stories = env.state.stories.map((row) => (row.id === "c" ? { ...row, estimate: "5", estimateProvenance: "poker" as const } : row));
+      view.rerender(<PokerRoom env={nextRoom(env, { stories })} me={me} />);
+      const card = within(rail()).getAllByRole("listitem")[2].querySelector("[data-est]");
+      expect(card?.textContent).toBe("5");
+      expect(calls.filter((call) => call.el === card || call.el === card?.nextElementSibling)).toEqual([]);
+    });
+
     it("shows one compact item per story instead of the cards, with the story on the table marked and not pressable", () => {
       const { env } = committed({ revealed: false });
       env.state.dependencies = [{ id: "edge", parentId: "parent", blockerId: "a", dependentId: "c", reviewState: "planning", retiredAt: null }];

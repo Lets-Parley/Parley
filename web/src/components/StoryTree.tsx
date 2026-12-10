@@ -5,8 +5,8 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -19,7 +19,7 @@ import {
   type Story,
 } from "../lib/api";
 import { focusNeutral } from "../lib/neutralFocus";
-import { FanWires, type WireCard, playArrival, playEstimateStamp, prefersReducedMotion, useClearOfTray } from "../lib/fanMotion";
+import { playArrival, playEstimateStamp, playSquaring, useClearOfTray } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
 import {
   adoptionRequest,
@@ -43,7 +43,6 @@ import {
   splitStateText,
   briefNameOf,
   storyName,
-  blockerLinks,
   trackerRefusalText,
   undoSplitRequest,
   undoSplitSentence,
@@ -52,18 +51,14 @@ import {
   type CreationReceipt,
   type SplitFan,
 } from "../lib/splitFan";
-import { dependencyNeedsReview } from "../lib/pokerDependencies";
-import { buttonPrimary, buttonQuiet } from "./Modal";
 import { SplitPublication } from "./SplitPublication";
+import { SplitRail } from "./SplitRail";
 import { StoryCard, type StoryEdit } from "./StoryCard";
 import { TicketEstimate } from "./StoryDependencies";
-import { faceOf } from "./Table";
+import { TtIcon } from "./TtIcon";
 
-const compactPrimary = buttonPrimary + " min-h-[44px] min-w-0 max-w-full px-4";
-const compactQuiet = buttonQuiet + " min-h-[44px] min-w-0 max-w-full px-4";
 const ANNOUNCEMENT_BATCH_MS = 450;
 const RECONNECT_QUIET_MS = 900;
-const isApplePlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "");
 
 type Operation = { id: string; title: string };
 type CreationOutcome =
@@ -85,21 +80,23 @@ function isOtherTextField(target: EventTarget | null, composer: HTMLElement | nu
     (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
   );
 }
-type DragState = { fromId: string; toId: string | null; reason: string };
 
 export function SplitStrip({ fan }: { fan: SplitFan }) {
   return (
-    <div className="flex min-w-0 flex-1 basis-[220px] flex-wrap items-baseline gap-x-3 gap-y-0.5">
-      {fan.parent.ref && <span className="font-mono text-[11px] text-ink-faint">{fan.parent.ref}</span>}
-      <h2 className="fan-strip-title min-w-0 text-base font-bold tracking-tight wrap-anywhere">
-        {storyName(fan.parent)}
-      </h2>
-      <span className="text-[13px] text-ink-soft">{splitStateText(fan)}</span>
-      {fan.isAdopted && fan.parent.estimate != null && (
-        <span className="text-[13px] text-ink-soft">
-          <TicketEstimate story={fan.parent} />
-        </span>
-      )}
+    <div data-split-id="">
+      {fan.parent.ref && <span className="tt-mono">{fan.parent.ref}</span>}
+      <h2>{storyName(fan.parent)}</h2>
+      <span data-split-state="">
+        <span>{splitStateText(fan)}</span>
+        {fan.isAdopted && fan.parent.estimate != null && (
+          <>
+            {" · "}
+            <span>
+              <TicketEstimate story={fan.parent} />
+            </span>
+          </>
+        )}
+      </span>
     </div>
   );
 }
@@ -173,6 +170,8 @@ export type StoryTreeProps = {
 };
 
 const RAIL_ITEM_GAP_PX = 6;
+const ROW_CAPACITY = 4;
+const DRAFT_TILTS = [-1.2, 0.8, -0.6, 1.1, -0.9];
 
 export function StoryTree(props: StoryTreeProps) {
   const fan = splitFanOf(props.env.state, props.parentId);
@@ -210,7 +209,6 @@ function SplitFanStage({
   const round = { currentStoryId: env.endedAt ? null : env.state.currentStoryId, roundVersion: env.state.roundVersion };
   const composerId = useId();
   const undoHeadingId = useId();
-  const arrowId = "fan-arrow-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const phase = fan.isAdopted ? "planning" : "drafting";
   const canWrite = canEdit && !refreshError;
 
@@ -226,7 +224,6 @@ function SplitFanStage({
   const [isCancelOpen, setCancelOpen] = useState(false);
   const [isRoundEndOpen, setRoundEndOpen] = useState(false);
   const [editingIds, setEditingIds] = useState<string[]>([]);
-  const [drag, setDrag] = useState<DragState | null>(null);
   const [receipts, setReceipts] = useState<CreationReceipt[]>([]);
   const [receiptsRequested, setReceiptsRequested] = useState(0);
   const [isPublicationAvailable, setIsPublicationAvailable] = useState(false);
@@ -252,11 +249,6 @@ function SplitFanStage({
   const undoClose = useRef<HTMLButtonElement>(null);
   const stage = useRef<HTMLElement>(null);
   const row = useRef<HTMLOListElement>(null);
-  const wiresLayer = useRef<SVGSVGElement>(null);
-  const dragLayer = useRef<SVGSVGElement>(null);
-  const wires = useRef<FanWires | null>(null);
-  const dragLabel = useRef<HTMLDivElement>(null);
-  const ghostCard = useRef<HTMLLIElement>(null);
   const cardElements = useRef(new Map<string, HTMLLIElement>());
   const slotElements = useRef(new Map<string, HTMLSpanElement>());
   const seenRoom = useRef<RoomSnapshot | null>(null);
@@ -298,8 +290,6 @@ function SplitFanStage({
       ? storyCount === 1
         ? "One more story makes a split"
         : "Two stories make a split"
-      : hasUnsentTitle
-      ? "Press Enter to add what you typed, or clear it"
       : "";
 
   const focusComposer = useCallback(() => {
@@ -759,16 +749,18 @@ function SplitFanStage({
       announce(`Added ${arrivals.join(", ")}. ${storyCount === 1 ? "1 story" : `${storyCount} stories`} so far.`);
     }
     for (const [id, name] of before.titles) if (!now.titles.has(id)) announce(`Removed ${name}.`);
-    if (now.isAdopted && !before.isAdopted) announce(`Split into ${fan.planning.length} stories.`);
-    if (!now.isAdopted && before.isAdopted) {
-      announce(undoneSentence(parent, storyCount));
-    }
     const isHeld = Boolean(isMotionHeld?.());
+    if (now.isAdopted !== before.isAdopted) {
+      announce(now.isAdopted ? `Split into ${fan.planning.length} stories.` : undoneSentence(parent, storyCount));
+      if (!isHeld) {
+        const cards = fan.children.flatMap((story) => cardElements.current.get(story.id) ?? []);
+        playSquaring(cards, cards.map((_, index) => DRAFT_TILTS[index % DRAFT_TILTS.length]), now.isAdopted);
+      }
+    }
     for (const [edgeId, sentence] of now.links) {
       if (before.links.has(edgeId)) continue;
       announce(sentence);
       if (isHeld) continue;
-      wires.current?.announceLink(edgeId);
       playArrival(row.current?.querySelector(`[data-edge-id="${edgeId}"]`) ?? null);
     }
     for (const [id, estimate] of now.estimates) {
@@ -776,23 +768,7 @@ function SplitFanStage({
       announce(`${now.titles.get(id)} estimated ${estimate}.`);
       if (!isHeld) playEstimateStamp(slotElements.current.get(id) ?? null);
     }
-    if (now.onTableId && now.onTableId !== before.onTableId && !isHeld) wires.current?.pulseTether(now.onTableId);
   });
-
-  useLayoutEffect(() => {
-    const layer = wiresLayer.current;
-    const frontLayer = dragLayer.current;
-    if (!layer || !frontLayer) return;
-    const drawer = new FanWires(layer, frontLayer, () => {
-      const list = row.current;
-      return !list || getComputedStyle(list).flexDirection === "column";
-    });
-    wires.current = drawer;
-    return () => {
-      drawer.dispose();
-      wires.current = null;
-    };
-  }, []);
 
   useLayoutEffect(() => {
     const element = stage.current;
@@ -807,90 +783,7 @@ function SplitFanStage({
 
   useLayoutEffect(() => {
     onReflow?.();
-    const cards: WireCard[] = [];
-    for (const story of fan.children) {
-      const element = cardElements.current.get(story.id);
-      if (element) cards.push({ id: story.id, element, isDashed: false, isLive: story.id === round.currentStoryId });
-    }
-    if (ghostCard.current) cards.push({ id: "ghost", element: ghostCard.current, isDashed: true, isLive: false });
-    wires.current?.setPlan({
-      origin: stage.current?.closest("[data-fan-scope]")?.querySelector<HTMLElement>("[data-fan-origin]") ?? null,
-      cards,
-      links: isCollapsed
-        ? []
-        : fan.edges.map((edge) => ({
-        id: edge.id,
-        blockerId: edge.blockerId,
-        dependentId: edge.dependentId,
-        isUnsettled: dependencyNeedsReview(edge, fan.everyChild),
-      })),
-      hasGrips: canWrite,
-      arrowId,
-    });
   });
-
-  useEffect(() => {
-    const element = stage.current;
-    const scope = element?.closest("[data-fan-scope]");
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => wires.current?.track(prefersReducedMotion() ? 0 : 240));
-    observer.observe(element);
-    if (scope) observer.observe(scope);
-    void document.fonts?.ready.then(() => wires.current?.draw());
-    return () => observer.disconnect();
-  }, []);
-
-  function storyIdAt(clientX: number, clientY: number): string | null {
-    if (typeof document.elementFromPoint !== "function") return null;
-    const card = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-story-id]");
-    return card && row.current?.contains(card) ? (card.dataset.storyId ?? null) : null;
-  }
-  function beginDrag(event: ReactPointerEvent<HTMLOListElement>) {
-    const grip = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-fan-grip]") : null;
-    const fromId = grip?.closest<HTMLElement>("[data-story-id]")?.dataset.storyId;
-    if (!grip || !fromId || !canWrite) return;
-    event.preventDefault();
-    grip.setPointerCapture?.(event.pointerId);
-    setDrag({ fromId, toId: null, reason: "" });
-    wires.current?.setDragLine({ fromId, clientX: event.clientX, clientY: event.clientY, snapToId: null, isRefused: false });
-  }
-  function continueDrag(event: ReactPointerEvent<HTMLOListElement>) {
-    if (!drag) return;
-    const hovered = storyIdAt(event.clientX, event.clientY);
-    const toId = hovered && hovered !== drag.fromId ? hovered : null;
-    const reason = !toId ? "" : isLinked(fan, toId, drag.fromId) ? "Already linked" : blockReason(fan, toId, drag.fromId);
-    wires.current?.setDragLine({
-      fromId: drag.fromId,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      snapToId: toId && !reason ? toId : null,
-      isRefused: Boolean(toId && reason),
-    });
-    if (toId !== drag.toId || reason !== drag.reason) setDrag({ ...drag, toId, reason });
-    const label = dragLabel.current;
-    const frame = stage.current?.getBoundingClientRect();
-    if (label && frame) {
-      label.style.left = `${Math.max(8, Math.min(frame.width - 268, event.clientX - frame.left + 14))}px`;
-      label.style.top = `${event.clientY - frame.top + 18}px`;
-    }
-  }
-  function endDrag(shouldSave: boolean) {
-    if (!drag) return;
-    const finished = drag;
-    setDrag(null);
-    if (shouldSave && finished.toId && !finished.reason) {
-      wires.current?.releaseDrag("linked");
-      void toggleLink(finished.toId, finished.fromId, true).finally(() => wires.current?.settlePendingLink());
-    } else {
-      wires.current?.releaseDrag("dropped");
-    }
-  }
-  function traceFrom(target: EventTarget | null) {
-    if (drag || !(target instanceof Element) || !row.current?.contains(target)) return;
-    const cardId = target.closest<HTMLElement>("[data-story-id]")?.dataset.storyId;
-    const edgeId = target.closest<HTMLElement>("[data-edge-id]")?.dataset.edgeId ?? null;
-    wires.current?.setTrace(cardId ? { cardId, edgeId } : null);
-  }
 
   const failureAt = (storyId: string, part: StoryPart) =>
     failure && typeof failure.place === "object" && failure.place.story === storyId && failure.place.part === part
@@ -898,134 +791,46 @@ function SplitFanStage({
       : "";
   const composerFailure = failure?.place === "composer" ? failure.message : "";
 
-  const hasVisibleLinks = fan.edges.some(
-    (edge) => fan.children.some((story) => story.id === edge.blockerId) && fan.children.some((story) => story.id === edge.dependentId),
-  );
-  const dragSource = drag ? fan.children.find((story) => story.id === drag.fromId) : undefined;
-  const dragTarget = drag?.toId ? fan.children.find((story) => story.id === drag.toId) : undefined;
   const leftoverStory = fan.drafted.find((story) => story.id === recordedLeftoverId(fan));
   const coverage = coverageStanding(fan);
   const committedLeftover = fan.planning.find((story) => story.isRemainder);
   const hasRows = fan.children.length > 0 || isGhostCardShown;
+  const slipCount = fan.children.length + (isGhostCardShown ? 1 : 0);
+  const isStacked = slipCount > ROW_CAPACITY;
 
   return (
     <section
       ref={stage}
       id={`story-tree-${parent.id}`}
       tabIndex={-1}
-      className="fan-stage"
+      data-split=""
       aria-label={`Stories split from ${storyName(parent)}`}
     >
-      <svg ref={wiresLayer} className="fan-wires" aria-hidden="true">
-        <defs>
-          <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto">
-            <path className="fan-arrowhead" d="M0,1.5 L10,5 L0,8.5 z" />
-          </marker>
-        </defs>
-      </svg>
-
       {isCollapsed ? (
-        <ol ref={row} className="fan-rail" data-fan-rail="" data-phase={phase} aria-label="Stories in this split">
-          {fan.planning.map((story, storyIndex) => {
-            const name = storyName(story);
-            const standing = story.estimateNeedsReview ? "Needs review" : story.estimate != null ? faceOf(story.estimate) : "Not estimated";
-            const blockerTitles = blockerLinks(fan, story.id).map((link) => link.title);
-            const waitsOn = blockerTitles.length > 0 ? `waits on ${blockerTitles.join(", ")}` : "";
-            const place = `story ${storyIndex + 1} of ${fan.planning.length}`;
-            const summary = (
-              <>
-                <span className="fan-rail-position" aria-hidden="true">
-                  {storyIndex + 1}
-                </span>
-                <span className="fan-rail-title">{name}</span>
-                <span className="fan-rail-standing" data-standing={story.estimateNeedsReview ? "review" : story.estimate != null ? "set" : "none"}>
-                  {story.estimateNeedsReview ? (
-                    "Review"
-                  ) : story.estimate != null ? (
-                    standing
-                  ) : (
-                    <span aria-hidden="true">—</span>
-                  )}
-                  {(story.estimateNeedsReview || story.estimate == null) && <span className="sr-only">{standing}</span>}
-                </span>
-                {waitsOn && (
-                  <span className="fan-rail-waits">
-                    <span aria-hidden="true">↳</span>
-                    <span className="sr-only">{waitsOn}</span>
-                  </span>
-                )}
-              </>
-            );
-            if (story.id === round.currentStoryId) {
-              return (
-                <li key={story.id} className="fan-rail-item is-current" aria-current="true" title={name}>
-                  {summary}
-                  <span className="sr-only">, {place}, on the table</span>
-                </li>
-              );
-            }
-            return (
-              <li key={story.id} className="fan-rail-slot">
-                {canWrite && onDeal ? (
-                  <button
-                    key="deal"
-                    type="button"
-                    className="fan-rail-item"
-                    title={name}
-                    aria-label={`Deal ${name}: ${place}, ${standing}${waitsOn ? `, ${waitsOn}` : ""}`}
-                    onClick={() => onDeal(story)}
-                  >
-                    {summary}
-                  </button>
-                ) : (
-                  <span key="story" className="fan-rail-item" title={name}>
-                    {summary}
-                    <span className="sr-only">, {place}</span>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-          {canWrite && fan.removed.length > 0 && onExpand && (
-            <li className="fan-rail-slot">
-              <button
-                type="button"
-                className="fan-rail-item is-quiet"
-                aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
-                onClick={onExpand}
-              >
-                {fan.removed.length} removed
-              </button>
-            </li>
-          )}
-        </ol>
+        <SplitRail
+          ref={row}
+          fan={fan}
+          currentStoryId={round.currentStoryId}
+          canEdit={canWrite}
+          onDeal={onDeal}
+          onExpand={onExpand}
+          cardRef={(storyId, element) => {
+            if (element) slotElements.current.set(storyId, element);
+            else slotElements.current.delete(storyId);
+          }}
+        />
       ) : (
       <ol
         ref={row}
-        className="fan-row"
+        data-split-row=""
+        data-stack={isStacked ? "" : undefined}
+        style={{ "--cols": isStacked ? 1 : Math.max(slipCount, 1) } as CSSProperties}
         hidden={!hasRows}
         data-phase={phase}
-        data-has-links={hasVisibleLinks ? "" : undefined}
-        data-can-write={canWrite ? "" : undefined}
         aria-label="Stories in this split"
-        onPointerOver={(event) => traceFrom(event.target)}
-        onPointerLeave={() => wires.current?.setTrace(null)}
-        onFocus={(event) => traceFrom(event.target)}
-        onBlur={() => wires.current?.setTrace(null)}
-        onPointerDown={beginDrag}
-        onPointerMove={continueDrag}
-        onPointerUp={() => endDrag(true)}
-        onPointerCancel={() => endDrag(false)}
       >
         {fan.children.map((story, storyIndex) => {
           const ordinal = fan.planning.indexOf(story);
-          const positionLabel = !fan.isAdopted
-            ? parent.ref
-              ? `from ${parent.ref}`
-              : "new story"
-            : ordinal >= 0
-              ? `${ordinal + 1} of ${fan.planning.length}`
-              : "Draft";
           return (
             <StoryCard
               key={story.id}
@@ -1033,16 +838,15 @@ function SplitFanStage({
               story={story}
               heirOf={`ghost:${storyIndex}`}
               phase={phase}
-              positionLabel={positionLabel}
+              ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}
+              count={fan.planning.length}
+              tilt={fan.isAdopted ? 0 : DRAFT_TILTS[storyIndex % DRAFT_TILTS.length]}
               isOnTable={story.id === round.currentStoryId}
               isRoundHidden={!env.revealed}
               canWrite={canWrite}
               isBusy={isPending}
               round={round}
               receipt={creationReceiptOf(receipts, story.id)}
-              dragStanding={drag?.toId === story.id ? (drag.reason ? "refused" : "target") : "none"}
-              isGripHeld={drag?.fromId === story.id}
-              hasGrip={fan.children.length > 1}
               linkError={failureAt(story.id, "link")}
               editError={failureAt(story.id, "edit")}
               removalError={failureAt(story.id, "removal")}
@@ -1076,36 +880,27 @@ function SplitFanStage({
 
         {isGhostCardShown && (
           <li
-            ref={ghostCard}
-            className={"fan-card is-ghost" + (sendingTitle !== null ? " is-setting" : "")}
+            data-split-slip=""
             data-fan-item={`ghost:${storyCount}`}
             data-fan-ghost=""
             data-fan-enter="deal"
             role="presentation"
             aria-hidden="true"
           >
-            <span className="fan-plate" data-fan-plate />
-            <span className="fan-eyebrow">{fan.isAdopted ? "Draft" : parent.ref ? `from ${parent.ref}` : "new story"}</span>
-            <span className="fan-title">
-              {ghostTitle}
-              <span className="fan-caret" />
-            </span>
+            <div data-slip-top="">
+              <h3>
+                {ghostTitle}
+                <span data-split-caret="" />
+              </h3>
+            </div>
           </li>
         )}
       </ol>
       )}
 
-      <svg ref={dragLayer} className="fan-wires is-front" aria-hidden="true" />
-
-      {drag && dragSource && dragTarget && (
-        <div ref={dragLabel} className="fan-drag-label" aria-hidden="true">
-          {drag.reason || `${storyName(dragTarget)} waits on ${storyName(dragSource)}`}
-        </div>
-      )}
-
       {isComposerShown && (
         <form
-          className="fan-composer"
+          data-split-composer=""
           data-fan-item="composer"
           data-fan-enter="rise"
           onSubmit={(event: FormEvent) => {
@@ -1113,15 +908,14 @@ function SplitFanStage({
             submitTitle();
           }}
         >
-          <span className="fan-plate" data-fan-plate aria-hidden="true" />
-          <label htmlFor={composerId} className="fan-composer-label">
+          <label htmlFor={composerId}>
             Name a story, then press Enter
           </label>
-          <div className="fan-composer-row">
+          <div data-c-row="">
             <input
               ref={composerInput}
               id={composerId}
-              className={"fan-composer-input" + (operation ? " is-held" : "")}
+              className="tt-input"
               autoComplete="off"
               enterKeyHint="done"
               maxLength={200}
@@ -1158,35 +952,36 @@ function SplitFanStage({
               }}
             />
             {canWrite && (
-              <button type="submit" className={compactQuiet} aria-label={`Add story to ${storyName(parent)}`}>
+              <button type="submit" className="tt-btn tt-btn-quiet" aria-label={`Add story to ${storyName(parent)}`}>
+                <TtIcon name="plus" size={16} />
                 Add
               </button>
             )}
           </div>
           {(sendingTitle !== null || queuedTitles.length > 0) && (
-            <p className="fan-note">
+            <p data-split-note="">
               {sendingTitle !== null && `Adding “${sendingTitle}”`}
               {sendingTitle !== null && queuedTitles.length > 0 && " · "}
               {queuedTitles.length > 0 && `${queuedTitles.length} more waiting`}
             </p>
           )}
           {composerFailure && (
-            <p role="alert" className="fan-note text-stop">
+            <p role="alert" data-split-alert="">
               {composerFailure}
             </p>
           )}
           {isOutcomeUnknown && canWrite && (
-            <button type="button" className={compactQuiet + " justify-self-start"} disabled={isPending} onClick={() => void reconcileUnknown()}>
+            <button type="button" className="tt-btn tt-btn-quiet justify-self-start" disabled={isPending} onClick={() => void reconcileUnknown()}>
               Check saved story
             </button>
           )}
-          {notice && <p className="fan-note">{notice}</p>}
+          {notice && <p data-split-note="">{notice}</p>}
           {canWrite && storyCount > 0 && leftoverTitle !== null && (
             <div className="grid gap-1">
-              <label className="grid gap-1 text-[13px] font-semibold">
+              <label data-split-field="">
                 What is left over?
                 <input
-                  className="fan-field"
+                  className="tt-input"
                   maxLength={200}
                   value={leftoverTitle}
                   autoFocus
@@ -1212,17 +1007,17 @@ function SplitFanStage({
                 />
               </label>
               {failure?.place === "leftover" && (
-                <p role="alert" className="fan-note text-stop">
+                <p role="alert" data-split-alert="">
                   {failure.message}
                 </p>
               )}
-              <div className="flex flex-wrap gap-x-3">
-                <button type="button" className="fan-link" onClick={() => void nameLeftover()}>
+              <div data-btns="">
+                <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void nameLeftover()}>
                   Add it
                 </button>
                 <button
                   type="button"
-                  className="fan-link is-quiet"
+                  className="tt-btn tt-btn-ghost"
                   onClick={() => {
                     setLeftoverTitle(null);
                     focusComposer();
@@ -1236,7 +1031,7 @@ function SplitFanStage({
           {canWrite && storyCount > 0 && leftoverTitle === null && (
             <button
               type="button"
-              className="fan-link is-quiet justify-self-start"
+              className="tt-btn tt-btn-ghost justify-self-start"
               onClick={async () => {
                 if (!leftoverStory) {
                   setLeftoverTitle("");
@@ -1255,22 +1050,22 @@ function SplitFanStage({
               ref={roundEndQuestion}
               role="group"
               aria-label={`End the round on ${parent.ref || storyName(parent)}?`}
-              className="grid gap-1"
+              data-ask=""
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return;
                 event.stopPropagation();
                 keepRound();
               }}
             >
-              <p className="fan-note font-semibold">
+              <p data-q="">
                 Split into {storyCount} stories and end the round on {parent.ref || storyName(parent)}?
               </p>
-              <p className="fan-note">The round that is on the table for it ends. Its votes are kept.</p>
-              <div className="flex flex-wrap gap-x-4">
-                <button type="button" className="fan-link is-danger" disabled={isPending} onClick={() => void commit(true)}>
+              <p>The round that is on the table for it ends. Its votes are kept.</p>
+              <div data-btns="">
+                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void commit(true)}>
                   Split and end the round
                 </button>
-                <button type="button" className="fan-link is-quiet" autoFocus onClick={keepRound}>
+                <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepRound}>
                   Keep the round
                 </button>
               </div>
@@ -1281,46 +1076,47 @@ function SplitFanStage({
               ref={cancelQuestion}
               role="group"
               aria-label="Discard these drafts?"
-              className="grid gap-1"
+              data-ask=""
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return;
                 event.stopPropagation();
                 keepDrafting();
               }}
             >
-              <p className="fan-note font-semibold">Discard these {fan.drafted.length} draft stories?</p>
-              <p className="fan-note">
+              <p data-q="">Discard these {fan.drafted.length} draft stories?</p>
+              <p>
                 {fan.isAdopted
                   ? "The stories already in the split stay."
                   : `${parent.ref || briefNameOf(storyName(parent))} stays one story. Removed drafts can be brought back from this view.`}
               </p>
-              <div className="flex flex-wrap gap-x-4">
-                <button type="button" className="fan-link is-danger" disabled={isPending} onClick={() => void cancelDraft()}>
+              <div data-btns="">
+                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void cancelDraft()}>
                   Discard drafts
                 </button>
-                <button type="button" className="fan-link is-quiet" autoFocus onClick={keepDrafting}>
+                <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepDrafting}>
                   Keep drafting
                 </button>
               </div>
             </div>
           ) : canWrite ? (
-            <div key="composer-actions" className="fan-composer-row">
-              <button ref={cancelTrigger} type="button" className="fan-link is-quiet" onClick={requestCancel}>
+            <div key="composer-actions" data-c-foot="">
+              <button ref={cancelTrigger} type="button" className="tt-btn tt-btn-ghost" onClick={requestCancel}>
                 Cancel
               </button>
-              <span className="fan-reason">
-                {commitReason || (
-                  <>
-                    <kbd className="fan-key">{isApplePlatform ? "⌘" : "Ctrl"}</kbd> <kbd className="fan-key">Enter</kbd>
-                  </>
-                )}
-              </span>
-              <button type="button" className={compactPrimary} disabled={!hasEnoughStories || isPending} onClick={() => void commit()}>
+              {commitReason && <span data-reason="">{commitReason}</span>}
+              <button
+                type="button"
+                className="tt-btn tt-btn-piece"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                title="Ctrl+Enter"
+                disabled={!hasEnoughStories || isPending}
+                onClick={() => void commit()}
+              >
                 {hasEnoughStories ? `Split into ${storyCount} stories` : "Split"}
               </button>
             </div>
           ) : (
-            <p className="fan-note">
+            <p data-split-note="">
               {status === "live" ? "You are no longer facilitating." : "Connection paused."} Your text is kept.
             </p>
           )}
@@ -1328,13 +1124,13 @@ function SplitFanStage({
       )}
 
       {canWrite && canReconfirmCoverage(fan) && (
-        <p className="fan-note fan-watching">
+        <p data-split-note="">
           {coverage === "leftover-needs-review"
             ? `A story was removed or brought back since ${storyName(committedLeftover)} was named as the leftover.`
             : "A story was removed or brought back since this split was made."}{" "}
           <button
             type="button"
-            className="fan-link"
+            className="tt-btn tt-btn-quiet"
             disabled={isPending}
             onClick={() => void write("adopt", adoptionRequest(fan, round), "composer")}
           >
@@ -1344,26 +1140,28 @@ function SplitFanStage({
       )}
 
       {canWrite && !isCollapsed && fan.removed.length > 0 && (
-        <details className="fan-removed" open={fan.removed.length === 1}>
-          <summary className="fan-link is-quiet">
+        <details data-split-removed="" open={fan.removed.length === 1}>
+          <summary>
+            <TtIcon name="chev-d" size={16} />
             {fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}
           </summary>
-          <ul aria-label="Removed stories" className="grid justify-items-center">
+          <ul aria-label="Removed stories">
             {fan.removed.map((story) => (
-              <li key={story.id} className="fan-note flex flex-wrap items-center justify-center gap-x-2">
+              <li key={story.id}>
                 <span>
                   {storyName(story)}
                   {story.ref && ` · ${story.ref}`}
                 </span>
                 <button
                   type="button"
-                  className="fan-link"
+                  className="tt-btn tt-btn-quiet"
                   aria-label={`Undo removal of ${storyName(story)}`}
                   onClick={async () => {
                     await reconfirmCoverage(await write("restore-child", removalRequest(fan, story), "composer"));
                     focusComposer();
                   }}
                 >
+                  <TtIcon name="replay" size={16} />
                   Undo
                 </button>
               </li>
@@ -1373,7 +1171,7 @@ function SplitFanStage({
       )}
 
       {!canEdit && !fan.isAdopted && !isComposerShown && (
-        <p className="fan-note fan-watching" data-fan-item="watching" data-fan-enter="fade">
+        <p data-split-note="" data-fan-item="watching">
           {storyCount === 0
             ? "This ticket is being split. Stories land here as they are named."
             : "Still being split. Nothing is counted until the split is made."}
@@ -1386,10 +1184,11 @@ function SplitFanStage({
           <button
             ref={undoTrigger}
             type="button"
-            className="fan-link is-quiet px-2"
+            className="tt-btn tt-btn-danger"
             aria-expanded={isUndoOpen}
             onClick={() => (isUndoOpen ? closeUndo() : openUndo())}
           >
+            <TtIcon name="replay" size={16} />
             Undo split
           </button>,
           undoSlot,
@@ -1400,7 +1199,7 @@ function SplitFanStage({
           ref={undoPanel}
           role="group"
           aria-labelledby={undoHeadingId}
-          className="fan-undo"
+          data-split-panel="undo"
           data-fan-item="undo"
           data-fan-enter="rise"
           onKeyDown={(event) => {
@@ -1409,27 +1208,26 @@ function SplitFanStage({
             closeUndo();
           }}
         >
-          <p id={undoHeadingId} className="fan-undo-title">
-            Undo this split?
-          </p>
+          <h3 id={undoHeadingId}>Undo this split?</h3>
           {undoRefusal ? (
             <>
-              <p role="alert" className="fan-note text-stop">
+              <p role="alert" data-split-alert="">
                 {undoRefusalText}
               </p>
-              <button key="close" ref={undoClose} type="button" className="fan-link is-quiet" onClick={closeUndo}>
+              <button key="close" ref={undoClose} type="button" className="tt-btn tt-btn-quiet" onClick={closeUndo}>
                 Close
               </button>
             </>
           ) : (
             <>
-              <p className="fan-note">{undoSplitSentence(fan)}</p>
-              {storyOnTable && <p className="fan-note">The round on {briefNameOf(storyName(storyOnTable))} ends. Its votes are kept.</p>}
-              <div className="flex flex-wrap justify-center gap-x-4">
-                <button type="button" className="fan-link is-danger" disabled={isPending} onClick={() => void undoSplit()}>
+              <p>{undoSplitSentence(fan)}</p>
+              {storyOnTable && <p>The round on {briefNameOf(storyName(storyOnTable))} ends. Its votes are kept.</p>}
+              <div data-btns="">
+                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void undoSplit()}>
+                  <TtIcon name="replay" size={16} />
                   Undo split
                 </button>
-                <button type="button" className="fan-link is-quiet" autoFocus onClick={closeUndo}>
+                <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={closeUndo}>
                   Keep the split
                 </button>
               </div>
@@ -1439,9 +1237,9 @@ function SplitFanStage({
       )}
 
       {isResting && !isCollapsed && !isUndoPanelShown && (
-        <div className="fan-rest" data-fan-item="rest" data-fan-enter="rise">
-          <p className="fan-rest-count">{countSentence(fan)}</p>
-          {receipts.length > 0 && <p className="fan-note">{publicationSentence(fan, receipts)} on GitHub</p>}
+        <div data-split-panel="rest" data-fan-item="rest" data-fan-enter="rise">
+          <h3>{countSentence(fan)}</h3>
+          {receipts.length > 0 && <p>{publicationSentence(fan, receipts)} on GitHub</p>}
           {canPublish && canEdit && isPublicationAvailable && (
             <SplitPublication env={env} parentId={parent.id} onClosed={() => setReceiptsRequested((count) => count + 1)} />
           )}
@@ -1449,16 +1247,16 @@ function SplitFanStage({
       )}
 
       {refreshError && canEdit && (
-        <p role="alert" className="fan-note relative z-[1] text-stop">
+        <p role="alert" data-split-alert="">
           {refreshError}{" "}
-          <button type="button" className="fan-link" onClick={onRetryRefresh}>
+          <button type="button" className="tt-btn tt-btn-quiet" onClick={onRetryRefresh}>
             Refresh room
           </button>
         </p>
       )}
 
       {composerFailure && !isComposerShown && (
-        <p role="alert" className="fan-note relative z-[1] text-stop">
+        <p role="alert" data-split-alert="">
           {composerFailure}
         </p>
       )}

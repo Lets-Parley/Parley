@@ -949,14 +949,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       aria-labelledby="parent-estimate-question"
       tabIndex={-1}
       data-fan-item="question"
-      className="fan-now"
+      data-split-now=""
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
         void leaveParentUnestimated(questionFan);
       }}
     >
-      <span className="fan-plate" data-fan-plate aria-hidden="true" />
       <div className="grid gap-2 px-5 py-4">
         <p id="parent-estimate-question" className="text-[15px] font-bold">
           {questionText}
@@ -1076,9 +1075,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         <header
           data-fan-item="strip"
           data-fan-strip={fan ? "slim" : "ticket"}
-          className={"fan-strip flex flex-wrap items-center gap-x-4 px-5 " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
+          data-fan-origin=""
+          className={"flex flex-wrap items-center gap-x-4 px-5 " + (fan ? "gap-y-1 py-3" : "gap-y-4 py-4")}
         >
-          <span className="fan-plate" data-fan-plate data-fan-origin aria-hidden="true" />
           {fan ? <SplitStrip fan={fan} /> : storyOnTable}
 
           <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
@@ -1219,9 +1218,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         />
 
         {fan && current && !ended && !isDraftingOnTable && (
-          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
-            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" data-split-now="">
+                  <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
                 {roundVerdict}
@@ -1234,9 +1232,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {parentQuestion}
 
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
-          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
-            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
+                  <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
               <span className="contents" data-round-verdict>
                 {nextStoryButton}
@@ -1246,7 +1243,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {isTableAreaShown && (
-        <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
+        <div data-tuck="" className="flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
           <Felt>{roomTable(true)}</Felt>
         ) : isEmptyTableShown ? (

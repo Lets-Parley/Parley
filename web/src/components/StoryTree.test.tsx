@@ -643,7 +643,7 @@ it("keeps a room that has ended readable and write-free", () => {
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
-const blankCard = () => document.querySelector<HTMLElement>(".fan-card.is-ghost");
+const blankCard = () => document.querySelector<HTMLElement>("[data-fan-ghost]");
 
 it("writes the story being typed onto the next card, as a picture only, and each story takes that card's place", async () => {
   const user = userEvent.setup();
@@ -658,7 +658,7 @@ it("writes the story being typed onto the next card, as a picture only, and each
   await user.type(composer(), "{Enter}");
   await waitFor(() => expect(cardOf("API").dataset.fanHeir).toBe("ghost:0"));
   expect(blankCard()?.dataset.fanItem).toBe("ghost:1");
-  expect(blankCard()?.textContent).toBe("from PAR-1");
+  expect(blankCard()?.textContent).toBe("");
   expect(document.activeElement).toBe(composer());
 });
 
@@ -1296,4 +1296,16 @@ it("keeps a very long story name short inside the remove and estimate questions"
   const removeQuestion = screen.getByRole("group", { name: `Remove ${long}?` });
   expect(removeQuestion.textContent).toContain("L".repeat(47) + "…");
   expect(removeQuestion.textContent).not.toContain(long);
+});
+
+it("lays two to four stories out in one row, and five or more as one column", () => {
+  const row = () => screen.getByRole("list", { name: "Stories in this split" });
+  const names = ["API", "UI", "Docs", "Tests", "Deploy"];
+  const view = renderApp(<FanHarness room={splitRoom(adoptedSplit(names.slice(0, 4).map((name) => childStory(name))))} canEdit={false} />);
+  expect(row().style.getPropertyValue("--cols")).toBe("4");
+  expect(row().hasAttribute("data-stack")).toBe(false);
+  view.unmount();
+  renderApp(<FanHarness room={splitRoom(adoptedSplit(names.map((name) => childStory(name))))} canEdit={false} />);
+  expect(row().style.getPropertyValue("--cols")).toBe("1");
+  expect(row().hasAttribute("data-stack")).toBe(true);
 });

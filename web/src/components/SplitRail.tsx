@@ -1,0 +1,92 @@
+import { forwardRef } from "react";
+import type { Story } from "../lib/api";
+import { blockerLinks, storyName, type SplitFan } from "../lib/splitFan";
+import { EstimateCard, StandingWords } from "./EstimateCard";
+import { faceOf } from "./Table";
+import { TtIcon } from "./TtIcon";
+
+export type SplitRailProps = {
+  fan: SplitFan;
+  currentStoryId: string | null;
+  /** Facilitators in the room deal from the rail; everyone else, and Present, only reads it. */
+  canEdit: boolean;
+  onDeal?: (story: Story) => void;
+  onExpand?: () => void;
+  /** Hands each estimate card to the caller, so a landing estimate can be played on it. */
+  cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
+};
+
+/** The split folded to one row of stories while one of them is on the table. */
+export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function SplitRail(
+  { fan, currentStoryId, canEdit, onDeal, onExpand, cardRef },
+  ref,
+) {
+  const count = fan.planning.length;
+  return (
+    <ol ref={ref} data-split-rail="" data-fan-rail="" aria-label="Stories in this split">
+      {fan.planning.map((story, index) => {
+        const name = storyName(story);
+        const isOnTable = story.id === currentStoryId;
+        const blockers = blockerLinks(fan, story.id).map((link) => link.title);
+        const waitsOn = blockers.length > 0 ? `waits on ${blockers.join(", ")}` : "";
+        const place = `story ${index + 1} of ${count}`;
+        const standing = story.estimateNeedsReview ? "Needs review" : story.estimate != null ? faceOf(story.estimate) : "Not estimated";
+        return (
+          <li
+            key={story.id}
+            data-rail-item=""
+            data-fan-item={story.id}
+            data-on-table={isOnTable ? "" : undefined}
+            aria-current={isOnTable ? "true" : undefined}
+          >
+            {isOnTable && <span data-split-marker="" data-fan-item="table-marker" aria-hidden="true" />}
+            <span data-ord="" aria-hidden="true">
+              {index + 1}
+            </span>
+            <h3 title={name}>
+              {name}
+              <span className="sr-only">
+                , {place}
+                {isOnTable && ", on the table"}
+              </span>
+            </h3>
+            {waitsOn && (
+              <span data-rail-sub="">
+                <TtIcon name="arrow-r" size={16} />
+                <span>{waitsOn}</span>
+              </span>
+            )}
+            <div data-rail-foot="">
+              <EstimateCard story={story} isOnTable={isOnTable} cardRef={cardRef && ((element) => cardRef(story.id, element))} />
+              <StandingWords story={story} isOnTable={isOnTable} />
+              {canEdit && onDeal && !isOnTable && (
+                <button
+                  type="button"
+                  className="tt-btn tt-btn-ghost"
+                  data-deal-hint=""
+                  aria-label={`Deal ${name}: ${place}, ${standing}${waitsOn ? `, ${waitsOn}` : ""}`}
+                  onClick={() => onDeal(story)}
+                >
+                  <TtIcon name="play" size={16} />
+                  Deal
+                </button>
+              )}
+            </div>
+          </li>
+        );
+      })}
+      {canEdit && fan.removed.length > 0 && onExpand && (
+        <li data-rail-item="" data-quiet="">
+          <button
+            type="button"
+            className="tt-btn tt-btn-ghost"
+            aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
+            onClick={onExpand}
+          >
+            {fan.removed.length} removed
+          </button>
+        </li>
+      )}
+    </ol>
+  );
+});
