@@ -85,61 +85,69 @@ export function DecksPanel({
   const rows = decks.data ?? [];
 
   return (
-    <section id="decks" aria-labelledby="h-decks" data-settings-sec="">
-      <h2 id="h-decks">Decks</h2>
-      <div className="tt-card tt-tcard">
-        <div data-deck-label="">Built in</div>
+    <div data-row="" data-flush="">
+      <div data-row-head="">
+        <h3 id="h-decks">Decks</h3>
+        <p className="tt-hint">A deck is a template: a room copies its cards, so editing one never changes a round already dealing.</p>
+      </div>
+      {/* The four never change, so they fold to one line until asked for. */}
+      <details data-built="">
+        <summary>
+          <span>Built in</span>
+          <span data-built-names="">{BUILT_IN.map((d) => d.name).join(", ")}</span>
+          <TtIcon name="chev-d" size={16} />
+        </summary>
         <ul data-decks="" aria-label="Built-in decks">
           {BUILT_IN.map((d) => <DeckRow key={d.name} {...d} />)}
         </ul>
-        <div data-deck-label="">This space</div>
-        {decks.isLoading ? (
-          <p role="status" data-empty-line="">Counting the cards…</p>
-        ) : decks.error ? (
-          <div role="alert" data-empty-line="">
-            <span className="tt-alert">{errorText(decks.error)}</span>
-            <button type="button" className="tt-btn tt-btn-quiet" disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
-          </div>
-        ) : rows.length === 0 ? (
-          <p data-empty-line="">
-            <b>No decks of your own yet</b>
-            <span>The built-in four are always on offer. Add one for your team’s scale.</span>
-          </p>
-        ) : (
-          <ul data-decks="" aria-label="This space’s decks">
-            {rows.map((d) => (
-              <DeckRow
-                key={d.id}
-                name={d.name}
-                cards={d.cards}
-                ordinal={d.ordinal}
-                menu={canManage && (
-                  <ActionMenu label={`Actions for ${d.name}`} triggerTip="Actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
-                    {(close) => (
-                      <>
-                        <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setEditing(d))}>
-                          <TtIcon name="pencil" size={16} />Edit…
-                        </button>
-                        <MenuDivider />
-                        <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setDeleting(d))}>
-                          <TtIcon name="trash" size={16} />Delete…
-                        </button>
-                      </>
-                    )}
-                  </ActionMenu>
-                )}
-              />
-            ))}
-          </ul>
-        )}
-        <div className="tt-foot-row">
-          {canManage && (
-            <button type="button" className="tt-btn tt-btn-quiet" onClick={() => setEditing("")}>
-              <TtIcon name="plus" size={16} />New deck
-            </button>
-          )}
-          <span>A coffee card and ? are always dealt.</span>
+      </details>
+      <div data-deck-label="">This space</div>
+      {decks.isLoading ? (
+        <p role="status" data-empty-line="">Counting the cards…</p>
+      ) : decks.error ? (
+        <div role="alert" data-empty-line="">
+          <span className="tt-alert">{errorText(decks.error)}</span>
+          <button type="button" className="tt-btn tt-btn-quiet" disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
         </div>
+      ) : rows.length === 0 ? (
+        <p data-empty-line="">
+          <b>No decks of your own yet</b>
+          <span>The built-in four are always on offer. Add one for your team’s scale.</span>
+        </p>
+      ) : (
+        <ul data-decks="" aria-label="This space’s decks">
+          {rows.map((d) => (
+            <DeckRow
+              key={d.id}
+              name={d.name}
+              cards={d.cards}
+              ordinal={d.ordinal}
+              menu={canManage && (
+                <ActionMenu label={`Actions for ${d.name}`} triggerTip="Actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
+                  {(close) => (
+                    <>
+                      <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setEditing(d))}>
+                        <TtIcon name="pencil" size={16} />Edit…
+                      </button>
+                      <MenuDivider />
+                      <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setDeleting(d))}>
+                        <TtIcon name="trash" size={16} />Delete…
+                      </button>
+                    </>
+                  )}
+                </ActionMenu>
+              )}
+            />
+          ))}
+        </ul>
+      )}
+      <div className="tt-foot-row">
+        {canManage && (
+          <button type="button" className="tt-btn tt-btn-quiet" onClick={() => setEditing("")}>
+            <TtIcon name="plus" size={16} />New deck
+          </button>
+        )}
+        <span>A coffee card and ? are always dealt.</span>
       </div>
       {canManage && editing !== null && (
         <DeckForm
@@ -168,7 +176,7 @@ export function DecksPanel({
           <Impact rows={[{ icon: "info", text: "Sessions already created keep their cards. Only this template goes." }]} />
         </ConfirmDialog>
       )}
-    </section>
+    </div>
   );
 }
 

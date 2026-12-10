@@ -184,6 +184,7 @@ const PATHS = {
   pencil: <path d="M4 16l1-4 8.5-8.5a2.1 2.1 0 0 1 3 3L8 15z M12 5l3 3" />,
   coffee: <path d="M4 8h10v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z M14 9h1.5a2 2 0 0 1 0 4H14M7 3.5c0 1 1 1 1 2M10 3.5c0 1 1 1 1 2" />,
   x: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
+  plug: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v2.5a4.5 4.5 0 0 1-9 0zM10 14v3" />,
   info: (
     <>
       <circle cx="10" cy="10" r="6.5" />
