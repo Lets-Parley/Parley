@@ -121,6 +121,12 @@ describe("VoteDistribution", () => {
     expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M. M: 2 votes.");
   });
 
+  it("draws a long face as the smaller numeral, so it never widens the strip", () => {
+    const { root } = strip({ a: "SizeFFFF", b: "SizeFFFF", c: "SizeCCCC" }, ["SizeCCCC", "SizeFFFF"]);
+    expect(root.querySelector("[data-vd-hero]")?.hasAttribute("data-vd-small")).toBe(true);
+    expect(strip({ a: "13", b: "13", c: "8" }).root.querySelector("[data-vd-hero]")?.hasAttribute("data-vd-small")).toBe(false);
+  });
+
   it("reads ½ as a half", () => {
     const { root } = strip({ a: "½", b: "½", c: "2" }, ["0", "½", "1", "2", "3", "?"]);
     expect(root.querySelector("[data-vd-hero]")?.textContent).toBe("½");

@@ -1697,6 +1697,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 24px; align-items: end; width: 100%; }
 [data-world="tabletop"] [data-vd-hero] { font: 800 clamp(64px, 16cqw, 96px)/0.86 var(--tt-font-display); letter-spacing: -0.05em; text-shadow: 0 4px 0 rgb(0 0 0 / 0.18); }
 [data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(36px, 10cqw, 52px); letter-spacing: -0.03em; }
+[data-world="tabletop"] [data-vd-hero] { min-width: 0; overflow-wrap: anywhere; }
+[data-world="tabletop"] [data-vd-hero-row] { min-width: 0; }
 [data-world="tabletop"] [data-vd-hero-lab] { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; font: 600 14px/18px var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-hero-lab] b { font: 700 15px/18px var(--tt-font-display); }
 [data-world="tabletop"] [data-vd-hero-lab] b[data-vd-none] { display: block; font-size: 26px; line-height: 30px; letter-spacing: -0.02em; }

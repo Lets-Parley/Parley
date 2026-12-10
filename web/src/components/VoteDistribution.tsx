@@ -124,6 +124,8 @@ export function VoteDistribution({
   const rows = Math.min(CAP, Math.max(1, ...Object.values(t.counts)));
   const spread = t.kind === "Spread";
   const tie = t.modes.length > 1 && !spread;
+  // A long face (a custom deck allows 8 characters) takes the smaller numeral, as a tie does.
+  const hero = tie ? t.modes.join(" / ") : (s.card ?? t.modes[0] ?? "");
   const voters = (f: string) => voterIds.filter((id) => votes[id] === f);
   const hasStrip = t.modes.length > 0;
   const loI = t.lo ? faces.indexOf(t.lo) : -1;
@@ -273,8 +275,8 @@ export function VoteDistribution({
           <div data-vd-people>
             <div data-vd-hero-row>
               {!spread && (
-                <div data-vd-hero data-vd-small={tie ? "" : undefined}>
-                  {tie ? t.modes.join(" / ") : (s.card ?? t.modes[0])}
+                <div data-vd-hero data-vd-small={tie || hero.length > 3 ? "" : undefined}>
+                  {hero}
                 </div>
               )}
               <div data-vd-hero-lab>
