@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Felt } from "./Felt";
 import { PlayingCard } from "./PlayingCard";
 import { Seat } from "./Seat";
@@ -91,7 +91,9 @@ function FirstEmote() {
 export const EmoteArrival: Story = {
   render: () => <FirstEmote />,
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole("img", { name: "Yolanda Raman: thumbs up" })).toBeVisible();
+    const badge = await within(canvasElement).findByRole("img", { name: "Yolanda Raman: thumbs up" });
+    // The badge fades in from nothing; it is seen once the entrance is under way.
+    await waitFor(() => expect(badge).toBeVisible());
   },
 };
 
@@ -122,6 +124,6 @@ export const MeReacting: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: "React" }));
-    await expect(c.getByRole("group", { name: "Reactions" })).toBeVisible();
+    await waitFor(() => expect(c.getByRole("group", { name: "Reactions" })).toBeVisible());
   },
 };
