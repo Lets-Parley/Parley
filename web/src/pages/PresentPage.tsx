@@ -627,10 +627,9 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     const timers: ReturnType<typeof setTimeout>[] = [];
     const off = slideOff(Math.max(120, ghost.current?.offsetWidth ?? 0));
     play(ghost.current, off.xs.map((x, i) => ({ translate: `${(-x).toFixed(1)}px 0`, opacity: 1 - i / off.xs.length })));
-    // The new name waits, unpainted, until the old one is half gone.
+    // The new name waits, unpainted, until the old one has nearly cleared.
     const settle = springSettle();
-    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms / 2);
-    play(nextLine.current, settle.map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })), off.ms / 2);
+    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms * 0.8);
     const seatAt = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"] [data-seat-av]`)?.getBoundingClientRect();
     const a = seatAt(passing.from);
     const b = seatAt(passing.to);
@@ -643,6 +642,8 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     timers.push(
       setTimeout(() => {
         setPassing(null);
+        // The Next line turns over with the seats, when the marker lands.
+        play(nextLine.current, springSettle().map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })));
         const seat = arc.current?.querySelector(`[data-seat-user="${CSS.escape(passing.to)}"] [data-seat-av]`);
         if (seat) void squash(seat, { amount: 0.1 });
       }, Math.max(ms, off.ms)),
@@ -653,7 +654,6 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   const speaker = env.participants.find((p) => p.userId === st.currentSpeakerId);
   const at = order.findIndex((e) => e.userId === shownId);
   const realAt = order.findIndex((e) => e.userId === st.currentSpeakerId);
-  const next = order.slice(realAt + 1).find((e) => !e.skipped);
   const shownNext = order.slice(at + 1).find((e) => !e.skipped);
   const ready = order.filter((e) => e.ready);
   // Away and not ready: not holding the round up, and not "still writing".
@@ -752,14 +752,14 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         {speaking && realAt >= 0 && (
           <>
             <div ref={nextLine} className="tt-p-csub">
-              {next ? (
+              {shownNext ? (
                 <>
-                  Next: <b>{name(next.userId)}</b>
+                  Next: <b>{name(shownNext.userId)}</b>
                 </>
               ) : (
                 "Last turn"
               )}{" "}
-              · {realAt + 1} of {order.length}
+              · {at + 1} of {order.length}
             </div>
             <div className="tt-p-turns" role="progressbar" aria-label="Turn progress" aria-valuenow={realAt + 1} aria-valuemin={1} aria-valuemax={order.length}>
               {order.map(({ userId }, i) => (
