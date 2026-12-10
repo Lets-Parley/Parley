@@ -23,7 +23,8 @@ export function useSession(
   // rather than one object React sees as unchanged.
   const [kicked, setKicked] = useState<{ userId: string; seq: number } | null>(null);
   // The latest emote per seat; the id changes per frame so a repeat shows again.
-  const [emotes, setEmotes] = useState<Record<string, { emote: SeatEmote; id: number }>>({});
+  // Tagged with its session, so another room's emotes are never shown here.
+  const [emotes, setEmotes] = useState<{ session: string; seats: Record<string, { emote: SeatEmote; id: number }> }>({ session: id, seats: {} });
   // Rebuild the socket only when one known identity replaces another. The
   // first id arriving after /api/me loads is not a change of identity.
   const [identity, setIdentity] = useState({ key: identityKey, generation: 0 });
@@ -72,7 +73,11 @@ export function useSession(
           prev && prev.version > env.version ? prev : env,
         );
       },
-      onEmote: (userId, emote) => setEmotes((prev) => ({ ...prev, [userId]: { emote, id: (prev[userId]?.id ?? 0) + 1 } })),
+      onEmote: (userId, emote) =>
+        setEmotes((prev) => {
+          const seats = prev.session === id ? prev.seats : {};
+          return { session: id, seats: { ...seats, [userId]: { emote, id: (seats[userId]?.id ?? 0) + 1 } } };
+        }),
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
       onStatus: (s, reason) => {
         setStatus(s);
@@ -93,5 +98,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked, emotes };
+  return { ...query, status, kickReason, kicked, emotes: emotes.session === id ? emotes.seats : {} };
 }

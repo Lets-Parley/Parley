@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story, sendEmote } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
 import type { RoomProps } from "../lib/kinds";
-import { voteTally, isPlanningStory, sessionTally } from "../lib/derive";
+import { voteTally, isPlanningStory } from "../lib/derive";
 import { useToast } from "../lib/ui";
 import { focusNeutral, swallowHeldActivation } from "../lib/neutralFocus";
 import {
@@ -27,7 +27,11 @@ import { useCardThrow } from "../lib/cardThrow";
 import { StoryQueue } from "../components/StoryQueue";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
-import { EndedBanner, useJustEnded } from "../components/EndedBanner";
+import { useJustEnded } from "../components/EndedBanner";
+import type { SeatEmote } from "../lib/socket";
+
+/** Matches the server's emoteInterval. */
+const EMOTE_COOLDOWN_MS = 1000;
 import { spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
@@ -82,6 +86,7 @@ function readSplitShown(storageKey: string): boolean {
 
 export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null, emotes }: RoomProps) {
   const toast = useToast();
+  const lastEmoteAt = useRef(0);
   const lastSaid = useRef("");
   const isQuestionOpen = useRef(false);
   const [questionAnnouncement, setQuestionAnnouncement] = useState("");
@@ -439,7 +444,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   // Next skips the current story without inferring completion.
   const unfinished = planningStories.filter((s) => !s.estimate || s.estimateNeedsReview);
-  const endTally = sessionTally(st.stories);
   if (st.currentStoryId && st.currentStoryId !== lastTableStoryId) setLastTableStoryId(st.currentStoryId);
   const lastTableStory = st.stories.find((s) => s.id === lastTableStoryId);
   const lastTableFan = lastTableStory ? splitFanOf(st, lastTableStory.parentId ?? lastTableStory.id) : null;
@@ -931,6 +935,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </div>
   );
   const isTableTucked = isDraftingOnTable;
+  // The server takes one emote a second per person; a faster tap says so here rather than vanishing.
+  const react = (emote: SeatEmote) => {
+    const now = Date.now();
+    if (now - lastEmoteAt.current < EMOTE_COOLDOWN_MS) return toast("One reaction a second");
+    lastEmoteAt.current = now;
+    sendEmote(env.id, emote).catch((e) => toast(e instanceof ApiError && e.status === 429 ? "One reaction a second" : errorText(e)));
+  };
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
   // One table. Before a story is dealt it keeps the seats and drops the
@@ -950,7 +961,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       status={status}
       kicked={hasRound ? kicked : null}
       emotes={emotes}
-      onReact={!ended && status === "live" ? (e) => void sendEmote(env.id, e).catch(() => {}) : undefined}
+      onReact={!ended && status === "live" ? react : undefined}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}
@@ -974,6 +985,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       onKeyDownCapture={swallowHeldActivation}
     >
       <div ref={stage} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+        {!ended && (
         <header
           data-fan-item="strip"
           data-fan-strip={fan ? "slim" : "ticket"}
@@ -1020,6 +1032,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )}
           </div>
         </header>
+        )}
 
         {fan && (
           <StoryTree
@@ -1095,49 +1108,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {ended && (
-          <EndedBanner
+          <PokerSummary
             env={env}
+            stories={planningStories}
             guest={guest}
             isFacilitator={isFacilitator}
             announce={justEnded}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
-          >
-            {!guest && (
-              <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonQuiet + " mt-3 inline-flex min-h-[44px] items-center"}>
-                Export CSV
-              </a>
-            )}
-            <PokerSummary
-              stories={planningStories}
-              points={endTally.points}
-              deck={st.deck.values}
-              nameOf={(id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone")}
-            />
-            {unfinished.length > 0 ? (
-              <div className="mt-5 text-left">
-                <h2 id="poker-unfinished" className="font-display text-lg font-bold">
-                  Not estimated
-                </h2>
-                <ul aria-labelledby="poker-unfinished" className="mt-2 flex flex-col gap-1">
-                  {[...new Set(unfinished.map(s => s.parentId || s.id))].map(id => {
-                    const parent = st.stories.find(s => s.id === id);
-                    const children = unfinished.filter(s => s.parentId === id);
-                    return <li key={id} className="text-[13px] font-semibold">
-                      {children.length > 0 ? <>
-                        <p>{parent?.title || parent?.ref || "Original ticket"} · Parent context</p>
-                        <ul className="ml-4 mt-1 list-disc">
-                          {children.map(s => <li key={s.id}>
-                            <span>{s.title || s.ref} · {s.estimateNeedsReview ? `Needs review · previous ${s.estimate}` : "Unestimated"}</span>
-                            {(st.dependencies ?? []).filter(d => d.dependentId === s.id && !d.retiredAt).map(d => <p key={d.id} className="font-normal text-ink-soft">Blocked by {st.stories.find(b => b.id === d.blockerId)?.title || "Unavailable sibling"} · {d.reviewState === "planning" ? "Planning dependency · Completion not checked" : "Needs review · blocker unavailable or changed"}</p>)}
-                          </li>)}
-                        </ul>
-                      </> : parent?.title || parent?.ref || "ad hoc round"}
-                    </li>;
-                  })}
-                </ul>
-              </div>
-            ) : null}
-          </EndedBanner>
+          />
         )}
 
         <FacilitatorClaim
@@ -1256,6 +1234,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         stories={planningStories}
         allStories={st.stories}
         currentStoryId={ended ? null : st.currentStoryId}
+        ended={ended}
         shownSplitId={ended ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
           setUndoneParentId(null);

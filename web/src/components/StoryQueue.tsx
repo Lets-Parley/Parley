@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { action, errorText, type Story } from "../lib/api";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
@@ -7,6 +7,48 @@ import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
 import { cardNumber } from "../lib/tally";
 import { ActionMenu, menuItem } from "./ActionMenu";
+import { FRAME_MS, flipDeltas, motionReduced, springSettle, type Box } from "../lib/motion";
+
+/** Prototype flipMove: springFrames(420, 30), here run through to rest. */
+const QUEUE_SPRING = springSettle(420, 30);
+
+/**
+ * Rows and progress segments glide from where they were drawn last to where
+ * they are now, whoever reordered the queue (prototype flipMove). Positions
+ * are taken relative to the list, so a page scroll is not a move. Reduced
+ * motion gets a short fade on what moved instead of the glide.
+ */
+function useQueueFlip(order: string) {
+  const root = useRef<HTMLElement>(null);
+  const last = useRef<{ order: string; boxes: Map<string, Box> } | null>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const base = el.getBoundingClientRect();
+    const nodes = new Map<string, HTMLElement>();
+    el.querySelectorAll<HTMLElement>("[data-flip-id]").forEach((n) => nodes.set(n.dataset.flipId!, n));
+    const boxes = new Map<string, Box>();
+    for (const [id, n] of nodes) {
+      const r = n.getBoundingClientRect();
+      boxes.set(id, { left: r.left - base.left, top: r.top - base.top });
+    }
+    const prev = last.current;
+    last.current = { order, boxes };
+    if (!prev || prev.order === order) return;
+    for (const [id, { dx, dy }] of flipDeltas(prev.boxes, boxes)) {
+      const n = nodes.get(id)!;
+      if (typeof n.animate !== "function") continue;
+      if (motionReduced()) {
+        n.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+        continue;
+      }
+      n.animate(QUEUE_SPRING.map((x) => ({ transform: `translate(${(dx * x).toFixed(1)}px, ${(dy * x).toFixed(1)}px)` })), {
+        duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear",
+      });
+    }
+  }, [order]);
+  return root;
+}
 
 // A story may carry only a ref or only a title, so name it by whichever it has.
 function nameOf(s: Story) {
@@ -29,6 +71,7 @@ export function StoryQueue({
   onDismiss,
   composing: composingProp,
   onComposingChange,
+  ended = false,
 }: {
   sessionId: string;
   stories: Story[];
@@ -47,6 +90,8 @@ export function StoryQueue({
   /** Lets the empty table open the same dialog; the queue keeps its own state when absent. */
   composing?: boolean;
   onComposingChange?: (composing: boolean) => void;
+  /** The room has ended: nothing is "to go" any more, it was never dealt. */
+  ended?: boolean;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const composing = composingProp ?? ownComposing;
@@ -78,12 +123,14 @@ export function StoryQueue({
     s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
+  const todo = ended ? "Not dealt" : "To go";
   const segLabel = [
     `${count("done")} estimated`,
     count("current") && "1 on the table",
     count("skip") && `${count("skip")} left unestimated`,
-    `${count("")} to go`,
+    `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
+  const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
 
   async function run(fn: () => Promise<unknown>, retryable = true) {
     try {
@@ -109,7 +156,7 @@ export function StoryQueue({
   }
 
   return (
-    <aside aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
+    <aside ref={flipRoot} aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 pb-1">
         <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-display text-base font-bold text-ink">
           Story queue
@@ -127,16 +174,16 @@ export function StoryQueue({
         <div data-queue-meta className="flex flex-col gap-2 px-1.5">
           <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
             <span><b className="font-bold text-ink">{estimatedStories.length} of {stories.length}</b> estimated</span>
-            {showPoints && <span><b className="font-bold text-ink">{total}</b> {total === 1 ? "point" : "points"}{currentStoryId ? " so far" : ""}</span>}
+            {showPoints && <span><b className="font-bold text-ink">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
           </p>
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
-            {segs.map((c, i) => <i key={stories[i].id} data-seg={c || "todo"} />)}
+            {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
           </div>
           <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-ink-faint">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
-            <span><i data-seg="todo" />To go</span>
+            <span><i data-seg="todo" />{todo}</span>
           </div>
         </div>
       )}
@@ -202,6 +249,7 @@ export function StoryQueue({
           <li
             key={s.id}
             data-queue-story={s.id}
+            data-flip-id={s.id}
             className={
               "flex items-center gap-2 rounded-chip px-2 py-2.5 " +
               (s.id === currentStoryId ? "bg-felt-deep" : "")
@@ -221,7 +269,7 @@ export function StoryQueue({
               )}
               {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
                 // Dealt and then left: it has had a round, so it must not read as never-dealt.
-                <span className="block text-xs font-semibold text-ink-soft">skipped</span>
+                <span className="mt-0.5 inline-flex rounded-full border border-line-strong px-2 text-xs font-semibold text-ink-soft">Unestimated</span>
               )}
               {s.estimateNeedsReview && (<span className="block text-xs text-ink-soft">Needs review · previous {s.estimate}</span>
               )}
@@ -271,7 +319,8 @@ export function StoryQueue({
                   Deal
                 </button>
               )}
-            {isFacilitator && (
+            {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
+            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
               <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} shrink-0 rounded-chip px-2 text-xs font-semibold text-ink-soft hover:bg-felt-deep`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>

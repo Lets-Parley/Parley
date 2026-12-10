@@ -71,7 +71,17 @@ describe("StoryQueue add flow", () => {
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points so far");
+  });
+
+  it("drops \"so far\" and says never dealt once the room has ended", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} ended isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points");
+    expect(screen.getByRole("img", { name: "1 estimated, 2 not dealt" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNot dealt");
   });
 
   it("leaves points out when an estimate is not a number", () => {
@@ -92,8 +102,17 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={list} currentStoryId="s4" isFacilitator
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getAllByText("skipped")).toHaveLength(1);
-    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("skipped")).toBeTruthy();
+    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Unestimated")).toBeTruthy();
+    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Unestimated")).toBeNull();
+    // A row that has had its turn is not reordered (prototype `movable`).
+    expect(screen.queryByRole("button", { name: "Reorder Set up CI" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reorder On the table" })).toBeTruthy();
+  });
+
+  it("offers no reorder on an estimated story", () => {
+    renderQueue();
+    const estimated = stories.find((s) => s.estimate)!;
+    expect(screen.queryByRole("button", { name: `Reorder ${estimated.title}` })).toBeNull();
   });
 });
 
@@ -474,5 +493,36 @@ describe("StoryQueue progress", () => {
     expect(heading.className).not.toContain("uppercase");
     expect(screen.getByText("3.5")).toBeTruthy();
     expect(screen.getByRole("img", { name: "2 estimated, 1 left unestimated, 1 to go" })).toBeTruthy();
+  });
+});
+
+describe("StoryQueue reorder glide", () => {
+  it("glides the rows that moved from where they were drawn, whoever moved them", () => {
+    const animate = vi.fn();
+    const rect = Element.prototype.getBoundingClientRect;
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = animate;
+    // Each row is 50px tall, drawn at its index in the list.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const row = (this as HTMLElement).dataset?.flipId;
+      const i = row ? [...this.parentElement!.children].indexOf(this) : 0;
+      return { top: i * 50, left: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: i * 50, toJSON() {} } as DOMRect;
+    };
+    try {
+      const props = { sessionId: "s", currentStoryId: null, isFacilitator: true, onQuickRound: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn() };
+      const { rerender } = renderApp(<StoryQueue {...props} stories={stories} />);
+      expect(animate).not.toHaveBeenCalled();
+      // Another client moved s3 to the top: s3 rises 100px, s1 and s2 each drop 50px.
+      rerender(<StoryQueue {...props} stories={[stories[2], stories[0], stories[1]]} />);
+      const els = animate.mock.contexts as HTMLElement[];
+      const moved = els.filter((el: HTMLElement) => el.tagName === "LI").map((el: HTMLElement) => el.dataset.flipId);
+      expect(moved.sort()).toEqual(["s1", "s2", "s3"]);
+      const s3 = animate.mock.calls[els.findIndex((el: HTMLElement) => el.dataset.flipId === "s3")][0];
+      expect(s3[0]).toEqual({ transform: "translate(0.0px, 100.0px)" });
+      expect(s3[s3.length - 1]).toEqual({ transform: "translate(0.0px, 0.0px)" });
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+      delete proto.animate;
+    }
   });
 });
