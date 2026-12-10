@@ -98,6 +98,18 @@ created before join codes grew to eight characters keep their six-character code
 until it is rotated. Every join code is unique on the instance, so a code alone
 can name its space ([join-code lookup](/security/authorization/#join-code-lookup)).
 
+### Joining with a code
+
+Someone who has been told a join code but not the space's address can type it
+into **Have a join code?** on the landing page. The code finds its space and is
+spent at that space's door exactly as an invite link would be, so it never
+reaches the URL. Members who already know the address use the passcode at the
+door as before. Guests do not use join codes; they come in through a
+[guest link](/features/guest-links/) to one room. The code box only ever finds
+protected spaces: an open space has no code to look up. Because one guess there
+is a guess against every protected space at once, the box has its own budget of
+20 lookups per hour per client, refunded when a code matches.
+
 `/o/<org>/s/<slug>` shows the passcode and invite controls above the session list.
 Send the link or share the passcode with someone who already has the address.
 Minting a new passcode immediately retires the old one and drops everyone still holding
