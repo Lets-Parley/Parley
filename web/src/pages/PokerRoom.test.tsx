@@ -3080,7 +3080,34 @@ describe("estimating a committed split one story after another", () => {
       expect(queue.querySelector(".bg-felt-deep")).toBeNull();
     });
 
-    it("scrolls Save out of view when that is what it takes to show the whole result in a room with no split", async () => {
+    it("wider than a phone, keeps Save on screen when the whole result would push it off", async () => {
+      const page = trackScrolling((element) =>
+        element.hasAttribute("data-poker-hand")
+          ? { top: 600, height: 170 }
+          : element.hasAttribute("data-poker-results")
+            ? { top: 560, height: 240 }
+            : element.tagName === "BUTTON" && element.closest("[data-round-verdict]")
+              ? { top: 120, height: 44 }
+              : null,
+      );
+      const env = envelope({ facilitatorId: me.id, facilitatorConnected: true, revealed: false });
+      env.state.stories[0].votedUserIds = ["dana"];
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const revealed = structuredClone(env);
+      revealed.revealed = true;
+      Object.assign(revealed.state.stories[0], { votes: [{ userId: "dana", value: "3" }], results: { histogram: [{ value: "3", count: 1 }], median: 3, average: 3, consensus: true } });
+      view.rerender(<PokerRoom env={revealed} me={me} />);
+      await screen.findByRole("button", { name: "Save 3 to story" });
+      await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
+      expect(page.scrolled).toHaveBeenCalledTimes(1);
+      // 212 would show the whole result; Save's top at 120 less 12 clearance caps it at 108.
+      expect(page.scrolled).toHaveBeenCalledWith({ top: 108, behavior: "smooth" });
+      page.restore();
+    });
+
+    it("on a phone, scrolls Save out of view when that is what it takes to show the whole result", async () => {
+      const realMatch = window.matchMedia;
+      window.matchMedia = ((q: string) => ({ ...realMatch(q), matches: q === "(max-width: 639px)" })) as typeof window.matchMedia;
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 600, height: 170 }
@@ -3104,6 +3131,7 @@ describe("estimating a committed split one story after another", () => {
       // not the 108 that would keep Save (top 120) on screen.
       expect(page.scrolled).toHaveBeenCalledWith({ top: 212, behavior: "smooth" });
       page.restore();
+      window.matchMedia = realMatch;
     });
 
     it("scrolls the whole strip clear of the page bottom even when its headline already shows", async () => {
@@ -3115,7 +3143,7 @@ describe("estimating a committed split one story after another", () => {
             : element.tagName === "H2"
               ? { top: 200, height: 30 }
               : element.tagName === "BUTTON" && element.closest("[data-round-verdict]")
-              ? { top: 20, height: 44 }
+              ? { top: 120, height: 44 }
               : null,
       );
       const env = envelope({ facilitatorId: me.id, facilitatorConnected: true, revealed: false });
@@ -3129,7 +3157,7 @@ describe("estimating a committed split one story after another", () => {
       await new Promise((resolve) => window.setTimeout(resolve, 600));
       // jsdom's window is 768 tall and the hand starts below it, so the free
       // area ends at 768; the strip ends at 560 + 240 = 800: 32 hidden + 12 clearance,
-      // the full 44 even though Save (top 20) would allow only 8.
+      // the full 44, which Save (top 120) leaves room for.
       expect(page.scrolled).toHaveBeenCalledWith(expect.objectContaining({ top: 44 }));
       page.restore();
     });

@@ -353,6 +353,31 @@ describe("ResultsPanel arrival", () => {
     }
   });
 
+  it("holds the vote strip hidden until the last face lands", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <ResultsPanel
+          results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }] })}
+          deck={fib}
+          seats={6}
+          vote={{ votes: { a: "3", b: "8" }, voterIds: ["a", "b"], person: (id) => ({ name: id, hue: 0 }) }}
+        />,
+      );
+      const wrap = container.querySelector<HTMLElement>("[data-vote-distribution]")!.parentElement!;
+      act(() => {
+        vi.advanceTimersByTime(703);
+      });
+      expect(wrap.style.visibility).toBe("hidden");
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(wrap.style.visibility).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the vote strip as the faces come up under reduced motion, fading it in over 180ms", () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") })) as typeof window.matchMedia;

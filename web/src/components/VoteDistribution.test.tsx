@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { VoteDistribution, columnStarts, meanLag } from "./VoteDistribution";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
@@ -98,5 +98,21 @@ describe("VoteDistribution", () => {
   it("lets the Mean go after the Median by how far apart they sit", () => {
     expect(meanLag(3, 3)).toBe(60);
     expect(meanLag(1, 2.5)).toBe(120);
+  });
+
+  it("leaves a landed piece landed when Play follows Pause", () => {
+    const landed = { playState: "finished", play: vi.fn(), pause: vi.fn() };
+    const falling = { playState: "paused", play: vi.fn(), pause: vi.fn() };
+    const real = Element.prototype.getAnimations;
+    Element.prototype.getAnimations = (() => [landed, falling]) as unknown as typeof real;
+    try {
+      const props = { votes: { a: "3" }, voterIds: ["a"], deck: FIB, person, still: true };
+      const view = render(<VoteDistribution {...props} paused />);
+      view.rerender(<VoteDistribution {...props} paused={false} />);
+      expect(falling.play).toHaveBeenCalledTimes(1);
+      expect(landed.play).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.getAnimations = real;
+    }
   });
 });

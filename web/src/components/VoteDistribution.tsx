@@ -155,7 +155,25 @@ export function VoteDistribution({
       run(e, springSettle(170, stiffness).map((u, k) => ({ transform: `translateX(${(-u * to * w / 100).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     const marks = el.querySelectorAll<HTMLElement>("[data-vd-slide]");
     const pin = el.querySelector("[data-vd-pin]");
-    marks.forEach((m, i) => slide(m, Number(m.dataset.vdSlide), 17 + i * 3, firstLand + (i ? meanLag(medianStep, meanStep) : 0)));
+    // A label rests at its clamp (44px in from either end), so sliding with
+    // its tick from the axis start would pass it through the strip's clip:
+    // it stays clear until it is wholly inside, then fades up.
+    const hide = (e: Element, to: number, stiffness: number, at: number) => {
+      const slack = Math.min(Math.max(44, (to * w) / 100), w - 44) - 44;
+      let inside = -1;
+      const frames = springSettle(170, stiffness).map((u, k) => {
+        if ((u * to * w) / 100 > slack + 0.5) inside = -1;
+        else if (inside < 0) inside = k;
+        return { opacity: inside < 0 ? 0 : Math.min(1, (k - inside + 1) / 4) };
+      });
+      frames[frames.length - 1] = { opacity: 1 };
+      run(e, frames, at);
+    };
+    marks.forEach((m, i) => {
+      const at = firstLand + (i ? meanLag(medianStep, meanStep) : 0);
+      slide(m, Number(m.dataset.vdSlide), 17 + i * 3, at);
+      m.querySelectorAll("[data-vd-mk]").forEach((mk) => hide(mk, Number(m.dataset.vdSlide), 17 + i * 3, at));
+    });
     if (pin && marks[0]) slide(pin, Number(marks[0].dataset.vdSlide), 17, firstLand);
     // The numeral lands last, its Most line and badge with it.
     el.querySelectorAll("[data-vd-hero]").forEach((h) => drop(h, 28, last, 0.3));
@@ -171,7 +189,10 @@ export function VoteDistribution({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [still, delay]);
   useLayoutEffect(() => {
-    root.current?.getAnimations?.({ subtree: true }).forEach((a) => (paused ? a.pause() : a.play()));
+    // A piece that has landed stays landed: play() would rewind it.
+    root.current
+      ?.getAnimations?.({ subtree: true })
+      .forEach((a) => a.playState !== "finished" && (paused ? a.pause() : a.play()));
   }, [paused]);
 
   const aside = (t.coffee > 0 || t.unsure > 0 || t.missing.length > 0) && (

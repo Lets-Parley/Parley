@@ -195,6 +195,12 @@ describe("resultStats", () => {
     expect(s).toEqual({ headline: "Everyone voted M", stats: [], card: "M", note: "", sentence: "Everyone voted M." });
   });
 
+  it("never says Everyone voted on a T-shirt round someone sat out", () => {
+    const s = resultStats(tally({ a: "M", b: "M" }, ["a", "b", "c"], ["S", "M", "L"]));
+    expect(s.headline).toBe(null);
+    expect(s.sentence).not.toContain("Everyone");
+  });
+
   it("names the Most of a T-shirt round for a screen reader", () => {
     const s = resultStats(tally({ a: "M", b: "L", c: "M" }, ["a", "b", "c"], ["S", "M", "L", "?"]));
     expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 3)" }], card: "M", note: "", sentence: "Most M, 2 of 3 votes." });
