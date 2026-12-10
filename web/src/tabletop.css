@@ -2207,7 +2207,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] [data-rail-item] h3 { font: 700 1.25em/1.2 var(--tt-font-display); color: var(--tt-felt-ink); letter-spacing: -0.01em; }
 [data-world="tabletop"][data-present] [data-rail-sub] { grid-column: 2 / 4; font-size: 1em; line-height: 1.25; color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] [data-rail-sub] svg { color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"][data-present] [data-rail-foot] { display: contents; }
+[data-world="tabletop"][data-present] [data-rail-foot] { display: contents; font: inherit; }
 [data-world="tabletop"][data-present] [data-rail-foot] [data-est] { grid-row: 1; grid-column: 3; }
 [data-world="tabletop"][data-present] [data-rail-foot] [data-stand-txt] { grid-column: 2 / 4; font: 600 1em/1.25 var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"][data-present] [data-rail-foot] [data-stand-txt] b { font: inherit; color: inherit; }
@@ -2216,7 +2216,6 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] [data-est]:is([data-stale], [data-vacant]) { border-color: rgb(255 255 255 / 0.5); color: var(--tt-felt-ink-soft); }
 /* With a split on the stage the tally steps down to the reference size, so it clears the join card. */
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) { gap: 1.25em; }
-[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-arc { height: 14em; }
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-center { min-height: 0; }
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-big { font-size: 2.125em; letter-spacing: -0.03em; }
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-csub { font-size: 1.0625em; line-height: 1.4; }
