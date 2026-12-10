@@ -71,7 +71,17 @@ describe("StoryQueue add flow", () => {
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();
-    expect(screen.getByText("1 of 3 estimated · 5 pts")).toBeTruthy();
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points so far");
+  });
+
+  it("drops \"so far\" and says never dealt once the room has ended", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} ended isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points");
+    expect(screen.getByRole("img", { name: "1 estimated, 2 not dealt" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNot dealt");
   });
 
   it("leaves points out when an estimate is not a number", () => {
@@ -79,7 +89,7 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={[{ ...stories[0], estimate: "M" }, stories[1]] as Story[]}
         currentStoryId={null} isFacilitator onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getByText("1 of 2 estimated")).toBeTruthy();
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 2 estimated");
   });
 
   it("marks a story that was dealt and left, but not one never dealt or the current one", () => {
@@ -92,8 +102,17 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={list} currentStoryId="s4" isFacilitator
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getAllByText("skipped")).toHaveLength(1);
-    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("skipped")).toBeTruthy();
+    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Unestimated")).toBeTruthy();
+    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Unestimated")).toBeNull();
+    // A row that has had its turn is not reordered (prototype `movable`).
+    expect(screen.queryByRole("button", { name: "Reorder Set up CI" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reorder On the table" })).toBeTruthy();
+  });
+
+  it("offers no reorder on an estimated story", () => {
+    renderQueue();
+    const estimated = stories.find((s) => s.estimate)!;
+    expect(screen.queryByRole("button", { name: `Reorder ${estimated.title}` })).toBeNull();
   });
 });
 
@@ -455,5 +474,82 @@ describe("a committed ticket in the queue", () => {
   });
   it("says the ticket is on the table when it is the one being estimated", () => {
     expect(within(renderCommitted("p", { estimate: null })).getByText("On the table: Checkout")).toBeTruthy();
+  });
+});
+
+describe("StoryQueue progress", () => {
+  const base = { notes: "", votedUserIds: [] as string[] };
+  const four = [
+    { ...base, id: "a", ref: "", title: "Half", position: 1, estimate: "½", status: "estimated" as const },
+    { ...base, id: "b", ref: "", title: "Three", position: 2, estimate: "3", status: "estimated" as const },
+    { ...base, id: "c", ref: "", title: "Left", position: 3, estimate: null, status: "voting" as const },
+    { ...base, id: "d", ref: "", title: "Next", position: 4, estimate: null, status: "pending" as const },
+  ];
+
+  it("heads the queue in plain sans and counts ½ as half a point", () => {
+    renderApp(<StoryQueue sessionId="s" stories={four} currentStoryId={null} isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
+    const heading = screen.getByRole("heading", { name: "Story queue" });
+    expect(heading.className).not.toContain("font-mono");
+    expect(heading.className).not.toContain("uppercase");
+    expect(screen.getByText("3.5")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 left unestimated, 1 to go" })).toBeTruthy();
+  });
+
+  it("calls a revised split child's estimate needs review, as the summary does, never not dealt", () => {
+    const stale = { ...base, id: "e", ref: "", title: "Revised", position: 5, estimate: "5", status: "estimated" as const, estimateNeedsReview: true };
+    renderApp(<StoryQueue sessionId="s" stories={[...four, stale]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "2 estimated, 1 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
+  });
+});
+
+describe("StoryQueue reorder glide", () => {
+  it("glides the rows that moved from where they were drawn, whoever moved them", () => {
+    const animate = vi.fn((_frames: Keyframe[], _opts?: unknown) => ({ finished: Promise.resolve(), cancel: vi.fn() }));
+    const rect = Element.prototype.getBoundingClientRect;
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = animate;
+    // Each row is 50px tall, drawn at its index in the list.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const row = (this as HTMLElement).dataset?.flipId;
+      const i = row ? [...this.parentElement!.children].indexOf(this) : 0;
+      return { top: i * 50, left: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: i * 50, toJSON() {} } as DOMRect;
+    };
+    try {
+      const props = { sessionId: "s", currentStoryId: null, isFacilitator: true, onQuickRound: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn() };
+      const { rerender } = renderApp(<StoryQueue {...props} stories={stories} />);
+      expect(animate).not.toHaveBeenCalled();
+      // Another client moved s3 to the top: s3 rises 100px, s1 and s2 each drop 50px.
+      rerender(<StoryQueue {...props} stories={[stories[2], stories[0], stories[1]]} />);
+      const els = animate.mock.contexts as HTMLElement[];
+      const moved = els.filter((el: HTMLElement) => el.tagName === "LI").map((el: HTMLElement) => el.dataset.flipId);
+      expect(moved.sort()).toEqual(["s1", "s2", "s3"]);
+      const s3 = animate.mock.calls[els.findIndex((el: HTMLElement) => el.dataset.flipId === "s3")][0];
+      expect(s3[0]).toEqual({ transform: "translate(0.0px, 100.0px)" });
+      expect(s3[s3.length - 1]).toEqual({ transform: "translate(0.0px, 0.0px)" });
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+      delete proto.animate;
+    }
+  });
+});
+
+describe("StoryQueue ended crossfade", () => {
+  it("lays the old panel over the new one hidden from assistive tech, inert, and without ids", () => {
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel: vi.fn() }));
+    try {
+      const props = { sessionId: "s", stories, currentStoryId: null, isFacilitator: true, onQuickRound: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn() };
+      const { rerender } = renderApp(<StoryQueue {...props} />);
+      rerender(<StoryQueue {...props} ended isFacilitator={false} />);
+      const ghost = document.querySelector<HTMLElement>("aside[aria-hidden='true']")!;
+      expect(ghost).toBeTruthy();
+      expect(ghost.inert).toBe(true);
+      expect(ghost.hasAttribute("aria-labelledby")).toBe(false);
+      expect(ghost.querySelectorAll("[id]")).toHaveLength(0);
+      expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    } finally {
+      delete proto.animate;
+    }
   });
 });

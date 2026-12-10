@@ -58,19 +58,23 @@ describe("Seat emote", () => {
     expect(screen.getByRole("img", { name: "Priya: party" })).toBeTruthy();
   });
 
-  it("shows a reduced-motion emote in place, still, then removes it", () => {
+  it("shows a reduced-motion emote in place, still, fading it on and off", async () => {
     motion.reduced = true;
     render(seat({ emote: "party", id: 1 }));
     expect(sim).not.toHaveBeenCalled();
-    expect(animate).not.toHaveBeenCalled();
-    expect(screen.getByRole("img", { name: "Priya: party" }).style.transform).toBe("translate(0px, -32px) rotate(0deg) scale(1)");
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0]).toEqual([[{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" }]);
+    expect(screen.getByRole("img", { name: "Priya: party" }).style.transform).toBe("translate(0px, -40px) rotate(0deg) scale(1)");
     act(() => {
-      vi.advanceTimersByTime(1799);
+      vi.advanceTimersByTime(1709);
     });
-    expect(screen.queryByRole("img", { name: "Priya: party" })).not.toBeNull();
+    expect(animate).toHaveBeenCalledTimes(1);
     act(() => {
       vi.advanceTimersByTime(1);
     });
+    expect((animate.mock.calls[1] as unknown[])[0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(screen.queryByRole("img", { name: "Priya: party" })).not.toBeNull();
+    await act(async () => anims[1].finish());
     expect(screen.queryByRole("img", { name: "Priya: party" })).toBeNull();
   });
 
@@ -98,5 +102,43 @@ describe("Seat emote", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(animate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Seat react control", () => {
+  it("sends one emote by click and closes back to the button", () => {
+    const onReact = vi.fn();
+    render(<Seat name="Carrie" hue={10} me onReact={onReact} />);
+    const button = screen.getByRole("button", { name: "React" });
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    act(() => screen.getByRole("button", { name: "Party" }).click());
+    expect(onReact).toHaveBeenCalledWith("party");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("closes on Escape back to the button, and on an outside click", () => {
+    render(<Seat name="Carrie" hue={10} me onReact={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "React" });
+    act(() => button.click());
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+    act(() => button.click());
+    expect(screen.getByRole("group", { name: "Reactions" })).toBeTruthy();
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
+  });
+
+  it("has no React button on someone else's seat", () => {
+    render(<Seat name="Kyle" hue={10} />);
+    expect(screen.queryByRole("button", { name: "React" })).toBeNull();
   });
 });

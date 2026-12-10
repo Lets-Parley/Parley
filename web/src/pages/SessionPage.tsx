@@ -335,6 +335,7 @@ function SessionRoom({ id }: { id: string }) {
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
+              emotes={session.emotes}
             />
           </Suspense>
         ) : pluginUI ? (

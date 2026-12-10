@@ -389,7 +389,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"] [data-emote] {
-  position: absolute; left: calc(50% - 19px); top: 4px; z-index: 2; width: 38px; height: 38px; border-radius: 50%;
+  position: absolute; left: calc(50% - 19px); top: 4px; z-index: 6; width: 38px; height: 38px; border-radius: 50%;
   display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink); pointer-events: none;
   box-shadow: 0 3px 0 rgb(0 0 0 / 0.2), 0 6px 14px rgb(0 0 0 / 0.18);
 }
@@ -1943,24 +1943,30 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vd-ghost] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6) !important; background: transparent; }
 @container (min-width: 1000px) {
   [data-world="tabletop"] [data-vd-people] { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
-  [data-world="tabletop"] [data-vd-hero] { font-size: clamp(96px, 11cqw, 132px); }
   [data-world="tabletop"] [data-vd-dot] { zoom: 1.3; }
   [data-world="tabletop"] [data-vd-slots] { --vd-row: 52px; }
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
   [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
 }
-/* Beside the strip, what sat out (coffee, unsure, away) heads the hero
-   column, so a short viewport keeps it in view with the story title. */
-@container (min-width: 721px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; column-gap: 24px; row-gap: 14px; align-items: end; }
+/* Beside the strip the hero heads the lane and what sat out (coffee, unsure,
+   away) follows it. An empty mirror column keeps the strip's axis under the
+   centered seats or ring; the strip's floor (8 deck columns of 46px) makes
+   the side columns give way first. */
+@container (width > 720px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) minmax(368px, 1fr) minmax(140px, 200px); column-gap: 24px; row-gap: 14px; align-items: start; }
   [data-world="tabletop"] [data-vd-people] { display: contents; }
-  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 2; }
+  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 1; }
+  /* The widest deck values ("40 / 100", "100") fit the narrowest side column
+     (152px at 721px) on one line, and a number never breaks inside itself. */
+  [data-world="tabletop"] [data-vd-hero] { font-size: clamp(64px, 12cqw, 96px); overflow-wrap: normal; }
+  [data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(32px, 5.2cqw, 50px); }
   [data-world="tabletop"] [data-vd-strip] { grid-column: 2; grid-row: 1 / span 2; }
-  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 1; align-self: start; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 2; }
   [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] [data-vd-extras] { justify-content: flex-start; }
 }
-@container (min-width: 1000px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
+@container (width >= 1000px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(368px, 1100px) minmax(180px, 260px); justify-content: center; }
+  [data-world="tabletop"] [data-vd-hero] { font-size: clamp(96px, 11cqw, 132px); }
 }
 /* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
 @container (max-width: 720px) {
@@ -1972,4 +1978,62 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] [data-vd-slots] { --vd-row: 30px; }
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 12px; }
   [data-world="tabletop"] [data-vd-axis] small { font-size: 11px; }
+}
+
+/* Queue progress (prototype .segbar): one segment per story, in order. */
+[data-world="tabletop"] [data-segbar] i { flex: 1; border-radius: 3px; }
+[data-world="tabletop"] [data-seg-legend] span { display: inline-flex; align-items: center; gap: 5px; }
+[data-world="tabletop"] [data-seg-legend] i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; }
+/* Every segment holds 3:1 against the panel: the fill or its edge. */
+[data-world="tabletop"] [data-seg] { background: var(--tt-sunken); box-shadow: inset 0 0 0 1px var(--tt-line-strong); transition: background var(--tt-dur-move); }
+[data-world="tabletop"] [data-seg="done"] { background: var(--tt-go); box-shadow: none; }
+[data-world="tabletop"] [data-seg="review"] { background: var(--tt-ink-mute); box-shadow: none; }
+[data-world="tabletop"] [data-seg="current"] { background: var(--tt-ink); box-shadow: none; }
+[data-world="tabletop"] [data-seg="skip"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); }
+
+/* The react button on your own seat, and its reaction bar (prototype .react-btn/.emote-bar). */
+[data-world="tabletop"] [data-react-btn] {
+  position: absolute; left: -14px; bottom: -6px; z-index: 3; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0;
+  display: grid; place-items: center; background: var(--tt-felt-deep); color: var(--tt-felt-ink); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3);
+}
+[data-world="tabletop"] [data-react-btn]::after { content: ""; position: absolute; inset: -8px; }
+[data-world="tabletop"] [data-react-btn] svg { width: 16px; height: 16px; }
+[data-world="tabletop"] [data-emote-bar] {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; z-index: 5; display: flex; gap: 2px; padding: 4px;
+  border-radius: 10px; background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); transform-origin: 50% 100%;
+}
+[data-world="tabletop"] [data-emote-bar] button { width: 44px; height: 44px; border: 0; border-radius: 7px; background: none; color: var(--tt-ink); display: grid; place-items: center; }
+[data-world="tabletop"] [data-emote-bar] button:hover { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-emote-bar] svg { width: 22px; height: 22px; }
+
+/* Ended summary (prototype .played/.pl): a card per story, sized up with the
+   screen. From 1440 the felt is a grid, headline left and the cards filling
+   the right; from 1920 the story table and attendance sit side by side. On a
+   phone five cards fit one row. */
+[data-world="tabletop"] [data-played-row] { gap: var(--tt-s5); }
+[data-world="tabletop"] [data-pl] { width: 92px; }
+[data-world="tabletop"] [data-pl] [data-pcard] { --w: 58px !important; }
+[data-world="tabletop"] [data-pl-blank="skipped"] [data-pcard] { rotate: -6deg; }
+/* A story left unestimated is history, not "me/now": no marigold on its back. */
+[data-world="tabletop"] [data-pl-blank="skipped"] [data-pcard] { box-shadow: inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play); }
+[data-world="tabletop"] [data-pl-blank="skipped"] [data-pcard]::after { background: var(--tt-felt-ink-soft); opacity: 0.6; }
+[data-world="tabletop"] [data-pl-blank="slot"] [data-pcard] { box-shadow: none; outline: 2px dashed rgb(255 255 255 / 0.3); outline-offset: -2px; }
+@media (max-width: 760px) {
+  [data-world="tabletop"] [data-played-row] { gap: 3px; }
+  [data-world="tabletop"] [data-pl] { width: 58px; }
+  [data-world="tabletop"] [data-pl] > span { font-size: 10px; line-height: 13px; white-space: normal; overflow-wrap: normal; }
+  [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
+}
+@media (min-width: 1440px) {
+  [data-world="tabletop"] [data-played] { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; align-items: center; column-gap: var(--tt-s8, 32px); }
+  [data-world="tabletop"] [data-played-row] { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: var(--tt-s3); justify-items: center; }
+  [data-world="tabletop"] [data-pl] { width: 104px; }
+  [data-world="tabletop"] [data-pl] [data-pcard] { --w: 72px !important; }
+}
+@media (min-width: 1920px) {
+  [data-world="tabletop"] [data-played-row] { display: flex; flex-wrap: wrap; justify-content: center; }
+  [data-world="tabletop"] [data-pl] { width: 132px; }
+  [data-world="tabletop"] [data-pl] [data-pcard] { --w: 88px !important; }
+  [data-world="tabletop"] [data-sum-lower] { display: grid; grid-template-columns: 2fr 1fr; align-items: start; }
+  [data-world="tabletop"] [data-sum-lower] [aria-labelledby="poker-attend"] { flex-direction: column; }
 }

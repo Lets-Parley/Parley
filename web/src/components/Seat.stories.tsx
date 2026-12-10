@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Felt } from "./Felt";
 import { PlayingCard } from "./PlayingCard";
 import { Seat } from "./Seat";
@@ -91,7 +91,9 @@ function FirstEmote() {
 export const EmoteArrival: Story = {
   render: () => <FirstEmote />,
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole("img", { name: "Yolanda Raman: thumbs up" })).toBeVisible();
+    const badge = await within(canvasElement).findByRole("img", { name: "Yolanda Raman: thumbs up" });
+    // The badge fades in from nothing; it is seen once the entrance is under way.
+    await waitFor(() => expect(badge).toBeVisible());
   },
 };
 
@@ -110,4 +112,18 @@ export const EmoteArrivalReduced: Story = {
     </Reduced>
   ),
   play: EmoteArrival.play,
+};
+
+/** Your seat while live: React opens the reaction bar; a pick flies the badge off the avatar. */
+export const MeReacting: Story = {
+  render: function Render(args) {
+    const [emote, setEmote] = useState<{ emote: "party"; id: number } | null>(null);
+    return <Seat {...args} emote={emote} onReact={(e) => setEmote((p) => ({ emote: e as "party", id: (p?.id ?? 0) + 1 }))} />;
+  },
+  args: { me: true, name: "Carrie Mitchell", state: "you · choosing", children: <PlayingCard state="slot" /> },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: "React" }));
+    await waitFor(() => expect(c.getByRole("group", { name: "Reactions" })).toBeVisible());
+  },
 };
