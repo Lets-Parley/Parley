@@ -31,11 +31,11 @@ describe("a row that leaves while it holds focus", () => {
     expect(screen.getByLabelText("Add a commitment").getAttribute("placeholder")).toBe("What will you get done?");
   });
 
-  it("D-046: leaves Done outlined until it is chosen", () => {
+  it("dresses Done in go green with a check, as the Tabletop prototype does", () => {
     renderApp(<Commitments {...props} commitments={[commitment()]} />);
     const done = screen.getByRole("button", { name: "Done" });
-    expect(done.className).not.toMatch(/(^|\s)bg-go/);
-    expect(done.className).toMatch(/hover:bg-go/);
+    expect(done.className).toMatch(/(^|\s)bg-go(\s|$)/);
+    expect(done.querySelector("svg")).not.toBeNull();
   });
 
   it("keeps Remove out of the row until the commitment actions are opened", async () => {

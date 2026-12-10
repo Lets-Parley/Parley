@@ -38,7 +38,7 @@ function Posted({ at }: { at: string }) {
   // The viewer's own zone: an async room spans several.
   const time = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
-    <time dateTime={at} className="font-mono text-[11px] text-ink-faint">
+    <time dateTime={at} className="whitespace-nowrap text-[12px] tabular-nums text-ink-faint">
       posted {time}
     </time>
   );
@@ -176,7 +176,7 @@ export function AsyncDigest({
                   <dl className="mt-2 flex flex-col gap-2">
                     {(["yesterday", "today", "blockers"] as const).map((f) => (
                       <div key={f}>
-                        <dt className="text-xs font-bold uppercase tracking-wide text-ink-faint">{f}</dt>
+                        <dt className="tt-su-label">{f}</dt>
                         <dd className="whitespace-pre-wrap wrap-anywhere text-sm">
                           {e[f] || <span className="text-ink-faint">Nothing written</span>}
                         </dd>
@@ -197,16 +197,16 @@ export function AsyncDigest({
           <h2 id="digest-answered" className={head}>Who has answered</h2>
           <div className={`grid gap-4 ${awayNow.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
             <div role="group" aria-labelledby="digest-yes" className="flex flex-col gap-1.5">
-              <p id="digest-yes" className="text-xs font-bold uppercase tracking-wide text-ink-faint">Answered</p>
+              <p id="digest-yes" className="tt-su-label">Answered</p>
               <NameList names={posted.map((e) => nameOf(e.userId))} empty="Nobody yet." />
             </div>
             <div role="group" aria-labelledby="digest-waiting" className="flex flex-col gap-1.5">
-              <p id="digest-waiting" className="text-xs font-bold uppercase tracking-wide text-ink-faint">Not yet</p>
+              <p id="digest-waiting" className="tt-su-label">Not yet</p>
               <NameList names={waiting.map((p) => nameOf(p.userId))} empty="Everyone has answered." />
             </div>
             {awayNow.length > 0 && (
               <div role="group" aria-labelledby="digest-away" className="flex flex-col gap-1.5">
-                <p id="digest-away" className="text-xs font-bold uppercase tracking-wide text-ink-faint">Away</p>
+                <p id="digest-away" className="tt-su-label">Away</p>
                 <NameList names={awayNow.map((p) => nameOf(p.userId))} empty="" />
               </div>
             )}

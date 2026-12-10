@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { TtIcon, type TtIconName } from "./TtIcon";
 import { Modal, buttonDanger, buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
 
 /**
@@ -33,9 +34,9 @@ export function ConfirmDialog({
   const ready = !blocked && (!word || typed.trim() === word);
   return (
     <Modal title={title} onClose={onCancel}>
-      <p className="mt-2 text-sm leading-relaxed text-ink-soft" data-dialog-body="">
+      <div className="mt-2 text-sm leading-relaxed text-ink-soft" data-dialog-body="">
         {children}
-      </p>
+      </div>
       {word && (
         <>
           <label htmlFor={fieldId} className={labelClass} data-label="">
@@ -61,5 +62,19 @@ export function ConfirmDialog({
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** A confirm body as the prototype draws it: one row per consequence, each with its icon. */
+export function Impact({ rows }: { rows: Array<{ icon: TtIconName; text: ReactNode; tone?: "warn" }> }) {
+  return (
+    <ul data-impact="">
+      {rows.map((r, i) => (
+        <li key={i} data-tone={r.tone}>
+          <TtIcon name={r.icon} size={16} />
+          <span>{r.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
