@@ -364,12 +364,14 @@ export function StandupRoom({
   const [locked, setLocked] = useState(false);
   // The ref is the guard (two clicks in one tick read stale state); the state
   // only marks the buttons. aria-disabled, not disabled, so focus stays put.
+  // My own Done is never marked: it arrives in its signal color, and the ref
+  // still swallows a double click.
   const lockedRef = useRef(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const lockBriefly = useCallback(() => {
+  const lockBriefly = useCallback((visible = true) => {
     clearTimeout(lockTimer.current);
     lockedRef.current = true;
-    setLocked(true);
+    setLocked(visible);
     lockTimer.current = setTimeout(() => {
       lockedRef.current = false;
       setLocked(false);
@@ -377,10 +379,13 @@ export function StandupRoom({
   }, []);
   useEffect(() => () => clearTimeout(lockTimer.current), []);
   const prevSpeaker = useRef(st.currentSpeakerId);
+  // The turn bar's shown state as of the last commit, read before it updates.
+  const turnBarWasShown = useRef(false);
   useEffect(() => {
     if (prevSpeaker.current === st.currentSpeakerId) return;
     prevSpeaker.current = st.currentSpeakerId;
-    lockBriefly();
+    // A bar rising from hidden has nothing to mis-click yet: guard, don't grey.
+    lockBriefly(turnBarWasShown.current);
   }, [st.currentSpeakerId, lockBriefly]);
   const turnAction = (name: "next" | "skip") => {
     if (lockedRef.current) return;
@@ -806,6 +811,9 @@ export function StandupRoom({
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
   useEffect(() => {
+    turnBarWasShown.current = turnBar.shown;
+  });
+  useEffect(() => {
     if (!barShown) return;
     const root = document.documentElement;
     const before = root.style.scrollPaddingBottom;
@@ -1124,7 +1132,7 @@ export function StandupRoom({
                   {turnBar.skip}
                 </button>
               )}
-              <button type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
+              <button type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !turnBar.signal) || undefined} onClick={() => turnAction("next")}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

@@ -1025,9 +1025,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-acts, [data-world="tabletop"] .tt-su-tools { display: flex; align-items: center; gap: var(--tt-s2); }
 /* The turn bar stays mounted through the round. In the header it fades and
    slides a few pixels on its own turn and leaves the same way, quicker. */
-[data-world="tabletop"] .tt-su-acts[data-turn-bar] { transition: opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), display 200ms allow-discrete; }
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] { transition: opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s; }
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] { opacity: 0; translate: 0 -6px; } }
-[data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { display: none; opacity: 0; translate: 0 -6px; transition-duration: 140ms; transition-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+/* Hidden keeps its slot, so the header beside it does not jump. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; opacity: 0; translate: 0 -6px; transition: opacity 140ms cubic-bezier(0.4, 0, 1, 1), translate 140ms cubic-bezier(0.4, 0, 1, 1), visibility 0s 140ms; }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
@@ -1268,7 +1269,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"] .tt-su-arc { transition: none; }
-  [data-world="tabletop"] .tt-su-acts[data-turn-bar], [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: opacity, visibility, display; transition-duration: 120ms; transition-timing-function: linear; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar], [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 }
 [data-world="tabletop"] .tt-su-gather { display: contents; }

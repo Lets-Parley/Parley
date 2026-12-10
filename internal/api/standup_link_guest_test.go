@@ -355,4 +355,12 @@ func TestStandupNextExpectedSpeaker(t *testing.T) {
 	if got := speaker(); got != ids[2] {
 		t.Fatalf("speaker after the race: %v, want Cal %s", got, ids[2])
 	}
+	// The round ends with Cal; a late call naming Cal finds no speaker at all.
+	cal := `{"expectedSpeakerId":"` + ids[2] + `"}`
+	if resp, _ := doJSON(t, srv, "POST", path+"next", cal, fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("next for Cal: %d", resp.StatusCode)
+	}
+	if resp, out := doJSON(t, srv, "POST", path+"next", cal, fac); resp.StatusCode != http.StatusConflict || out["error"] != "the turn has already moved on" {
+		t.Fatalf("next for Cal after the round: %d %v", resp.StatusCode, out)
+	}
 }

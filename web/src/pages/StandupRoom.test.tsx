@@ -1465,6 +1465,38 @@ describe("StandupRoom turn controls per role", () => {
     expect(bar.textContent).toBe("Done");
   });
 
+  // The 400ms post-turn lock must not paint the arriving Done grey (it would
+  // flip to its signal color one beat later); clicks inside it still send nothing.
+  it("brings the new speaker's Done in unlocked, and still holds clicks for 400ms", () => {
+    vi.useFakeTimers();
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const sent = () => send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).length;
+    const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+    rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(done);
+    fireEvent.click(done);
+    act(() => void vi.advanceTimersByTime(399));
+    fireEvent.click(done);
+    expect(sent()).toBe(0);
+    act(() => void vi.advanceTimersByTime(1));
+    fireEvent.click(done);
+    expect(sent()).toBe(1);
+    send.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("brings the facilitator's own Done in marigold, not locked grey", () => {
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
+    rerender(<StandupRoom env={envelope()} me={dana} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.className).toContain("tt-btn-signal");
+    expect(done.hasAttribute("aria-disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Skip turn" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("sends the speaker whose turn it ends with next and skip", async () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
