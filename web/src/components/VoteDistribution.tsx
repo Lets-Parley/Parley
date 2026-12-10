@@ -308,7 +308,7 @@ export function VoteDistribution({
                 <span data-vd-badge data-consensus={t.kind === "Consensus" ? "" : undefined}>{t.kind}</span>
               </div>
             </div>
-            <div data-vd-strip>
+            <div data-vd-strip data-vd-dense={dense ? "" : undefined}>
               <div data-vd-slots style={{ gridTemplateColumns: cols, "--rows": rows } as CSSProperties}>
                 {loI >= 0 && (
                   <span
