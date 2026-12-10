@@ -4,6 +4,7 @@ import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
 import { buttonPrimary, buttonQuiet } from "./Modal";
 import { createPortal } from "react-dom";
 import { useRoomHeader } from "../lib/roomHeader";
+import { useTheme } from "../lib/ui";
 
 /** Renders into the shell's header actions when there is one. */
 function InRoomHeader({ children }: { children: ReactNode }) {
@@ -86,7 +87,11 @@ export function RoomToolbar({
   // In the header it sits apart from the room's other menus, so it needs no word.
   const label = header?.slot ? undefined : menuLabel;
   const sound = soundOn !== undefined ? { on: soundOn, toggle: () => onAction("sound") } : header?.sound;
-  const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
+  // In the header the toolbar owns the app theme, so it sits before the menu.
+  const theme = useTheme();
+  const dark = header?.slot ? theme.isDark : isDark;
+  const toggleTheme = header?.slot ? () => theme.set(theme.isDark ? "light" : "dark") : onToggleTheme;
+  const themeName = dark ? "Switch to light theme" : "Switch to dark theme";
   const canPresent = presentable && (kind === "poker" || kind === "standup");
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
@@ -108,9 +113,9 @@ export function RoomToolbar({
       {sound && <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={sound.label ?? "Sounds"} data-tip="Sounds" aria-pressed={sound.on} aria-disabled={sound.busy || undefined} onClick={sound.toggle}>
         <Icon d={sound.on ? paths.volume : paths.mute} />
       </button>}
-      {onToggleTheme && (
-        <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={onToggleTheme}>
-          <Icon d={isDark ? paths.sun : paths.moon} />
+      {toggleTheme && (
+        <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={toggleTheme}>
+          <Icon d={dark ? paths.sun : paths.moon} />
         </button>
       )}
       <ActionMenu
@@ -139,6 +144,12 @@ export function RoomToolbar({
                 <Icon d={sound.on ? paths.volume : paths.mute} />
                 Sounds
                 <Switch />
+              </button>
+            )}
+            {toggleTheme && (
+              <button type="button" className={menuItem + " tt-phone-only"} onClick={() => (close(), toggleTheme())}>
+                <Icon d={dark ? paths.sun : paths.moon} />
+                {dark ? "Light theme" : "Dark theme"}
               </button>
             )}
             {settings}

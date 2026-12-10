@@ -7,7 +7,7 @@ import { useSession } from "../lib/useSession";
 import { useMe, NameGate } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { LinkPanel } from "../components/LinkPanel";
-import { Modal, buttonPrimary, buttonQuiet } from "../components/Modal";
+import { Modal, buttonQuiet } from "../components/Modal";
 import { RoomToolbar } from "../components/RoomToolbar";
 import { TtIcon } from "../components/TtIcon";
 import { RoomHeaderContext } from "../lib/roomHeader";
@@ -196,8 +196,8 @@ function SessionRoom({ id }: { id: string }) {
         <span ref={inviteActions} className="contents">
           <ActionMenu
             label="Invite"
-            triggerClassName={buttonPrimary + " inline-flex items-center gap-1.5"}
-            trigger={<><TtIcon name="link" /><span data-wide-label="">Invite</span></>}
+            triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}
+            trigger={<><TtIcon name="link" /><span>Invite</span></>}
           >
             {(close) => (
               <>
@@ -223,6 +223,9 @@ function SessionRoom({ id }: { id: string }) {
       )}
     </>
   );
+  // The header keeps Invite, Calm and the theme while no room toolbar is
+  // mounted: a plugin room, a switched-off ceremony, or a room still loading.
+  const bareToolbar = <RoomToolbar kind="retro" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />;
   const closeLinks = () => {
     setLinksOpen(false);
     // Modal restores the original opener. A viewport change can replace it.
@@ -316,7 +319,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             are still here, and come back when an admin switches it on again.
           </p>
         ) : Room ? (
-          <Suspense fallback={<Pending>Opening the room…</Pending>}>
+          <Suspense fallback={<><Pending>Opening the room…</Pending>{bareToolbar}</>}>
             <Room
               key={`${env.id}:${identity.id}`}
               env={env}
@@ -355,14 +358,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             </div>
           </Modal>
         )}
-        {/* A plugin room has no toolbar of its own; the header still carries
-            Invite, Calm and the theme. */}
-        {!Room && (
-          <>
-            <PluginChrome slot="export-menu" env={env} selfId={identity.id} />
-            <RoomToolbar kind="retro" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />
-          </>
-        )}
+        {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
+        {(!Room || env.kindUnavailable) && bareToolbar}
       </AppShell>
       </RoomHeaderContext.Provider>
       {needsName && (

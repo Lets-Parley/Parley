@@ -725,6 +725,26 @@ describe("AppShell room frame, round 2", () => {
     expect(screen.getByRole("button", { name: "Rooms and people" }).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("opens a room's nav at exactly 1800px and not a pixel narrower", () => {
+    stubAuthMode("open");
+    atWidth(1799);
+    const below = renderShell({ room: true, members: roster.slice(0, 2) });
+    expect(below.container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("closed");
+    below.unmount();
+    atWidth(1800);
+    const { container } = renderShell({ room: true, members: roster.slice(0, 2) });
+    expect(container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("open");
+  });
+
+  it("closes a wide room's open nav from its toggle", async () => {
+    stubAuthMode("open");
+    atWidth(1920);
+    const { container } = renderShell({ room: true, members: roster.slice(0, 2) });
+    await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
+    expect(container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("closed");
+    expect(screen.getByRole("button", { name: "Rooms and people" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("retries the connection from the banner", async () => {
     stubAuthMode("open");
     const onRetry = vi.fn();

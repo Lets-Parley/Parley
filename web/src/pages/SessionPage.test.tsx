@@ -271,6 +271,8 @@ describe("SessionPage wiring", () => {
     try {
       renderApp(<SessionPage />);
       expect(await screen.findByText("Opening the room…")).toBeTruthy();
+      // The header keeps its tools while the room loads.
+      expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
     } finally {
       lookup.mockRestore();
     }
@@ -536,6 +538,44 @@ describe("SessionPage wiring", () => {
     expect(said.textContent).toMatch(/switches it on again/i);
     expect(screen.queryByText(/doesn't know how to open/i)).toBeNull();
     expect(screen.queryByTitle("retro plugin panel")).toBeNull();
+    // A registered kind's own toolbar never mounts here, so the page brings one.
+    expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
+  });
+
+  it("keeps the header tools when a registered ceremony is switched off", async () => {
+    mockData = { ...envelope, kindUnavailable: true } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    await screen.findByTestId("kind-unavailable");
+    expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
+  });
+
+  it("gives a plugin room the header toolbar", async () => {
+    mockKind = "acme-retro";
+    mockData = {
+      ...envelope,
+      kind: "acme-retro",
+      kindUnavailable: false,
+      plugin: { name: "retro", version: "1.0.0", grants: ["session:read"] },
+      state: { columns: ["went-well"] },
+    } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    await screen.findByTitle("retro plugin panel");
+    const slot = document.querySelector("[data-room-actions]") as HTMLElement;
+    expect(within(slot).getByRole("button", { name: "Room options" })).toBeTruthy();
+  });
+
+  it("keeps the header tools and the export in an ended poker room", async () => {
+    mockData = { ...envelope, kind: "poker", state: pokerState, endedAt: "2026-08-18T10:30:00.000Z" } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    // Poker's own toolbar, not the page's stand-in while the room loads.
+    const present = await waitFor(() => {
+      const el = document.querySelector('[data-room-actions] a[href*="kind=poker"]');
+      expect(el).not.toBeNull();
+      return el!;
+    }, { timeout: 5000 });
+    const slot = present.closest("[data-room-tools]") as HTMLElement;
+    await userEvent.click(within(slot).getByRole("button", { name: "Room options" }));
+    expect(await screen.findByText("Export CSV")).toBeTruthy();
   });
 });
 
@@ -637,6 +677,12 @@ describe.each([
     // The redacted envelope has no space name, so the crumb is the room alone.
     expect(document.querySelector("[data-crumb-sep]")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Daily");
+  });
+
+  it("offers a guest no sounds control", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByTestId("link-guest-banner");
+    expect(screen.queryByRole("button", { name: /sounds/i })).toBeNull();
   });
 
   it("offers a guest no invite of any kind", async () => {

@@ -4,7 +4,7 @@ import { action, api, ApiError, errorText, type Envelope, type Person, type Stor
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
 import type { RoomProps } from "../lib/kinds";
 import { voteTally, isPlanningStory } from "../lib/derive";
-import { useToast } from "../lib/ui";
+import { useMediaQuery, useToast } from "../lib/ui";
 import { focusNeutral, swallowHeldActivation } from "../lib/neutralFocus";
 import {
   FacilitatorClaim,
@@ -468,11 +468,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const stage = useRef<HTMLDivElement>(null);
   // Below lg the hand is fixed over the page's end; reserve what it measures.
   const [handHeight, setHandHeight] = useState<number | null>(null);
+  // A phone shows the table or the queue, one at a time, so the felt and your
+  // seat fit above the hand; the room's primary moves down into the hand dock.
+  const phone = useMediaQuery("(max-width: 760px)");
+  const [pane, setPane] = useState<"table" | "queue">("table");
   const measureHand = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setHandHeight(el.offsetHeight));
     ro.observe(el);
-    return () => ro.disconnect();
+    // No hand, nothing to reserve: a stale height would pad the page's end.
+    return () => {
+      ro.disconnect();
+      setHandHeight(0);
+    };
   }, []);
   useEffect(() => {
     if (!exiting) return;
@@ -898,6 +906,35 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const isPeeking = Boolean(fan && current && !isCurrentInFan);
   const canParkDrafts = canWriteSplit && isDraftingOnTable && Boolean(fan?.drafted.length);
   const canGoBackToTable = isPeeking || canParkDrafts;
+  // An ended room keeps the header tools: Invite and the export stay useful.
+  const toolbar = (
+    <RoomToolbar
+      kind="poker"
+      presentHref={`/session/${env.id}/present?kind=poker`}
+      canManage={isFacilitator && !ended}
+      canExport={!guest}
+      menuLabel={roomMenuShown ? "Room" : undefined}
+      settings={
+        isRoundMenuOpen && (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            className={menuItem}
+            aria-checked={st.antics ?? false}
+            onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
+          >
+            Table antics
+            <MenuSwitch />
+          </button>
+        )
+      }
+      onAction={(a) => {
+        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+        else if (a === "handoff") setHandoffOpen(true);
+        else if (a === "end") setConfirmEnd(true);
+      }}
+    />
+  );
   const stripActions = fan && (
     <>
       {canCollapseSplit && (
@@ -1080,19 +1117,28 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       }}
       onKeyDownCapture={swallowHeldActivation}
     >
-      <div ref={stage} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+      {phone && (
+        <div role="group" aria-label="Pane" data-pane-seg="" className="flex gap-1">
+          {(["table", "queue"] as const).map((p) => (
+            <button key={p} type="button" className={buttonQuiet + " flex-1"} aria-pressed={pane === p} onClick={() => setPane(p)}>
+              {p === "table" ? "Table" : "Queue"}
+            </button>
+          ))}
+        </div>
+      )}
+      <div ref={stage} hidden={phone && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
           data-fan-item="strip"
           data-fan-strip={fan ? "slim" : "ticket"}
-          className={"fan-strip flex flex-wrap items-center gap-x-4 px-5 " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
+          className={"fan-strip flex flex-wrap items-center gap-x-4 px-5 max-[760px]:flex-col max-[760px]:items-stretch " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
         >
           <span className="fan-plate" data-fan-plate data-fan-origin aria-hidden="true" />
           {fan ? <SplitStrip fan={fan} /> : storyOnTable}
 
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}
-            {!fan && roundVerdict && (
+            {!fan && roundVerdict && !phone && (
               // On a phone the verdict takes its own row before and after the
               // reveal, so Reveal turning into Save never re-wraps the header.
               <span className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:gap-2" data-round-verdict>
@@ -1100,37 +1146,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               </span>
             )}
             {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
-            {!ended && (
-              <RoomToolbar
-                kind="poker"
-                presentHref={`/session/${env.id}/present?kind=poker`}
-                canManage={isFacilitator}
-                canExport={!guest}
-                menuLabel={roomMenuShown ? "Room" : undefined}
-                settings={
-                  isRoundMenuOpen && (
-                    <button
-                      type="button"
-                      role="menuitemcheckbox"
-                      className={menuItem}
-                      aria-checked={st.antics ?? false}
-                      onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
-                    >
-                      Table antics
-                      <MenuSwitch />
-                    </button>
-                  )
-                }
-                onAction={(a) => {
-                  if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
-                  else if (a === "handoff") setHandoffOpen(true);
-                  else if (a === "end") setConfirmEnd(true);
-                }}
-              />
-            )}
+            {!ended && toolbar}
           </div>
         </header>
         )}
+        {ended && toolbar}
 
         {fan && !ended && (
           <StoryTree
@@ -1233,7 +1253,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
-                {roundVerdict}
+                {!phone && roundVerdict}
                 {roomMenu}
               </div>
             </div>
@@ -1308,6 +1328,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
           <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed && handGone ? "" : " lg:sticky lg:bottom-0")}>
+            {phone && roundVerdict && (
+              <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pb-2">
+                {roundVerdict}
+              </div>
+            )}
             {env.revealed && handGone ? (
               <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
@@ -1331,6 +1356,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
       </div>
 
+      <div className="contents" hidden={phone && pane === "table"}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}
@@ -1352,6 +1378,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         onFail={(msg, retry) => setFail({ where: "queue", msg, retry })}
         onDismiss={() => setFail(null)}
       />
+      </div>
 
       {/* Plugin UI, each in its own sandboxed frame. Frames are marked inert
           while a modal is open so focus cannot tab underneath the overlay. */}

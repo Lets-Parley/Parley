@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
 import { makePerson, pageStatus, renderApp } from "../test/render";
@@ -1283,7 +1283,8 @@ describe("PokerRoom facilitator handoff", () => {
     renderApp(
       <PokerRoom env={live({ endedAt: "2026-08-18T10:00:10.000Z" })} me={dana} />,
     );
-    expect(screen.queryByRole("button", { name: "Room options" })).toBeNull();
+    // An ended room keeps its options (the export), but nothing to hand off.
+    await openRoomMenu("Room options");
     expect(screen.queryByRole("menuitem", handoff)).toBeNull();
   });
 
@@ -4242,4 +4243,32 @@ it("moves keyboard focus from Reveal to Next story when the round has nothing to
   view.rerender(<PokerRoom env={revealed} me={me} />);
   const next = await screen.findByRole("button", { name: /^Next story: / });
   await waitFor(() => expect(document.activeElement).toBe(next));
+});
+
+describe("the page's reserve for the phone hand", () => {
+  it("follows the hand's measured height and drops it when the hand leaves", () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { observers.push(this.cb); }
+      disconnect() {}
+      unobserve() {}
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(132);
+    try {
+      const seat = renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={me} />);
+      const page = () => document.querySelector('[data-world="tabletop"]') as HTMLElement;
+      act(() => observers.forEach((cb) => cb()));
+      expect(page().style.getPropertyValue("--hand-reserve")).toBe("132px");
+      const cleared = envelope({ facilitatorConnected: true });
+      cleared.state.currentStoryId = null;
+      seat.rerender(<PokerRoom env={cleared} me={me} />);
+      expect(document.querySelector("[data-poker-hand]")).toBeNull();
+      expect(page().style.getPropertyValue("--hand-reserve")).toBe("0px");
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

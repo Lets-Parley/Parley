@@ -422,7 +422,8 @@ export function AppShell({
         {status && <ConnectionDot status={status} ended={ended} />}
         <span className="flex-1" />
         <span ref={actionsSlot} data-room-actions="" className="flex items-center gap-2 empty:hidden">{actions}</span>
-        <TtThemeToggle />
+        {/* A room puts the theme in its own toolbar, before the room menu. */}
+        {!room && <TtThemeToggle />}
       </header>
       {status && (
         <div data-banner="">
