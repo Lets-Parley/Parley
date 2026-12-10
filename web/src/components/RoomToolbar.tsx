@@ -2,6 +2,14 @@ import type { ReactNode } from "react";
 import { useMotionPreference } from "../lib/motionPreference";
 import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
 import { buttonPrimary, buttonQuiet } from "./Modal";
+import { createPortal } from "react-dom";
+import { useRoomHeader } from "../lib/roomHeader";
+
+/** Renders into the shell's header actions when there is one. */
+function InRoomHeader({ children }: { children: ReactNode }) {
+  const header = useRoomHeader();
+  return header?.slot ? createPortal(children, header.slot) : <>{children}</>;
+}
 
 export type RoomKind = "poker" | "standup" | "retro";
 export type RoomAction = "csv" | "handoff" | "end" | "sound";
@@ -72,11 +80,19 @@ export function RoomToolbar({
   present?: boolean;
 }) {
   const { reduced, calm, setCalm } = useMotionPreference();
+  // In a session page the toolbar lives in the shell's header, which also
+  // hands it the page's Invite and the viewer's notification sounds.
+  const header = useRoomHeader();
+  // In the header it sits apart from the room's other menus, so it needs no word.
+  const label = header?.slot ? undefined : menuLabel;
+  const sound = soundOn !== undefined ? { on: soundOn, toggle: () => onAction("sound") } : header?.sound;
   const themeName = isDark ? "Switch to light theme" : "Switch to dark theme";
   const canPresent = presentable && (kind === "poker" || kind === "standup");
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
+    <InRoomHeader>
     <div className="flex items-center gap-1" data-room-tools="">
+      {header?.lead}
       {onInvite && (
         <button type="button" className={buttonPrimary} onClick={onInvite}>
           <Icon d={paths.link} />
@@ -89,8 +105,8 @@ export function RoomToolbar({
           <span>Present</span>
         </a>
       )}
-      {soundOn !== undefined && <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label="Sounds" data-tip="Sounds" aria-pressed={soundOn} onClick={() => onAction("sound")}>
-        <Icon d={soundOn ? paths.volume : paths.mute} />
+      {sound && <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={sound.label ?? "Sounds"} data-tip="Sounds" aria-pressed={sound.on} aria-disabled={sound.busy || undefined} onClick={sound.toggle}>
+        <Icon d={sound.on ? paths.volume : paths.mute} />
       </button>}
       {onToggleTheme && (
         <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={onToggleTheme}>
@@ -99,9 +115,9 @@ export function RoomToolbar({
       )}
       <ActionMenu
         label="Room options"
-        triggerTip={menuLabel ? undefined : "Room options"}
-        trigger={menuLabel ? <><span>{menuLabel}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
-        triggerClassName={ghost + (menuLabel ? "" : " tt-btn-icon")}
+        triggerTip={label ? undefined : "Room options"}
+        trigger={label ? <><span>{label}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
+        triggerClassName={ghost + (label ? "" : " tt-btn-icon")}
         menu
       >
         {(close) => (
@@ -118,9 +134,9 @@ export function RoomToolbar({
                 Export CSV
               </button>
             )}
-            {soundOn !== undefined && (
-              <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={soundOn} onClick={() => onAction("sound")}>
-                <Icon d={soundOn ? paths.volume : paths.mute} />
+            {sound && (
+              <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={sound.on} aria-disabled={sound.busy || undefined} onClick={sound.toggle}>
+                <Icon d={sound.on ? paths.volume : paths.mute} />
                 Sounds
                 <Switch />
               </button>
@@ -155,5 +171,6 @@ export function RoomToolbar({
         )}
       </ActionMenu>
     </div>
+    </InRoomHeader>
   );
 }

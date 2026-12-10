@@ -174,7 +174,7 @@ export const RoomInteraction: Story = {
   ...Room,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getByText("live")).toBeVisible();
+    await expect(page.getByText("Live")).toBeVisible();
     const nav = canvasElement.querySelector("#space-nav")!;
     await expect(nav).toHaveAttribute("inert");
     await userEvent.click(page.getByRole("button", { name: "Rooms and people" }));

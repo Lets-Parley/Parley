@@ -527,7 +527,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 
 /* App shell (#1066): rail, top bar with breadcrumb, space nav, phone tab bar
-   and drawer. Only AppShell's `tabletop` frame carries [data-shell]. */
+   and drawer. AppShell's frame carries [data-shell]. */
 [data-world="tabletop"][data-shell] {
   display: grid; height: 100dvh; overflow: hidden; background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans);
   grid-template-columns: var(--tt-rail-w) var(--tt-nav-w) minmax(0, 1fr); grid-template-rows: 56px auto minmax(0, 1fr);
@@ -646,6 +646,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-tabbar] { display: none; }
 @media (max-width: 760px) {
+  /* A phone header keeps the status as a dot; "Ended" keeps its word. */
+  [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) { margin-left: 2px; }
+  [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) [data-conn-word] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* ...and above the tab bar on a phone, which is 60px plus the safe area. */
   [data-world="tabletop"][data-shell]:not([data-guest]) [data-poker-hand] { bottom: calc(60px + env(safe-area-inset-bottom)); padding-bottom: 0; }
   [data-world="tabletop"][data-shell], [data-world="tabletop"][data-shell][data-nav], [data-world="tabletop"][data-shell][data-guest] {

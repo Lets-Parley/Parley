@@ -7,17 +7,18 @@ import { useSession } from "../lib/useSession";
 import { useMe, NameGate } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { LinkPanel } from "../components/LinkPanel";
-import { Modal, buttonQuiet } from "../components/Modal";
+import { Modal, buttonPrimary, buttonQuiet } from "../components/Modal";
+import { RoomToolbar } from "../components/RoomToolbar";
+import { TtIcon } from "../components/TtIcon";
+import { RoomHeaderContext } from "../lib/roomHeader";
 import { getKind } from "../lib/kinds";
 import { spaceApi } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
 import { inviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
-import { useCopy, useMediaQuery } from "../lib/ui";
-import { SIDEBAR_RAIL_QUERY } from "../lib/breakpoints";
+import { useCopy } from "../lib/ui";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
-import { NotificationSoundButton } from "../components/NotificationSoundButton";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
 import { notificationAudio } from "../lib/notificationAudio";
 import { useImpactSounds } from "../lib/useImpactSounds";
@@ -63,7 +64,6 @@ function SessionRoom({ id }: { id: string }) {
   const [left, setLeft] = useState(false);
   const liveIdentity = guest?.me ?? me.data ?? null;
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const wide = useMediaQuery(SIDEBAR_RAIL_QUERY);
   const onTransition = useCallback(
     (previous: import("../lib/api").Envelope, next: import("../lib/api").Envelope) => {
       if (!liveIdentity?.notificationSounds) return;
@@ -83,6 +83,7 @@ function SessionRoom({ id }: { id: string }) {
   const slug = session.data?.spaceSlug;
   const org = session.data?.orgSlug;
   const [linksOpen, setLinksOpen] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
   async function leave() {
@@ -186,9 +187,42 @@ function SessionRoom({ id }: { id: string }) {
       inviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? ""),
       "Invite link copied — it seats them in one click",
     );
-  const inviteClass = buttonQuiet + " shrink-0 whitespace-nowrap";
-  const showActionsMenu = wide ? canInviteTeam && canLink : canSetSounds || canInviteTeam || canLink;
-  const actionsMenuLabel = wide ? "Invite" : "More room actions";
+  // The session URL only seats people already in the space, so the room hands
+  // out the space's invite link — the same one the space page copies,
+  // passcode inside for members who can see it.
+  const invite = (
+    <>
+      {(canInviteTeam || canLink) && (
+        <span ref={inviteActions} className="contents">
+          <ActionMenu
+            label="Invite"
+            triggerClassName={buttonPrimary + " inline-flex items-center gap-1.5"}
+            trigger={<><TtIcon name="link" /><span>Invite</span></>}
+          >
+            {(close) => (
+              <>
+                {canInviteTeam && (
+                  <button type="button" className={menuItem} onClick={() => { close(); copyTeamLink(); }}>
+                    Copy invite link for teammates
+                  </button>
+                )}
+                {canLink && (
+                  <button type="button" className={menuItem} onClick={() => { close(); setLinksOpen(true); }}>
+                    Guest links for outsiders…
+                  </button>
+                )}
+              </>
+            )}
+          </ActionMenu>
+        </span>
+      )}
+      {canSetSounds && sounds.enabled && audioBlocked && (
+        <button type="button" className={buttonQuiet + " shrink-0 whitespace-nowrap"} onClick={() => void sounds.recover()}>
+          Enable audio in this tab
+        </button>
+      )}
+    </>
+  );
   const closeLinks = () => {
     setLinksOpen(false);
     // Modal restores the original opener. A viewport change can replace it.
@@ -201,6 +235,7 @@ function SessionRoom({ id }: { id: string }) {
 
   return (
     <>
+      <RoomHeaderContext.Provider value={{ slot: headerSlot, lead: invite, sound: canSetSounds ? { on: sounds.enabled, toggle: () => void sounds.toggle(), busy: sounds.saving, label: sounds.enabled ? "Mute notification sounds" : "Unmute notification sounds" } : undefined }}>
       <AppShell
         room
         orgSlug={env.orgSlug}
@@ -259,51 +294,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           )
         }
         navExtra={!guest && env.orgSlug ? <PluginChrome slot="nav" orgSlug={env.orgSlug} /> : null}
-        actions={
-          <>
-            {wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} />}
-            <PluginChrome slot="toolbar" env={env} selfId={identity.id} />
-            {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
-            {/* The session URL only seats people already in the space, so the
-                room hands out the space's invite link — the same one the space
-                page copies, passcode inside for members who can see it. */}
-            {(showActionsMenu || canInviteTeam || canLink) && (
-              <span ref={inviteActions} className="contents">
-                {showActionsMenu ? (
-                  <ActionMenu
-                    label={actionsMenuLabel}
-                    triggerClassName={inviteClass}
-                    trigger={wide ? "Invite" : "More"}
-                  >
-                    {(close) => (
-                      <>
-                        {!wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} inMenu />}
-                        {canInviteTeam && (
-                          <button type="button" className={menuItem} onClick={() => { close(); copyTeamLink(); }}>
-                            Copy invite link for teammates
-                          </button>
-                        )}
-                        {canLink && (
-                          <button type="button" className={menuItem} onClick={() => { close(); setLinksOpen(true); }}>
-                            Guest links for outsiders…
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </ActionMenu>
-                ) : canInviteTeam ? (
-                  <button className={inviteClass} onClick={copyTeamLink}>
-                    Copy invite link
-                  </button>
-                ) : (
-                  <button className={inviteClass} onClick={() => setLinksOpen(true)}>
-                    Guest links
-                  </button>
-                )}
-              </span>
-            )}
-          </>
-        }
+        actionsSlot={setHeaderSlot}
+        actions={<PluginChrome slot="toolbar" env={env} selfId={identity.id} />}
       >
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is
@@ -363,7 +355,16 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             </div>
           </Modal>
         )}
+        {/* A plugin room has no toolbar of its own; the header still carries
+            Invite, Calm and the theme. */}
+        {!Room && (
+          <>
+            <PluginChrome slot="export-menu" env={env} selfId={identity.id} />
+            <RoomToolbar kind="retro" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />
+          </>
+        )}
       </AppShell>
+      </RoomHeaderContext.Provider>
       {needsName && (
         <NameGate beforePublish={prepareRemint} onDone={() => void session.refetch()} />
       )}

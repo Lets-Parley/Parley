@@ -44,19 +44,29 @@ describe("Logo and ConnectionDot", () => {
 
   it("names each connection state in words a room understands, not wire enums", () => {
     const { rerender } = renderApp(<ConnectionDot status="live" />);
-    expect(screen.getByText("live")).toBeTruthy();
+    expect(screen.getByText("Live")).toBeTruthy();
     rerender(<ConnectionDot status="reconnecting" />);
-    expect(screen.getByText("reconnecting")).toBeTruthy();
+    expect(screen.getByText("Reconnecting")).toBeTruthy();
     rerender(<ConnectionDot status="stale" />);
-    expect(screen.getByText("offline")).toBeTruthy();
+    expect(screen.getByText("Offline")).toBeTruthy();
     rerender(<ConnectionDot status="removed" />);
-    expect(screen.getByText("no access")).toBeTruthy();
+    expect(screen.getByText("No access")).toBeTruthy();
+    rerender(<ConnectionDot status="kicked" />);
+    expect(screen.getByText("Removed")).toBeTruthy();
   });
 
   it("says ended, not live, once the room has ended", () => {
     renderApp(<ConnectionDot status="live" ended />);
-    expect(screen.getByText("ended")).toBeTruthy();
-    expect(screen.queryByText("live")).toBeNull();
+    expect(screen.getByText("Ended")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
+  });
+
+  // A lost connection outranks "Ended": an ended room that cannot reach the
+  // server must still say so, not read as a quiet, finished room.
+  it("says the connection is lost in an ended room, not ended alone", () => {
+    renderApp(<ConnectionDot status="stale" ended />);
+    expect(screen.getByText("Offline")).toBeTruthy();
+    expect(screen.queryByText("Ended")).toBeNull();
   });
 });
 
@@ -71,13 +81,13 @@ describe("AppShell", () => {
   it("claims no connection state on a page that never opened a socket", () => {
     stubAuthMode("open");
     renderShell();
-    for (const s of ["live", "reconnecting", "stale"]) expect(screen.queryByText(s)).toBeNull();
+    for (const s of ["Live", "Reconnecting", "Offline"]) expect(screen.queryByText(s)).toBeNull();
   });
 
   it("shows the dot and the banner when there is a socket to report on", () => {
     stubAuthMode("open");
     renderShell({ status: "stale" });
-    expect(screen.getByText("offline")).toBeTruthy();
+    expect(screen.getByText("Offline")).toBeTruthy();
     expect(pageStatus().textContent).toContain("Connection lost");
   });
 
@@ -202,7 +212,7 @@ describe("getting to the table", () => {
 
   it("announces a change of connection state to assistive tech", () => {
     renderApp(<ConnectionDot status="reconnecting" />);
-    expect(screen.getByText("reconnecting").closest("[aria-live]")).toBeTruthy();
+    expect(screen.getByText("Reconnecting").closest("[aria-live]")).toBeTruthy();
   });
 
   it("says a name once, not twice, where a label already carries it", () => {
@@ -671,5 +681,72 @@ describe("AppShell Tabletop frame, round 1", () => {
     expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy();
     localStorage.removeItem("parley:theme");
     document.documentElement.removeAttribute("data-theme");
+  });
+});
+
+/** Answers each "(min-width: Npx)" query as a window this many pixels wide would. */
+function atWidth(px: number) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q) =>
+      ({
+        matches: Number(/min-width:\s*(\d+)px/.exec(q)?.[1] ?? Infinity) <= px,
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+describe("AppShell room frame, round 2", () => {
+  it("treats missing presence as unknown, not as everyone being here", () => {
+    stubAuthMode("open");
+    const { container } = renderShell({ members: roster.slice(0, 3) });
+    const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "away", "away"]);
+  });
+
+  it("lights only the members the presence feed names", () => {
+    stubAuthMode("open");
+    const { container } = renderShell({ members: roster.slice(0, 3), presence: ["derek"] });
+    const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "on", "away"]);
+  });
+
+  it("keeps a room's nav behind its toggle below 1800px and opens it from there", () => {
+    stubAuthMode("open");
+    atWidth(1440);
+    const narrow = renderShell({ room: true, members: roster.slice(0, 2) });
+    expect(narrow.container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("closed");
+    narrow.unmount();
+    atWidth(1920);
+    const { container } = renderShell({ room: true, members: roster.slice(0, 2) });
+    expect(container.querySelector("[data-shell]")!.getAttribute("data-nav")).toBe("open");
+    expect(screen.getByText("In this room · 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rooms and people" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("retries the connection from the banner", async () => {
+    stubAuthMode("open");
+    const onRetry = vi.fn();
+    renderShell({ room: true, status: "stale", onRetry });
+    await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the current room's row past the cap, and offers every room", () => {
+    stubAuthMode("open");
+    const nine = manySessions(9) as SessionSummary[];
+    const { container } = renderShell({ room: true, sessions: nine, activeSessionId: nine[8].id });
+    const nav = within(container.querySelector("#space-nav") as HTMLElement);
+    const current = nav.getByRole("link", { current: "page" });
+    expect(current.getAttribute("href")).toBe(`/session/${nine[8].id}`);
+    expect(nav.getByRole("link", { name: "All 9 rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
+  });
+
+  it("says an ended room is ended, not only in a muted color", () => {
+    stubAuthMode("open");
+    const s = manySessions(1).map((x) => ({ ...x, endedAt: "2026-01-01" })) as SessionSummary[];
+    const { container } = renderShell({ sessions: s });
+    expect(container.querySelector("#space-nav [data-ended]")!.textContent).toContain(", ended");
   });
 });

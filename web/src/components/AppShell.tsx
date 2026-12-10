@@ -60,19 +60,20 @@ export function BuildStamp() {
 
 // The wire calls these live/reconnecting/stale/removed/kicked. A room does not.
 const STATUS_WORD: Record<ConnectionStatus, string> = {
-  live: "live",
-  reconnecting: "reconnecting",
-  stale: "offline",
-  removed: "no access",
-  kicked: "removed",
+  live: "Live",
+  reconnecting: "Reconnecting",
+  stale: "Offline",
+  removed: "No access",
+  kicked: "Removed",
 };
 
 export function ConnectionDot({ status, ended = false }: { status: ConnectionStatus; ended?: boolean }) {
-  // An ended room still holds its socket, but "live" would promise a meeting.
+  // An ended room still holds its socket, but "Live" would promise a meeting.
+  // A lost connection outranks "Ended": the room cannot update either way.
   const isEnded = ended && status === "live";
   return (
     <span aria-live="polite" data-conn={isEnded ? "ended" : status}>
-      {isEnded ? "ended" : STATUS_WORD[status]}
+      <span data-conn-word="">{isEnded ? "Ended" : STATUS_WORD[status]}</span>
     </span>
   );
 }
@@ -253,6 +254,8 @@ type Props = {
    * wall that person's id.
    */
   onThank?: (userId: string) => void;
+  /** Receives the header's actions element, for a room toolbar to render into. */
+  actionsSlot?: (el: HTMLElement | null) => void;
   /** Replaces the guest banner's default words: the room says when the link runs out and how to leave. */
   guestNote?: ReactNode;
   /** The Tabletop nav's "New room" button; hidden when absent. */
@@ -262,6 +265,8 @@ type Props = {
 
 /** The Tabletop phone breakpoint, matching tabletop.css. */
 const TT_WIDE_QUERY = "(min-width: 761px)";
+/** From here a room has width to spare beside the table for its people. */
+const ROOM_NAV_QUERY = "(min-width: 1800px)";
 
 
 export function AppShell({
@@ -285,10 +290,12 @@ export function AppShell({
   navContent,
   onThank,
   guestNote,
+  actionsSlot,
   onNewRoom,
   children,
 }: Props) {
   const wide = useMediaQuery(TT_WIDE_QUERY);
+  const roomNavWide = useMediaQuery(ROOM_NAV_QUERY);
   const [sideOpen, setSideOpen] = useState(false);
   const [who, setWho] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -336,7 +343,8 @@ export function AppShell({
 
   // A space page always shows the nav on desktop (there is no toggle
   // there); a room keeps it behind the toggle at every width.
-  const navShown = !guest && ((wide && !room) || sideOpen);
+  // On a room the toggle flips the nav from whatever its width defaults to.
+  const navShown = !guest && (wide ? !room || roomNavWide !== sideOpen : sideOpen);
   const here: "spaces" | "catalog" | "admin" = pathname.startsWith(catalogPath)
     ? "catalog"
     : pathname.startsWith(adminPath(orgSlug))
@@ -396,7 +404,7 @@ export function AppShell({
             data-tip="Rooms and people"
             onClick={() => setSideOpen((v) => !v)}
             aria-label="Rooms and people"
-            aria-expanded={sideOpen}
+            aria-expanded={navShown}
             aria-controls="space-nav"
           >
             <TtIcon name="panel" />
@@ -413,7 +421,7 @@ export function AppShell({
         />
         {status && <ConnectionDot status={status} ended={ended} />}
         <span className="flex-1" />
-        <span data-room-actions="" className="flex items-center gap-2 empty:hidden">{actions}</span>
+        <span ref={actionsSlot} data-room-actions="" className="flex items-center gap-2 empty:hidden">{actions}</span>
         <TtThemeToggle />
       </header>
       {status && (
@@ -442,7 +450,7 @@ export function AppShell({
               </button>
             )}
           </div>}
-          {!navContent && sessions?.slice(0, SIDEBAR_SESSIONS).map((s) => (
+          {!navContent && sessions?.filter((s, i) => i < SIDEBAR_SESSIONS || s.id === activeSessionId).map((s) => (
             <Link
               key={s.id}
               to={`/session/${s.id}`}
@@ -452,7 +460,9 @@ export function AppShell({
             >
               <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
               <span>{s.title}</span>
-              {!s.endedAt && (
+              {s.endedAt ? (
+                <span className="sr-only">, ended</span>
+              ) : (
                 <>
                   <span data-live-dot="" aria-hidden />
                   <span className="sr-only">, live</span>
@@ -460,6 +470,12 @@ export function AppShell({
               )}
             </Link>
           ))}
+          {!navContent && sessions && sessions.length > SIDEBAR_SESSIONS && (
+            <Link to={spacePath(orgSlug, spaceSlug)} data-nav-row="">
+              <TtIcon name="spaces" />
+              <span>All {sessions.length} rooms</span>
+            </Link>
+          )}
           {!navContent && sessions?.some((s) => s.endedAt) && (
             <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="">
               <TtIcon name="clock" />

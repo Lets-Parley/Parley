@@ -256,7 +256,8 @@ describe("SessionPage wiring", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderApp(<SessionPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link for teammates" }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
   });
 
@@ -466,8 +467,8 @@ describe("SessionPage wiring", () => {
     mockStatus = "live";
     mockData = { ...envelope, phase: "done", endedAt: "2026-08-18T10:30:00.000Z" } as Envelope;
     renderApp(<SessionPage />);
-    await waitFor(() => expect(screen.getAllByText("ended").length).toBeGreaterThan(0));
-    expect(screen.queryByText("live")).toBeNull();
+    await waitFor(() => expect(screen.getAllByText("Ended").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Live")).toBeNull();
   });
 
   it("renders no room at all for a kind it does not know", async () => {
@@ -1017,44 +1018,27 @@ describe("SessionPage phone actions", () => {
     );
   });
 
-  it("puts sounds and the facilitator's guest links behind More", async () => {
+  it("puts Invite and the room options in the header, with no More menu", async () => {
     mockFacilitatorId = "marcus";
     mockSpaceExtra = { protected: true, passcode: "TEAM49" };
     renderApp(routed, { route: "/session/sess-1" });
-    const more = await screen.findByRole("button", { name: "More room actions" });
-    await screen.findByText("Platform Team");
-    expect(screen.queryByRole("button", { name: /copy invite link/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Unmute notification sounds" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
-    await userEvent.click(more);
-    const actions = screen.getByRole("group", { name: "More room actions" });
-    await within(actions).findByRole("button", { name: "Copy invite link for teammates" });
-    expect(within(actions).getByRole("button", { name: "Unmute notification sounds" })).toBeTruthy();
-    await userEvent.click(within(actions).getByRole("button", { name: /guest links/i }));
-    const dialog = await screen.findByRole("dialog", { name: "Guest links" });
-    expect(screen.queryByRole("group", { name: "More room actions" })).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(document.activeElement).toBe(more);
-  });
-
-  it("restores focus to Guest links if the phone trigger disappears while its dialog is open", async () => {
-    mockFacilitatorId = "marcus";
-    mockSpaceExtra = { protected: true };
-    renderApp(routed, { route: "/session/sess-1" });
-    await userEvent.click(await screen.findByRole("button", { name: "More room actions" }));
+    const invite = await screen.findByRole("button", { name: "Invite" });
+    expect(screen.queryByRole("button", { name: "More room actions" })).toBeNull();
+    expect(document.querySelector("[data-room-actions]")!.contains(invite)).toBe(true);
+    const options = screen.getByRole("button", { name: "Room options" });
+    expect(document.querySelector("[data-room-actions]")!.contains(options)).toBe(true);
+    await userEvent.click(options);
+    expect(await screen.findByRole("menuitemcheckbox", { name: /Sounds/ })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(invite);
+    expect(await screen.findByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: /guest links/i }));
     const dialog = await screen.findByRole("dialog", { name: "Guest links" });
-
-    act(() => {
-      viewport.matches = true;
-      viewport.dispatchEvent(new Event("change"));
-    });
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    const desktopTrigger = screen.getByRole("button", { name: "Guest links" });
-    await waitFor(() => expect(document.activeElement).toBe(desktopTrigger));
+    await waitFor(() => expect(document.activeElement).toBe(invite));
   });
 
-  it("keeps an in-flight sound preference change disabled when More is reopened", async () => {
+  it("keeps an in-flight sound preference change disabled", async () => {
     const callsBefore = vi.mocked(api).mock.calls.length;
     let save!: (value: Me) => void;
     const pending = new Promise<Me>((resolve) => { save = resolve; });
@@ -1063,13 +1047,7 @@ describe("SessionPage phone actions", () => {
       method === "PATCH" && path === "/api/me/settings" ? pending : usual(method, path, body),
     );
     renderApp(<SessionPage />);
-    const more = await screen.findByRole("button", { name: "More room actions" });
-    await userEvent.click(more);
-    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Unmute notification sounds" }));
-    await userEvent.keyboard("{Escape}");
-    expect(document.activeElement).toBe(more);
-    await userEvent.click(more);
+    await userEvent.click(await screen.findByRole("button", { name: "Unmute notification sounds" }));
     const sounds = screen.getByRole("button", { name: "Mute notification sounds" });
     expect(sounds.getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(sounds);
