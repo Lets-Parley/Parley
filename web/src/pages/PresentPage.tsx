@@ -245,7 +245,7 @@ type ArcSeat = { person: Person; state: string; away?: boolean; now?: boolean; t
 
 function Arc({ seats, facilitatorId, arcRef, children }: { seats: ArcSeat[]; facilitatorId: string; arcRef?: Ref<HTMLUListElement>; children?: ReactNode }) {
   return (
-    <ul ref={arcRef} className="tt-p-arc" aria-label="Seats">
+    <ul ref={arcRef} className="tt-p-arc" aria-label="Seats" style={{ "--n": seats.length } as CSSProperties}>
       {seats.map((s, i) => (
         <li
           key={s.person.userId}
@@ -407,7 +407,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
         )}
         {!isParentOnTable && (
           <>
-            <ul className="tt-p-arc" aria-label="Seats">
+            <ul className="tt-p-arc" aria-label="Seats" style={{ "--n": seated.length } as CSSProperties}>
               {seated.map((p, i) => (
                 <PokerSeat
                   key={p.userId}
@@ -479,9 +479,14 @@ function PokerSeat({
   const at = useRef<HTMLSpanElement>(null);
   const faceUp = card === "face";
   // The card's own turn takes flipMs; it lands, on the tilted holder, when that ends.
+  // Read through a ref: a later flipMs change must not replay a landed spring.
+  const flipRef = useRef(flipMs);
   useEffect(() => {
-    if (faceUp && watched) play(at.current, landing, flipMs);
-  }, [faceUp, watched, flipMs]);
+    flipRef.current = flipMs;
+  }, [flipMs]);
+  useEffect(() => {
+    if (faceUp && watched) play(at.current, landing, flipRef.current);
+  }, [faceUp, watched]);
   return (
     <li className="tt-p-seat" data-seat-user={person.userId} data-thinking={thinking || undefined} style={seatStyle(index, count, tilt)}>
       <Seat name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
@@ -542,7 +547,9 @@ function PokerResult({
       const lift = (i * 7) % 11;
       const land = 300 + rank * 26 + rank * rank * 3;
       timers.push(drop(col.querySelector("[data-pcard]"), 18 + lift, land));
-      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => timers.push(drop(el, 34 + lift + j * 8, land + 240 + j * (70 + rank * 6))));
+      // The count falls from height; the faces and the chip are set down from
+      // just above their slots, so none ever passes over the count.
+      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => timers.push(drop(el, j ? 8 : 34 + lift, land + 240 + j * (70 + rank * 6))));
     });
     return () => timers.forEach((x) => x !== undefined && clearTimeout(x));
   }, [shown, watched]);

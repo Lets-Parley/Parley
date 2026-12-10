@@ -15,8 +15,15 @@ vi.mock("../lib/useSession", () => ({
   useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus })),
 }));
 
+let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
+vi.mock("../lib/api", async (orig) => ({
+  ...(await orig<typeof import("../lib/api")>()),
+  api: vi.fn((_method: string, path: string) => (path === "/api/me" ? mockMe() : Promise.reject(new Error(`unexpected ${path}`)))),
+}));
+
 beforeEach(() => {
   mockStatus = "live";
+  mockMe = () => Promise.reject(new Error("signed out"));
 });
 
 const base = {
@@ -604,6 +611,30 @@ describe("PresentPage shared screen", () => {
     const col = document.querySelector(".tt-p-col[data-win]")!;
     expect(col.querySelectorAll("[data-pface]:not([data-more])").length).toBe(2);
     expect(col.querySelector("[data-more]")?.textContent).toBe("+2");
+  });
+
+  const crowded = () => {
+    const env = poker(true);
+    env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" }), makePerson({ userId: "levi", name: "Levi Carter" })];
+    env.presence = ["dana", "marcus", "rafael", "levi"];
+    env.state.stories[0].votedUserIds = ["dana", "marcus", "rafael", "levi"];
+    env.state.stories[0].votes = ["dana", "marcus", "rafael", "levi"].map((userId) => ({ userId, value: "5" }));
+    return env;
+  };
+  const faces = () => [...document.querySelectorAll(".tt-p-col[data-win] [data-pface]:not([data-more])")].map((f) => f.textContent);
+
+  it("keeps the viewer's own face in a crowded histogram column", async () => {
+    mockMe = () => Promise.resolve({ id: "levi" });
+    show(crowded());
+    await vi.waitFor(() => expect(faces()).toContain("LC"));
+    expect(faces()).toHaveLength(2);
+  });
+
+  it("still renders the histogram when /api/me fails", async () => {
+    show(crowded());
+    await act(async () => {});
+    expect(faces()).toHaveLength(2);
+    expect(faces()).not.toContain("LC");
   });
 
   it("keeps a turned card face-up when a seat joins mid-reveal", () => {
