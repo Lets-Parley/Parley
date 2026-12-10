@@ -1310,8 +1310,9 @@ export function StandupRoom({
                       {l.rest.length > 0 && (
                         <span className="tt-su-faces" aria-hidden="true">
                           {l.rest.slice(0, 3).map((e) => personOf(e.userId) && (
-                            <Avatar key={e.userId} name={personOf(e.userId)!.name} hue={personOf(e.userId)!.avatarHue} icon={personOf(e.userId)!.avatarIcon} size="xs" decorative />
+                            <Avatar key={e.userId} name={personOf(e.userId)!.name} hue={personOf(e.userId)!.avatarHue} icon={personOf(e.userId)!.avatarIcon} size="sm" decorative />
                           ))}
+                          {l.rest.length > 3 && <span className="tt-su-more">+{l.rest.length - 3}</span>}
                         </span>
                       )}
                       <span data-testid={i === caughtIndex ? "next-speaker" : undefined}>{l.text}</span>
