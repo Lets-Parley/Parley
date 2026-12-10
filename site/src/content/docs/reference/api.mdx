@@ -325,9 +325,9 @@ existence is never disclosed.
   { method: "POST", path: "/api/sessions/{id}/reopen", auth: "facilitator", purpose: "Reopen a closed session." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}. A property of a member, not of a kind, so it is a core route rather than an action." },
   { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "Show a seat emote with {emote}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {userId, emote}}</code>. One per person per room per second, counted per replica; faster is 429. Open to link guests and embedded sessions; refused once the room is closed." },
-  { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator", purpose: "Mint a signed link for this room. Refused once the room is closed. The reply carries the plain token exactly once — nothing can read it again." },
+  { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator or space owner", purpose: "Mint a signed link for this room. Refused with 409 once the room is closed, including a close that commits while the mint waits. A 503 with `Retry-After: 1` means the room, its space or your membership was locked by another write in flight, or a lock wait passed 2 seconds; retry. The reply carries the plain token exactly once — nothing can read it again." },
   { method: "GET", path: "/api/sessions/{id}/links", auth: "member", purpose: "List this room's links: ids, expiry, revocation and redemption counts. Never tokens." },
-  { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately." },
+  { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator or space owner", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately. A 503 with `Retry-After: 1` means the same as on mint; retry." },
 ]} />
 
 ## Redeeming a signed link
@@ -356,8 +356,9 @@ put in a URL and no membership to derive one from. Adding a prefix here would
 nothing but participate access to the one room the link names:
 `GET /api/sessions/{id}` and the session actions that are not
 facilitator-only — voting in poker, and in a standup, writing an update and
-holding a place in the round. `start`, `next` and `skip` stay facilitator-only,
-so a guest takes a turn but never runs the round. Every other route answers
+holding a place in the round, and ending their own turn with `next`. `start`
+and `skip` stay facilitator-only, so a guest takes a turn but never runs the
+round. Every other route answers
 401, 403 or 404 — the identity routes other than `GET` and `DELETE /api/me`
 and `PATCH /api/me/avatar`, the space view, the CSV export, the
 facilitator controls, and the link routes themselves. A link grants no space
@@ -396,6 +397,13 @@ A **real** action reached with the wrong verb is **405**, with `Allow` naming
 the verb that works. A name this kind has no action for is **404** under every
 verb — the dispatcher decides both itself, because the action name is a path
 parameter and the router cannot know which names are real.
+
+A standup's `next` and `skip` take an optional body `{expectedSpeakerId}`: the
+speaker whose turn the caller means to end. Under the session's row lock, a
+turn that has already moved on to someone else is **409**, so a speaker's Done
+and the facilitator's Next sent together move the round on once. `next` is
+accepted from the facilitator or the current speaker (anyone else is 403);
+`skip` from the facilitator only.
 
 No action may declare `GET` or `HEAD`; registering a kind that does is refused
 at startup. Every action is a write, and the cross-site guard exempts `GET` on

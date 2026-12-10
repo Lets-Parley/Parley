@@ -2900,7 +2900,7 @@ describe("estimating a committed split one story after another", () => {
         const isTray = this.hasAttribute("data-poker-hand");
         const isResults = this.hasAttribute("data-poker-results");
         const isTable = this.getAttribute("aria-label") === "On the table";
-        const top = isTray ? 800 : isResults ? 700 : isTable ? 300 : this.tagName === "BUTTON" ? 320 : 0;
+        const top = isTray ? 800 : isResults ? 700 : isTable ? 300 : this.tagName === "BUTTON" ? 320 : this.tagName === "H2" ? 330 : 0;
         const height = isResults ? 260 : isTable ? 120 : this.tagName === "BUTTON" ? 44 : 0;
         return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
       });
@@ -2909,7 +2909,7 @@ describe("estimating a committed split one story after another", () => {
       revealed.revealed = true;
       Object.assign(story(revealed, "a"), { votes: [{ userId: "dana", value: "3" }], results: { histogram: [{ value: "3", count: 1 }], median: 3, average: 3, consensus: true } });
       view.rerender(<PokerRoom env={revealed} me={me} />);
-      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 204 }), { timeout: 2000 });
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 204, behavior: "smooth" }), { timeout: 2000 });
       rectSpy.mockRestore();
       window.scrollBy = originalScrollBy;
     });
@@ -3080,7 +3080,40 @@ describe("estimating a committed split one story after another", () => {
       expect(queue.querySelector(".bg-felt-deep")).toBeNull();
     });
 
-    it("does not scroll Save out of view to show the results in a room with no split", async () => {
+    it.each([
+      [140, 108],
+      // The story title above Save stops the scroll first: 60 less 12 clearance is 48.
+      [60, 48],
+    ])("wider than a phone, keeps Save and the story title (top %i) on screen when the whole result would push them off", async (headingTop, wanted) => {
+      const page = trackScrolling((element) =>
+        element.hasAttribute("data-poker-hand")
+          ? { top: 600, height: 170 }
+          : element.hasAttribute("data-poker-results")
+            ? { top: 560, height: 240 }
+            : element.tagName === "BUTTON" && element.closest("[data-round-verdict]")
+              ? { top: 120, height: 44 }
+              : element.tagName === "H2"
+                ? { top: headingTop, height: 28 }
+                : null,
+      );
+      const env = envelope({ facilitatorId: me.id, facilitatorConnected: true, revealed: false });
+      env.state.stories[0].votedUserIds = ["dana"];
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const revealed = structuredClone(env);
+      revealed.revealed = true;
+      Object.assign(revealed.state.stories[0], { votes: [{ userId: "dana", value: "3" }], results: { histogram: [{ value: "3", count: 1 }], median: 3, average: 3, consensus: true } });
+      view.rerender(<PokerRoom env={revealed} me={me} />);
+      await screen.findByRole("button", { name: "Save 3 to story" });
+      await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
+      expect(page.scrolled).toHaveBeenCalledTimes(1);
+      // 212 would show the whole result; Save's top at 120 less 12 clearance caps it at 108.
+      expect(page.scrolled).toHaveBeenCalledWith({ top: wanted, behavior: "smooth" });
+      page.restore();
+    });
+
+    it("on a phone, scrolls Save out of view when that is what it takes to show the whole result", async () => {
+      const realMatch = window.matchMedia;
+      window.matchMedia = ((q: string) => ({ ...realMatch(q), matches: q === "(max-width: 639px)" })) as typeof window.matchMedia;
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 600, height: 170 }
@@ -3100,11 +3133,14 @@ describe("estimating a committed split one story after another", () => {
       await screen.findByRole("button", { name: "Save 3 to story" });
       await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
       expect(page.scrolled).toHaveBeenCalledTimes(1);
-      expect(page.scrolled).toHaveBeenCalledWith({ top: 108 });
+      // The result ends at 800, the hand starts at 600: 200 hidden + 12 clearance,
+      // not the 108 that would keep Save (top 120) on screen.
+      expect(page.scrolled).toHaveBeenCalledWith({ top: 212, behavior: "smooth" });
       page.restore();
+      window.matchMedia = realMatch;
     });
 
-    it("leaves the page where it is when the result's headline already sits above the collapsed hand", async () => {
+    it("scrolls the whole strip clear of the page bottom even when its headline already shows", async () => {
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 800, height: 56 }
@@ -3125,7 +3161,10 @@ describe("estimating a committed split one story after another", () => {
       view.rerender(<PokerRoom env={revealed} me={me} />);
       await screen.findByRole("button", { name: "Save 3 to story" });
       await new Promise((resolve) => window.setTimeout(resolve, 600));
-      expect(page.scrolled).not.toHaveBeenCalled();
+      // jsdom's window is 768 tall and the hand starts below it, so the free
+      // area ends at 768; the strip ends at 560 + 240 = 800: 32 hidden + 12 clearance,
+      // the full 44, which Save (top 120) leaves room for.
+      expect(page.scrolled).toHaveBeenCalledWith(expect.objectContaining({ top: 44 }));
       page.restore();
     });
 
@@ -3997,39 +4036,59 @@ describe("PokerRoom Tabletop table", () => {
       results: { histogram, consensus: histogram.length === 1 },
     });
     renderApp(<PokerRoom env={env} me={me} />);
-    const stats = document.querySelector("[data-result-stats]");
+    const strip = document.querySelector<HTMLElement>("[data-poker-results] [data-vote-distribution]")!;
     return {
-      pairs: [...(stats?.querySelectorAll("dl > div") ?? [])].map((d) => `${d.querySelector("dt")?.textContent} ${d.querySelector("dd")?.textContent}`),
-      text: stats?.textContent ?? "",
+      strip,
+      kind: strip.dataset.kind,
+      hero: strip.querySelector("[data-vd-hero]")?.textContent ?? null,
+      lab: strip.querySelector("[data-vd-hero-lab]")?.textContent ?? "",
+      said: strip.querySelector("[data-vd-sr]")?.textContent ?? "",
     };
   }
 
-  it("lays the result out as labeled stats, the big card the most-voted one (the lower on a tie)", () => {
-    const { pairs } = revealedWith([["dana", "3"], ["marcus", "8"]]);
-    expect(pairs).toEqual(["Most 3 / 8 (1 each)", "Median 5.5", "Mean 5.5", "Min 3", "Max 8"]);
-    // The big number is the card alone: no small label above it.
-    expect(screen.queryByText("most")).toBeNull();
-    expect(document.querySelector("[data-result-stats]")?.parentElement?.firstElementChild?.textContent).toBe("3");
-    // On a phone the five stats sit 2 + 3 on a six-column grid, so none is left alone.
-    expect(document.querySelector("[data-result-stats] dl")?.className).toContain("grid-cols-6");
-    expect([...document.querySelectorAll("[data-result-stats] dl > div")].map((d) => d.className.match(/col-span-\d/)?.[0])).toEqual(
-      ["col-span-3", "col-span-3", "col-span-2", "col-span-2", "col-span-2"],
-    );
-    expect(document.querySelector("[data-result-line]")).toBeNull();
+  it("draws the result as the people strip, Spread when no card repeats", () => {
+    const r = revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(r.kind).toBe("Spread");
+    expect(r.hero).toBeNull();
+    expect(r.lab).toBe("Most No repeatsSpread");
+    expect(r.said).toBe("No repeats. Median 5.5, mean 5.5, min 3, max 8. 3: 1 vote, 8: 1 vote.");
+    // Each voter sits on their own card's column, marigold ring on mine only.
+    const cols = [...r.strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length);
+    expect(cols).toEqual([0, 0, 1, 0, 1]);
+    expect(r.strip.querySelectorAll("[data-vd-dot][data-me]").length).toBe(1);
+    expect(document.querySelector("[data-result-stats]")).toBeNull();
   });
 
   it("says only who agreed when everyone played the same card", () => {
-    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "5"]]);
-    expect(pairs).toEqual([]);
-    expect(text).toBe("Everyone voted 5");
-    expect(screen.getByText("Everyone voted 5.", { selector: ".sr-only" })).toBeTruthy();
+    const r = revealedWith([["dana", "5"], ["marcus", "5"]]);
+    expect(r.kind).toBe("Consensus");
+    expect(r.hero).toBe("5");
+    expect(r.lab).toBe("Everyone voted 5Consensus");
+    expect(r.said).toBe("Everyone voted 5. 5: 2 votes.");
   });
 
-  it("leaves an unsure card out of the math and says so on its own quiet line", () => {
-    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "?"]]);
-    expect(pairs).toEqual(["Most 5 (1 of 2)", "Median 5", "Mean 5", "Min 5", "Max 5"]);
-    expect(text.endsWith("1 unsure")).toBe(true);
-    expect(screen.getByText("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5.", { selector: ".sr-only" })).toBeTruthy();
+  it("leaves an unsure card out of the math, draws it apart and counts it for a screen reader", () => {
+    const r = revealedWith([["dana", "5"], ["marcus", "?"]]);
+    expect(r.hero).toBe("5");
+    expect(r.lab).toBe("Most 1 of 2No consensus");
+    expect(r.strip.querySelector("[data-vd-extras]")?.textContent).toBe("?unsure ×1");
+    expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5. 5: 1 vote. 1 unsure.");
+  });
+
+  it("puts the result on the table felt, and draws no strip before the reveal", () => {
+    const env = envelope();
+    // Even a story carrying results draws nothing until the room is revealed.
+    Object.assign(env.state.stories[0], {
+      votedUserIds: ["dana", "marcus"],
+      votes: [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }],
+      results: { histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }], consensus: false },
+    });
+    const { unmount } = renderApp(<PokerRoom env={env} me={me} />);
+    expect(document.querySelector("[data-vote-distribution]")).toBeNull();
+    expect(document.querySelector("[data-table-center]")).toBeNull();
+    unmount();
+    revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(document.querySelector('[data-testid="table-field"] [data-table-center] [data-vote-distribution]')).toBeTruthy();
   });
 
   it("opens the room tools from the shared toolbar", async () => {
@@ -4037,4 +4096,57 @@ describe("PokerRoom Tabletop table", () => {
     expect(screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" }).getAttribute("href")).toBe("/session/sess-1/present?kind=poker");
     expect(screen.queryByRole("button", { name: "Sounds" })).toBeNull();
   });
+});
+
+it("moves keyboard focus from Reveal to Save once the votes are up", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+  env.state.stories[0].votedUserIds = ["dana", "marcus"];
+  const view = renderApp(<PokerRoom env={env} me={me} />);
+  screen.getByRole("button", { name: "Reveal" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const revealed = structuredClone(env);
+  revealed.revealed = true;
+  Object.assign(revealed.state.stories[0], {
+    votes: [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }],
+    results: { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true },
+  });
+  view.rerender(<PokerRoom env={revealed} me={me} />);
+  const save = await screen.findByRole("button", { name: "Save 5 to story" });
+  await waitFor(() => expect(document.activeElement).toBe(save));
+});
+
+it("gives the strip the deck's ordinal flag, so it shows only what the screen reader hears", () => {
+  const env = envelope({ facilitatorId: me.id, revealed: true });
+  env.state.deck = { name: "Sizes", values: ["1", "2", "3", "5"], ordinal: true };
+  Object.assign(env.state.stories[0], {
+    votedUserIds: ["dana", "marcus"],
+    votes: [{ userId: "dana", value: "1" }, { userId: "marcus", value: "3" }],
+    results: { histogram: [{ value: "1", count: 1 }, { value: "3", count: 1 }], consensus: false, range: "1–3" },
+  });
+  renderApp(<PokerRoom env={env} me={me} />);
+  const strip = document.querySelector("[data-vote-distribution]")!;
+  expect(strip.querySelector("[data-vd-marks]")).toBeNull();
+  expect(strip.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Min 1, max 3. 1: 1 vote, 3: 1 vote.");
+});
+
+it("moves keyboard focus from Reveal to Next story when the round has nothing to save", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+  const base = env.state.stories[0];
+  base.votedUserIds = ["dana", "marcus"];
+  env.state.stories.push({ ...base, id: "story-2", ref: "PLAT-413", title: "Cache the session lookup", position: 2, status: "pending", votedUserIds: [] });
+  const view = renderApp(<PokerRoom env={env} me={me} />);
+  screen.getByRole("button", { name: "Reveal" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const revealed = structuredClone(env);
+  revealed.revealed = true;
+  // 3 and 8: median 5.5 is no card, so Save is not offered.
+  Object.assign(revealed.state.stories[0], {
+    votes: [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }],
+    results: { histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }], median: 5.5, average: 5.5, consensus: false },
+  });
+  view.rerender(<PokerRoom env={revealed} me={me} />);
+  const next = await screen.findByRole("button", { name: /^Next story: / });
+  await waitFor(() => expect(document.activeElement).toBe(next));
 });

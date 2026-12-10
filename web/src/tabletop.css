@@ -271,6 +271,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
+/* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
+[data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }
@@ -710,7 +712,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
   [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
+  /* The revealed result in the middle of the ring (prototype .center .result-row):
+     the field grows to hold it, the seats keep their ellipse around it. */
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
+  /* 240px a side clears the side seats' avatar and card by 24px or more (measured at 1440, 1920, 2560). */
+  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
 }
+/* Below the ring layout the result sits on the same felt, under the seats. */
+[data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
 [data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
 
@@ -883,12 +892,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-dstory] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-felt-ink); text-wrap: balance; }
 [data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
-[data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
-[data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
-[data-world="tabletop"] [data-dstats] { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-[data-world="tabletop"] [data-dstats] > div { display: flex; flex-direction: column; }
-[data-world="tabletop"] [data-dstats] dt { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"] [data-dstats] dd { margin: 0; }
 /* Slide across the felt from Carrie's end, slowing on the cloth, landing on its tilt. */
 @keyframes tt-demo-deal {
   from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
@@ -913,9 +916,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* Phones: the side seats sit lower so the middle has room. */
   [data-world="tabletop"] [data-dseat] { top: calc(var(--yp) * 1%); }
   [data-world="tabletop"] [data-dmid] { width: 62%; top: 44%; }
-  [data-world="tabletop"] [data-dres] { min-height: 44px; }
   [data-world="tabletop"] [data-dstory] { font-size: 13px; line-height: 18px; }
-  [data-world="tabletop"] [data-dres] [data-pcard] { --w: 34px; }
 }
 
 /* Join code box. */
@@ -1023,6 +1024,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-title h2 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: var(--tt-track-title); outline: 0; }
 [data-world="tabletop"] .tt-su-sub { margin-top: 2px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] .tt-su-acts, [data-world="tabletop"] .tt-su-tools { display: flex; align-items: center; gap: var(--tt-s2); }
+/* The turn bar stays mounted through the round. In the header it fades and
+   slides a few pixels on its own turn and leaves the same way, quicker. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] { transition: opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s; }
+@starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] { opacity: 0; translate: 0 -6px; } }
+/* Hidden keeps its slot, so the header beside it does not jump. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; opacity: 0; translate: 0 -6px; transition: opacity 140ms cubic-bezier(0.4, 0, 1, 1), translate 140ms cubic-bezier(0.4, 0, 1, 1), visibility 0s 140ms; }
+/* A button that changes tone in a shown bar (a facilitator's Next becoming
+   their own Done) is a new node: it fades in rather than popping. No fill
+   tween: the label's color snaps, so a tweening fill would pass under it. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { opacity: 0; } }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
@@ -1219,6 +1231,15 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-tools { align-self: flex-end; margin-top: calc(var(--tt-s3) * -1 - 36px); }
   [data-world="tabletop"] .tt-su-acts[data-sticky-bar] { order: 99; position: sticky; bottom: 0; z-index: 20; margin: 0 calc(var(--tt-s3) * -1); padding: var(--tt-s2) var(--tt-s3) calc(var(--tt-s2) + env(safe-area-inset-bottom)); background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); }
   [data-world="tabletop"] .tt-su-acts > * { flex: 1; justify-content: center; }
+  /* At the bottom edge the bar keeps its slot all round, so nothing jumps:
+     its buttons rise from below on a damped spring and settle, and fall
+     away under gravity when the turn passes. It sits in flow below the felt,
+     so the felt needs no room of its own for it. */
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar] { display: flex; opacity: 1; translate: none; overflow: clip; transition: background-color 200ms ease-out, box-shadow 200ms ease-out, visibility 0s; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: translate 560ms linear(0, 0.079, 0.254, 0.457, 0.647, 0.802, 0.915, 0.99, 1.032, 1.051, 1.054, 1.048, 1.038, 1.027, 1.017, 1.009, 1.003, 1, 0.998, 0.997, 1); }
+  @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; background-color: transparent; box-shadow: none; transition: background-color 220ms ease-in, box-shadow 220ms ease-in, visibility 0s 220ms; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); transition: translate 220ms cubic-bezier(0.55, 0, 1, 0.45); }
   [data-world="tabletop"] .tt-su-circle { min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: var(--tt-s5) var(--tt-s3) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-ring { position: relative; inset: auto; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); row-gap: var(--tt-s3); column-gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-orbit { display: none; }
@@ -1250,11 +1271,19 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-upd > :first-child { grid-row: span 3; }
   [data-world="tabletop"] .tt-su-upd-name { grid-column: 2; }
   [data-world="tabletop"] .tt-su-card { padding: var(--tt-s4); }
+  /* No empty slot under the card on phones: it pushed the Next pill under the turn bar. */
+  [data-world="tabletop"] .tt-su-say-wrap > .tt-su-say-foot:empty { min-height: 0; }
   [data-world="tabletop"].tt-su-summary { padding: var(--tt-s4); }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"] .tt-su-arc { transition: none; }
+  /* No tween at all, so the bar's surface and its button land in one frame. */
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar], [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: none; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 }
+html.reduce [data-world="tabletop"] .tt-su-arc { transition: none; }
+html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar], html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: none; }
+html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 [data-world="tabletop"] .tt-su-gather { display: contents; }
 [data-world="tabletop"] .tt-su-head-wrap { position: relative; }
 [data-world="tabletop"] .tt-su-ghost { position: absolute; inset: 0 0 auto 0; pointer-events: none; }
@@ -1268,6 +1297,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    crossing the clipped edge, never by fading. */
 /* Wide enough for the card's 0 10px 22px ambient shadow. */
 [data-world="tabletop"] .tt-su-stage { overflow: clip; overflow-clip-margin: 32px; }
+/* Phones: the felt edge is the rail; heads pass behind it, not over it. */
+@media (max-width: 760px) { [data-world="tabletop"] .tt-su-stage { overflow-clip-margin: 0; } }
 [data-world="tabletop"] .tt-su-digits { transition: color var(--tt-dur-move); }
 [data-world="tabletop"] .tt-trend { min-width: 0; overflow: clip; }
 [data-world="tabletop"] .tt-trend-pct { white-space: nowrap; }
@@ -1866,3 +1897,79 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-present], [data-world="tabletop"][data-present] *, [data-world="tabletop"][data-present] *::before, [data-world="tabletop"][data-present] *::after { transition: none !important; }
 }
 html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabletop"][data-present] *, html.reduce [data-world="tabletop"][data-present] *::before, html.reduce [data-world="tabletop"][data-present] *::after { transition: none !important; }
+/* Vote distribution: the revealed round as a people strip on the felt. */
+[data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; overflow: clip visible; overflow-clip-margin: 6px; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-vd-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[data-world="tabletop"] [data-vd-body] { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+[data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 24px; align-items: end; width: 100%; }
+[data-world="tabletop"] [data-vd-hero] { font: 800 clamp(64px, 16cqw, 96px)/0.86 var(--tt-font-display); letter-spacing: -0.05em; text-shadow: 0 4px 0 rgb(0 0 0 / 0.18); }
+[data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(36px, 10cqw, 52px); letter-spacing: -0.03em; }
+[data-world="tabletop"] [data-vd-hero] { min-width: 0; overflow-wrap: anywhere; }
+[data-world="tabletop"] [data-vd-hero-row] { min-width: 0; }
+[data-world="tabletop"] [data-vd-hero-lab] { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; font: 600 14px/18px var(--tt-font-sans); }
+[data-world="tabletop"] [data-vd-hero-lab] b { font: 700 15px/18px var(--tt-font-display); }
+[data-world="tabletop"] [data-vd-hero-lab] b[data-vd-none] { display: block; font-size: 26px; line-height: 30px; letter-spacing: -0.02em; }
+[data-world="tabletop"] [data-vd-badge] { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; font: 600 13px/1 var(--tt-font-sans); border-radius: 8px; background: rgb(0 0 0 / 0.2); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35); }
+[data-world="tabletop"] [data-vd-badge][data-consensus] { background: var(--tt-felt-ink); color: var(--tt-felt-deep); box-shadow: none; }
+[data-world="tabletop"] [data-vd-strip] { width: 100%; min-width: 0; }
+[data-world="tabletop"] [data-vd-slots] { --vd-row: 41px; display: grid; align-items: end; position: relative; padding-top: 8px; min-height: calc(var(--rows) * var(--vd-row) + 12px); }
+[data-world="tabletop"] [data-vd-col] { display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; position: relative; z-index: 1; }
+[data-world="tabletop"] [data-vd-dot] { display: inline-flex; border-radius: 50%; }
+[data-world="tabletop"] [data-vd-more] { width: 38px; height: 38px; align-items: center; justify-content: center; background: var(--tt-felt-deep); font: 700 14px/1 var(--tt-font-display); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
+[data-world="tabletop"] [data-vd-dot] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep) !important; }
+[data-world="tabletop"] [data-vd-dot][data-me] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-signal) !important; }
+[data-world="tabletop"] [data-vd-lane] { position: absolute; transform-origin: center; top: 0; bottom: 0; background: rgb(0 0 0 / 0.2); border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6); }
+[data-world="tabletop"] [data-vd-pin] { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--tt-felt-ink); translate: -1px 0; }
+[data-world="tabletop"] [data-vd-axis] { display: grid; border-top: 2px solid rgb(255 255 255 / 0.6); padding-top: 4px; }
+[data-world="tabletop"] [data-vd-axis] > div { min-width: 0; overflow-wrap: anywhere; text-align: center; font: 600 14px/18px var(--tt-font-display); color: var(--tt-felt-ink-soft); }
+/* A label wider than its dense column overflows inward at either end, never past the strip. */
+[data-world="tabletop"] [data-vd-dense] [data-vd-axis] > div:first-child small { display: flex; justify-content: flex-start; }
+[data-world="tabletop"] [data-vd-dense] [data-vd-axis] > div:last-child small { display: flex; justify-content: flex-end; }
+[data-world="tabletop"] [data-vd-axis] > div[data-on] { color: var(--tt-felt-ink); font-weight: 800; }
+[data-world="tabletop"] [data-vd-axis] small { display: block; white-space: nowrap; font: 600 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-vd-marks] { position: relative; height: 72px; margin-top: 4px; }
+[data-world="tabletop"] [data-vd-slide] { position: absolute; inset: 0; }
+[data-world="tabletop"] [data-vd-tick] { position: absolute; top: 0; width: 3px; height: 12px; translate: -50% 0; background: var(--tt-felt-ink); border-radius: 1px; }
+[data-world="tabletop"] [data-vd-dia] { position: absolute; top: 38px; width: 11px; height: 11px; translate: -50% 0; rotate: 45deg; background: var(--tt-felt-ink); box-shadow: 0 0 0 2px var(--tt-felt-deep); }
+[data-world="tabletop"] [data-vd-mk] { position: absolute; translate: -50% 0; white-space: nowrap; font: 600 13px/16px var(--tt-font-sans); }
+[data-world="tabletop"] [data-vd-mk] b { font: 800 14px/16px var(--tt-font-display); }
+[data-world="tabletop"] [data-vd-headline] { font: 700 26px/1.15 var(--tt-font-display); letter-spacing: -0.02em; text-align: center; }
+[data-world="tabletop"] [data-vd-extras] { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-items: flex-start; }
+[data-world="tabletop"] [data-vd-extras] figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font: 600 13px/16px var(--tt-font-sans); }
+[data-world="tabletop"] [data-vd-chip] { min-width: 18px; max-width: 100%; height: 22px; padding: 0 4px; border-radius: 11px !important; align-items: center; justify-content: center; background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 700 12px/1 var(--tt-font-display); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); zoom: 1 !important; }
+[data-world="tabletop"] [data-vd-chip][data-me] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6), 0 0 0 2px var(--tt-signal); }
+[data-world="tabletop"] [data-vd-vals] { display: flex; justify-content: center; gap: 18px; margin-top: 10px; font: 600 13px/16px var(--tt-font-sans); color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-vd-vals] b { font: 800 14px/16px var(--tt-font-display); }
+[data-world="tabletop"] [data-vd-ghost] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6) !important; background: transparent; }
+@container (min-width: 1000px) {
+  [data-world="tabletop"] [data-vd-people] { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
+  [data-world="tabletop"] [data-vd-hero] { font-size: clamp(96px, 11cqw, 132px); }
+  [data-world="tabletop"] [data-vd-dot] { zoom: 1.3; }
+  [data-world="tabletop"] [data-vd-slots] { --vd-row: 52px; }
+  [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
+  [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
+}
+/* Beside the strip, what sat out (coffee, unsure, away) heads the hero
+   column, so a short viewport keeps it in view with the story title. */
+@container (min-width: 721px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; column-gap: 24px; row-gap: 14px; align-items: end; }
+  [data-world="tabletop"] [data-vd-people] { display: contents; }
+  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 2; }
+  [data-world="tabletop"] [data-vd-strip] { grid-column: 2; grid-row: 1 / span 2; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 1; align-self: start; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] [data-vd-extras] { justify-content: flex-start; }
+}
+@container (min-width: 1000px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
+}
+/* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
+@container (max-width: 720px) {
+  [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }
+  [data-world="tabletop"] [data-vd-hero-row] { display: flex; align-items: center; gap: 14px; }
+}
+@container (max-width: 520px) {
+  [data-world="tabletop"] [data-vd-dot] { zoom: 0.72; }
+  [data-world="tabletop"] [data-vd-slots] { --vd-row: 30px; }
+  [data-world="tabletop"] [data-vd-axis] > div { font-size: 12px; }
+  [data-world="tabletop"] [data-vd-axis] small { font-size: 11px; }
+}

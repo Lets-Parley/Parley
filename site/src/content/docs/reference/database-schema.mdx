@@ -334,7 +334,7 @@ space. The token is never stored; only its SHA-256 digest is.
 |---|---|---|
 | `id` | uuid | Primary key |
 | `session_id` | uuid | Cascades on room delete |
-| `created_by` | uuid | The facilitator who minted it |
+| `created_by` | uuid | The facilitator or space owner who minted it. Mint and revoke recheck, inside their transaction, that the caller is still a member of the room's space and is its facilitator or an owner |
 | `token_hash` | bytea | SHA-256 of the token, unique. The token is shown once, at mint, and is never readable again |
 | `expires_at` | timestamptz | 24 hours after minting, a server constant |
 | `revoked_at` | timestamptz | Null while live. Revoking is idempotent |
