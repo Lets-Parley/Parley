@@ -527,6 +527,23 @@ describe("sidebar kind labels", () => {
     expect(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).toBeDefined();
   });
 
+  // Status words and section headings are UI text in the sans face; mono is
+  // kept for identifiers.
+  it("sets status words and section headings in sans, not mono caps", () => {
+    stubAuthMode("open");
+    renderShell({ sessions, members: roster, status: "live" });
+    const labels = [
+      screen.getByRole("heading", { name: "Sessions" }),
+      screen.getByRole("heading", { name: /Members/ }),
+      within(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).getByText("ended"),
+      ...screen.getAllByText("live"),
+    ];
+    for (const el of labels) {
+      expect(el.className).not.toMatch(/font-mono|uppercase/);
+      expect(el.closest(".font-mono")).toBe(null);
+    }
+  });
+
   // The object leads the row so every one sits in the same column: placed
   // after the title it floated with the title's length and the ended marker.
   it("puts the kind's object first, before the title", () => {

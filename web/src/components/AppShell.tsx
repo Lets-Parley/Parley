@@ -79,7 +79,7 @@ export function ConnectionDot({ status, ended = false }: { status: ConnectionSta
   return (
     <span
       aria-live="polite"
-      className="flex items-center gap-1.5 font-mono text-[11px] text-ink-soft"
+      className="flex items-center gap-1.5 text-[13px] text-ink-soft"
     >
       <span className={"h-2 w-2 rounded-full " + color} />
       {isEnded ? "ended" : STATUS_WORD[status]}
@@ -204,7 +204,7 @@ export function AccountMenu({
           </button>
           {isAdmin && (
             <>
-              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-soft">
+              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[13px] font-semibold text-ink-soft">
                 Org admin
               </p>
               <Link to={adminPath(orgSlug)} className={menuItem} onClick={() => setOpen(false)}>
@@ -373,7 +373,7 @@ export function AppShell({
     <>
           {sessions && !hideSessionList && (
             <section>
-              <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+              <h2 className="mb-2.5 text-[13px] font-semibold text-ink-soft">
                 Sessions
               </h2>
               <ul className="flex flex-col gap-0.5">
@@ -402,7 +402,7 @@ export function AppShell({
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{s.title}</span>
                       {s.endedAt && (
-                        <span className="shrink-0 font-mono text-[11px] text-ink-faint">ended</span>
+                        <span className="shrink-0 text-[13px] text-ink-soft">ended</span>
                       )}
                     </Link>
                   </li>
@@ -442,7 +442,7 @@ export function AppShell({
 
           {members && (
             <section>
-              <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+              <h2 className="mb-2.5 text-[13px] font-semibold text-ink-soft">
                 Members · {members.length}
               </h2>
               <ul className="flex flex-col gap-0.5">
@@ -485,12 +485,12 @@ export function AppShell({
                         )}
                       </span>
                       {(me?.id === m.userId || m.role === "owner" || m.at) && (
-                        <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-ink-faint">
+                        <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-ink-soft">
                           {me?.id === m.userId && <span className="shrink-0">you</span>}
                           {/* Roles ride on the space payload only; a session
                               roster carries none. Only owners are marked:
                               "Member" is what being listed here already means. */}
-                          {m.role === "owner" && <span className="shrink-0 uppercase tracking-[0.06em] text-ink">Owner</span>}
+                          {m.role === "owner" && <span className="shrink-0 font-semibold text-ink">Owner</span>}
                           {m.at && (
                             <span className="truncate text-go">
                               {m.at.sessionId === activeSessionId
@@ -845,7 +845,7 @@ export function AppShell({
           </span>
         )}
         {/* The dot is hidden below sm; an ended room still says so there. */}
-        {ended && <span className="font-mono text-[11px] text-ink-soft sm:hidden">ended</span>}
+        {ended && <span className="text-[13px] text-ink-soft sm:hidden">ended</span>}
 
         {/* Only you in the room is not a roster, and the chip beside it says so. */}
         {stack.length > 0 && (
@@ -947,7 +947,7 @@ export function AppShell({
                     {GUEST_TELL}
                   </span>
                 )}
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-ink-faint">
+                <span className="ml-auto shrink-0 text-[13px] text-ink-soft">
                   {online.has(m.userId) ? "online" : "offline"}
                 </span>
               </li>
