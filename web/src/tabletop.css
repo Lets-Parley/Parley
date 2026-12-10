@@ -1780,7 +1780,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-pl-blank="slot"] [data-pcard] { box-shadow: none; outline: 2px dashed rgb(255 255 255 / 0.3); outline-offset: -2px; }
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-played-row] { gap: 4px; }
-  [data-world="tabletop"] [data-pl] { width: 48px; }
+  [data-world="tabletop"] [data-pl] { width: 56px; font-size: 11px; }
+  [data-world="tabletop"] [data-pl] > span { font-size: 11px; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
 }
 @media (min-width: 1440px) {

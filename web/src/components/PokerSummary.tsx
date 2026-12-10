@@ -141,7 +141,7 @@ export function PokerSummary({
           <h2 id="poker-stories" className="mb-3 font-display text-lg font-bold">Stories</h2>
           <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-rest">
             <table aria-labelledby="poker-stories" className="w-full table-fixed text-left text-[13px]">
-              <colgroup><col /><col className="w-[160px]" />{hasVotes && <col className="w-[38%]" />}</colgroup>
+              <colgroup><col /><col className="w-[72px] sm:w-[160px]" />{hasVotes && <col className="w-[34%] sm:w-[38%]" />}</colgroup>
               <thead className="text-xs font-semibold text-ink-soft">
                 <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Last round</th>}</tr>
               </thead>
