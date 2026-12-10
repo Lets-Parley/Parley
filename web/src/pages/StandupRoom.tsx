@@ -519,9 +519,10 @@ export function StandupRoom({
   useEffect(() => {
     if (prevCaught.current === caughtId) return;
     prevCaught.current = caughtId;
-    // A bar rising from hidden has nothing to mis-click yet: guard, don't grey.
-    lockBriefly(turnBarWasShown.current);
-  }, [caughtId, lockBriefly]);
+    // A bar rising from hidden has nothing to mis-click yet, and the flight
+    // already greyed the old turn's buttons: guard, don't grey my own Done.
+    lockBriefly(turnBarWasShown.current && caughtId !== me.id);
+  }, [caughtId, lockBriefly, me.id]);
   // Your own row stays writable for as long as the session accepts writes. It
   // used to render only during your own turn, so a blocker remembered while
   // someone else spoke had nowhere to go — and the roundup is built from that
@@ -820,7 +821,11 @@ export function StandupRoom({
   // facilitator's, which is all the server accepts.
   // Turn controls follow the piece: Done waits for the catch, like the seats.
   const caught = st.entries[caughtIndex];
-  const myTurn = speaking && !!caught && caughtId === me.id;
+  // Mine as the circle shows it; the bar leaves on the throw (the live speaker
+  // moves off me), so a press is answered at once, and rises on the catch.
+  const mineCaught = speaking && !!caught && caughtId === me.id;
+  const myTurn = mineCaught && st.currentSpeakerId === me.id;
+  const inFlight = caughtId !== st.currentSpeakerId;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
   // Label order: ending someone else's turn while viewing another seat names
   // them; the facilitator's last turn finishes the round; the speaker's own
@@ -829,15 +834,31 @@ export function StandupRoom({
     ? {
         shown: true,
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
-        label: pickedId && !myTurn
+        label: pickedId && !mineCaught
           ? `Finish ${nameOf(caught.userId)}’s turn`
-          : !caughtNext && isFacilitator ? "Finish round" : myTurn ? "Done" : caughtNext ? "Next" : "Finish round",
-        signal: myTurn && !!caughtNext,
+          : !caughtNext && isFacilitator ? "Finish round" : mineCaught ? "Done" : caughtNext ? "Next" : "Finish round",
+        signal: mineCaught && !!caughtNext,
       }
     : null;
   const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
+  // The button remounts on each rise and on a tone or label change, never on
+  // the hide: the leaving node keeps its fill while it falls or fades.
+  const rises = useRef(0);
+  const shownInRender = useRef(false);
+  if (turnBar.shown && !shownInRender.current) rises.current++;
+  shownInRender.current = turnBar.shown;
+  // A Next that becomes Done (or back) is a new node; focus moves with it.
+  const turnBtn = useRef<HTMLButtonElement>(null);
+  const turnBtnKey = `${rises.current}-${turnBar.signal}-${turnBar.label}`;
+  const turnBtnFocused = !!turnBtn.current && turnBtn.current === document.activeElement;
+  useLayoutEffect(() => {
+    if (turnBtnFocused && turnBar.shown) turnBtn.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnBtnKey]);
+  // Locked from the press until the catch; my own Done is never greyed.
+  const barLocked = turnBar.shown && (locked || inFlight);
   // A bar that drops away with focus inside (Done was pressed) hands focus to
   // the heading, as a phase change does, rather than to <body>.
   const turnBarRef = useRef<HTMLDivElement>(null);
@@ -845,7 +866,7 @@ export function StandupRoom({
     if (turnBar.shown || !turnBarWasShown.current) return;
     const a = document.activeElement;
     if (!a || a === document.body || turnBarRef.current?.contains(a)) {
-      document.querySelector<HTMLElement>("[data-phase-heading]")?.focus();
+      document.querySelector<HTMLElement>("[data-phase-heading]")?.focus({ preventScroll: true });
     }
   }, [turnBar.shown]);
   useEffect(() => {
@@ -1141,14 +1162,14 @@ export function StandupRoom({
               inert={!turnBar.shown || undefined}
             >
               {turnBar.skip && (
-                <button type="button" className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
+                <button type="button" className={buttonQuiet} aria-disabled={barLocked || undefined} onClick={() => turnAction("skip")}>
                   <SkipIcon />
                   {turnBar.skip}
                 </button>
               )}
-              {/* Remounted as the bar rises, so a hidden bar's stale tone never
-                  tweens into the new one (reduced motion keeps color tweens). */}
-              <button key={turnBar.shown ? "shown" : "hidden"} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !myTurn) || undefined} onClick={() => turnAction("next")}>
+              {/* A new node on each rise or tone change, so no fill tweens from
+                  one tone into another; the same node on the hide. */}
+              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && !myTurn) || undefined} onClick={() => turnAction("next")}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

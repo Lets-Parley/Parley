@@ -1265,6 +1265,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-upd > :first-child { grid-row: span 3; }
   [data-world="tabletop"] .tt-su-upd-name { grid-column: 2; }
   [data-world="tabletop"] .tt-su-card { padding: var(--tt-s4); }
+  /* No empty slot under the card on phones: it pushed the Next pill under the turn bar. */
+  [data-world="tabletop"] .tt-su-say-wrap > .tt-su-say-foot:empty { min-height: 0; }
   [data-world="tabletop"].tt-su-summary { padding: var(--tt-s4); }
 }
 @media (prefers-reduced-motion: reduce) {

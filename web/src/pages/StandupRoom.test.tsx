@@ -1303,7 +1303,6 @@ describe("StandupRoom round composition", () => {
     next.focus();
     rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^(Next|Finish round)$/ }));
-    expect(document.activeElement).toBe(next);
   });
 
   it("names who is up next, skipping a seat that was marked absent", () => {
@@ -1465,6 +1464,61 @@ describe("StandupRoom turn controls per role", () => {
     expect(bar.textContent).toBe("Done");
   });
 
+  // The leaving Done falls (phone) or fades (desktop) as itself: a fresh node
+  // mounted into the hidden bar would vanish in one frame.
+  it("keeps the same Done button, unmarked, as the bar hides", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      const done = screen.getByRole("button", { name: "Done" });
+      rerender(<StandupRoom env={envelope({ state: standupState("dana") })} me={me} />);
+      // Leaves on the throw, not 700ms later on the catch.
+      const bar = screen.getByTestId("speaker-bar");
+      expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+      expect(bar.querySelector("button")).toBe(done);
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+      act(() => void vi.advanceTimersByTime(700));
+      expect(bar.querySelector("button")).toBe(done);
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+    } finally {
+      circleThrow.ms = null;
+      vi.useRealTimers();
+    }
+  });
+
+  it("locks the facilitator's Next and Skip from the click to the catch, then brings Done in live", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const st = standupState("marcus");
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
+    const st2 = { ...st, currentSpeakerId: "dana" } as Envelope["state"];
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
+      const locked = () => ["Next", "Skip turn"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-disabled"));
+      expect(locked()).toEqual([null, null]);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(locked()).toEqual(["true", "true"]);
+      act(() => void vi.advanceTimersByTime(100));
+      rerender(<StandupRoom env={envelope({ state: st2 })} me={dana} />);
+      for (const ms of [400, 299]) {
+        act(() => void vi.advanceTimersByTime(ms));
+        expect(locked()).toEqual(["true", "true"]);
+      }
+      act(() => void vi.advanceTimersByTime(1));
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(done.className).toContain("tt-btn-signal");
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Skip turn" }).hasAttribute("aria-disabled")).toBe(false);
+    } finally {
+      circleThrow.ms = null;
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   // The 400ms post-turn lock must not paint the arriving Done grey (it would
   // flip to its signal color one beat later); clicks inside it still send nothing.
   it("brings the new speaker's Done in unlocked, and still holds clicks for 400ms", () => {
@@ -1494,7 +1548,7 @@ describe("StandupRoom turn controls per role", () => {
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.className).toContain("tt-btn-signal");
     expect(done.hasAttribute("aria-disabled")).toBe(false);
-    expect(screen.getByRole("button", { name: "Skip turn" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: "Skip turn" }).hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("sends the speaker whose turn it ends with next and skip", async () => {
@@ -1562,8 +1616,20 @@ describe("StandupRoom turn controls per role", () => {
   it("hands focus to the heading when Done drops the bar away", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
     act(() => screen.getByRole("button", { name: "Done" }).focus());
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
     rerender(<StandupRoom env={envelope()} me={me} />);
     expect(document.activeElement).toBe(document.querySelector("[data-phase-heading]"));
+    // A member scrolled down to their notes is not yanked to the top.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("leaves focus where it was when it was outside the bar", () => {
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    const field = document.querySelector<HTMLElement>("textarea")!;
+    act(() => field.focus());
+    rerender(<StandupRoom env={envelope()} me={me} />);
+    expect(document.activeElement).toBe(field);
   });
 
   it("gives the page scroll padding for the speaker's own bar", () => {
