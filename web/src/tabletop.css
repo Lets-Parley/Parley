@@ -1227,8 +1227,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-acts > * { flex: 1; justify-content: center; }
   /* At the bottom edge the bar keeps its slot all round, so nothing jumps:
      its buttons rise from below on a damped spring and settle, and fall
-     away under gravity when the turn passes. The felt keeps room for it. */
-  [data-world="tabletop"] .tt-su-main:has([data-turn-bar]) .tt-su-circle { padding-bottom: calc(var(--tt-s4) + 64px + env(safe-area-inset-bottom)); }
+     away under gravity when the turn passes. It sits in flow below the felt,
+     so the felt needs no room of its own for it. */
   [data-world="tabletop"] .tt-su-acts[data-turn-bar] { display: flex; opacity: 1; translate: none; overflow: clip; transition: background-color 200ms ease-out, box-shadow 200ms ease-out, visibility 0s; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: translate 560ms linear(0, 0.079, 0.254, 0.457, 0.647, 0.802, 0.915, 0.99, 1.032, 1.051, 1.054, 1.048, 1.038, 1.027, 1.017, 1.009, 1.003, 1, 0.998, 0.997, 1); }
   @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
