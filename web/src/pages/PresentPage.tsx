@@ -9,7 +9,7 @@ import { focusedParentId, splitFanOf } from "../lib/splitFan";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
-import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
+import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
 import { sessionTally } from "../lib/derive";
 import { resultStats, tally } from "../lib/tally";
@@ -38,8 +38,8 @@ function drop(el: Element | null | undefined, h: number, delay: number, squashBy
   const ys = fallFrames(h);
   // The fade eases open over ten frames, or the whole fall if it is shorter,
   // so a short drop is fully opaque by its last frame instead of popping.
-  const ramp = Math.max(1, Math.min(10, ys.length - 1));
-  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / ramp) ** 2) })), delay);
+  const fade = fadeInRamp(ys.length);
+  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: fade[i] })), delay);
   return squashBy ? setTimeout(() => void squash(el, { amount: squashBy }), delay + ys.length * FRAME_MS) : undefined;
 }
 
@@ -605,7 +605,7 @@ function PokerResult({
           // two faces (the viewer's first) and a count of the rest.
           const shownFaces = people.length > 3 ? [...people].sort((a, b) => Number(b.userId === meId) - Number(a.userId === meId)).slice(0, 2) : people;
           return (
-            <div key={v} className="tt-p-col" data-pcol data-none={people.length ? undefined : ""} data-win={people.length && r.modes.includes(v) ? "" : undefined}>
+            <div key={v} className="tt-p-col" data-pcol data-none={people.length ? undefined : ""} data-win={people.length && r.modes.includes(v) ? "" : undefined} data-mine={meId && people.some((p) => p.userId === meId) ? "" : undefined}>
               <span className="tt-p-n" data-pn>
                 {people.length || ""}
               </span>
@@ -676,44 +676,44 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   const ghost = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (!passing) return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const g = ghost.current;
     const seatOf = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"]`);
     const a = seatOf(passing.from)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     const b = seatOf(passing.to)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     let ms = 0;
-    if (a && b && marker.current) {
+    if (a && b && marker.current && typeof marker.current.animate === "function") {
       const flight = batonFlight({ x: a.left - b.left, y: a.top - b.top }, { x: 0, y: 0 }, 70);
       ms = flight.ms;
       marker.current.animate(flight.frames, { duration: ms, easing: "linear" });
     }
-    // The old title is pushed off, gathering speed, and is gone before the
-    // marker is halfway; the new one springs in so it is settling as the seats
-    // turn over, not after.
-    const out = Math.max(6, Math.round((ms || 300) * 0.5 / FRAME_MS));
+    // The heading, the seats, their labels, the clock and the Next line all
+    // turn over the moment the marker lands, never one before the others.
+    const timer = setTimeout(() => {
+      setLanded(true);
+      play(nextLine.current, springSettle().map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })));
+      arc.current?.querySelectorAll("[data-seat-state]").forEach((el) => play(el, [0, 0.25, 0.5, 0.75, 1].map((o) => ({ opacity: o }))));
+      const seat = seatOf(passing.to)?.querySelector("[data-seat-av]");
+      if (seat) void squash(seat, { amount: 0.1 });
+    }, ms);
+    return () => clearTimeout(timer);
+  }, [passing]);
+  // On landing the old title is pushed off, gathering speed, and the new one
+  // springs in once it is gone.
+  useLayoutEffect(() => {
+    if (!passing || !landed) return;
+    const g = ghost.current;
+    const out = 9;
     const w = Math.max(120, g?.offsetWidth ?? 0) + 40;
-    // Held at its last frame (gone) until the turn is over, never snapping back.
+    // Held at its last frame (gone) until it is removed, never snapping back.
     if (g && typeof g.animate === "function") g.animate(
       Array.from({ length: out + 1 }, (_, i) => ({ translate: `${(-w * (i / out) ** 2).toFixed(1)}px 0`, opacity: 1 - i / out })),
       { duration: (out + 1) * FRAME_MS, easing: "linear", fill: "forwards" },
     );
-    const settle = springSettle();
-    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), out * FRAME_MS);
-    // The seats, their labels and the Next line turn over the moment the marker lands.
-    timers.push(
-      setTimeout(() => {
-        setLanded(true);
-        play(nextLine.current, springSettle().map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })));
-        arc.current?.querySelectorAll("[data-seat-state]").forEach((el) => play(el, [0, 0.25, 0.5, 0.75, 1].map((o) => ({ opacity: o }))));
-        const seat = seatOf(passing.to)?.querySelector("[data-seat-av]");
-        if (seat) void squash(seat, { amount: 0.1 });
-      }, ms),
-      setTimeout(() => setPassing(null), Math.max(ms, (out + 1) * FRAME_MS)),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [passing]);
+    play(title.current, springSettle().map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), out * FRAME_MS);
+    const timer = setTimeout(() => setPassing(null), (out + 1) * FRAME_MS);
+    return () => clearTimeout(timer);
+  }, [passing, landed]);
 
-  const speaker = env.participants.find((p) => p.userId === st.currentSpeakerId);
+  const speaker = env.participants.find((p) => p.userId === shownId);
   const at = order.findIndex((e) => e.userId === shownId);
   const realAt = order.findIndex((e) => e.userId === st.currentSpeakerId);
   const shownNext = order.slice(at + 1).find((e) => !e.skipped);
@@ -838,7 +838,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         sub={sub}
         titleRef={title}
         ghost={
-          passingFrom && (
+          passingFrom && landed && (
             <h1 ref={ghost} className="tt-p-ghost" aria-hidden="true">
               {speakingHead(passingFrom)}
             </h1>
@@ -849,7 +849,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
       </Head>
       <section className="tt-p-table" aria-label="Room">
         <Arc seats={seats} facilitatorId={env.facilitatorId} arcRef={arc}>
-          {markerIndex >= 0 && <li ref={marker} className="tt-p-marker" aria-hidden="true" style={seatStyle(markerIndex, seats.length)} />}
+          {markerIndex >= 0 && <li ref={marker} className="tt-p-marker" aria-hidden="true" style={{ ...seatStyle(markerIndex, seats.length), "--col": (markerIndex % 3) + 1, "--row": Math.floor(markerIndex / 3) + 1 } as CSSProperties} />}
         </Arc>
         <div className="tt-p-center" aria-live="polite">
           {center}

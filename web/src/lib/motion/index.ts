@@ -32,6 +32,7 @@ export {
   KICK_REFLOW_MS,
   PILE_ON_EMOJI,
   flipEndsAt,
+  fadeInRamp,
   flipPlan,
   flipStartsAt,
   hopStartsAt,

@@ -12,6 +12,7 @@ const people: Person[] = [
   { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false },
   { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false },
   { userId: "rafael", name: "Rafael Diaz", avatarHue: 160, spectator: false },
+  { userId: "levi", name: "Levi Carter", avatarHue: 60, spectator: false },
 ];
 const now = new Date().toISOString();
 const room = {

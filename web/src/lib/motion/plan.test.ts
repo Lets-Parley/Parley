@@ -3,6 +3,7 @@ import { dropBounce } from "./physics";
 import {
   DROP_DISTANCE_PX,
   FLIP_MS,
+  fadeInRamp,
   flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
@@ -394,5 +395,19 @@ describe("flipPlan", () => {
   // summed (60, 63, 81, 84); paces are 300 * [1, 1.15, .85, 1.1, .88].
   it("turns out from the facilitator, nearest first, ties clockwise", () => {
     expect(flipPlan(5, 1)).toEqual({ start: [123, 0, 60, 204, 288], ms: [255, 300, 345, 330, 264] });
+  });
+});
+
+describe("fadeInRamp", () => {
+  it("is fully opaque by the last frame of a short drop", () => {
+    // Seven frames ramp over six: (i/6)^2.
+    expect(fadeInRamp(7).map((x) => +x.toFixed(4))).toEqual([0, 0.0278, 0.1111, 0.25, 0.4444, 0.6944, 1]);
+  });
+
+  it("eases open over ten frames on a long drop, then holds", () => {
+    const f = fadeInRamp(14);
+    expect(f.slice(0, 3).map((x) => +x.toFixed(2))).toEqual([0, 0.01, 0.04]);
+    expect(f[9]).toBeCloseTo(0.81);
+    expect(f.slice(10)).toEqual([1, 1, 1, 1]);
   });
 });

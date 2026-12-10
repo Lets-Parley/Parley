@@ -278,6 +278,33 @@ describe("PresentPage", () => {
     expect(progress.getAttribute("aria-valuemax")).toBe("2");
   });
 
+  it("turns the heading, seat labels and clock over together when the marker lands", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finished: new Promise(() => {}), onfinish: null }));
+    try {
+      const turn = (id: string, startedAt: string) => standupEnv("speaking", { entries: rows, currentSpeakerId: id, speakerStartedAt: startedAt });
+      const view = show(turn("dana", "2026-08-18T10:00:00.000Z"));
+      const cues = () => ({
+        head: screen.getByRole("heading", { level: 1 }).textContent?.replace(/^[A-Z]{2}/, ""),
+        clock: document.querySelector(".tt-p-timer")?.textContent,
+        seat: document.querySelector('[data-seat-user="dana"] [data-seat-state]')?.textContent,
+        next: document.querySelector(".tt-p-center .tt-p-csub")?.textContent,
+      });
+      mockEnv = turn("marcus", "2026-08-18T10:00:30.000Z");
+      view.rerender(<PresentPage />);
+      // Mid-flight: every cue still names Dana's turn.
+      expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "speaking", next: "Next: Marcus Okonjo · 1 of 2" });
+      // Landed: Marcus's 90s turn, 2s of it gone.
+      act(() => vi.advanceTimersByTime(2000));
+      expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "done", next: "Last turn · 2 of 2" });
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
   it("says the round is complete when it is done, with what was given", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
@@ -660,6 +687,42 @@ describe("PresentPage shared screen", () => {
       expect(marcus()).toBe("face");
       view.unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not replay a landed card's spring when its pace changes", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    const landings: Element[] = [];
+    proto.animate = vi.fn(function (this: Element) {
+      if (this.classList.contains("tt-p-card-at")) landings.push(this);
+      return { cancel() {}, finished: new Promise(() => {}), onfinish: null };
+    });
+    try {
+      const both = (revealed: boolean, extra = false) => {
+        const env = poker(revealed);
+        env.state.stories[0].votedUserIds = ["dana", "marcus"];
+        env.state.stories[0].votes = [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }];
+        if (extra) env.participants = [env.participants[0], makePerson({ userId: "rafael", name: "Rafael Diaz" }), env.participants[1]];
+        return env;
+      };
+      mockEnv = both(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = both(true);
+      view.rerender(<PresentPage />);
+      act(() => vi.advanceTimersByTime(1000));
+      const marcusAt = document.querySelector('[data-seat-user="marcus"] .tt-p-card-at');
+      expect(landings.filter((el) => el === marcusAt)).toHaveLength(1);
+      // Rafael sits down before Marcus, so Marcus's flipMs changes.
+      mockEnv = both(true, true);
+      view.rerender(<PresentPage />);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(landings.filter((el) => el === marcusAt)).toHaveLength(1);
+      view.unmount();
+    } finally {
+      proto.animate = had;
       vi.useRealTimers();
     }
   });

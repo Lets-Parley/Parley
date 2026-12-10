@@ -474,3 +474,13 @@ export function flipPlan(n: number, fac: number) {
   });
   return { start, ms };
 }
+
+/**
+ * Opacity per frame for something fading in over `n` frames: eased open over
+ * ten frames, or the whole run if it is shorter, so it is always fully opaque
+ * by its last frame.
+ */
+export function fadeInRamp(n: number): number[] {
+  const ramp = Math.max(1, Math.min(10, n - 1));
+  return Array.from({ length: n }, (_, i) => Math.min(1, (i / ramp) ** 2));
+}
