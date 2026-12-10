@@ -1132,7 +1132,9 @@ export function StandupRoom({
                   {turnBar.skip}
                 </button>
               )}
-              <button type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !turnBar.signal) || undefined} onClick={() => turnAction("next")}>
+              {/* Remounted as the bar rises, so a hidden bar's stale tone never
+                  tweens into the new one (reduced motion keeps color tweens). */}
+              <button key={turnBar.shown ? "shown" : "hidden"} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !turnBar.signal) || undefined} onClick={() => turnAction("next")}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

@@ -1027,8 +1027,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    slides a few pixels on its own turn and leaves the same way, quicker. */
 [data-world="tabletop"] .tt-su-acts[data-turn-bar] { transition: opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s; }
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] { opacity: 0; translate: 0 -6px; } }
-/* A bar rising from hidden swaps its button's tone as it comes; no color tween. */
-[data-world="tabletop"] .tt-su-acts[data-turn-bar] .tt-btn { transition-property: transform, box-shadow; }
 /* Hidden keeps its slot, so the header beside it does not jump. */
 [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; opacity: 0; translate: 0 -6px; transition: opacity 140ms cubic-bezier(0.4, 0, 1, 1), translate 140ms cubic-bezier(0.4, 0, 1, 1), visibility 0s 140ms; }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
