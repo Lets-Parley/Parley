@@ -58,7 +58,7 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/orgs/acme/admin/members")
         return [
           { userId: "u1", name: "Dana Whitfield", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-05-06T12:00:00Z" },
-          { userId: "u2", name: "Marcus Okonjo", role: "member", revokedAt: "2026-03-04T00:00:00Z", spaceCount: 2, lastSeenAt: "2026-03-01T12:00:00Z" },
+          { userId: "u2", name: "Marcus Okonjo", role: "member", revokedAt: "2026-03-04T12:00:00Z", spaceCount: 2, lastSeenAt: "2026-03-01T12:00:00Z" },
           { userId: "u3", name: "Priya Raman", role: "member", revokedAt: null, spaceCount: 0, lastSeenAt: null },
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
@@ -728,7 +728,6 @@ describe("org admin hub", () => {
       expect(screen.getAllByText("(you)")).toHaveLength(1);
       const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
       expect(revoked.hasAttribute("data-dim")).toBe(true);
-      expect(revoked.querySelector('[data-label="Status"]')!.textContent).toMatch(/^Revoked [A-Z][a-z]{2} \d{1,2}, 2026$/);
       await expectNoViolations(container);
     });
 
@@ -850,6 +849,8 @@ describe("org admin hub", () => {
       const leo = (await screen.findByText("Leo Fischer")).closest("tr")!;
       expect(leo.querySelector('td[data-label="Spaces"]')!.textContent).toBe("1");
       expect(leo.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Apr 20");
+      // Revoked this year drops the year, like Last seen.
+      expect(screen.getByText("Marcus Okonjo").closest("tr")!.querySelector('td[data-label="Status"]')!.textContent).toBe("Revoked Mar 4");
       const priya = screen.getByText("Priya Raman").closest("tr")!;
       expect(priya.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Never");
       expect(within(priya).getByText("0 spaces · Never seen")).toBeTruthy();

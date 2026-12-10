@@ -4,7 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
 import { useDocumentTitle, useToast } from "../lib/ui";
-import { seenWhen } from "../lib/seenWhen";
+import { dayWhen, seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
 import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
@@ -182,7 +182,6 @@ function EmptyCard({ title, line, onClear }: { title: string; line: string; onCl
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // "Mar 4, 2026", never 3/4/2026: which is the month depends on who is reading.
-const date = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 /** Listed or unlisted, and protected, as separate badges, as in the prototype. */
 function AccessBadges({ s }: { s: CustodySpace }) {
   return (
@@ -265,7 +264,7 @@ export function OrgAdminPage() {
         { label: tab === "spaces" ? "Spaces" : tab === "audit" ? "Audit log" : "Members" },
       ]}
     >
-      <div data-admin-head="" data-wide={tab === "audit" ? undefined : ""}>
+      <div data-admin-head="">
         <h1>Admin</h1>
       </div>
       {refused ? (
@@ -366,10 +365,10 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
               <thead>
                 <tr>
                   <SortHead k="name" label="Space" sort={sort} onSort={setSort} />
-                  <th scope="col" className="tt-hide-sm">Slug</th>
-                  <th scope="col" className="tt-hide-sm">Access</th>
-                  <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} className="tt-num" />
-                  <th scope="col" className="tt-hide-sm">Owners</th>
+                  <th scope="col" className="tt-fix tt-hide-sm">Slug</th>
+                  <th scope="col" className="tt-fix tt-hide-sm">Access</th>
+                  <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-num" />
+                  <th scope="col" className="tt-fix-lg tt-hide-sm">Owners</th>
                 </tr>
               </thead>
               <tbody>
@@ -608,7 +607,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
     },
   );
   const roleText = (m: OrgMember) => (m.role === "admin" ? "Admin" : "Member");
-  const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active");
+  const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${dayWhen(m.revokedAt)}` : "Active");
   const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
@@ -635,10 +634,10 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
               <thead>
                 <tr>
                   <SortHead k="name" label="Member" sort={sort} onSort={setSort} />
-                  <SortHead k="role" label="Role" sort={sort} onSort={setSort} className="tt-hide-sm" />
-                  <SortHead k="spaces" label="Spaces" sort={sort} onSort={setSort} first={-1} className="tt-num tt-hide-sm" />
-                  <SortHead k="seen" label="Last seen" sort={sort} onSort={setSort} first={-1} className="tt-hide-sm" />
-                  <SortHead k="status" label="Status" sort={sort} onSort={setSort} className="tt-hide-sm" />
+                  <SortHead k="role" label="Role" sort={sort} onSort={setSort} className="tt-fix tt-hide-sm" />
+                  <SortHead k="spaces" label="Spaces" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-num tt-hide-sm" />
+                  <SortHead k="seen" label="Last seen" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-hide-sm" />
+                  <SortHead k="status" label="Status" sort={sort} onSort={setSort} className="tt-fix-lg tt-hide-sm" />
                   <th scope="col" className="tt-act">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -738,7 +737,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
     <Modal title={member.name} onClose={onClose} anchor="side" width="24rem" passThrough>
       <p className="text-sm text-ink-soft">
         {member.role === "admin" ? "Admin" : "Member"} ·{" "}
-        {member.revokedAt ? `Revoked ${date(member.revokedAt)}` : "Active"}
+        {member.revokedAt ? `Revoked ${dayWhen(member.revokedAt)}` : "Active"}
       </p>
       <p role="status" className="mt-2 text-sm font-bold">{said}</p>
       {act.error && (
