@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/store"
@@ -23,8 +24,7 @@ func (a *app) handleCreateSessionLink(w http.ResponseWriter, r *http.Request) {
 
 	plain, hash := store.NewToken()
 	link, err := a.links.Create(r.Context(), sess.ID, p.UserID, hash, time.Now().Add(store.LinkLifetime), a.limits.LinksPerSession)
-	if errors.Is(err, store.ErrNotLinkManager) {
-		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+	if linkManagerRefused(w, err) {
 		return
 	}
 	if errors.Is(err, store.ErrQuotaExceeded) {
@@ -57,8 +57,7 @@ func (a *app) handleListSessionLinks(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleRevokeSessionLink(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	revoked, err := a.links.Revoke(r.Context(), sessionFrom(r.Context()).ID, p.UserID, chi.URLParam(r, "linkId"))
-	if errors.Is(err, store.ErrNotLinkManager) {
-		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+	if linkManagerRefused(w, err) {
 		return
 	}
 	if errors.Is(err, store.ErrNoLink) {
@@ -157,4 +156,24 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 		"expiresAt": link.ExpiresAt,
 		"me":        toMeResponse(u),
 	})
+}
+
+// linkManagerRefused answers the outcomes of the in-transaction role recheck:
+// a caller who lost their membership (or a room that is gone) gets the same
+// 404 as any non-member, a demoted caller gets 403, and the rare deadlock with
+// a concurrent space deletion is a retryable 503 rather than a 500.
+func linkManagerRefused(w http.ResponseWriter, err error) bool {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, store.ErrNoSession):
+		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+	case errors.Is(err, store.ErrNotLinkManager):
+		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+	case errors.As(err, &pgErr) && pgErr.Code == "40P01":
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, `{"error":"busy, try again"}`, http.StatusServiceUnavailable)
+	default:
+		return false
+	}
+	return true
 }

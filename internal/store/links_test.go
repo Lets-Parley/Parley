@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -395,10 +396,86 @@ func TestLinkRedemptionStillHitsTheGlobalCeiling(t *testing.T) {
 	}
 }
 
-// A demotion that holds the owner's member row while a mint and a revoke wait
-// on it must win: once it commits, both writes see the plain-member role and
-// refuse, rather than acting on the role the middleware read earlier.
-func TestLinkWritesRecheckRoleAfterConcurrentDemotion(t *testing.T) {
+// holdMemberRow opens a transaction that runs change against userID's member
+// row and stays open, so a link write that rechecks the role must wait on it.
+func holdMemberRow(t *testing.T, pool *pgxpool.Pool, change, spaceID, userID string) (pgx.Tx, int) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback(context.Background()) })
+	var pid int
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, change, spaceID, userID); err != nil {
+		t.Fatal(err)
+	}
+	return tx, pid
+}
+
+// waitUntilBlockedBy polls until some backend is waiting on blocker, so the
+// test commits only once the write under test really overlaps it.
+func waitUntilBlockedBy(t *testing.T, pool *pgxpool.Pool, blocker int, done <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("write finished while the member row was held: %v", err)
+		default:
+		}
+		var blocked bool
+		if err := pool.QueryRow(ctx,
+			"select exists(select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", blocker,
+		).Scan(&blocked); err != nil {
+			t.Fatalf("waiting for the write to block: %v", err)
+		}
+		if blocked {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+const (
+	demoteMember = "update members set role = 'member' where space_id = $1 and user_id = $2"
+	removeMember = "delete from members where space_id = $1 and user_id = $2"
+)
+
+// A demotion that holds the owner's member row while a mint waits on it must
+// win: once it commits, the mint sees the plain-member role and refuses.
+func TestLinkCreateRechecksRoleAfterConcurrentDemotion(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	sess, members := newSession(t, pool, "Fay", "Olu")
+	owner := members[1]
+	if _, err := pool.Exec(ctx, "update members set role = 'owner' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	links := &Links{Pool: pool}
+	demote, pid := holdMemberRow(t, pool, demoteMember, sess.SpaceID, owner.ID)
+	_, hash := NewToken()
+	mint := make(chan error, 1)
+	go func() {
+		_, err := links.Create(ctx, sess.ID, owner.ID, hash, time.Now().Add(LinkLifetime), 10)
+		mint <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, mint)
+	if err := demote.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-mint; !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("mint after demotion: got %v, want ErrNotLinkManager", err)
+	}
+}
+
+// The same for revoke: the demotion it waited on decides, and the facilitator
+// can still revoke afterward.
+func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	sess, members := newSession(t, pool, "Fay", "Olu")
@@ -408,36 +485,43 @@ func TestLinkWritesRecheckRoleAfterConcurrentDemotion(t *testing.T) {
 	}
 	links := &Links{Pool: pool}
 	link, _ := newLink(t, links, sess.ID, owner.ID, LinkLifetime)
-
-	demote, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer demote.Rollback(ctx)
-	if _, err := demote.Exec(ctx, "update members set role = 'member' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	mint := make(chan error, 1)
+	demote, pid := holdMemberRow(t, pool, demoteMember, sess.SpaceID, owner.ID)
+	revoke := make(chan error, 1)
 	go func() {
-		_, err := links.Create(ctx, sess.ID, owner.ID, []byte("concurrent-hash"), time.Now().Add(LinkLifetime), 10)
-		mint <- err
+		_, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID)
+		revoke <- err
 	}()
-	select {
-	case err := <-mint:
-		t.Fatalf("mint finished while the demotion held the member row: %v", err)
-	case <-time.After(300 * time.Millisecond):
-	}
+	waitUntilBlockedBy(t, pool, pid, revoke)
 	if err := demote.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-mint; !errors.Is(err, ErrNotLinkManager) {
-		t.Fatalf("mint after demotion: got %v, want ErrNotLinkManager", err)
-	}
-	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !errors.Is(err, ErrNotLinkManager) {
+	if err := <-revoke; !errors.Is(err, ErrNotLinkManager) {
 		t.Fatalf("revoke after demotion: got %v, want ErrNotLinkManager", err)
 	}
 	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
 		t.Fatalf("facilitator revoke: %v", err)
+	}
+}
+
+// Being the facilitator is not enough on its own: a facilitator removed from
+// the space while their mint waits is refused like any non-member.
+func TestLinkCreateRefusesFacilitatorRemovedWhileWaiting(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	remove, pid := holdMemberRow(t, pool, removeMember, sess.SpaceID, sess.FacilitatorID)
+	_, hash := NewToken()
+	mint := make(chan error, 1)
+	go func() {
+		_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+		mint <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, mint)
+	if err := remove.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-mint; !errors.Is(err, ErrNoSession) {
+		t.Fatalf("mint after removal: got %v, want ErrNoSession", err)
 	}
 }
