@@ -1091,7 +1091,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         >
           {fan ? <SplitStrip fan={fan} /> : storyOnTable}
 
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+          <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             {stripActions}
             {!fan && roundVerdict && (
               // On a phone the verdict takes its own row before and after the

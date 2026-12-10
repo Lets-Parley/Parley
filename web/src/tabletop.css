@@ -678,6 +678,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
   [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+  /* The split's actions take the full width under its name instead of the column beside the room tools. */
+  [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex-basis: calc(100% + 128px); margin: 0 -128px 0 0; }
+  [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] :is(button, a) { padding-inline: 12px; }
 }
 [data-world="tabletop"] [data-seat-remove] { pointer-events: none; }
 [data-world="tabletop"] [data-seat-user]:focus-within [data-seat-remove] { opacity: 1; pointer-events: auto; }
