@@ -1,5 +1,5 @@
 /** Kinds of poker result. No mean of the deck: a split is named, not averaged. */
-export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "No consensus" | "No numbers" | "No votes";
+export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "Spread" | "No consensus" | "No numbers" | "No votes";
 
 export type Tally = {
   kind: ResultKind;
@@ -22,6 +22,9 @@ export type Tally = {
 
 const SPECIALS = new Set(["?", "coffee"]);
 
+/** A card's numeric value: "½" is 0.5, "8" is 8, "M", "∞" or "" is NaN. */
+export const cardNumber = (card: string): number => (card === "½" ? 0.5 : card.trim() === "" ? NaN : Number(card));
+
 /**
  * One result model for the room and its shared screen. Unanimous (2+ voters,
  * nobody missing, no ? or coffee) is Consensus; anything else names the split.
@@ -30,6 +33,7 @@ const SPECIALS = new Set(["?", "coffee"]);
  * averaged. A played value off the deck is its own card, after the deck's.
  * A room of one is "One vote", never Consensus. Nobody played a card: "No
  * votes"; only ? or coffee: "No numbers". An empty vote counts as missing.
+ * Two or more cards with no card played twice is a "Spread", not a Tie.
  *
  * Callers pass only eligible voters: spectators are excluded, and link guests
  * who can vote are included.
@@ -58,15 +62,17 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
         : oneCard
           ? "Not everyone voted"
           : modes.length > 1
-            ? "Tie"
+            ? top === 1
+              ? "Spread"
+              : "Tie"
             : "No consensus";
   return { ...base, kind, modes, top, lo, hi };
 }
 
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
-/** One decimal, no trailing ".0": 5, 5.2. */
-const fmt = (x: number) => String(Math.round(x * 10) / 10);
+/** Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. */
+const fmt = (x: number) => (x === 0.5 ? "½" : String(Math.round(x * 100) / 100));
 
 export type ResultStats = {
   /** "Everyone voted 5", "No numeric votes", or null when the stats show. */
@@ -83,36 +89,47 @@ export type ResultStats = {
 
 /**
  * The result as labeled stats over numeric cards only. "?", coffee and
- * missing voters stay out of the math and are named in the note.
+ * missing voters stay out of the math and are named in the note. An
+ * `ordinal` deck reports Most and its range (Min, Max in deck order), never
+ * a median or mean. Min and Max show only when they differ.
  */
-export function resultStats(r: Tally, name: (id: string) => string = (id) => id): ResultStats {
+export function resultStats(r: Tally, name: (id: string) => string = (id) => id, ordinal = false): ResultStats {
   const nums = Object.entries(r.counts)
-    .flatMap(([v, c]) => (v.trim() !== "" && Number.isFinite(Number(v)) ? Array<number>(c).fill(Number(v)) : []))
+    .flatMap(([v, c]) => (Number.isFinite(cardNumber(v)) ? Array<number>(c).fill(cardNumber(v)) : []))
     .sort((a, b) => a - b);
   const note = [r.coffee && `${r.coffee} coffee`, r.unsure && `${r.unsure} unsure`, r.missing.length && `no card from ${listNames(r.missing.map(name))}`]
     .filter(Boolean)
     .join(" · ");
-  if (!nums.length) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+  // Most is over every card played, numeric or not, in deck order: the same cards the hero shows.
+  const card = r.modes[0] ?? null;
+  const spread = r.modes.length > 1 && r.top === 1;
+  const most = spread ? "No repeats" : r.modes.length > 1 ? `${r.modes.join(" / ")} (${r.top} each)` : `${card} (${r.top} of ${r.n})`;
+  const mostSay = spread ? "No repeats." : r.modes.length > 1 ? `Most ${r.modes.join(" / ")}, ${r.top} votes each.` : `Most ${card}, ${r.top} of ${r.n} votes.`;
+  if (!nums.length || ordinal) {
+    if (!card) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+    if (r.top === r.n && !note) return { headline: `Everyone voted ${card}`, stats: [], card, note, sentence: `Everyone voted ${card}.` };
+    if (!ordinal || r.lo === r.hi) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
+    const range = [{ label: "Min", value: r.lo! }, { label: "Max", value: r.hi! }];
+    return { headline: null, stats: [{ label: "Most", value: most }, ...range], card, note, sentence: `${mostSay} Min ${r.lo}, max ${r.hi}.` };
+  }
+  const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
   const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
-  const count = new Map<number, number>();
-  for (const x of nums) count.set(x, (count.get(x) ?? 0) + 1);
-  const top = Math.max(...count.values());
-  const modes = [...count].filter(([, c]) => c === top).map(([x]) => fmt(x));
-  const card = modes[0];
-  if (nums[0] === nums[nums.length - 1] && !note) {
-    const headline = `Everyone voted ${fmt(nums[0])}`;
+  if (nums[0] === nums[nums.length - 1] && allNumeric && !note) {
+    const headline = `Everyone voted ${card}`;
     return { headline, stats: [], card, note, sentence: `${headline}.` };
   }
   const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-  const most = modes.length > 1 ? `${modes.join(" / ")} (${top} each)` : `${card} (${top} of ${r.n})`;
-  const mostSay = modes.length > 1 ? `Most ${modes.join(" / ")}, ${top} votes each.` : `Most ${card}, ${top} of ${r.n} votes.`;
   const stats = [
     { label: "Most", value: most },
     { label: "Median", value: fmt(median) },
     { label: "Mean", value: fmt(mean) },
-    { label: "Min", value: fmt(nums[0]) },
-    { label: "Max", value: fmt(nums[nums.length - 1]) },
+    ...(nums[0] === nums[nums.length - 1]
+      ? []
+      : [
+          { label: "Min", value: fmt(nums[0]) },
+          { label: "Max", value: fmt(nums[nums.length - 1]) },
+        ]),
   ];
   const rest = stats.slice(1).map((x, k) => `${k ? x.label.toLowerCase() : x.label} ${x.value}`).join(", ");
   return { headline: null, stats, card, note, sentence: `${mostSay} ${rest}.` };
