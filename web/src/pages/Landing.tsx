@@ -90,11 +90,11 @@ function takePending(): string | null {
  */
 const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
 const DEMO_SEATS = [
-  { id: "kyle", name: "Kyle", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
-  { id: "yolanda", name: "Yolanda", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
-  { id: "derek", name: "Derek", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
-  { id: "meghan", name: "Meghan", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
-  { id: "carrie", name: "Carrie", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+  { id: "kyle", name: "Kyle", last: "Brooks", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", last: "Ortiz", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", last: "Hansen", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", last: "Price", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", last: "Lawson", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
 ] as const;
 const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
 /** The honest result of that hand, in the room's own words. */
@@ -160,6 +160,26 @@ function FeltDemo() {
 
   return (
     <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
+      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
+        <TtIcon name="k-poker" size={16} />
+        <span>A planning poker round, as Carrie sees it</span>
+        {!calm && (
+          <button
+            type="button"
+            data-demo-toggle
+            onClick={() => {
+              if (!done) return setPaused((p) => !p);
+              setDone(false);
+              setPaused(false);
+              setRun((r) => r + 1);
+            }}
+            className={buttonQuiet + " ml-auto inline-flex items-center gap-2"}
+          >
+            <TtIcon name={done ? "replay" : paused ? "play" : "pause"} size={16} />
+            {done ? "Replay" : paused ? "Play" : "Pause"}
+          </button>
+        )}
+      </div>
       <div
         key={run}
         data-demo=""
@@ -241,7 +261,7 @@ function FeltDemo() {
           votes={DEMO_VOTES}
           voterIds={DEMO_SEATS.map((s) => s.id)}
           deck={DEMO_DECK}
-          person={(id) => DEMO_SEATS.find((s) => s.id === id)!}
+          person={(id) => { const p = DEMO_SEATS.find((s) => s.id === id)!; return { ...p, name: `${p.name} ${p.last}` }; }}
           me="carrie"
           still={calm}
           paused={paused}
@@ -249,26 +269,6 @@ function FeltDemo() {
           delay={flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}
         />
       </Felt>
-      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
-        <TtIcon name="k-poker" size={16} />
-        <span>A planning poker round, as Carrie sees it</span>
-        {!calm && (
-          <button
-            type="button"
-            data-demo-toggle
-            onClick={() => {
-              if (!done) return setPaused((p) => !p);
-              setDone(false);
-              setPaused(false);
-              setRun((r) => r + 1);
-            }}
-            className={buttonQuiet + " ml-auto inline-flex items-center gap-2"}
-          >
-            <TtIcon name={done ? "replay" : paused ? "play" : "pause"} size={16} />
-            {done ? "Replay" : paused ? "Play" : "Pause"}
-          </button>
-        )}
-      </div>
     </div>
   );
 }

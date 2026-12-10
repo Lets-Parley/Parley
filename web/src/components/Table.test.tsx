@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
-import { Table, faceOf, celebrationBeats, planCelebration } from "./Table";
+import { HAND_LEAVE_MS, Table, faceOf, celebrationBeats, planCelebration } from "./Table";
 import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS } from "../lib/motion";
 import { makePerson } from "../test/render";
 import { notificationAudio } from "../lib/notificationAudio";
@@ -8,6 +8,15 @@ import { notificationAudio } from "../lib/notificationAudio";
 describe("reveal entrance", () => {
   const props = { votedUserIds: ["dana"], votes: new Map([["dana", "5"]]) };
   const face = () => seat("Dana").getByRole("img", { name: "voted 5" });
+
+  it("clamps a long custom face to its card: small, ellipsized, named in a title", () => {
+    renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "SizeFFFF"]]), revealed: true }, true);
+    const card = seat("Dana").getByRole("img", { name: "voted SizeFFFF" });
+    expect(card.className).toContain("text-[11px]");
+    expect(card.className).toContain("overflow-hidden");
+    expect(card.getAttribute("title")).toBe("SizeFFFF");
+    expect(card.querySelector("span")?.className).toContain("truncate");
+  });
 
   // Reloading a revealed room used to replay the turn-over for every card.
   it("does not replay the flip for a room that was already revealed on load", () => {
@@ -42,6 +51,45 @@ describe("reveal entrance", () => {
     const empty = seat("Priya").getByRole("img", { name: "no card" });
     expect(empty.parentElement!.querySelector("[data-turning-back]")).toBeNull();
     expect(empty.style.animation).toBe("fade-out 255ms ease-in 123ms both");
+  });
+});
+
+describe("felt growth", () => {
+  // jsdom has no layout or Web Animations: the field is 375px tall until the
+  // center mounts, then 708px, and animate() is recorded.
+  function grow(reduce: boolean) {
+    const animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const h = this.dataset.testid === "table-field" ? (this.querySelector("[data-table-center]") ? 708 : 375) : 0;
+      return { height: h } as DOMRect;
+    });
+    Object.defineProperty(Element.prototype, "animate", { value: animate, configurable: true, writable: true });
+    document.documentElement.classList.toggle("reduce", reduce);
+    try {
+      const r = renderTable();
+      r.rerender(
+        <Table seated={[dana, marcus, priya]} spectators={[]} online={new Set(["dana", "marcus", "priya"])}
+          votedUserIds={[]} votes={new Map()} revealed consensus={false} facilitatorId="dana" meId="dana" center={<p>result</p>} />,
+      );
+      return animate.mock.contexts.flatMap((el, i) =>
+        el === field() && "height" in (animate.mock.calls[i] as unknown as [object])[0] ? [animate.mock.calls[i]] : [],
+      );
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+      document.documentElement.classList.remove("reduce");
+    }
+  }
+
+  it("eases the field from its old px height to the new one once the hand has gone", () => {
+    expect(grow(false)).toEqual([[
+      { height: ["375px", "708px"] },
+      { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
+    ]]);
+  });
+
+  it("jumps straight to the new height under reduced motion", () => {
+    expect(grow(true)).toEqual([]);
   });
 });
 
