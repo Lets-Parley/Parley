@@ -28,6 +28,7 @@ import {
   staggerFor,
   SINK_DT,
   makeSink,
+  motionReduced,
   maxSink,
   sinkAtRest,
   sinkOffsets,
@@ -40,6 +41,9 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
+
+/** The hand sinking out of the dock at the reveal. */
+export const HAND_LEAVE_MS = 260;
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
@@ -649,6 +653,25 @@ export function Table({
     if (!reduced) releaseFlip(el, flipDeltas(seatBoxes.current, last), FLIP_MS);
     seatBoxes.current = last;
   });
+
+  // The field grows to hold the center once the hand has gone. Measured in px
+  // and animated here, so every engine eases it (CSS cannot transition to auto
+  // outside Chromium); the old height holds through the delay.
+  const fieldHeight = useRef(0);
+  const hasCenter = !!center;
+  useLayoutEffect(() => {
+    const el = fieldRef.current;
+    if (!el) return;
+    const from = fieldHeight.current;
+    const to = el.getBoundingClientRect().height;
+    fieldHeight.current = to;
+    if (!hasCenter || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
+    const grow = el.animate(
+      { height: [`${from}px`, `${to}px`] },
+      { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
+    );
+    return () => grow.cancel();
+  }, [hasCenter]);
 
   // Background-color only, and never a transform or filter: this div is an
   // ancestor of the per-seat `perspective: 600px` containers, and either one

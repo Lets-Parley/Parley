@@ -25,7 +25,7 @@ import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
 import { StoryQueue } from "../components/StoryQueue";
-import { Table, faceOf } from "../components/Table";
+import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
@@ -65,9 +65,6 @@ import {
   undoneSentence,
 } from "../lib/splitFan";
 import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
-
-/** The hand sinking out of the dock at the reveal. */
-const HAND_LEAVE_MS = 260;
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
