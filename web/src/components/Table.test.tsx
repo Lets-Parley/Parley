@@ -9,6 +9,15 @@ describe("reveal entrance", () => {
   const props = { votedUserIds: ["dana"], votes: new Map([["dana", "5"]]) };
   const face = () => seat("Dana").getByRole("img", { name: "voted 5" });
 
+  it("clamps a long custom face to its card: small, ellipsized, named in a title", () => {
+    renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "SizeFFFF"]]), revealed: true }, true);
+    const card = seat("Dana").getByRole("img", { name: "voted SizeFFFF" });
+    expect(card.className).toContain("text-[11px]");
+    expect(card.className).toContain("overflow-hidden");
+    expect(card.getAttribute("title")).toBe("SizeFFFF");
+    expect(card.querySelector("span")?.className).toContain("truncate");
+  });
+
   // Reloading a revealed room used to replay the turn-over for every card.
   it("does not replay the flip for a room that was already revealed on load", () => {
     renderTable({ ...props, revealed: true }, true);

@@ -396,13 +396,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       // keeping Save and focus on screen; the top of the result always stays.
       // Wider, the story title stays in view too (the scroll stops short).
       const isPhone = window.matchMedia("(max-width: 639px)").matches;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, isPhone ? [shown] : [shown, tableHeading.current], !isPhone, true, !isPhone);
+      // A focused control (Save after a keyboard Reveal) is always kept.
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, isPhone ? [shown] : [shown, tableHeading.current], true, true, !isPhone);
+    };
+    // On a phone the scroll waits for the strip to finish dropping, so the
+    // page never moves under a falling disc.
+    const afterDrop = () => {
+      if (!window.matchMedia("(max-width: 639px)").matches) return settle();
+      const dropping = resultsArea.current?.getAnimations?.({ subtree: true }) ?? [];
+      void Promise.all(dropping.map((a) => a.finished)).then(settle, settle);
     };
     // On the ring the field grows to hold the result once the hand has gone;
     // measure where it ends, not halfway.
     const timer = window.setTimeout(() => {
       const growing = resultsArea.current?.closest('[data-testid="table-field"]')?.getAnimations?.() ?? [];
-      void Promise.all(growing.map((a) => a.finished)).then(settle, settle);
+      void Promise.all(growing.map((a) => a.finished)).then(afterDrop, afterDrop);
     }, TRAY_SETTLE_MS);
     return () => {
       live = false;
@@ -651,6 +659,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const nextStoryButton = nextStory && (
     <button
       key="next-story"
+      data-after-reveal=""
       className={buttonPrimary + " block max-w-full truncate text-left"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
@@ -1000,7 +1009,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             {stripActions}
             {!fan && roundVerdict && (
-              <span className="contents" data-round-verdict>
+              // On a phone the verdict takes its own row before and after the
+              // reveal, so Reveal turning into Save never re-wraps the header.
+              <span className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:gap-2" data-round-verdict>
                 {roundVerdict}
               </span>
             )}

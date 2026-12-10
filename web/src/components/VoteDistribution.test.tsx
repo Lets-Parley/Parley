@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { VoteDistribution, columnStarts, fitFaces, meanLag } from "./VoteDistribution";
+import { VoteDistribution, columnStarts, fitFaces, isDense, meanLag } from "./VoteDistribution";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
 const person = (id: string) => ({ name: id, hue: 0 });
@@ -43,6 +43,54 @@ describe("VoteDistribution", () => {
     // Faces 1 2 3 40; median and mean 21 sit 18/37 of the way from 3 (step 2) to 40: (2.48649 + 0.5) / 4 = 74.66%.
     const { root } = strip({ a: "2", b: "40" }, ["1", "2", "3"]);
     expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^74\.66/);
+  });
+
+  it("centers the Median on a face it equals exactly", () => {
+    // Median 3 is face 3, step 2 of 6: (2 + 0.5) / 6 = 41.67%.
+    const { root } = strip({ a: "3", b: "3", c: "8" });
+    expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^41\.66/);
+  });
+
+  it("keeps the Median and Mean values, labeled, when no marker can be drawn", () => {
+    const vals = (r: HTMLElement) => [...r.querySelectorAll("[data-vd-vals] > span")].map((e) => e.textContent);
+    // 8, 1, 5: median 5, mean 14 / 3 = 4.67.
+    expect(vals(strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root)).toEqual(["Median 5", "Mean 4.67"]);
+    // 5 and 0 off a 1..8 deck: median and mean 2.5.
+    expect(vals(strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root)).toEqual(["Median 2.5", "Mean 2.5"]);
+    // With markers on the axis the values ride the markers instead.
+    expect(strip({ a: "3", b: "8" }).root.querySelector("[data-vd-vals]")).toBeNull();
+  });
+
+  it("draws a count chip per face when a column is narrower than an avatar", () => {
+    // 294px strip at a 294px container: avatars are 38 * 0.72 = 27.36px wide.
+    expect(isDense(294, 294, 15)).toBe(true); // 19.6px columns
+    expect(isDense(294, 294, 8)).toBe(false); // 36.75px columns
+    expect(isDense(0, 0, 15)).toBe(false);
+    const RO = globalThis.ResizeObserver;
+    const rect = Element.prototype.getBoundingClientRect;
+    globalThis.ResizeObserver = class {
+      cb: () => void;
+      constructor(cb: () => void) {
+        this.cb = cb;
+      }
+      observe() {
+        this.cb();
+      }
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Element.prototype.getBoundingClientRect = () => ({ width: 294 }) as DOMRect;
+    try {
+      const faces = "ABCDEFGHIJKLMNO".split("");
+      const votes = Object.fromEntries(faces.map((f, i) => [`v${i}`, f]));
+      const { root } = strip(votes, faces, { me: "v4" });
+      const chips = [...root.querySelectorAll("[data-vd-chip]")];
+      expect(chips.map((c) => c.textContent)).toEqual(Array(15).fill("1"));
+      expect(root.querySelectorAll("[data-avatar-disc]").length).toBe(0);
+      expect(chips[4].hasAttribute("data-me")).toBe(true);
+    } finally {
+      globalThis.ResizeObserver = RO;
+      Element.prototype.getBoundingClientRect = rect;
+    }
   });
 
   it("draws no marker on a deck that does not rise, so none points at the wrong card", () => {

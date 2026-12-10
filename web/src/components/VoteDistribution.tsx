@@ -55,6 +55,14 @@ export function stepOf(faces: string[], v: number, lo = 0, hi = faces.length - 1
   return undefined;
 }
 
+/** The md avatar's drawn width at a strip container `rootWidth` wide (its zoom by container size). */
+const avatarPx = (rootWidth: number) => 38 * (rootWidth <= 520 ? 0.72 : rootWidth >= 1000 ? 1.3 : 1);
+/**
+ * A column narrower than one avatar would overlap its neighbors' stacks, so
+ * the strip draws a count chip per face instead.
+ */
+export const isDense = (stripWidth: number, rootWidth: number, n: number) => stripWidth > 0 && n > 0 && stripWidth / n < avatarPx(rootWidth);
+
 /** Narrowest column a face label and an md avatar fit in, px. */
 const MIN_COL = 46;
 /**
@@ -105,11 +113,16 @@ export function VoteDistribution({
   const s = resultStats(t, (id) => first(person(id).name), ordinal);
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [rootWidth, setRootWidth] = useState(0);
   useLayoutEffect(() => {
     const el = root.current?.querySelector("[data-vd-strip]");
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    if (!el || !root.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      setWidth(el.getBoundingClientRect().width);
+      setRootWidth(root.current?.getBoundingClientRect().width ?? 0);
+    });
     ro.observe(el);
+    ro.observe(root.current);
     return () => ro.disconnect();
   }, []);
   // The deck, then any card played off it, as the tally orders them.
@@ -121,7 +134,8 @@ export function VoteDistribution({
   const stat = (label: string) => s.stats.find((q) => q.label === label)?.value;
   const median = numeric && stat("Median") !== undefined ? num(stat("Median")!) : undefined;
   const mean = numeric && stat("Mean") !== undefined ? num(stat("Mean")!) : undefined;
-  const rows = Math.min(CAP, Math.max(1, ...Object.values(t.counts)));
+  const dense = isDense(width, rootWidth, faces.length);
+  const rows = dense ? 1 : Math.min(CAP, Math.max(1, ...Object.values(t.counts)));
   const spread = t.kind === "Spread";
   const tie = t.modes.length > 1 && !spread;
   // A long face (a custom deck allows 8 characters) takes the smaller numeral, as a tie does.
@@ -302,9 +316,19 @@ export function VoteDistribution({
                     style={{ left: `calc(${(loI / n) * 100}% + 2px)`, width: `calc(${((hiI - loI + 1) / n) * 100}% - 4px)` }}
                   />
                 )}
-                {medianStep !== undefined && <span data-vd-pin style={{ left: x(medianStep) }} />}
+                {medianStep !== undefined && meanStep !== undefined && <span data-vd-pin style={{ left: x(medianStep) }} />}
                 {faces.map((f, i) => {
                   const all = voters(f);
+                  if (dense)
+                    return (
+                      <div key={f} data-vd-col data-vd-start={starts.get(i)}>
+                        {all.length > 0 && (
+                          <span data-vd-dot data-vd-chip data-me={me && all.includes(me) ? "" : undefined}>
+                            {all.length}
+                          </span>
+                        )}
+                      </div>
+                    );
                   let shown = all.length > CAP ? all.slice(0, CAP - 1) : all;
                   // The viewer is never folded into the +n.
                   if (me && all.includes(me) && !shown.includes(me)) shown = [...shown.slice(0, -1), me];
@@ -349,6 +373,18 @@ export function VoteDistribution({
                     <span data-vd-mk style={{ left: label(meanStep), top: 52 }}>
                       Mean <b>{stat("Mean")}</b>
                     </span>
+                  </span>
+                </div>
+              )}
+              {(medianStep === undefined || meanStep === undefined) && stat("Median") !== undefined && (
+                // No place on this axis to point at (an unsorted deck, a card
+                // off it): the values stay, labeled, without a marker.
+                <div data-vd-vals>
+                  <span>
+                    Median <b>{stat("Median")}</b>
+                  </span>
+                  <span>
+                    Mean <b>{stat("Mean")}</b>
                   </span>
                 </div>
               )}

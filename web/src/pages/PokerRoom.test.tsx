@@ -4129,3 +4129,24 @@ it("gives the strip the deck's ordinal flag, so it shows only what the screen re
   expect(strip.querySelector("[data-vd-marks]")).toBeNull();
   expect(strip.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Min 1, max 3. 1: 1 vote, 3: 1 vote.");
 });
+
+it("moves keyboard focus from Reveal to Next story when the round has nothing to save", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+  const base = env.state.stories[0];
+  base.votedUserIds = ["dana", "marcus"];
+  env.state.stories.push({ ...base, id: "story-2", ref: "PLAT-413", title: "Cache the session lookup", position: 2, status: "pending", votedUserIds: [] });
+  const view = renderApp(<PokerRoom env={env} me={me} />);
+  screen.getByRole("button", { name: "Reveal" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const revealed = structuredClone(env);
+  revealed.revealed = true;
+  // 3 and 8: median 5.5 is no card, so Save is not offered.
+  Object.assign(revealed.state.stories[0], {
+    votes: [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }],
+    results: { histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }], median: 5.5, average: 5.5, consensus: false },
+  });
+  view.rerender(<PokerRoom env={revealed} me={me} />);
+  const next = await screen.findByRole("button", { name: /^Next story: / });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+});
