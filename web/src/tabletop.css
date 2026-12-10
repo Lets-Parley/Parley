@@ -1029,6 +1029,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] { opacity: 0; translate: 0 -6px; } }
 /* Hidden keeps its slot, so the header beside it does not jump. */
 [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; opacity: 0; translate: 0 -6px; transition: opacity 140ms cubic-bezier(0.4, 0, 1, 1), translate 140ms cubic-bezier(0.4, 0, 1, 1), visibility 0s 140ms; }
+/* A button that changes tone in a shown bar (a facilitator's Next becoming
+   their own Done) is a new node: it fades in rather than popping. No fill
+   tween: the label's color snaps, so a tweening fill would pass under it. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { opacity: 0; } }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
