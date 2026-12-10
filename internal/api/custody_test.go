@@ -1177,6 +1177,20 @@ func TestCustodyListsSayProtectedAndActivityWithoutThePasscode(t *testing.T) {
 		where user_id = $2 and space_id = (select id from spaces where slug = $3)`, seen, ownerID, openSlug); err != nil {
 		t.Fatal(err)
 	}
+	// A third space of the owner's lives in another org and was seen later:
+	// it counts for neither the space count nor last seen here.
+	resp, far := createSpace(t, srv, "Far "+randomSlugSuffix(t), owner)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d: %v", resp.StatusCode, far)
+	}
+	if _, err := pool.Exec(ctx, `with o as (insert into orgs (slug, name, claim_value) values ($1, 'Other', $1) returning id)
+		update spaces set org_id = (select id from o) where slug = $2`, "other-"+randomSlugSuffix(t), far["slug"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update members set last_seen_at = $1::timestamptz + interval '1 day'
+		where user_id = $2 and space_id = (select id from spaces where slug = $3)`, seen, ownerID, far["slug"]); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, path := range []string{"/spaces", "/members"} {
 		req, _ := http.NewRequest("GET", srv.URL+custodyPath+path, nil)

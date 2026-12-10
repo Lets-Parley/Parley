@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
 import { useDocumentTitle, useToast } from "../lib/ui";
+import { seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
 import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
@@ -182,15 +183,17 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 // "Mar 4, 2026", never 3/4/2026: which is the month depends on who is reading.
 const date = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-/** A member record's detail is "<user id>" or "<user id> to <role>"; the id is shown as the person. */
 /** Listed or unlisted, and protected, as separate badges, as in the prototype. */
 function AccessBadges({ s }: { s: CustodySpace }) {
   return (
     <>
       {s.archivedAt && <span className="tt-badge">Archived</span>}
-      <span className="tt-badge">{s.visibility === "org" ? "Listed" : "Unlisted"}</span>
+      <span className="tt-badge tt-badge-outline">
+        <TtIcon name={s.visibility === "org" ? "eye" : "eye-off"} size={16} />
+        {s.visibility === "org" ? "Listed" : "Unlisted"}
+      </span>
       {s.protected && (
-        <span className="tt-badge">
+        <span className="tt-badge tt-badge-outline">
           <TtIcon name="lock" size={16} />
           Protected
         </span>
@@ -199,6 +202,7 @@ function AccessBadges({ s }: { s: CustodySpace }) {
   );
 }
 
+/** A member record's detail is "<user id>" or "<user id> to <role>"; the id is shown as the person. */
 function memberDetail(detail: string, names: Map<string, string>) {
   const [id, ...rest] = detail.split(" ");
   return [names.get(id) ?? "Unknown or removed account", ...rest].join(" ");
@@ -261,7 +265,7 @@ export function OrgAdminPage() {
         { label: tab === "spaces" ? "Spaces" : tab === "audit" ? "Audit log" : "Members" },
       ]}
     >
-      <div data-admin-head="">
+      <div data-admin-head="" data-wide={tab === "audit" ? undefined : ""}>
         <h1>Admin</h1>
       </div>
       {refused ? (
@@ -605,7 +609,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   );
   const roleText = (m: OrgMember) => (m.role === "admin" ? "Admin" : "Member");
   const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active");
-  const seenText = (m: OrgMember) => (m.lastSeenAt ? date(m.lastSeenAt) : "Never");
+  const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
       <Toolbar>
@@ -655,7 +659,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                             <span className={m.revokedAt ? "tt-badge tt-badge-stop" : "tt-badge"}>{statusText(m)}</span>
                           </div>
                           <div className="tt-sub tt-only-sm">
-                            {plural(m.spaceCount, "space")} · {m.lastSeenAt ? `Seen ${date(m.lastSeenAt)}` : "Never seen"}
+                            {plural(m.spaceCount, "space")} · {m.lastSeenAt ? `Seen ${seenWhen(m.lastSeenAt)}` : "Never seen"}
                           </div>
                         </div>
                       </div>
@@ -668,7 +672,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                       {/* Opens the same panel as the name: no action here that the panel lacks. */}
                       <button
                         type="button"
-                        className="tt-btn tt-btn-icon"
+                        className="tt-btn tt-btn-ghost tt-btn-icon"
                         disabled={m.userId === me?.id}
                         aria-label={m.userId === me?.id ? "No actions on your own account" : `Actions for ${m.name}`}
                         onClick={() => setOpenId(m.userId)}

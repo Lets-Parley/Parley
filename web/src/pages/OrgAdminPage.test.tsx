@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { api } from "../lib/api";
 import { OrgAdminPage } from "./OrgAdminPage";
+import { seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf } from "../lib/auditActions";
 
 /**
@@ -809,18 +810,46 @@ describe("org admin hub", () => {
       expect(design.querySelector("[data-subline]")!.textContent).toBe("Listed");
       const orphan = screen.getByText("Orphaned").closest("tr")!;
       expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedProtected");
-      expect(orphan.querySelector("[data-subline] svg")).not.toBeNull();
-      expect(design.querySelector("[data-subline] svg")).toBeNull();
+      // Listed wears an eye, Unlisted an eye with a slash, Protected a lock.
+      expect(design.querySelectorAll("[data-subline] svg")).toHaveLength(1);
+      expect(design.querySelector("[data-subline] svg circle")).not.toBeNull();
+      expect(orphan.querySelectorAll("[data-subline] svg")).toHaveLength(2);
+      expect(orphan.querySelector("[data-subline] svg rect")).not.toBeNull();
       // On desktop, Protected is its own badge beside Unlisted in Access.
       const access = orphan.querySelector('td[data-label="Access"]')!;
       expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Protected"]);
     });
 
+    it("says last seen as Today/Yesterday with 24-hour time, then the date, and the year only outside this one", () => {
+      const now = new Date(2026, 11, 8, 12, 0);
+      expect(seenWhen(new Date(2026, 11, 8, 11, 40).toISOString(), now)).toBe("Today 11:40");
+      expect(seenWhen(new Date(2026, 11, 8, 9, 5).toISOString(), now)).toBe("Today 09:05");
+      expect(seenWhen(new Date(2026, 11, 7, 15, 20).toISOString(), now)).toBe("Yesterday 15:20");
+      expect(seenWhen(new Date(2026, 10, 30, 11, 0).toISOString(), now)).toBe("Nov 30");
+      expect(seenWhen(new Date(2025, 10, 30, 11, 0).toISOString(), now)).toBe("Nov 30, 2025");
+    });
+
+    it("sorts members by their space count, most first", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByText("Leo Fischer");
+      const spaces = screen.getByRole("columnheader", { name: /Spaces/ });
+      await userEvent.click(within(spaces).getByRole("button"));
+      expect(spaces.getAttribute("aria-sort")).toBe("descending");
+      const names = [...document.querySelectorAll("tbody tr [data-row-open] span:last-child")].map((n) => n.textContent);
+      // Dana 3, Marcus 2, Leo 1, Priya 0.
+      expect(names).toEqual(["Dana Whitfield", "Marcus Okonjo", "Leo Fischer", "Priya Raman"]);
+    });
+
     it("shows spaces and last seen per member, and the actions button opens the same panel", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0));
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       render("/o/acme/admin/members");
       const leo = (await screen.findByText("Leo Fischer")).closest("tr")!;
       expect(leo.querySelector('td[data-label="Spaces"]')!.textContent).toBe("1");
-      expect(leo.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Apr 20, 2026");
+      expect(leo.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Apr 20");
       const priya = screen.getByText("Priya Raman").closest("tr")!;
       expect(priya.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Never");
       expect(within(priya).getByText("0 spaces · Never seen")).toBeTruthy();
