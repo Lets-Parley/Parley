@@ -381,7 +381,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       // The hand collapses to a strip on reveal, so nothing covers the result;
       // once its headline (label, numeral, spread) is on screen, leave the page be.
       if (hidden <= 0 || box.top + RESULTS_HEAD_PX <= free.bottom) return;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)]);
+      // Smooth, and before the strip drops in (it lands at the last face), so the page never jumps under it.
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)], true, true);
     }, TRAY_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [isRevealed, tableStoryId]);
@@ -902,6 +903,25 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </section>
   );
 
+  const resultsPanel = results && (
+    <div ref={resultsArea} data-poker-results>
+      <ResultsPanel
+        results={results}
+        deck={st.deck.values}
+        still={revealedOnLoad.current}
+        seats={seated.length}
+        vote={{
+          votes: Object.fromEntries(votes),
+          voterIds: seated.map((p) => p.userId),
+          me: me.id,
+          person: (id) => {
+            const p = env.participants.find((q) => q.userId === id);
+            return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
+          },
+        }}
+      />
+    </div>
+  );
   const isTableTucked = isDraftingOnTable;
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
@@ -926,6 +946,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       roundVersion={st.roundVersion ?? 0}
       deck={st.deck.values}
       hasRound={hasRound}
+      center={hasRound && !ended ? resultsPanel : undefined}
     />
   );
 
@@ -1206,25 +1227,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </p>
         )}
 
-        {results && !ended && (
-          <div ref={resultsArea} data-poker-results>
-            <ResultsPanel
-              results={results}
-              deck={st.deck.values}
-              still={revealedOnLoad.current}
-              seats={seated.length}
-              vote={{
-                votes: Object.fromEntries(votes),
-                voterIds: seated.map((p) => p.userId),
-                me: me.id,
-                person: (id) => {
-                  const p = env.participants.find((q) => q.userId === id);
-                  return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
-                },
-              }}
-            />
-          </div>
-        )}
+        {results && !ended && !current && resultsPanel}
         </div>
         )}
 

@@ -2,7 +2,6 @@ import type { Results } from "../lib/api";
 import { faceOf } from "./Table";
 import { useEffect, useState } from "react";
 import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
-import { Felt } from "./Felt";
 import { VoteDistribution } from "./VoteDistribution";
 
 function round(n: number): string {
@@ -142,7 +141,8 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
   // The panel would spoil the reveal: it stays hidden (its space held, so
   // nothing shifts) until the last seat's face has landed, then rises in.
   const landAt = flipEndsAt(seatCount);
-  const [shown, setShown] = useState(() => still || motionReduced());
+  // A vote strip waits for the faces under reduced motion too: it is the resting strip, shown late.
+  const [shown, setShown] = useState(() => still || (!vote && motionReduced()));
   useEffect(() => {
     if (shown) return;
     const id = setTimeout(() => setShown(true), landAt);
@@ -151,10 +151,11 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
 
   if (vote)
     return (
-      // The strip holds every piece hidden until the last face lands, then drops them in.
-      <Felt variant="slim" data-results-shown={shown || undefined} style={{ padding: "24px clamp(14px, 3vw, 32px)" }}>
+      // Its space is held from the reveal; nothing shows until the last face
+      // lands (the resting strip under reduced motion), then the pieces drop in.
+      <div data-results-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
         <VoteDistribution {...vote} deck={deck} still={still} delay={still ? 0 : landAt} />
-      </Felt>
+      </div>
     );
 
   return (

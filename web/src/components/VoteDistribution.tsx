@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { resultStats, tally } from "../lib/tally";
+import { cardNumber as num, resultStats, tally } from "../lib/tally";
 import { FRAME_MS, fallFrames, motionReduced, springSettle } from "../lib/motion";
 import { Avatar } from "./Avatar";
 import { CardFace } from "./PlayingCard";
@@ -7,7 +7,6 @@ import { CardFace } from "./PlayingCard";
 export type VotePerson = { name: string; hue: number; icon?: string };
 
 const SPECIALS = new Set(["?", "coffee"]);
-const num = (f: string) => (f === "½" ? 0.5 : Number(f));
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 /** Px between stacked avatars (md disc 38 + 3 gap). */
 const ROW = 41;
@@ -15,6 +14,28 @@ const ROW = 41;
 const RELEASE = 72;
 /** Gravity and bounce of the drop, the same constants as `fallFrames`. */
 const G = 4200;
+/** The tallest stack drawn; past it the top disc is "+n". */
+const CAP = 6;
+/** Ms from release to first touch, falling `h` px under G. */
+const hitMs = (h: number) => Math.sqrt((2 * h) / G) * 1000;
+
+/**
+ * When each voted column lets go, in ms after the first: the most-voted
+ * column first, then outward by distance, each gap longer the farther that
+ * column sits from the mode. Empty columns take no turn.
+ */
+export function columnStarts(cols: number[], mode: number): Map<number, number> {
+  const out = new Map<number, number>();
+  let at = 0;
+  for (const c of [...cols].sort((a, b) => Math.abs(a - mode) - Math.abs(b - mode) || a - b)) {
+    if (out.size) at += 45 + 15 * Math.abs(c - mode);
+    out.set(c, at);
+  }
+  return out;
+}
+
+/** The Mean lets go after the Median by how far apart they sit on the axis, in steps. */
+export const meanLag = (medianStep: number, meanStep: number) => Math.round(60 + 40 * Math.abs(meanStep - medianStep));
 
 /** Fractional step of `v` on the numeric faces, so a median between two cards lands between them. */
 function stepOf(faces: string[], v: number): number {
@@ -57,14 +78,15 @@ export function VoteDistribution({
 }) {
   const t = tally(votes, voterIds, deck);
   const s = resultStats(t, (id) => first(person(id).name));
-  const faces = deck.filter((f) => !SPECIALS.has(f));
+  // The deck, then any card played off it, as the tally orders them.
+  const faces = [...new Set([...deck, ...Object.keys(t.counts)])].filter((f) => !SPECIALS.has(f));
   const numeric = faces.every((f) => Number.isFinite(num(f)));
   const n = faces.length;
   const x = (step: number) => `${((step + 0.5) / n) * 100}%`;
   const stat = (label: string) => s.stats.find((q) => q.label === label)?.value;
-  const median = numeric && stat("Median") !== undefined ? Number(stat("Median")) : undefined;
-  const mean = numeric && stat("Mean") !== undefined ? Number(stat("Mean")) : undefined;
-  const rows = Math.max(1, ...Object.values(t.counts));
+  const median = numeric && stat("Median") !== undefined ? num(stat("Median")!) : undefined;
+  const mean = numeric && stat("Mean") !== undefined ? num(stat("Mean")!) : undefined;
+  const rows = Math.min(CAP, Math.max(1, ...Object.values(t.counts)));
   const spread = t.kind === "Spread";
   const tie = t.modes.length > 1 && !spread;
   const voters = (f: string) => voterIds.filter((id) => votes[id] === f);
@@ -73,6 +95,10 @@ export function VoteDistribution({
   const hiI = t.hi ? faces.indexOf(t.hi) : -1;
   const ends = t.lo !== t.hi;
   const label = (step: number) => `clamp(44px, ${x(step)}, calc(100% - 44px))`;
+  const voted = faces.flatMap((f, i) => (t.counts[f] ? [i] : []));
+  const starts = columnStarts(voted, Math.max(0, faces.indexOf(t.modes[0] ?? "")));
+  const medianStep = median === undefined ? 0 : stepOf(faces, median);
+  const meanStep = mean === undefined ? 0 : stepOf(faces, mean);
 
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -80,53 +106,50 @@ export function VoteDistribution({
     if (!el || still || motionReduced() || typeof el.animate !== "function") return;
     const anims: Animation[] = [];
     const fadeIn = (k: number) => (k < 5 ? k / 5 : 1);
-    let last = delay;
-    // Columns in deck order, each 70ms after the last; inside a column a disc
-    // lets go only once the one beneath it will have landed.
-    el.querySelectorAll<HTMLElement>("[data-vd-col]").forEach((col, c) => {
+    const run = (e: Element, frames: Keyframe[], at: number) =>
+      anims.push(e.animate(frames, { duration: frames.length * FRAME_MS, delay: at, easing: "linear", fill: "backwards" }));
+    const drop = (e: Element, h: number, at: number, bounce?: number) =>
+      run(e, fallFrames(h, G, bounce).map((y, k) => ({ transform: `translateY(${y.toFixed(1)}px)`, opacity: fadeIn(k) })), at);
+    const rise = (e: Element, at: number) =>
+      run(e, springSettle(220, 20).map((u, k) => ({ transform: `translateY(${(u * 10).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
+    // Every disc is let go from one line above the strip, so the bottom of a
+    // stack falls farthest; inside a column a disc lets go only once the one
+    // beneath it will have landed.
+    const firstLand = delay + hitMs(RELEASE + (rows - 1) * ROW);
+    let last = firstLand;
+    el.querySelectorAll<HTMLElement>("[data-vd-col]").forEach((col) => {
       let below = -Infinity;
       col.querySelectorAll<HTMLElement>("[data-vd-dot]").forEach((dot, j) => {
         const h = RELEASE + (rows - 1 - j) * ROW;
-        const ys = fallFrames(h, G);
-        const firstHit = Math.sqrt((2 * h) / G) * 1000;
-        const start = Math.max(delay + c * 70, below + 60 - firstHit);
-        below = start + firstHit;
-        const ms = ys.length * FRAME_MS;
-        last = Math.max(last, start + ms);
-        anims.push(
-          dot.animate(
-            ys.map((y, k) => ({ transform: `translateY(${y.toFixed(1)}px)`, opacity: fadeIn(k) })),
-            { duration: ms, delay: start, easing: "linear", fill: "backwards" },
-          ),
-        );
+        const start = Math.max(delay + Number(col.dataset.vdStart), below + 60 - hitMs(h));
+        below = start + hitMs(h);
+        drop(dot, h, start);
+        last = Math.max(last, start + fallFrames(h, G).length * FRAME_MS);
       });
     });
-    const lane = el.querySelector<HTMLElement>("[data-vd-marks]");
-    const w = lane?.getBoundingClientRect().width ?? 0;
-    el.querySelectorAll<HTMLElement>("[data-vd-slide]").forEach((m, i) => {
-      // From the start of the axis to its step, on a spring, the Mean a beat after the Median.
-      const to = (Number(m.dataset.vdSlide) / 100) * w;
-      const xs = springSettle(170, 17 + i * 3);
-      anims.push(
-        m.animate(
-          xs.map((u, k) => ({ transform: `translateX(${(-u * to).toFixed(1)}px)`, opacity: fadeIn(k) })),
-          { duration: xs.length * FRAME_MS, delay: delay + 120 + i * 90, easing: "linear", fill: "backwards" },
-        ),
-      );
-    });
-    el.querySelectorAll<HTMLElement>("[data-vd-hero]").forEach((h) => {
-      const ys = fallFrames(28, G, 0.3);
-      anims.push(
-        h.animate(
-          ys.map((y, k) => ({ transform: `translateY(${y.toFixed(1)}px)`, opacity: fadeIn(k) })),
-          { duration: ys.length * FRAME_MS, delay: last, easing: "linear", fill: "backwards" },
-        ),
-      );
-    });
-    // The body is held (no layout shift) and shown in the same frame the first piece starts.
-    el.querySelectorAll<HTMLElement>("[data-vd-fixed]").forEach((f) =>
-      anims.push(f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1, delay, fill: "backwards" })),
+    // The deck comes up to catch the first disc; what the round says (the
+    // lane, Min and Max, the bold mode, what sat out) arrives as it lands.
+    el.querySelectorAll("[data-vd-axis]").forEach((a) => rise(a, delay));
+    el.querySelectorAll("[data-vd-axis] small, [data-vd-aside]").forEach((a) => rise(a, firstLand));
+    el.querySelectorAll("[data-vd-axis] [data-on]").forEach((a) =>
+      anims.push(a.animate([{ color: "var(--tt-felt-ink-soft)", fontWeight: 600 }, {}], { duration: 1, delay: firstLand, fill: "backwards" })),
     );
+    el.querySelectorAll("[data-vd-lane]").forEach((l) =>
+      run(l, springSettle(170, 16).map((u, k) => ({ transform: `scaleX(${(1 - u).toFixed(3)})`, opacity: fadeIn(k) })), firstLand),
+    );
+    // From the start of the axis to its step on a spring, the Median rule with
+    // its label, the Mean after it by how far apart the two sit.
+    const w = el.querySelector("[data-vd-marks]")?.getBoundingClientRect().width ?? 0;
+    const slide = (e: Element, to: number, stiffness: number, at: number) =>
+      run(e, springSettle(170, stiffness).map((u, k) => ({ transform: `translateX(${(-u * to * w / 100).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
+    const marks = el.querySelectorAll<HTMLElement>("[data-vd-slide]");
+    const pin = el.querySelector("[data-vd-pin]");
+    marks.forEach((m, i) => slide(m, Number(m.dataset.vdSlide), 17 + i * 3, firstLand + (i ? meanLag(medianStep, meanStep) : 0)));
+    if (pin && marks[0]) slide(pin, Number(marks[0].dataset.vdSlide), 17, firstLand);
+    // The numeral lands last, its Most line and badge with it.
+    el.querySelectorAll("[data-vd-hero]").forEach((h) => drop(h, 28, last, 0.3));
+    el.querySelectorAll("[data-vd-hero-lab]").forEach((h) => drop(h, 16, last, 0.3));
+    el.querySelectorAll("[data-vd-headline]").forEach((h) => drop(h, 28, delay, 0.3));
     return () => anims.forEach((a) => a.cancel());
     // A new round remounts; the votes of one round never change after reveal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,7 +159,7 @@ export function VoteDistribution({
   }, [paused]);
 
   const aside = (t.coffee > 0 || t.unsure > 0 || t.missing.length > 0) && (
-    <div data-vd-aside data-vd-fixed>
+    <div data-vd-aside>
       <div data-vd-extras>
         {t.coffee > 0 && (
           <figure>
@@ -176,7 +199,7 @@ export function VoteDistribution({
                   {tie ? t.modes.join(" / ") : (s.card ?? t.modes[0])}
                 </div>
               )}
-              <div data-vd-hero-lab data-vd-fixed>
+              <div data-vd-hero-lab>
                 {s.headline ? (
                   <b>{s.headline}</b>
                 ) : spread ? (
@@ -196,25 +219,33 @@ export function VoteDistribution({
                 {loI >= 0 && (
                   <span
                     data-vd-lane
-                    data-vd-fixed
                     style={{ left: `calc(${(loI / n) * 100}% + 2px)`, width: `calc(${((hiI - loI + 1) / n) * 100}% - 4px)` }}
                   />
                 )}
-                {median !== undefined && <span data-vd-pin data-vd-fixed style={{ left: x(stepOf(faces, median)) }} />}
-                {faces.map((f) => (
-                  <div key={f} data-vd-col>
-                    {voters(f).map((id) => {
-                      const p = person(id);
-                      return (
-                        <span key={id} data-vd-dot data-me={id === me ? "" : undefined}>
-                          <Avatar name={p.name} hue={p.hue} icon={p.icon} size="md" decorative />
+                {median !== undefined && <span data-vd-pin style={{ left: x(medianStep) }} />}
+                {faces.map((f, i) => {
+                  const all = voters(f);
+                  const shown = all.length > CAP ? all.slice(0, CAP - 1) : all;
+                  return (
+                    <div key={f} data-vd-col data-vd-start={starts.get(i)}>
+                      {shown.map((id) => {
+                        const p = person(id);
+                        return (
+                          <span key={id} data-vd-dot data-me={id === me ? "" : undefined}>
+                            <Avatar name={p.name} hue={p.hue} icon={p.icon} size="md" decorative />
+                          </span>
+                        );
+                      })}
+                      {all.length > shown.length && (
+                        <span data-vd-dot data-vd-more>
+                          +{all.length - shown.length}
                         </span>
-                      );
-                    })}
-                  </div>
-                ))}
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <div data-vd-axis data-vd-fixed style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}>
+              <div data-vd-axis style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}>
                 {faces.map((f) => (
                   <div key={f} data-on={t.modes.includes(f) && !spread ? "" : undefined}>
                     {f}
@@ -225,15 +256,15 @@ export function VoteDistribution({
               </div>
               {median !== undefined && mean !== undefined && (
                 <div data-vd-marks>
-                  <span data-vd-slide={((stepOf(faces, median) + 0.5) / n) * 100}>
-                    <span data-vd-tick style={{ left: x(stepOf(faces, median)) }} />
-                    <span data-vd-mk style={{ left: label(stepOf(faces, median)), top: 14 }}>
+                  <span data-vd-slide={((medianStep + 0.5) / n) * 100}>
+                    <span data-vd-tick style={{ left: x(medianStep) }} />
+                    <span data-vd-mk style={{ left: label(medianStep), top: 14 }}>
                       Median <b>{stat("Median")}</b>
                     </span>
                   </span>
-                  <span data-vd-slide={((stepOf(faces, mean) + 0.5) / n) * 100}>
-                    <span data-vd-dia style={{ left: x(stepOf(faces, mean)) }} />
-                    <span data-vd-mk style={{ left: label(stepOf(faces, mean)), top: 52 }}>
+                  <span data-vd-slide={((meanStep + 0.5) / n) * 100}>
+                    <span data-vd-dia style={{ left: x(meanStep) }} />
+                    <span data-vd-mk style={{ left: label(meanStep), top: 52 }}>
                       Mean <b>{stat("Mean")}</b>
                     </span>
                   </span>
@@ -242,7 +273,7 @@ export function VoteDistribution({
             </div>
           </div>
         ) : (
-          <div data-vd-headline data-vd-fixed>
+          <div data-vd-headline>
             {t.kind === "No votes" ? "No votes" : s.headline}
           </div>
         )}

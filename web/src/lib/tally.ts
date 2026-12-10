@@ -22,6 +22,9 @@ export type Tally = {
 
 const SPECIALS = new Set(["?", "coffee"]);
 
+/** A card's numeric value: "½" is 0.5, "8" is 8, "M", "∞" or "" is NaN. */
+export const cardNumber = (card: string): number => (card === "½" ? 0.5 : card.trim() === "" ? NaN : Number(card));
+
 /**
  * One result model for the room and its shared screen. Unanimous (2+ voters,
  * nobody missing, no ? or coffee) is Consensus; anything else names the split.
@@ -68,8 +71,8 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
 
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
-/** One decimal, no trailing ".0": 5, 5.2. */
-const fmt = (x: number) => String(Math.round(x * 10) / 10);
+/** Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. */
+const fmt = (x: number) => (x === 0.5 ? "½" : String(Math.round(x * 100) / 100));
 
 export type ResultStats = {
   /** "Everyone voted 5", "No numeric votes", or null when the stats show. */
@@ -90,27 +93,28 @@ export type ResultStats = {
  */
 export function resultStats(r: Tally, name: (id: string) => string = (id) => id): ResultStats {
   const nums = Object.entries(r.counts)
-    .flatMap(([v, c]) => (v.trim() !== "" && Number.isFinite(Number(v)) ? Array<number>(c).fill(Number(v)) : []))
+    .flatMap(([v, c]) => (Number.isFinite(cardNumber(v)) ? Array<number>(c).fill(cardNumber(v)) : []))
     .sort((a, b) => a - b);
   const note = [r.coffee && `${r.coffee} coffee`, r.unsure && `${r.unsure} unsure`, r.missing.length && `no card from ${listNames(r.missing.map(name))}`]
     .filter(Boolean)
     .join(" · ");
-  if (!nums.length) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+  // Most is over every card played, numeric or not, in deck order: the same cards the hero shows.
+  const card = r.modes[0] ?? null;
+  const spread = r.modes.length > 1 && r.top === 1;
+  const most = spread ? "No repeats" : r.modes.length > 1 ? `${r.modes.join(" / ")} (${r.top} each)` : `${card} (${r.top} of ${r.n})`;
+  const mostSay = spread ? "No repeats." : r.modes.length > 1 ? `Most ${r.modes.join(" / ")}, ${r.top} votes each.` : `Most ${card}, ${r.top} of ${r.n} votes.`;
+  if (!nums.length) {
+    if (!card) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+    return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
+  }
+  const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
   const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
-  const count = new Map<number, number>();
-  for (const x of nums) count.set(x, (count.get(x) ?? 0) + 1);
-  const top = Math.max(...count.values());
-  const modes = [...count].filter(([, c]) => c === top).map(([x]) => fmt(x));
-  const card = modes[0];
-  if (nums[0] === nums[nums.length - 1] && !note) {
-    const headline = `Everyone voted ${fmt(nums[0])}`;
+  if (nums[0] === nums[nums.length - 1] && allNumeric && !note) {
+    const headline = `Everyone voted ${card}`;
     return { headline, stats: [], card, note, sentence: `${headline}.` };
   }
   const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-  const spread = modes.length > 1 && top === 1;
-  const most = spread ? "No repeats" : modes.length > 1 ? `${modes.join(" / ")} (${top} each)` : `${card} (${top} of ${r.n})`;
-  const mostSay = spread ? "No repeats." : modes.length > 1 ? `Most ${modes.join(" / ")}, ${top} votes each.` : `Most ${card}, ${top} of ${r.n} votes.`;
   const stats = [
     { label: "Most", value: most },
     { label: "Median", value: fmt(median) },

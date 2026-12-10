@@ -2909,7 +2909,7 @@ describe("estimating a committed split one story after another", () => {
       revealed.revealed = true;
       Object.assign(story(revealed, "a"), { votes: [{ userId: "dana", value: "3" }], results: { histogram: [{ value: "3", count: 1 }], median: 3, average: 3, consensus: true } });
       view.rerender(<PokerRoom env={revealed} me={me} />);
-      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 204 }), { timeout: 2000 });
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 204, behavior: "smooth" }), { timeout: 2000 });
       rectSpy.mockRestore();
       window.scrollBy = originalScrollBy;
     });
@@ -3100,7 +3100,7 @@ describe("estimating a committed split one story after another", () => {
       await screen.findByRole("button", { name: "Save 3 to story" });
       await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
       expect(page.scrolled).toHaveBeenCalledTimes(1);
-      expect(page.scrolled).toHaveBeenCalledWith({ top: 108 });
+      expect(page.scrolled).toHaveBeenCalledWith({ top: 108, behavior: "smooth" });
       page.restore();
     });
 
@@ -4034,6 +4034,22 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.lab).toBe("Most 1 of 2No consensus");
     expect(r.strip.querySelector("[data-vd-extras]")?.textContent).toBe("?unsure ×1");
     expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5. 1 unsure.");
+  });
+
+  it("puts the result on the table felt, and draws no strip before the reveal", () => {
+    const env = envelope();
+    // Even a story carrying results draws nothing until the room is revealed.
+    Object.assign(env.state.stories[0], {
+      votedUserIds: ["dana", "marcus"],
+      votes: [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }],
+      results: { histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }], consensus: false },
+    });
+    const { unmount } = renderApp(<PokerRoom env={env} me={me} />);
+    expect(document.querySelector("[data-vote-distribution]")).toBeNull();
+    expect(document.querySelector("[data-table-center]")).toBeNull();
+    unmount();
+    revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(document.querySelector('[data-testid="table-field"] [data-table-center] [data-vote-distribution]')).toBeTruthy();
   });
 
   it("opens the room tools from the shared toolbar", async () => {

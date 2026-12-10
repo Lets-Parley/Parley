@@ -68,7 +68,7 @@ export const Spread: Story = {
     const page = within(canvasElement);
     await expect(page.getByText("No repeats")).toBeVisible();
     await expect(page.getByText("Spread")).toBeVisible();
-    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.4, min 1, max 40.");
+    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.43, min 1, max 40.");
   },
 };
 
@@ -122,3 +122,32 @@ export const Wide: Story = { args: Spread.args, parameters: { frameWidth: 1920 }
 
 /** The reveal: discs drop onto their stacks, Median and Mean slide in, the numeral lands last. */
 export const Reveal: Story = { args: { still: false, delay: 300 } };
+
+/** A card played off the deck (40 on a 1–8 deck) joins the end of the axis, voter and lane with it. */
+export const OffDeckVote: Story = {
+  args: { ...round({ carrie: "3", kyle: "5", yolanda: "40" }), deck: ["1", "2", "3", "5", "8", "?", "coffee"] },
+  play: async ({ canvasElement }) => {
+    await expect([...canvasElement.querySelectorAll("[data-vd-axis] > div")].map((d) => d.textContent)).toEqual(["1", "2", "3Min", "5", "8", "40Max"]);
+    await expect(canvasElement.querySelectorAll("[data-vd-dot]").length).toBe(3);
+  },
+};
+
+/** ½ is a half: the big ½, Median ½, Mean 1 (0.5 + 0.5 + 2) / 3. */
+export const HalfVotes: Story = {
+  args: round({ carrie: "½", kyle: "½", yolanda: "2" }),
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-vd-hero]")?.textContent).toBe("½");
+    await expect(sr(canvasElement)).toBe("Most ½, 2 of 3 votes. Median ½, mean 1, min ½, max 2.");
+  },
+};
+
+/** Everyone on one card past the cap: five discs high, the top one counting the other two. */
+export const TallStack: Story = {
+  args: round(Object.fromEntries(Object.keys(PEOPLE).map((id) => [id, "5"]))),
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-vd-more]")?.textContent).toBe("+2");
+  },
+};
+
+/** The reveal at 1920 with the strip's large-screen sizes. */
+export const WideReveal: Story = { args: { still: false, delay: 300 }, parameters: { frameWidth: 1920 } };

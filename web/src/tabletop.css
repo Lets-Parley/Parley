@@ -710,7 +710,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
   [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
+  /* The revealed result in the middle of the ring (prototype .center .result-row):
+     the field grows to hold it, the seats keep their ellipse around it. */
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
+  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, 640px); margin: 0; padding: 150px 0; }
 }
+/* Below the ring layout the result sits on the same felt, under the seats. */
+[data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
 [data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
 
@@ -1677,7 +1683,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (prefers-reduced-motion: no-preference) { [data-world="tabletop"]:has([data-settings]) { scroll-behavior: smooth; } }
 
 /* Vote distribution: the revealed round as a people strip on the felt. */
-[data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; overflow: clip; overflow-clip-margin: 6px; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [data-world="tabletop"] [data-vd-body] { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 [data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 24px; align-items: end; width: 100%; }
@@ -1692,9 +1698,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-vd-slots] { --vd-row: 41px; display: grid; align-items: end; position: relative; padding-top: 8px; min-height: calc(var(--rows) * var(--vd-row) + 12px); }
 [data-world="tabletop"] [data-vd-col] { display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; position: relative; z-index: 1; }
 [data-world="tabletop"] [data-vd-dot] { display: inline-flex; border-radius: 50%; }
+[data-world="tabletop"] [data-vd-more] { width: 38px; height: 38px; align-items: center; justify-content: center; background: var(--tt-felt-deep); font: 700 14px/1 var(--tt-font-display); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 [data-world="tabletop"] [data-vd-dot] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep) !important; }
 [data-world="tabletop"] [data-vd-dot][data-me] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-signal) !important; }
-[data-world="tabletop"] [data-vd-lane] { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / 0.2); border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35); }
+[data-world="tabletop"] [data-vd-lane] { position: absolute; transform-origin: center; top: 0; bottom: 0; background: rgb(0 0 0 / 0.2); border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6); }
 [data-world="tabletop"] [data-vd-pin] { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--tt-felt-ink); translate: -1px 0; }
 [data-world="tabletop"] [data-vd-axis] { display: grid; border-top: 2px solid rgb(255 255 255 / 0.6); padding-top: 4px; }
 [data-world="tabletop"] [data-vd-axis] > div { text-align: center; font: 600 14px/18px var(--tt-font-display); color: var(--tt-felt-ink-soft); }
@@ -1710,6 +1717,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-vd-extras] { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-items: flex-start; }
 [data-world="tabletop"] [data-vd-extras] figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font: 600 13px/16px var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-ghost] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6) !important; background: transparent; }
+@container (min-width: 1000px) {
+  [data-world="tabletop"] [data-vd-people] { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
+  [data-world="tabletop"] [data-vd-hero] { font-size: clamp(96px, 11cqw, 132px); }
+  [data-world="tabletop"] [data-vd-dot] { zoom: 1.3; }
+  [data-world="tabletop"] [data-vd-slots] { --vd-row: 52px; }
+  [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
+  [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
+}
 @container (max-width: 520px) {
   [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }
   [data-world="tabletop"] [data-vd-hero-row] { display: flex; align-items: center; gap: 14px; }

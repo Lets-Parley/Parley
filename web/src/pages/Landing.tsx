@@ -205,9 +205,8 @@ function FeltDemo() {
             style={anim(
               `stamp-in 350ms var(--ease-settle) ${flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}ms both`,
             )}
-          >
-            <span data-pcard="face">{DEMO_RESULT.card}</span>
-          </div>
+            aria-hidden
+          />
           <p data-dstatus>
             {!calm &&
               statuses.map((st, k) => (

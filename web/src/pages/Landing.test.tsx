@@ -1644,7 +1644,8 @@ describe("Landing, a stranger with a join code", () => {
     expect([...strip.querySelectorAll("[data-vd-axis] small")].map((e) => `${e.textContent} ${e.parentElement?.firstChild?.textContent}`)).toEqual(["Min 3", "Max 8"]);
     // Deck 1 2 3 5 8 13: Meghan on 3, Carrie, Kyle and Derek on 5, Yolanda on 8.
     expect([...strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length)).toEqual([0, 0, 1, 3, 1, 0]);
-    expect(document.querySelector("[data-dres] [data-pcard]")?.textContent).toBe("5");
+    // Shown once: the strip's numeral, no second card on the table.
+    expect(document.querySelector("[data-dres]")?.childElementCount).toBe(0);
     expect(screen.queryByText(/Revealed/)).toBeNull();
     expect(screen.getByRole("img", { name: /Most 5, 3 of 5 votes\. Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
   });

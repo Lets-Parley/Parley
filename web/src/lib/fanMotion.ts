@@ -428,6 +428,7 @@ export function scrollRoundBy(
   wanted: number,
   alsoKeptInView: (Element | null | undefined)[] = [],
   isFocusKeptInView = true,
+  smooth = false,
 ): void {
   if (wanted === 0 || isPageHeldStill()) return;
   const focused = isFocusKeptInView ? document.activeElement : null;
@@ -435,7 +436,7 @@ export function scrollRoundBy(
     .filter((element): element is Element => Boolean(element))
     .map((element) => element.getBoundingClientRect());
   const distance = permittedScroll(wanted, kept, trayFreeArea());
-  if (Math.abs(distance) >= 1) window.scrollBy({ top: distance });
+  if (Math.abs(distance) >= 1) window.scrollBy(smooth && !prefersReducedMotion() ? { top: distance, behavior: "smooth" } : { top: distance });
 }
 
 export function bringRoundIntoView(roundTop: Element | null, region: Element | null = null): void {
