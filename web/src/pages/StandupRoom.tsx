@@ -364,8 +364,8 @@ export function StandupRoom({
   const [locked, setLocked] = useState(false);
   // The ref is the guard (two clicks in one tick read stale state); the state
   // only marks the buttons. aria-disabled, not disabled, so focus stays put.
-  // My own Done is never marked: it arrives in its signal color, and the ref
-  // still swallows a double click.
+  // My own turn's button (Done, or Finish round) is never marked: greyed for a
+  // beat it would flash, and the ref still swallows a double click.
   const lockedRef = useRef(false);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lockBriefly = useCallback((visible = true) => {
@@ -378,17 +378,10 @@ export function StandupRoom({
     }, 400);
   }, []);
   useEffect(() => () => clearTimeout(lockTimer.current), []);
-  const prevSpeaker = useRef(st.currentSpeakerId);
-  // The turn bar's shown state as of the last commit, read before it updates.
-  const turnBarWasShown = useRef(false);
-  useEffect(() => {
-    if (prevSpeaker.current === st.currentSpeakerId) return;
-    prevSpeaker.current = st.currentSpeakerId;
-    // A bar rising from hidden has nothing to mis-click yet: guard, don't grey.
-    lockBriefly(turnBarWasShown.current);
-  }, [st.currentSpeakerId, lockBriefly]);
   const turnAction = (name: "next" | "skip") => {
-    if (lockedRef.current) return;
+    // Nothing is sent while the piece is in the air: the bar still shows the
+    // turn before it.
+    if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once.
@@ -494,8 +487,41 @@ export function StandupRoom({
     speakerIndex < 0 ? speakers.length : speakerIndex + 1,
     Math.max(speakers.length, 1),
   );
-  // A skipped seat gets no turn, so it is not the answer to "who is next".
-  const nextUp = st.entries.slice(orderIndex + 1).find((e) => !e.skipped);
+  // The flight time of the throw the circle just started. The circle is a
+  // child, so its layout effect has run before the ones below read this.
+  const catchMs = useRef(0);
+  const onThrow = (ms: number) => {
+    catchMs.current = ms;
+  };
+  // The side queue follows the piece: it names the new speaker on the catch.
+  // Effects run after the circle's layout effect has reported the flight.
+  const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
+  // A layout effect: with no flight the change lands before paint, so no frame
+  // shows two speakers. The circle is a child, so its report is already in.
+  useLayoutEffect(() => {
+    const id = st.currentSpeakerId;
+    const ms = catchMs.current;
+    if (!ms) return setCaughtId(id);
+    const t = setTimeout(() => setCaughtId(id), ms);
+    return () => clearTimeout(t);
+  }, [st.currentSpeakerId]);
+  // Spent once this commit's layout effects (queue, card, head) have read it:
+  // picking a queue row later must not wait on an old throw.
+  useEffect(() => {
+    catchMs.current = 0;
+  });
+  const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
+  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  const prevCaught = useRef(caughtId);
+  // The turn bar's shown state as of the last commit, read before it updates.
+  const turnBarWasShown = useRef(false);
+  // The bar follows the piece too, so the lock starts on the catch.
+  useEffect(() => {
+    if (prevCaught.current === caughtId) return;
+    prevCaught.current = caughtId;
+    // A bar rising from hidden has nothing to mis-click yet: guard, don't grey.
+    lockBriefly(turnBarWasShown.current);
+  }, [caughtId, lockBriefly]);
   // Your own row stays writable for as long as the session accepts writes. It
   // used to render only during your own turn, so a blocker remembered while
   // someone else spoke had nowhere to go — and the roundup is built from that
@@ -792,24 +818,36 @@ export function StandupRoom({
   const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
   // The speaker ends their own turn; skipping or finishing anyone else's is the
   // facilitator's, which is all the server accepts.
-  const myTurn = speaking && current?.userId === me.id;
+  // Turn controls follow the piece: Done waits for the catch, like the seats.
+  const caught = st.entries[caughtIndex];
+  const myTurn = speaking && !!caught && caughtId === me.id;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
   // Label order: ending someone else's turn while viewing another seat names
   // them; the facilitator's last turn finishes the round; the speaker's own
   // turn is Done, in marigold while someone follows.
-  const turnBarNow = current && (isFacilitator || myTurn)
+  const turnBarNow = caught && (isFacilitator || myTurn)
     ? {
         shown: true,
-        skip: isFacilitator ? (pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn") : "",
+        skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
         label: pickedId && !myTurn
-          ? `Finish ${nameOf(current.userId)}’s turn`
-          : !nextUp && isFacilitator ? "Finish round" : myTurn ? "Done" : nextUp ? "Next" : "Finish round",
-        signal: myTurn && !!nextUp,
+          ? `Finish ${nameOf(caught.userId)}’s turn`
+          : !caughtNext && isFacilitator ? "Finish round" : myTurn ? "Done" : caughtNext ? "Next" : "Finish round",
+        signal: myTurn && !!caughtNext,
       }
     : null;
   const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
+  // A bar that drops away with focus inside (Done was pressed) hands focus to
+  // the heading, as a phase change does, rather than to <body>.
+  const turnBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (turnBar.shown || !turnBarWasShown.current) return;
+    const a = document.activeElement;
+    if (!a || a === document.body || turnBarRef.current?.contains(a)) {
+      document.querySelector<HTMLElement>("[data-phase-heading]")?.focus();
+    }
+  }, [turnBar.shown]);
   useEffect(() => {
     turnBarWasShown.current = turnBar.shown;
   });
@@ -845,31 +883,6 @@ export function StandupRoom({
   const personOf = (userId: string) => people.get(userId);
   const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 
-  // The flight time of the throw the circle just started. The circle is a
-  // child, so its layout effect has run before the ones below read this.
-  const catchMs = useRef(0);
-  const onThrow = (ms: number) => {
-    catchMs.current = ms;
-  };
-  // The side queue follows the piece: it names the new speaker on the catch.
-  // Effects run after the circle's layout effect has reported the flight.
-  const [caughtId, setCaughtId] = useState(st.currentSpeakerId);
-  // A layout effect: with no flight the change lands before paint, so no frame
-  // shows two speakers. The circle is a child, so its report is already in.
-  useLayoutEffect(() => {
-    const id = st.currentSpeakerId;
-    const ms = catchMs.current;
-    if (!ms) return setCaughtId(id);
-    const t = setTimeout(() => setCaughtId(id), ms);
-    return () => clearTimeout(t);
-  }, [st.currentSpeakerId]);
-  // Spent once this commit's layout effects (queue, card, head) have read it:
-  // picking a queue row later must not wait on an old throw.
-  useEffect(() => {
-    catchMs.current = 0;
-  });
-  const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
-  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
   // Spoken means had a turn: a skipped seat ahead of the speaker did not.
   const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);
 
@@ -1121,6 +1134,7 @@ export function StandupRoom({
             <div
               className="tt-su-acts"
               data-testid={isFacilitator ? "facilitator-bar" : "speaker-bar"}
+              ref={turnBarRef}
               data-sticky-bar
               data-turn-bar={turnBar.shown ? "shown" : "hidden"}
               aria-hidden={!turnBar.shown || undefined}
@@ -1134,7 +1148,7 @@ export function StandupRoom({
               )}
               {/* Remounted as the bar rises, so a hidden bar's stale tone never
                   tweens into the new one (reduced motion keeps color tweens). */}
-              <button key={turnBar.shown ? "shown" : "hidden"} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !turnBar.signal) || undefined} onClick={() => turnAction("next")}>
+              <button key={turnBar.shown ? "shown" : "hidden"} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(locked && !myTurn) || undefined} onClick={() => turnAction("next")}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

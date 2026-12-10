@@ -1527,6 +1527,50 @@ describe("StandupRoom turn controls per role", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("never greys the facilitator's own Finish round as their turn arrives", () => {
+    const st = standupState("dana");
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
+    rerender(<StandupRoom env={envelope({ state: st })} me={dana} />);
+    expect(screen.getByRole("button", { name: "Finish round" }).hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("holds the new speaker's Done back until the piece is caught", () => {
+    vi.useFakeTimers();
+    circleThrow.ms = 700;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      rerender(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      act(() => void vi.advanceTimersByTime(699));
+      const bar = screen.getByTestId("speaker-bar");
+      expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+      expect(bar.hasAttribute("inert")).toBe(true);
+      fireEvent.click(bar.querySelector("button")!);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(bar.getAttribute("data-turn-bar")).toBe("shown");
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+      expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).length).toBe(0);
+    } finally {
+      circleThrow.ms = null;
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands focus to the heading when Done drops the bar away", () => {
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    act(() => screen.getByRole("button", { name: "Done" }).focus());
+    rerender(<StandupRoom env={envelope()} me={me} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-phase-heading]"));
+  });
+
+  it("gives the page scroll padding for the speaker's own bar", () => {
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    expect(document.documentElement.style.scrollPaddingBottom).toMatch(/8rem/);
+  });
+
   it("gives a member speaking last a plain Done", () => {
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
     const done = screen.getByRole("button", { name: "Done" });
