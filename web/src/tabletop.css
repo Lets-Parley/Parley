@@ -1989,7 +1989,8 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seg="done"] { background: var(--tt-go); box-shadow: none; }
 [data-world="tabletop"] [data-seg="review"] { background: var(--tt-ink-mute); box-shadow: none; }
 [data-world="tabletop"] [data-seg="current"] { background: var(--tt-ink); box-shadow: none; }
-[data-world="tabletop"] [data-seg="skip"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); }
+/* Unestimated is hatched so it never reads as the plain, undealt well beside it. */
+[data-world="tabletop"] [data-seg="skip"] { background: repeating-linear-gradient(135deg, var(--tt-line-strong) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); }
 
 /* The react button on your own seat, and its reaction bar (prototype .react-btn/.emote-bar). */
 [data-world="tabletop"] [data-react-btn] {
