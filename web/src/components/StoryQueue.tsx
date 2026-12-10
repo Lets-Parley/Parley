@@ -335,7 +335,7 @@ export function StoryQueue({
           >
             <span className="min-w-0 flex-1">
               <span
-                className={"block font-mono text-[11px] text-ink-faint" + (s.ref ? "" : " italic")}
+                className={"block text-[11px] text-ink-faint " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
                 {s.id === currentStoryId && <span className="font-sans text-accent"> · current</span>}
