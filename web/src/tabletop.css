@@ -1090,7 +1090,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-say-wrap { position: relative; }
 /* Every update is stacked in one cell: the card is as tall as the longest one. */
 [data-world="tabletop"] .tt-su-say-stack { display: grid; }
-[data-world="tabletop"] .tt-su-say { grid-area: 1 / 1; visibility: hidden; padding: var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink); box-shadow: 0 3px 0 rgb(0 0 0 / 0.28), 0 10px 22px rgb(0 0 0 / 0.2); }
+[data-world="tabletop"] .tt-su-say { grid-area: 1 / 1; align-self: start; visibility: hidden; padding: var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink); box-shadow: 0 3px 0 rgb(0 0 0 / 0.28), 0 10px 22px rgb(0 0 0 / 0.2); }
 [data-world="tabletop"] .tt-su-say[data-on] { visibility: visible; }
 [data-world="tabletop"] .tt-su-say dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tt-s5); }
 [data-world="tabletop"] .tt-su-say dt { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }

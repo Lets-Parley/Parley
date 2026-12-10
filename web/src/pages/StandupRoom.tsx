@@ -1371,8 +1371,7 @@ export function StandupRoom({
                         <div key={e.userId} className="tt-su-say" data-say={e.userId} data-on={on || undefined} aria-hidden={!on || undefined} inert={!on} data-testid={on ? "speaker-body" : undefined}>
                           {on && <h3 className="sr-only" data-testid="speaker-head">{nameOf(e.userId)}</h3>}
                           <div data-testid={on ? "entry-body" : undefined}>
-                          {/* Every update reserves the strip, so a skip never grows the stack. */}
-                          <p className="tt-su-skipped" style={e.skipped ? undefined : { visibility: "hidden" }} aria-hidden={!e.skipped || undefined}>{e.skipped ? "Turn skipped." : "\u00a0"}</p>
+                          {e.skipped && <p className="tt-su-skipped">Turn skipped.</p>}
                           <dl>
                             {(["yesterday", "today", "blockers"] as const).map((k) => (
                               <div key={k} data-has={k === "blockers" && f.blockers.trim() ? "" : undefined}>
