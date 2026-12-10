@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Envelope } from "./api";
-import { connectSession, type ConnectionStatus } from "./socket";
+import { connectSession, type ConnectionStatus, type SeatEmote } from "./socket";
 
 export function useSession(
   id: string,
@@ -22,6 +22,9 @@ export function useSession(
   // removals of the same person — a rejoin and a second boot — are two events
   // rather than one object React sees as unchanged.
   const [kicked, setKicked] = useState<{ userId: string; seq: number } | null>(null);
+  // The latest emote per seat; the id changes per frame so a repeat shows again.
+  // Tagged with its session, so another room's emotes are never shown here.
+  const [emotes, setEmotes] = useState<{ session: string; seats: Record<string, { emote: SeatEmote; id: number }> }>({ session: id, seats: {} });
   // Rebuild the socket only when one known identity replaces another. The
   // first id arriving after /api/me loads is not a change of identity.
   const [identity, setIdentity] = useState({ key: identityKey, generation: 0 });
@@ -70,6 +73,11 @@ export function useSession(
           prev && prev.version > env.version ? prev : env,
         );
       },
+      onEmote: (userId, emote) =>
+        setEmotes((prev) => {
+          const seats = prev.session === id ? prev.seats : {};
+          return { session: id, seats: { ...seats, [userId]: { emote, id: (seats[userId]?.id ?? 0) + 1 } } };
+        }),
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
       onStatus: (s, reason) => {
         setStatus(s);
@@ -90,5 +98,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked };
+  return { ...query, status, kickReason, kicked, emotes: emotes.session === id ? emotes.seats : {} };
 }

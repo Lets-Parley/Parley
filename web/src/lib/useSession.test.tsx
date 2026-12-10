@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ConnectionStatus } from "./socket";
 import { useSession } from "./useSession";
 
 const hub = {
   onState: (_: unknown) => {},
   onStatus: (_: ConnectionStatus) => {},
+  onEmote: (_: string, __: string) => {},
   stopped: 0,
 };
 
@@ -15,12 +16,15 @@ vi.mock("./socket", () => ({
   connectSession: ({
     onState,
     onStatus,
+    onEmote,
   }: {
     onState: (s: unknown) => void;
     onStatus: (s: ConnectionStatus) => void;
+    onEmote: (userId: string, emote: string) => void;
   }) => {
     hub.onState = onState;
     hub.onStatus = onStatus;
+    hub.onEmote = onEmote;
     return () => {
       hub.stopped += 1;
     };
@@ -227,5 +231,27 @@ describe("useSession identity", () => {
     expect(hub.stopped).toBe(before);
     rerender({ who: "u2" });
     expect(hub.stopped).toBe(before + 1);
+  });
+
+  it("gives a repeated identical emote a new id, so it shows again", async () => {
+    const { result } = mount();
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    act(() => hub.onEmote("kyle", "party"));
+    expect(result.current.emotes).toEqual({ kyle: { emote: "party", id: 1 } });
+    act(() => hub.onEmote("kyle", "party"));
+    expect(result.current.emotes).toEqual({ kyle: { emote: "party", id: 2 } });
+  });
+
+  it("drops one room's emotes when the session changes", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => ({ status: 200, ok: true, text: async () => JSON.stringify(envelope(1)) }) as Response,
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useSession(id), { wrapper, initialProps: { id: "sess-1" } });
+    act(() => hub.onEmote("kyle", "heart"));
+    expect(result.current.emotes).toEqual({ kyle: { emote: "heart", id: 1 } });
+    rerender({ id: "sess-2" });
+    expect(result.current.emotes).toEqual({});
   });
 });

@@ -1,11 +1,129 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { action, errorText, type Story } from "../lib/api";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
 import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
+import { cardNumber } from "../lib/tally";
 import { ActionMenu, menuItem } from "./ActionMenu";
+import { FRAME_MS, flipDeltas, motionReduced, springSettle, type Box } from "../lib/motion";
+
+/**
+ * When the room ends the queue changes all at once (no Deal or Reorder, new
+ * legend, new height). The panel as it was is laid over it as an inert copy
+ * and faded out while the new one fades in and the height eases between them.
+ */
+function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) {
+  const last = useRef<{ ended: boolean; html: string; h: number } | null>(null);
+  const easing = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const prev = last.current;
+    // While a height ease runs, offsetHeight is the eased value: the natural height is the content's.
+    const shown = el.offsetHeight;
+    const natural = easing.current ? contentHeight(el) : shown;
+    last.current = { ended, html: el.outerHTML, h: natural };
+    if (!prev) return;
+    // The ended flip, and any later reshuffle of an ended queue (its facilitator
+    // controls going, the server's final frame), each crossfade.
+    const changed = prev && (prev.ended !== ended || (ended && prev.html !== last.current.html && prev.h !== last.current.h));
+    if (!changed || typeof el.animate !== "function") return;
+    const r = el.getBoundingClientRect();
+    const holder = document.createElement("div");
+    holder.innerHTML = prev.html;
+    const ghost = holder.firstElementChild as HTMLElement;
+    ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    ghost.removeAttribute("aria-labelledby");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
+    el.parentElement?.appendChild(ghost);
+    const ms = motionReduced() ? 160 : 280;
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
+    const from = easing.current ? shown : prev.h;
+    easing.current?.cancel();
+    easing.current = null;
+    if (Math.abs(from - natural) >= 1) {
+      const h = natural;
+      const curve = motionReduced() ? [1, 0] : QUEUE_SPRING;
+      const a = el.animate(curve.map((x) => ({ height: `${(h + (from - h) * x).toFixed(1)}px`, overflow: "hidden" })), {
+        duration: motionReduced() ? ms : QUEUE_SPRING.length * FRAME_MS, easing: motionReduced() ? "ease-in-out" : "linear",
+      });
+      easing.current = a;
+      a.finished?.then(() => { if (easing.current === a) easing.current = null; }, () => {});
+    }
+  });
+}
+
+/** The height the panel would have unclamped: its last child's bottom plus the padding and border below it. */
+function contentHeight(el: HTMLElement): number {
+  const end = el.lastElementChild?.getBoundingClientRect().bottom ?? el.getBoundingClientRect().top;
+  const cs = getComputedStyle(el);
+  return end - el.getBoundingClientRect().top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth);
+}
+
+/** Prototype flipMove: springFrames(420, 30), here run through to rest. */
+const QUEUE_SPRING = springSettle(420, 30);
+
+/**
+ * Rows and progress segments glide from where they were drawn last to where
+ * they are now, whoever reordered the queue (prototype flipMove). Positions
+ * are taken relative to the list, so a page scroll is not a move. Reduced
+ * motion gets a short fade on what moved instead of the glide.
+ */
+function useQueueFlip(order: string) {
+  const root = useRef<HTMLElement>(null);
+  const last = useRef<{ order: string; boxes: Map<string, Box> } | null>(null);
+  const gliding = useRef(new Map<string, Animation>());
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const base = el.getBoundingClientRect();
+    const nodes = new Map<string, HTMLElement>();
+    el.querySelectorAll<HTMLElement>("[data-flip-id]").forEach((n) => nodes.set(n.dataset.flipId!, n));
+    const prev = last.current;
+    const moved = prev && prev.order !== order;
+    const boxes = new Map<string, Box>();
+    const from = new Map<string, Box>();
+    for (const [id, n] of nodes) {
+      // A row still gliding is drawn off its layout box: start from where it is on screen, not where it was laid out.
+      const shown = n.getBoundingClientRect();
+      const running = gliding.current.get(id);
+      if (moved && running) running.cancel();
+      const r = moved && running ? n.getBoundingClientRect() : shown;
+      const box = { left: r.left - base.left, top: r.top - base.top };
+      boxes.set(id, box);
+      const was = prev?.boxes.get(id);
+      if (was) from.set(id, { left: was.left + shown.left - r.left, top: was.top + shown.top - r.top });
+    }
+    last.current = { order, boxes };
+    if (!moved) return;
+    for (const [id, { dx, dy }] of flipDeltas(from, boxes)) {
+      const n = nodes.get(id)!;
+      if (typeof n.animate !== "function") continue;
+      if (motionReduced()) {
+        n.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+        continue;
+      }
+      // The farther a row travels, the higher it rides, so crossing rows never interleave their text.
+      n.style.position = "relative";
+      n.style.zIndex = String(1 + Math.round(Math.abs(dy) + Math.abs(dx)));
+      const a = n.animate(QUEUE_SPRING.map((x) => ({ transform: `translate(${(dx * x).toFixed(1)}px, ${(dy * x).toFixed(1)}px)` })), {
+        duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear",
+      });
+      gliding.current.set(id, a);
+      a.finished.then(() => {
+        if (gliding.current.get(id) !== a) return;
+        gliding.current.delete(id);
+        n.style.zIndex = "";
+      }, () => {});
+    }
+  }, [order]);
+  return root;
+}
 
 // A story may carry only a ref or only a title, so name it by whichever it has.
 function nameOf(s: Story) {
@@ -28,6 +146,7 @@ export function StoryQueue({
   onDismiss,
   composing: composingProp,
   onComposingChange,
+  ended = false,
 }: {
   sessionId: string;
   stories: Story[];
@@ -46,6 +165,8 @@ export function StoryQueue({
   /** Lets the empty table open the same dialog; the queue keeps its own state when absent. */
   composing?: boolean;
   onComposingChange?: (composing: boolean) => void;
+  /** The room has ended: nothing is "to go" any more, it was never dealt. */
+  ended?: boolean;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const composing = composingProp ?? ownComposing;
@@ -66,14 +187,27 @@ export function StoryQueue({
     (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
   );
 
-  // "1 of 4 estimated · 8 pts". Points only when every estimate is a number:
-  // a sum over T-shirt sizes would be a lie, and a partial one worse.
+  // Points only when every estimate is a number: a sum over T-shirt sizes
+  // would be a lie, and a partial one worse.
   const estimatedStories = stories.filter((s) => s.estimate && !s.estimateNeedsReview);
-  const points = estimatedStories.map((s) => (s.estimate === "½" ? 0.5 : Number(s.estimate)));
+  const points = estimatedStories.map((s) => cardNumber(s.estimate!));
   const showPoints = estimatedStories.length > 0 && points.every(Number.isFinite);
-  const progress = `${estimatedStories.length} of ${stories.length} estimated${
-    showPoints ? ` · ${Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10} pts` : ""
-  }`;
+  const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
+  // One segment per story, in queue order (prototype .segbar).
+  const segs = stories.map((s) =>
+    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
+  );
+  const count = (c: string) => segs.filter((x) => x === c).length;
+  const todo = ended ? "Not dealt" : "To go";
+  const segLabel = [
+    `${count("done")} estimated`,
+    count("current") && "1 on the table",
+    count("review") && `${count("review")} need review`,
+    count("skip") && `${count("skip")} left unestimated`,
+    `${count("")} ${todo.toLowerCase()}`,
+  ].filter(Boolean).join(", ");
+  const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
+  useEndedCrossfade(flipRoot, ended);
 
   async function run(fn: () => Promise<unknown>, retryable = true) {
     try {
@@ -99,10 +233,10 @@ export function StoryQueue({
   }
 
   return (
-    <aside aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
+    <aside ref={flipRoot} aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 pb-1">
-        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-          Story queue · {stories.length}
+        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-display text-base font-bold text-ink">
+          Story queue
         </h2>
         {isFacilitator && (
           <button
@@ -113,7 +247,24 @@ export function StoryQueue({
           </button>
         )}
       </div>
-      {stories.length > 0 && <p className="px-1.5 text-xs font-semibold text-ink-soft">{progress}</p>}
+      {stories.length > 0 && (
+        <div data-queue-meta className="flex flex-col gap-2 px-1.5">
+          <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
+            <span><b className="font-bold text-ink">{estimatedStories.length} of {stories.length}</b> estimated</span>
+            {showPoints && <span><b className="font-bold text-ink">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
+          </p>
+          <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
+            {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
+          </div>
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-ink-faint">
+            <span><i data-seg="done" />Estimated</span>
+            {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
+            {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
+            {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
+            <span><i data-seg="todo" />{todo}</span>
+          </div>
+        </div>
+      )}
 
       {fail && (
         <ErrorRow
@@ -176,9 +327,10 @@ export function StoryQueue({
           <li
             key={s.id}
             data-queue-story={s.id}
+            data-flip-id={s.id}
             className={
               "flex items-center gap-2 rounded-chip px-2 py-2.5 " +
-              (s.id === currentStoryId ? "bg-felt-deep" : "")
+              (s.id === currentStoryId ? "bg-felt-deep" : "bg-surface")
             }
           >
             <span className="min-w-0 flex-1">
@@ -195,7 +347,7 @@ export function StoryQueue({
               )}
               {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
                 // Dealt and then left: it has had a round, so it must not read as never-dealt.
-                <span className="block text-xs font-semibold text-ink-soft">skipped</span>
+                <span className="mt-0.5 inline-flex rounded-full border border-line-strong px-2 text-xs font-semibold text-ink-soft">Unestimated</span>
               )}
               {s.estimateNeedsReview && (<span className="block text-xs text-ink-soft">Needs review · previous {s.estimate}</span>
               )}
@@ -245,7 +397,8 @@ export function StoryQueue({
                   Deal
                 </button>
               )}
-            {isFacilitator && (
+            {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
+            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
               <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} shrink-0 rounded-chip px-2 text-xs font-semibold text-ink-soft hover:bg-felt-deep`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
