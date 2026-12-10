@@ -539,11 +539,18 @@ describe("PresentPage shared screen", () => {
   });
 
   it("closes the tab on Exit", () => {
+    // Fake timers keep the 250ms fallback from firing after this file's window is gone.
+    vi.useFakeTimers();
     const close = vi.spyOn(window, "close").mockImplementation(() => {});
-    show(poker(false));
-    screen.getByRole("link", { name: "Exit" }).click();
-    expect(close).toHaveBeenCalledTimes(1);
-    close.mockRestore();
+    try {
+      show(poker(false));
+      screen.getByRole("link", { name: "Exit" }).click();
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      close.mockRestore();
+    }
   });
 
   it("offers no Exit when mounted as the Meet main stage", () => {
