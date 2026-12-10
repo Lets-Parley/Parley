@@ -1770,23 +1770,28 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-emote-bar] svg { width: 22px; height: 22px; }
 
 /* Ended summary (prototype .played/.pl): a card per story, sized up with the
-   screen so a wide felt is filled, down on a phone so five fit a row. */
+   screen. From 1440 the felt is a grid, headline left and the cards filling
+   the right; from 1920 the story table and attendance sit side by side. On a
+   phone five cards fit one row. */
 [data-world="tabletop"] [data-played-row] { gap: var(--tt-s5); }
 [data-world="tabletop"] [data-pl] { width: 92px; }
 [data-world="tabletop"] [data-pl] [data-pcard] { --w: 58px !important; }
 [data-world="tabletop"] [data-pl-blank="skipped"] [data-pcard] { rotate: -6deg; }
 [data-world="tabletop"] [data-pl-blank="slot"] [data-pcard] { box-shadow: none; outline: 2px dashed rgb(255 255 255 / 0.3); outline-offset: -2px; }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-played-row] { gap: var(--tt-s2); }
-  [data-world="tabletop"] [data-pl] { width: 56px; }
-  [data-world="tabletop"] [data-pl] [data-pcard] { --w: 44px !important; }
+  [data-world="tabletop"] [data-played-row] { gap: 4px; }
+  [data-world="tabletop"] [data-pl] { width: 48px; }
+  [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
 }
 @media (min-width: 1440px) {
+  [data-world="tabletop"] [data-played] { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; align-items: center; column-gap: var(--tt-s8, 32px); }
+  [data-world="tabletop"] [data-played-row] { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); justify-items: center; }
   [data-world="tabletop"] [data-pl] { width: 112px; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 72px !important; }
 }
 @media (min-width: 1920px) {
-  [data-world="tabletop"] [data-played-row] { gap: var(--tt-s6); }
   [data-world="tabletop"] [data-pl] { width: 132px; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 88px !important; }
+  [data-world="tabletop"] [data-sum-lower] { display: grid; grid-template-columns: 2fr 1fr; align-items: start; }
+  [data-world="tabletop"] [data-sum-lower] [aria-labelledby="poker-attend"] { flex-direction: column; }
 }

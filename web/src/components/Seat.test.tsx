@@ -64,7 +64,7 @@ describe("Seat emote", () => {
     expect(sim).not.toHaveBeenCalled();
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate.mock.calls[0]).toEqual([[{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" }]);
-    expect(screen.getByRole("img", { name: "Priya: party" }).style.transform).toBe("translate(0px, -32px) rotate(0deg) scale(1)");
+    expect(screen.getByRole("img", { name: "Priya: party" }).style.transform).toBe("translate(0px, -40px) rotate(0deg) scale(1)");
     act(() => {
       vi.advanceTimersByTime(1709);
     });

@@ -21,30 +21,49 @@ const QUEUE_SPRING = springSettle(420, 30);
 function useQueueFlip(order: string) {
   const root = useRef<HTMLElement>(null);
   const last = useRef<{ order: string; boxes: Map<string, Box> } | null>(null);
+  const gliding = useRef(new Map<string, Animation>());
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     const base = el.getBoundingClientRect();
     const nodes = new Map<string, HTMLElement>();
     el.querySelectorAll<HTMLElement>("[data-flip-id]").forEach((n) => nodes.set(n.dataset.flipId!, n));
-    const boxes = new Map<string, Box>();
-    for (const [id, n] of nodes) {
-      const r = n.getBoundingClientRect();
-      boxes.set(id, { left: r.left - base.left, top: r.top - base.top });
-    }
     const prev = last.current;
+    const moved = prev && prev.order !== order;
+    const boxes = new Map<string, Box>();
+    const from = new Map<string, Box>();
+    for (const [id, n] of nodes) {
+      // A row still gliding is drawn off its layout box: start from where it is on screen, not where it was laid out.
+      const shown = n.getBoundingClientRect();
+      const running = gliding.current.get(id);
+      if (moved && running) running.cancel();
+      const r = moved && running ? n.getBoundingClientRect() : shown;
+      const box = { left: r.left - base.left, top: r.top - base.top };
+      boxes.set(id, box);
+      const was = prev?.boxes.get(id);
+      if (was) from.set(id, { left: was.left + shown.left - r.left, top: was.top + shown.top - r.top });
+    }
     last.current = { order, boxes };
-    if (!prev || prev.order === order) return;
-    for (const [id, { dx, dy }] of flipDeltas(prev.boxes, boxes)) {
+    if (!moved) return;
+    for (const [id, { dx, dy }] of flipDeltas(from, boxes)) {
       const n = nodes.get(id)!;
       if (typeof n.animate !== "function") continue;
       if (motionReduced()) {
         n.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
         continue;
       }
-      n.animate(QUEUE_SPRING.map((x) => ({ transform: `translate(${(dx * x).toFixed(1)}px, ${(dy * x).toFixed(1)}px)` })), {
+      // The farther a row travels, the higher it rides, so crossing rows never interleave their text.
+      n.style.position = "relative";
+      n.style.zIndex = String(1 + Math.round(Math.abs(dy) + Math.abs(dx)));
+      const a = n.animate(QUEUE_SPRING.map((x) => ({ transform: `translate(${(dx * x).toFixed(1)}px, ${(dy * x).toFixed(1)}px)` })), {
         duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear",
       });
+      gliding.current.set(id, a);
+      a.finished.then(() => {
+        if (gliding.current.get(id) !== a) return;
+        gliding.current.delete(id);
+        n.style.zIndex = "";
+      }, () => {});
     }
   }, [order]);
   return root;
@@ -252,7 +271,7 @@ export function StoryQueue({
             data-flip-id={s.id}
             className={
               "flex items-center gap-2 rounded-chip px-2 py-2.5 " +
-              (s.id === currentStoryId ? "bg-felt-deep" : "")
+              (s.id === currentStoryId ? "bg-felt-deep" : "bg-surface")
             }
           >
             <span className="min-w-0 flex-1">

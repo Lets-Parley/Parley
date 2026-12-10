@@ -4090,9 +4090,36 @@ describe("PokerRoom seat emotes", () => {
     expect(container.querySelectorAll("[data-seat]").length).toBeGreaterThan(1);
   });
 
-  it("offers no React button once the room has ended", () => {
-    renderApp(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z" })} me={me} />);
+  it("offers no React button once a live room has ended", async () => {
+    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    expect(screen.getByRole("button", { name: "React" })).toBeTruthy();
+    rerender(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z", version: 2 })} me={me} />);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Sprint 12" })).toBeTruthy());
     expect(screen.queryByRole("button", { name: "React" })).toBeNull();
+  });
+
+  it("closes an open reaction bar as the live table leaves, then brings the summary in", async () => {
+    const { rerender, container } = renderApp(<PokerRoom env={envelope()} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "React" }));
+    expect(screen.getByRole("group", { name: "Reactions" })).toBeTruthy();
+    rerender(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z", version: 2 })} me={me} />);
+    // The live room is still drawn, inert, while it leaves; the bar closes on its own.
+    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1, name: "Sprint 12" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull());
+    await waitFor(() => expect(container.querySelector("[data-summary][data-enter]")).toBeTruthy());
+    expect(container.querySelector("[data-room-leaving]")).toBeNull();
+  });
+
+  it("says one reaction a second when the server refuses a fast emote", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).endsWith("/emote")
+        ? Promise.resolve(new Response('{"error":"slow down"}', { status: 429 }))
+        : answering(new Response(null, { status: 204 }))(input));
+    renderApp(<PokerRoom env={envelope()} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "React" }));
+    await userEvent.click(screen.getByRole("button", { name: "Party" }));
+    expect(await screen.findByText("One reaction a second")).toBeTruthy();
   });
 
   it("offers no React button while the connection is not live", () => {

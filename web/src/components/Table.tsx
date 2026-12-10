@@ -345,6 +345,7 @@ export function Table({
   kicked = null,
   emotes,
   onReact,
+  reactClosing = false,
   antics = false,
   roundVersion = 0,
   deck = [],
@@ -398,6 +399,8 @@ export function Table({
   emotes?: Record<string, Emote>;
   /** Your seat's React control; absent once the room has ended or the socket is down. */
   onReact?: (emote: SeatEmote) => void;
+  /** The room is leaving: an open reaction bar closes with its own exit. */
+  reactClosing?: boolean;
 }) {
   const { joined } = useRosterDelta([...online], status, meId);
 
@@ -816,6 +819,7 @@ export function Table({
                   avatarStyle={{ animation: five.animation }}
                   emote={emotes?.[p.userId]}
                   onReact={p.userId === meId ? onReact : undefined}
+                  reactClosing={reactClosing}
                 >
                 {/* Sinks by `top`, never a transform: this is the flip's
                     perspective container. Absent before a story is dealt:

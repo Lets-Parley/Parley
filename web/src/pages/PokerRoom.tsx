@@ -29,6 +29,20 @@ import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
 import type { SeatEmote } from "../lib/socket";
+import { FRAME_MS } from "../lib/motion";
+
+const LEAVE_MS = 420;
+const LEAVE_STAGGER_MS = 50;
+const LEAVE_REDUCED_MS = 160;
+/** Free fall from rest (g = 2600px/s², a slight tip as it goes); it fades only over its last third. */
+function dropFrames(i: number): Keyframe[] {
+  const n = Math.round(LEAVE_MS / FRAME_MS);
+  return Array.from({ length: n + 1 }, (_, k) => {
+    const t = (k / n) * (LEAVE_MS / 1000);
+    const y = 0.5 * 2600 * t * t;
+    return { transform: `translateY(${y.toFixed(1)}px) rotate(${((i % 2 ? 1 : -1) * y * 0.012).toFixed(2)}deg)`, opacity: Math.min(1, 3 * (1 - k / n)) };
+  });
+}
 
 /** Matches the server's emoteInterval. */
 const EMOTE_COOLDOWN_MS = 1000;
@@ -134,8 +148,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const self = env.participants.find((p) => p.userId === me.id);
   const facilitatorParticipant = env.participants.find((p) => p.userId === env.facilitatorId);
   const facilitatorName = facilitatorParticipant ? safeDisplayName(facilitatorParticipant.name) : "the facilitator";
-  const ended = env.endedAt !== null;
   const justEnded = useJustEnded(env.endedAt);
+  // Watched the room end: the live table plays its exit first, still drawn
+  // as live (and inert), then the summary enters. Opened ended, no exit.
+  const [exit, setExit] = useState<"none" | "exiting" | "done">("none");
+  if (env.endedAt !== null && justEnded && exit === "none") setExit("exiting");
+  else if (env.endedAt === null && exit !== "none") setExit("none");
+  const exiting = exit === "exiting";
+  const ended = env.endedAt !== null && !exiting;
 
   const [selected, setSelected] = useState<string | null>(null);
   // Tagged with where it happened: an error belongs beside the control that
@@ -406,6 +426,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     revealSettledAt(seated.length) + CELEBRATION_ALLOWANCE_MS,
   );
   const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!exiting) return;
+    const parts = [...(stage.current?.children ?? [])] as HTMLElement[];
+    for (const [i, el] of parts.entries()) {
+      if (typeof el.animate !== "function") continue;
+      // Each piece drops off the table under gravity, a beat after the one above it.
+      el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(i), {
+        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : i * LEAVE_STAGGER_MS, easing: "linear", fill: "forwards",
+      });
+    }
+    const t = window.setTimeout(() => setExit("done"), motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS + Math.min(parts.length, 4) * LEAVE_STAGGER_MS);
+    return () => clearTimeout(t);
+  }, [exiting]);
   const reflowFan = useFanReflow(stage, isMotionHeld);
 
   async function run(
@@ -962,6 +995,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       kicked={hasRound ? kicked : null}
       emotes={emotes}
       onReact={!ended && status === "live" ? react : undefined}
+      reactClosing={exiting}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}
@@ -978,6 +1012,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     // tray (WCAG 2.2 AA 2.4.11).
     <div
       data-world="tabletop"
+      data-room-leaving={exiting || undefined}
+      inert={exiting}
       className={`flex flex-col gap-6 ${env.revealed ? "pb-24" : "pb-36"} lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
@@ -1114,6 +1150,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             guest={guest}
             isFacilitator={isFacilitator}
             announce={justEnded}
+            enter={exit === "done"}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
         )}

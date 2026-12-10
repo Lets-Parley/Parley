@@ -38,7 +38,7 @@ describe("PokerSummary", () => {
     ]);
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
     expect(screen.getByText("1 need review · 1 left unestimated · 1 never dealt")).toBeTruthy();
-    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsleft unestimated", "Copyneeds review", "Exportnot dealt"]);
+    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsunestimated", "Copyneeds review", "Exportnot dealt"]);
     const blanks = [...document.querySelectorAll("[data-pl-blank]")].map((el) => `${el.getAttribute("data-pl-blank")}:${el.querySelector("[data-pcard]")!.getAttribute("aria-label")}`);
     expect(blanks).toEqual(["skipped:face-down card", "skipped:face-down card", "slot:empty slot"]);
   });
@@ -55,8 +55,8 @@ describe("PokerSummary", () => {
       row("2", "Webhooks", "3", "estimated"),
     ]);
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row");
-    expect(rows[0].textContent).toBe("StoryEstimate");
-    expect(rows[1].textContent).toBe("Audit log5Last roundMostNo repeatsMedian5Mean5.33Min3Max8");
+    expect(rows[0].textContent).toBe("StoryEstimateLast round");
+    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.33Min3Max8");
     expect(rows[2].textContent).toBe("Webhooks3");
   });
 
@@ -74,6 +74,14 @@ describe("PokerSummary", () => {
     show([row("1", "A", "5", "estimated", { votes: [{ userId: "kyle", value: "5" }] })]);
     const people = within(screen.getByRole("list", { name: "Who was here" })).getAllByRole("listitem").map((li) => li.textContent);
     expect(people).toEqual(["CMCarrie Mitchellfacilitated", "KBKyle Brennanvoted", "LTLevi Turnerwatched"]);
+  });
+
+  it("lists a voter who left the room, and gives everyone a meta line", () => {
+    const e = env();
+    e.participants.push(makePerson({ userId: "rafael", name: "Rafael Soto" }));
+    show([row("1", "A", "5", "estimated", { votes: [{ userId: "kyle", value: "5" }, { userId: "gone", value: "5" }] })], e);
+    const people = within(screen.getByRole("list", { name: "Who was here" })).getAllByRole("listitem").map((li) => li.textContent);
+    expect(people).toEqual(["CMCarrie Mitchellfacilitated", "KBKyle Brennanvoted", "LTLevi Turnerwatched", "RSRafael Sotojoined", "SLSomeone who leftvoted"]);
   });
 
   it("says the room had no stories, with no table", () => {

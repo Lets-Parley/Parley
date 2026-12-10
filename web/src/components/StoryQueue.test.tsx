@@ -498,7 +498,7 @@ describe("StoryQueue progress", () => {
 
 describe("StoryQueue reorder glide", () => {
   it("glides the rows that moved from where they were drawn, whoever moved them", () => {
-    const animate = vi.fn();
+    const animate = vi.fn((_frames: Keyframe[], _opts?: unknown) => ({ finished: Promise.resolve(), cancel: vi.fn() }));
     const rect = Element.prototype.getBoundingClientRect;
     const proto = Element.prototype as unknown as { animate?: unknown };
     proto.animate = animate;

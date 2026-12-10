@@ -21,8 +21,8 @@ const FADE_OUT_MS = 90;
 /** The reaction bar: opens over 150ms, gets out of the way faster. */
 const BAR_IN_MS = 150;
 const BAR_OUT_MS = 100;
-/** Resting y relative to the launch point: badge bottom 10px into the avatar's top edge. */
-const FLOOR = -BADGE + 10 - 4;
+/** Resting y relative to the launch point: badge just clear of the avatar's top edge, so the D chip stays visible. */
+const FLOOR = -BADGE - 2;
 
 /**
  * One emote's life: arrive (simulated arc and bounce), hold, sink, gone.
@@ -58,7 +58,12 @@ function EmoteBadge({ emote, name, onDone }: { emote: Emote; name: string; onDon
     const arrive = el.animate(frames.map((f) => ({ transform: at(f.x, f.y, f.ang, f.sc) })), { duration: frames.length * 16.7, easing: "linear" });
     const running = [arrive];
     const hold = window.setTimeout(() => {
-      const sink = el.animate([{ transform: at(last.x, last.y, 0, 1) }, { transform: at(last.x, last.y + 22, 0, 0.2) }], {
+      // Fades over the sink's last 40%, so it never vanishes in one frame.
+      const sink = el.animate([
+        { transform: at(last.x, last.y, 0, 1), opacity: 1 },
+        { transform: at(last.x, last.y + 22 * 0.6, 0, 1 - 0.8 * 0.6), opacity: 1, offset: 0.6 },
+        { transform: at(last.x, last.y + 22, 0, 0.2), opacity: 0 },
+      ], {
         duration: EMOTE_SINK_MS, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
       });
       running.push(sink);
@@ -90,6 +95,7 @@ export function Seat({
   offline = false,
   emote,
   onReact,
+  reactClosing = false,
   avatarStyle,
   children,
 }: {
@@ -104,6 +110,8 @@ export function Seat({
   emote?: Emote | null;
   /** Your own seat while the room is live: a React button opens the emote bar. */
   onReact?: (emote: SeatEmote) => void;
+  /** Close an open reaction bar with its exit (the room is leaving). */
+  reactClosing?: boolean;
   /** Style on the avatar's box, for table animations that move the face. */
   avatarStyle?: CSSProperties;
   /** The seat's card, usually a PlayingCard. */
@@ -123,7 +131,7 @@ export function Seat({
       <span data-seat-av data-avatar className="relative" style={avatarStyle}>
         <Avatar name={name} hue={hue} icon={icon} size="lg" dim={offline} facilitator={facilitator} decorative />
         {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
-        {onReact && <ReactControl onReact={onReact} />}
+        {onReact && <ReactControl onReact={onReact} closing={reactClosing} />}
       </span>
       <span data-seat-name>
         <span data-seat-name-text>{name}</span>
@@ -142,10 +150,11 @@ export function Seat({
  * alike. Picking an emote, Escape and an outside click all close it; Escape
  * and a pick return focus to the button. The bar is kept on screen.
  */
-function ReactControl({ onReact }: { onReact: (emote: SeatEmote) => void }) {
+function ReactControl({ onReact, closing }: { onReact: (emote: SeatEmote) => void; closing: boolean }) {
   const [state, setState] = useState<"closed" | "open" | "closing">("closed");
   const button = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
   const close = useCallback((refocus: boolean) => {
     if (refocus) button.current?.focus();
     const el = bar.current;
@@ -154,8 +163,12 @@ function ReactControl({ onReact }: { onReact: (emote: SeatEmote) => void }) {
     el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], {
       duration: BAR_OUT_MS, easing: "ease-in", fill: "forwards",
     });
-    window.setTimeout(() => setState((s) => (s === "closing" ? "closed" : s)), BAR_OUT_MS);
+    timer.current = window.setTimeout(() => setState((s) => (s === "closing" ? "closed" : s)), BAR_OUT_MS);
   }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (closing && state === "open") close(false);
+  }, [closing, state, close]);
   useLayoutEffect(() => {
     const el = bar.current;
     if (state !== "open" || !el) return;

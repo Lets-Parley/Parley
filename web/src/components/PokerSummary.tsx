@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope, Story } from "../lib/api";
 import { deckLabel } from "../lib/derive";
@@ -11,6 +11,10 @@ import { Felt } from "./Felt";
 import { buttonPrimary, buttonQuiet } from "./Modal";
 import { PlayingCard } from "./PlayingCard";
 import { TtIcon } from "./TtIcon";
+import { FRAME_MS, motionReduced, springSettle } from "../lib/motion";
+
+/** Rises 48px into place and settles with a little overshoot. */
+const ENTER_SPRING = springSettle(260, 24);
 
 const nameOf = (s: Story) => s.title || s.ref || "ad hoc round";
 const estimated = (s: Story) => Boolean(s.estimate) && !s.estimateNeedsReview;
@@ -18,7 +22,7 @@ type Fate = "estimated" | "review" | "skipped" | "never";
 /** From the story's own status, never by elimination. */
 const fateOf = (s: Story): Fate =>
   estimated(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
-const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "left unestimated", never: "not dealt" };
+const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "unestimated", never: "not dealt" };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -34,6 +38,7 @@ export function PokerSummary({
   guest,
   isFacilitator,
   announce = false,
+  enter = false,
   onReopen,
 }: {
   env: Envelope;
@@ -42,9 +47,25 @@ export function PokerSummary({
   isFacilitator: boolean;
   /** From useJustEnded: this tab watched the room end. */
   announce?: boolean;
+  /** The live table just left: rise into place on a spring (a short fade under reduced motion). */
+  enter?: boolean;
   onReopen: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!enter || !el || typeof el.animate !== "function") return;
+    if (motionReduced()) {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+      return;
+    }
+    el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, (i + 1) / 8) })), {
+      duration: ENTER_SPRING.length * FRAME_MS, easing: "linear",
+    });
+    // Mount only: the entrance plays once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Watched it end: the controls in use are gone, so focus lands on what replaced them.
   useEffect(() => {
     if (announce) heading.current?.focus();
@@ -67,18 +88,21 @@ export function PokerSummary({
   ].filter(Boolean);
   const facilitator = person(env.facilitatorId);
   const voters = new Set(stories.flatMap((s) => (s.votes ?? []).map((v) => v.userId)));
+  const hasVotes = voters.size > 0;
+  // Someone who voted and then left the room is still someone who was here.
+  const attendees = [...env.participants, ...[...voters].filter((id) => !person(id)).map((userId) => ({ userId, name: "Someone who left", avatarHue: 0, spectator: false, guest: false, avatarIcon: undefined }))];
   const meta = [`Ended ${endedAtText(env.endedAt!)}`, facilitator && `Facilitated by ${safeDisplayName(facilitator.name)}`, deckLabel(deck.name)]
     .filter(Boolean).join(" · ");
   return (
-    <section data-summary aria-labelledby="poker-summary-title" className="flex flex-col gap-6 pb-8">
+    <section ref={root} data-summary data-enter={enter || undefined} aria-labelledby="poker-summary-title" className="flex flex-col gap-6 pb-8">
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 id="poker-summary-title" ref={heading} tabIndex={-1} className="font-display text-[28px] leading-tight font-bold tracking-[-0.02em] wrap-anywhere">
             {env.title || "Planning poker"}
           </h1>
-          <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-soft">
+          <p className="flex flex-nowrap items-start gap-2 text-[13px] font-medium text-ink-soft">
             {facilitator && <Avatar name={facilitator.name} hue={facilitator.avatarHue} icon={facilitator.avatarIcon} size="xs" decorative />}
-            <span>{meta}</span>
+            <span className="min-w-0">{meta}</span>
           </p>
         </div>
         {!guest && (
@@ -89,7 +113,7 @@ export function PokerSummary({
       </div>
       {announce && <p role="status" className="sr-only">This session has ended.</p>}
 
-      <Felt variant="slim" aria-label="What the room produced" role="region" className="flex flex-col gap-5" style={{ padding: "24px clamp(20px, 4vw, 32px)" }}>
+      <Felt variant="slim" aria-label="What the room produced" role="region" data-played className="flex flex-col gap-5" style={{ padding: "24px clamp(16px, 4vw, 32px)", "--n": stories.length } as CSSProperties}>
         <div>
           <h2 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] text-[var(--tt-felt-ink)]">{headline}</h2>
           <p className="mt-1 text-[15px] font-medium text-[var(--tt-felt-ink-soft)]">{parts.join(" · ") || (stories.length ? "Every story was estimated." : "No stories were in this room.")}</p>
@@ -111,14 +135,15 @@ export function PokerSummary({
         )}
       </Felt>
 
+      <div data-sum-lower className="flex flex-col gap-6">
       {stories.length > 0 && (
-        <div>
+        <div className="min-w-0">
           <h2 id="poker-stories" className="mb-3 font-display text-lg font-bold">Stories</h2>
           <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-rest">
             <table aria-labelledby="poker-stories" className="w-full table-fixed text-left text-[13px]">
-              <colgroup><col /><col className="w-[44%]" /></colgroup>
+              <colgroup><col /><col className="w-[160px]" />{hasVotes && <col className="w-[38%]" />}</colgroup>
               <thead className="text-xs font-semibold text-ink-soft">
-                <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th></tr>
+                <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Last round</th>}</tr>
               </thead>
               <tbody>
                 {stories.map((s) => {
@@ -141,9 +166,10 @@ export function PokerSummary({
                           : f === "review" ? <span className="text-ink-soft">Needs review · previous {s.estimate}</span>
                           : f === "skipped" ? <span className="inline-flex rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-soft">Unestimated</span>
                           : <span className="text-ink-soft">Not dealt</span>}
+                      </td>
+                      {hasVotes && <td className="px-4 py-3">
                         {r && (
-                          <div data-last-round className="mt-2 text-xs">
-                            <span className="block font-semibold text-ink-soft">Last round</span>
+                          <div data-last-round className="text-xs">
                             {r.headline ? <span className="font-semibold">{r.headline}</span> : (
                               <dl className="flex flex-wrap gap-x-3 gap-y-0.5">
                                 {r.stats.map((x) => <div key={x.label} className="flex gap-1"><dt className="text-ink-soft">{x.label}</dt><dd className="font-semibold tabular-nums">{x.value}</dd></div>)}
@@ -152,7 +178,7 @@ export function PokerSummary({
                             {r.note && <span className="block text-ink-soft">{r.note}</span>}
                           </div>
                         )}
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })}
@@ -162,18 +188,19 @@ export function PokerSummary({
         </div>
       )}
 
-      {env.participants.length > 0 && (
+      {attendees.length > 0 && (
         <div>
           <h2 id="poker-attend" className="mb-3 font-display text-lg font-bold">Who was here</h2>
           <ul aria-labelledby="poker-attend" className="flex flex-wrap gap-5">
-            {env.participants.map((p) => {
+            {attendees.map((p) => {
               const roles = [p.userId === env.facilitatorId && "facilitated", p.guest && "guest", voters.has(p.userId) ? "voted" : p.spectator && "watched"].filter(Boolean);
+              if (!roles.length) roles.push("joined");
               return (
                 <li key={p.userId} className="flex min-w-[200px] items-center gap-2.5">
                   <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="md" decorative />
                   <span>
                     <span className="block text-sm font-semibold">{safeDisplayName(p.name)}</span>
-                    {roles.length > 0 && <span className="block text-xs font-medium text-ink-soft">{roles.join(" · ")}</span>}
+                    <span className="block text-xs font-medium text-ink-soft">{roles.join(" · ")}</span>
                   </span>
                 </li>
               );
@@ -181,6 +208,7 @@ export function PokerSummary({
           </ul>
         </div>
       )}
+      </div>
 
       {!guest && (
         <div className="flex flex-wrap gap-2.5">
