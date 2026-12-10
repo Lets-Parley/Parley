@@ -1,14 +1,14 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { VoteDistribution, columnStarts, meanLag } from "./VoteDistribution";
+import { VoteDistribution, columnStarts, fitFaces, meanLag } from "./VoteDistribution";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
 const person = (id: string) => ({ name: id, hue: 0 });
 
-function strip(votes: Record<string, string>, deck = FIB) {
+function strip(votes: Record<string, string>, deck = FIB, extra: { ordinal?: boolean; me?: string } = {}) {
   const { container } = render(
     <div data-world="tabletop">
-      <VoteDistribution votes={votes} voterIds={Object.keys(votes)} deck={deck} person={person} still />
+      <VoteDistribution votes={votes} voterIds={Object.keys(votes)} deck={deck} person={person} still {...extra} />
     </div>,
   );
   const root = container.querySelector<HTMLElement>("[data-vote-distribution]")!;
@@ -23,7 +23,8 @@ describe("VoteDistribution", () => {
   it("hides the drawing from a screen reader, which hears the one sentence", () => {
     const { root } = strip({ a: "3", b: "5", c: "5" });
     expect(root.querySelector("[data-vd-body]")?.getAttribute("aria-hidden")).toBe("true");
-    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 5, 2 of 3 votes. Median 5, mean 4.33, min 3, max 5.");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 5, 2 of 3 votes. Median 5, mean 4.33, min 3, max 5. 3: 1 vote, 5: 2 votes.");
+    expect(root.querySelector("[data-vd-sr]")?.getAttribute("aria-live")).toBe("polite");
   });
 
   it("labels no Min or Max when every card is the same", () => {
@@ -35,6 +36,51 @@ describe("VoteDistribution", () => {
     const { root } = strip({ a: "3", b: "8" });
     // Deck faces 1 2 3 5 8 13; median 5.5 is a sixth of the way from 5 (step 3) to 8 (step 4): (3 + 1/6 + 0.5) / 6 = 61.11%.
     expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^61\.111/);
+    expect(root.querySelector<HTMLElement>("[data-vd-dia]")?.style.left).toMatch(/^61\.111/);
+  });
+
+  it("places a marker by value between the faces that bracket it, past the deck too", () => {
+    // Faces 1 2 3 40; median and mean 21 sit 18/37 of the way from 3 (step 2) to 40: (2.48649 + 0.5) / 4 = 74.66%.
+    const { root } = strip({ a: "2", b: "40" }, ["1", "2", "3"]);
+    expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^74\.66/);
+  });
+
+  it("draws no marker on a deck that does not rise, so none points at the wrong card", () => {
+    // 8, 1, 5: median 5, mean 4.67. Placed from the first face, both would land over 8.
+    const unsorted = strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root;
+    expect(unsorted.querySelector("[data-vd-pin]")).toBeNull();
+    expect(unsorted.querySelector("[data-vd-marks]")).toBeNull();
+    expect(unsorted.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 5, mean 4.67, min 1, max 8. 8: 1 vote, 1: 1 vote, 5: 1 vote.");
+    // 0 off a 1..8 deck sits last, after 8: median 2.5 has no place on that lane.
+    const off = strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root;
+    expect(off.querySelector("[data-vd-pin]")).toBeNull();
+    expect(off.querySelector("[data-vd-marks]")).toBeNull();
+  });
+
+  it("lays labels and stacks on one shared track", () => {
+    const { root } = strip({ a: "3", b: "8" });
+    const slots = root.querySelector<HTMLElement>("[data-vd-slots]")!.style.gridTemplateColumns;
+    expect(slots).toBe("repeat(6, minmax(0, 1fr))");
+    expect(root.querySelector<HTMLElement>("[data-vd-axis]")!.style.gridTemplateColumns).toBe(slots);
+  });
+
+  it("keeps only the voted faces when the deck cannot fit the width", () => {
+    const faces = "ABCDEFGHIJKLMNO".split("").map((c) => c.repeat(8));
+    const counts = { [faces[2]]: 1, [faces[9]]: 2 };
+    // 15 columns need 15 * 46 = 690px.
+    expect(fitFaces(faces, counts, 330)).toEqual([faces[2], faces[9]]);
+    expect(fitFaces(faces, counts, 690)).toBe(faces);
+    expect(fitFaces(faces, counts, 0)).toBe(faces);
+  });
+
+  it("shows an ordinal deck's Most and range only, as the stats say", () => {
+    const { root, axis } = strip({ a: "M", b: "L", c: "M" }, ["S", "M", "L", "XL"], { ordinal: true });
+    expect(axis).toEqual(["S", "MMin", "LMax", "XL"]);
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most M, 2 of 3 votes. Min M, max L. M: 2 votes, L: 1 vote.");
+    // Numbers on an ordinal deck are an order too: no Median, no Mean.
+    const nums = strip({ a: "1", b: "3" }, ["1", "2", "3"], { ordinal: true }).root;
+    expect(nums.querySelector("[data-vd-marks]")).toBeNull();
+    expect(nums.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Min 1, max 3. 1: 1 vote, 3: 1 vote.");
   });
 
   it("draws no Median or Mean on a deck that is not numbers", () => {
@@ -42,10 +88,10 @@ describe("VoteDistribution", () => {
     expect(root.querySelector("[data-vd-pin]")).toBeNull();
     expect(root.querySelector("[data-vd-marks]")).toBeNull();
     expect(cols).toEqual([0, 2, 1]);
-    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most M, 2 of 3 votes.");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most M, 2 of 3 votes. M: 2 votes, L: 1 vote.");
     // A deck with ∞ on it has no number line to place a Median on, though the votes are numbers.
     const inf = strip({ a: "1", b: "3" }, ["1", "3", "∞"]).root;
-    expect(inf.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2, mean 2, min 1, max 3.");
+    expect(inf.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2, mean 2, min 1, max 3. 1: 1 vote, 3: 1 vote.");
     expect(inf.querySelector("[data-vd-pin]")).toBeNull();
     expect(inf.querySelector("[data-vd-marks]")).toBeNull();
   });
@@ -62,17 +108,17 @@ describe("VoteDistribution", () => {
     // 0 is off the 1..8 deck, so it sits last on the axis, yet it is the Min (0) and 5 the Max.
     const off = strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]);
     expect(off.axis).toEqual(["1", "2", "3", "5Max", "8", "0Min"]);
-    expect(off.root.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2.5, mean 2.5, min 0, max 5.");
-    // ∞ is no number: the stats' min and max are both 1, so both labels sit under 1.
-    const inf = strip({ a: "1", b: "1", c: "∞" }, ["1", "2", "∞"]);
-    expect(inf.axis).toEqual(["1MinMax", "2", "∞"]);
-    expect(inf.root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 1, 2 of 3 votes. Median 1, mean 1, min 1, max 1.");
+    expect(off.root.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2.5, mean 2.5, min 0, max 5. 5: 1 vote, 0: 1 vote.");
+    // ∞ is no number: the one number played is 1, which is neither a Min nor a Max of anything.
+    const inf = strip({ a: "1", b: "1", c: "∞" }, ["1", "3", "∞"]);
+    expect(inf.axis).toEqual(["1", "3", "∞"]);
+    expect(inf.root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 1, 2 of 3 votes. Median 1, mean 1. 1: 2 votes, ∞: 1 vote.");
   });
 
   it("says Everyone voted for a unanimous T-shirt round, as for numbers", () => {
     const { root } = strip({ a: "M", b: "M" }, ["S", "M", "L", "?"]);
     expect(root.querySelector("[data-vd-hero-lab] b")?.textContent).toBe("Everyone voted M");
-    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M.");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M. M: 2 votes.");
   });
 
   it("reads ½ as a half", () => {
@@ -86,6 +132,9 @@ describe("VoteDistribution", () => {
     const { root, cols } = strip(votes);
     expect(cols).toEqual([0, 0, 0, 6, 0, 0]);
     expect(root.querySelector("[data-vd-more]")?.textContent).toBe("+3");
+    // The viewer, last of eight, keeps their own disc above the +3.
+    const mine = strip(votes, FIB, { me: "h" }).root;
+    expect(mine.querySelector("[data-vd-dot][data-me]")).not.toBeNull();
   });
 
   it("lets the voted columns go mode first, gaps growing with distance from it", () => {

@@ -89,9 +89,11 @@ export type ResultStats = {
 
 /**
  * The result as labeled stats over numeric cards only. "?", coffee and
- * missing voters stay out of the math and are named in the note.
+ * missing voters stay out of the math and are named in the note. An
+ * `ordinal` deck reports Most and its range (Min, Max in deck order), never
+ * a median or mean. Min and Max show only when they differ.
  */
-export function resultStats(r: Tally, name: (id: string) => string = (id) => id): ResultStats {
+export function resultStats(r: Tally, name: (id: string) => string = (id) => id, ordinal = false): ResultStats {
   const nums = Object.entries(r.counts)
     .flatMap(([v, c]) => (Number.isFinite(cardNumber(v)) ? Array<number>(c).fill(cardNumber(v)) : []))
     .sort((a, b) => a - b);
@@ -103,10 +105,12 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id)
   const spread = r.modes.length > 1 && r.top === 1;
   const most = spread ? "No repeats" : r.modes.length > 1 ? `${r.modes.join(" / ")} (${r.top} each)` : `${card} (${r.top} of ${r.n})`;
   const mostSay = spread ? "No repeats." : r.modes.length > 1 ? `Most ${r.modes.join(" / ")}, ${r.top} votes each.` : `Most ${card}, ${r.top} of ${r.n} votes.`;
-  if (!nums.length) {
+  if (!nums.length || ordinal) {
     if (!card) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
     if (r.top === r.n && !note) return { headline: `Everyone voted ${card}`, stats: [], card, note, sentence: `Everyone voted ${card}.` };
-    return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
+    if (!ordinal || r.lo === r.hi) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
+    const range = [{ label: "Min", value: r.lo! }, { label: "Max", value: r.hi! }];
+    return { headline: null, stats: [{ label: "Most", value: most }, ...range], card, note, sentence: `${mostSay} Min ${r.lo}, max ${r.hi}.` };
   }
   const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
@@ -120,8 +124,12 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id)
     { label: "Most", value: most },
     { label: "Median", value: fmt(median) },
     { label: "Mean", value: fmt(mean) },
-    { label: "Min", value: fmt(nums[0]) },
-    { label: "Max", value: fmt(nums[nums.length - 1]) },
+    ...(nums[0] === nums[nums.length - 1]
+      ? []
+      : [
+          { label: "Min", value: fmt(nums[0]) },
+          { label: "Max", value: fmt(nums[nums.length - 1]) },
+        ]),
   ];
   const rest = stats.slice(1).map((x, k) => `${k ? x.label.toLowerCase() : x.label} ${x.value}`).join(", ");
   return { headline: null, stats, card, note, sentence: `${mostSay} ${rest}.` };

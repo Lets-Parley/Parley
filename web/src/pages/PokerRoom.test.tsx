@@ -4045,7 +4045,7 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.kind).toBe("Spread");
     expect(r.hero).toBeNull();
     expect(r.lab).toBe("Most No repeatsSpread");
-    expect(r.said).toBe("No repeats. Median 5.5, mean 5.5, min 3, max 8.");
+    expect(r.said).toBe("No repeats. Median 5.5, mean 5.5, min 3, max 8. 3: 1 vote, 8: 1 vote.");
     // Each voter sits on their own card's column, marigold ring on mine only.
     const cols = [...r.strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length);
     expect(cols).toEqual([0, 0, 1, 0, 1]);
@@ -4058,7 +4058,7 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.kind).toBe("Consensus");
     expect(r.hero).toBe("5");
     expect(r.lab).toBe("Everyone voted 5Consensus");
-    expect(r.said).toBe("Everyone voted 5.");
+    expect(r.said).toBe("Everyone voted 5. 5: 2 votes.");
   });
 
   it("leaves an unsure card out of the math, draws it apart and counts it for a screen reader", () => {
@@ -4066,7 +4066,7 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.hero).toBe("5");
     expect(r.lab).toBe("Most 1 of 2No consensus");
     expect(r.strip.querySelector("[data-vd-extras]")?.textContent).toBe("?unsure ×1");
-    expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5. 1 unsure.");
+    expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5. 5: 1 vote. 1 unsure.");
   });
 
   it("puts the result on the table felt, and draws no strip before the reveal", () => {
@@ -4090,4 +4090,36 @@ describe("PokerRoom Tabletop table", () => {
     expect(screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" }).getAttribute("href")).toBe("/session/sess-1/present");
     expect(screen.queryByRole("button", { name: "Sounds" })).toBeNull();
   });
+});
+
+it("moves keyboard focus from Reveal to Save once the votes are up", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+  env.state.stories[0].votedUserIds = ["dana", "marcus"];
+  const view = renderApp(<PokerRoom env={env} me={me} />);
+  screen.getByRole("button", { name: "Reveal" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const revealed = structuredClone(env);
+  revealed.revealed = true;
+  Object.assign(revealed.state.stories[0], {
+    votes: [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }],
+    results: { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true },
+  });
+  view.rerender(<PokerRoom env={revealed} me={me} />);
+  const save = await screen.findByRole("button", { name: "Save 5 to story" });
+  await waitFor(() => expect(document.activeElement).toBe(save));
+});
+
+it("gives the strip the deck's ordinal flag, so it shows only what the screen reader hears", () => {
+  const env = envelope({ facilitatorId: me.id, revealed: true });
+  env.state.deck = { name: "Sizes", values: ["1", "2", "3", "5"], ordinal: true };
+  Object.assign(env.state.stories[0], {
+    votedUserIds: ["dana", "marcus"],
+    votes: [{ userId: "dana", value: "1" }, { userId: "marcus", value: "3" }],
+    results: { histogram: [{ value: "1", count: 1 }, { value: "3", count: 1 }], consensus: false, range: "1–3" },
+  });
+  renderApp(<PokerRoom env={env} me={me} />);
+  const strip = document.querySelector("[data-vote-distribution]")!;
+  expect(strip.querySelector("[data-vd-marks]")).toBeNull();
+  expect(strip.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Min 1, max 3. 1: 1 vote, 3: 1 vote.");
 });
