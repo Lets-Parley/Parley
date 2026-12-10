@@ -28,6 +28,7 @@ import {
   staggerFor,
   SINK_DT,
   makeSink,
+  motionReduced,
   maxSink,
   sinkAtRest,
   sinkOffsets,
@@ -41,6 +42,9 @@ import type { SeatEmote } from "../lib/socket";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
+
+/** The hand sinking out of the dock at the reveal. */
+export const HAND_LEAVE_MS = 260;
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
@@ -643,6 +647,26 @@ export function Table({
   for (const id of dropsRef.current.keys()) {
     if (!onTable.some((p) => p.userId === id)) dropsRef.current.delete(id);
   }
+
+  // The field grows to hold the center once the hand has gone. Measured in px
+  // and animated here, so every engine eases it (CSS cannot transition to auto
+  // outside Chromium); the old height holds through the delay. Ahead of the
+  // seat FLIP below, so it measures the seats at the held height.
+  const fieldHeight = useRef(0);
+  const hasCenter = !!center;
+  useLayoutEffect(() => {
+    const el = fieldRef.current;
+    if (!el) return;
+    const from = fieldHeight.current;
+    const to = el.getBoundingClientRect().height;
+    fieldHeight.current = to;
+    if (!hasCenter || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
+    const grow = el.animate(
+      { height: [`${from}px`, `${to}px`] },
+      { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
+    );
+    return () => grow.cancel();
+  }, [hasCenter]);
 
   // FLIP, every render: the row has already re-laid-out by the time this runs,
   // so the seats that moved are pushed back to where they were and released.
