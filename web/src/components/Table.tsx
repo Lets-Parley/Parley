@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Person } from "../lib/api";
 import { cueVar, type CueState } from "../lib/cue";
 import { safeDisplayName } from "../lib/displayName";
@@ -342,7 +342,10 @@ export function Table({
   roundVersion = 0,
   deck = [],
   hasRound = true,
+  center,
 }: {
+  /** Drawn on the felt in the middle of the seats: the revealed result. */
+  center?: ReactNode;
   /** The deck's values, in order. Gravity cards rank revealed votes by it. */
   deck?: readonly string[];
   /**
@@ -833,6 +836,8 @@ export function Table({
             );
           })}
         </div>
+
+        {center && <div data-table-center>{center}</div>}
 
         {spectators.length > 0 && (
           // Once seats wrap, an inline hairline divider has nothing to divide —

@@ -24,7 +24,6 @@ import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
-import { resultStats, tally as voteResult } from "../lib/tally";
 import { StoryQueue } from "../components/StoryQueue";
 import { Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
@@ -35,7 +34,6 @@ import {
   TRAY_CLEARANCE_PX,
   TRAY_SETTLE_MS,
   bringRoundIntoView,
-  primaryRoundControl,
   scrollRoundBy,
   trayFreeArea,
   useClearOfTray,
@@ -73,7 +71,6 @@ const HAND_LEAVE_MS = 260;
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
-const RESULTS_HEAD_PX = 160;
 const FINISH_TYPING = "Add or clear what you typed first";
 const FINISH_RENAMING = "Save or cancel the rename first";
 
@@ -373,18 +370,32 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const isRevealed = env.revealed;
   useEffect(() => {
     if (!isRevealed || !tableStoryId) return;
-    const timer = window.setTimeout(() => {
+    let live = true;
+    const settle = () => {
       const shown = resultsArea.current;
-      if (!shown) return;
+      if (!live || !shown) return;
       const box = shown.getBoundingClientRect();
       const free = trayFreeArea();
       const hidden = Math.max(0, box.bottom - free.bottom);
-      // The hand collapses to a strip on reveal, so nothing covers the result;
-      // once its headline (label, numeral, spread) is on screen, leave the page be.
-      if (hidden <= 0 || box.top + RESULTS_HEAD_PX <= free.bottom) return;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)]);
+      // The whole strip (numeral, axis, lane, Median and Mean) comes clear of
+      // the collapsed tray, not only its headline.
+      if (hidden <= 0) return;
+      // Smooth, and before the strip drops in (it lands at the last face), so
+      // the page never jumps under it. Only on a phone does the strip outweigh
+      // keeping Save and focus on screen; the top of the result always stays.
+      const isPhone = window.matchMedia("(max-width: 639px)").matches;
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [shown], !isPhone, true, !isPhone);
+    };
+    // On the ring the field grows to hold the result once the hand has gone;
+    // measure where it ends, not halfway.
+    const timer = window.setTimeout(() => {
+      const growing = resultsArea.current?.closest('[data-testid="table-field"]')?.getAnimations?.() ?? [];
+      void Promise.all(growing.map((a) => a.finished)).then(settle, settle);
     }, TRAY_SETTLE_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [isRevealed, tableStoryId]);
 
   const isMotionHeld = useMotionHold(
@@ -903,6 +914,25 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </section>
   );
 
+  const resultsPanel = results && (
+    <div ref={resultsArea} data-poker-results>
+      <ResultsPanel
+        results={results}
+        deck={st.deck.values}
+        still={revealedOnLoad.current}
+        seats={seated.length}
+        vote={{
+          votes: Object.fromEntries(votes),
+          voterIds: seated.map((p) => p.userId),
+          me: me.id,
+          person: (id) => {
+            const p = env.participants.find((q) => q.userId === id);
+            return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
+          },
+        }}
+      />
+    </div>
+  );
   const isTableTucked = isDraftingOnTable;
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
@@ -927,6 +957,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       roundVersion={st.roundVersion ?? 0}
       deck={st.deck.values}
       hasRound={hasRound}
+      center={hasRound && !ended ? resultsPanel : undefined}
     />
   );
 
@@ -1207,20 +1238,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </p>
         )}
 
-        {results && !ended && (
-          <div ref={resultsArea} data-poker-results>
-            <ResultsPanel
-              results={results}
-              deck={st.deck.values}
-              still={revealedOnLoad.current}
-              seats={seated.length}
-              stats={resultStats(
-                voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
-                (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
-              )}
-            />
-          </div>
-        )}
         </div>
         )}
 
