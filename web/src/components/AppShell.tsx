@@ -691,22 +691,30 @@ export function AppShell({
                     <span data-presence={online.has(m.userId) ? "on" : "away"}>
                       <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
                     </span>
-                    <span>
-                      {safeDisplayName(m.name)}
-                      {m.guest && ` ${GUEST_TELL}`}
-                    </span>
-                    {(() => {
-                      const where = m.at
-                        ? `in ${sessions?.find((x) => x.id === m.at?.sessionId)?.title ?? "a room"}`
-                        : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
-                      return (where || m.role === "owner") && (
-                        <span data-end="">
-                          {where}
-                          {where && m.role === "owner" && " · "}
-                          {m.role === "owner" && <span>Owner</span>}
+                    <span data-nav-who="">
+                      <span data-nav-line="">
+                        <span data-nav-name="" title={safeDisplayName(m.name)}>
+                          {safeDisplayName(m.name)}
                         </span>
-                      );
-                    })()}
+                        {m.guest && <span data-nav-guest="">{GUEST_TELL}</span>}
+                        <span className="sr-only">{online.has(m.userId) ? ", online" : ", offline"}</span>
+                      </span>
+                      {(() => {
+                        const where = m.at
+                          ? `in ${sessions?.find((x) => x.id === m.at?.sessionId)?.title ?? "a room"}`
+                          : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
+                        return (where || m.role === "owner") && (
+                          <span data-nav-tells="">
+                            {where && (
+                              <span data-nav-where="" aria-hidden={where === "away" || undefined}>
+                                {where}
+                              </span>
+                            )}
+                            {m.role === "owner" && <span data-nav-owner="">Owner</span>}
+                          </span>
+                        );
+                      })()}
+                    </span>
                   </button>
                   {/* Not you, and not a link guest, who may neither send nor receive. */}
                   {onThank && me && !guest && m.userId !== me.id && !m.guest && (
