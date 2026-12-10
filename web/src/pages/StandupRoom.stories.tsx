@@ -1,0 +1,106 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { expect } from "storybook/test";
+import { StandupRoom, type StandupEntry } from "./StandupRoom";
+import { ToastProvider } from "../lib/ui";
+import type { Envelope, Person } from "../lib/api";
+
+const people: Person[] = [
+  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false },
+  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false },
+  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false },
+  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false },
+  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false },
+];
+const updates: [string, string, string][] = [
+  ["Closed the flaky login test.", "Pairing with Derek on the export.", ""],
+  ["Reviewed the billing PR.", "Shipping the invoice fix.", "Waiting on the staging database."],
+  ["Wrote the onboarding copy.", "Usability session at two.", ""],
+  ["Profiled the search page.", "Cutting the slow query.", ""],
+  ["", "Catching up after leave.", ""],
+];
+const now = new Date().toISOString();
+
+function env(phase: "lobby" | "speaking" | "done", n = people.length): Envelope {
+  const entries: StandupEntry[] = people.slice(0, n).map((p, i) => ({
+    userId: p.userId, yesterday: updates[i][0], today: updates[i][1], blockers: updates[i][2],
+    position: i + 1, skipped: i === 4, ready: phase !== "lobby" || i < 3, postedAt: now,
+  }));
+  return {
+    id: "sess-1", kind: "standup", title: "Daily standup", phase, revealed: false, version: 1,
+    facilitatorId: "carrie", facilitatorConnected: true, endedAt: null,
+    presence: people.map((p) => p.userId), orgSlug: "acme", spaceSlug: "platform",
+    participants: people.slice(0, Math.max(n, 1)), serverTime: now,
+    state: { entries, currentSpeakerId: phase === "speaking" && n > 1 ? "kyle" : null, speakerStartedAt: now, secondsPerPerson: 90, kudos: [], changes: [] } as unknown as Envelope["state"],
+  };
+}
+
+const providers: Decorator = (Story, { globals }) => {
+  localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(["standup-trend", "acme", "platform"], { weeks: [
+    ...["09-07", "09-14", "09-21", "09-28", "10-05", "10-12"].map((d) => ({ weekStart: `2026-${d}`, suppressed: true })),
+    { weekStart: "2026-10-19", ratio: 0.8 }, { weekStart: "2026-10-26", ratio: 0.8 }, { weekStart: "2026-11-02", ratio: 0.7 },
+    { weekStart: "2026-11-09", suppressed: true }, { weekStart: "2026-11-16", ratio: 0.9 }, { weekStart: "2026-11-23", ratio: 1 },
+  ] });
+  return (
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <ToastProvider>
+          <div data-world="tabletop" style={{ minHeight: "100vh", background: "var(--tt-ground)" }}>
+            <Story />
+          </div>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+const meta = {
+  component: StandupRoom,
+  decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+      },
+    },
+  },
+  args: { env: env("speaking"), me: { id: "carrie", name: "Carrie Lane", avatarHue: 30 } },
+} satisfies Meta<typeof StandupRoom>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Round: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("p[role=status]")?.textContent).toBe("Kyle Ford is speaking now, 2 of 5.");
+  },
+};
+export const RoundDark: Story = { globals: { theme: "dark" } };
+/** Nothing on the page may push it wider than the window. */
+const noSidewaysScroll: Story["play"] = async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
+};
+/** The chart's 100% bar is the full 120px plot, the 90% bar 108px, and the newest date stays inside the chart. */
+const endedChart: Story["play"] = async (ctx) => {
+  await noSidewaysScroll(ctx);
+  const bars = [...document.querySelectorAll<HTMLElement>(".tt-trend [data-bar]")];
+  await expect(bars.at(-1)!.offsetHeight).toBe(120);
+  await expect(bars.at(-2)!.offsetHeight).toBe(108);
+  const chart = document.querySelector(".tt-trend")!.getBoundingClientRect();
+  const date = document.querySelector(".tt-trend-x span:last-child")!;
+  const range = document.createRange();
+  range.selectNodeContents(date);
+  await expect(range.getBoundingClientRect().right).toBeLessThanOrEqual(chart.right);
+};
+export const Gathering: Story = { args: { env: env("lobby") }, play: noSidewaysScroll };
+export const Ended: Story = { args: { env: env("done") }, play: endedChart };
+export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
+export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
+export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: endedChart };
+export const PhoneGathering: Story = { ...Phone, args: { env: env("lobby") }, play: noSidewaysScroll };
+export const Empty: Story = { args: { env: env("lobby", 0) }, play: noSidewaysScroll };

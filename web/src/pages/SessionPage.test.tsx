@@ -215,9 +215,9 @@ describe("Standup summary link", () => {
     renderApp(<SessionPage />, route);
 
     expect(await screen.findByRole("heading", { name: "Daily" })).toBeTruthy();
-    expect(screen.getByText("Finish the rollout", { selector: "summary span" })).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Updates" })).getByText("Finish the rollout")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Blockers" })).getByText(/Waiting for sign-off/)).toBeTruthy();
-    expect(screen.getByText("Priya Shah")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Who spoke" }).textContent).toMatch(/1 of 2 spoke.*Skipped: Priya Shah/);
     expect(screen.queryByText("Skipped draft")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -241,7 +241,7 @@ describe("Standup summary link", () => {
   it("discards a recap when the room read is denied on revalidation", async () => {
     summaryRead(vi.fn().mockResolvedValueOnce(closed).mockRejectedValueOnce(new ApiError(404, "session not found")));
     const { queryClient } = renderApp(<SessionPage />, route);
-    await screen.findByText("Finish the rollout", { selector: "summary span" });
+    await screen.findByText("Finish the rollout");
 
     await act(async () => { await queryClient.refetchQueries(); });
 

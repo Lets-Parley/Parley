@@ -138,7 +138,7 @@ export function AwayDays() {
           {!startsOn || !endsOn ? "Pick both the first and the last day to add them." : ""}
         </span>
       </form>
-      {ranges.isPending && <p role="status" className="text-sm text-ink-faint">Loading away days…</p>}
+      {ranges.isPending && <p aria-busy="true" className="text-sm text-ink-faint">Loading away days…</p>}
       {ranges.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
           <span>{errorText(ranges.error)}</span>
