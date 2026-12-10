@@ -87,6 +87,41 @@ func requireFacilitator(next http.Handler) http.Handler {
 	})
 }
 
+// requireFacilitatorOrSpaceOwner runs inside requireSessionMember and
+// rejectLinkPrincipal. It admits the room's facilitator or an owner of the
+// room's own space: the role is read for sess.SpaceID, so ownership of any
+// other space, in this org or another, counts for nothing. An org revoke
+// deletes the person's space rows, so a revoked owner never reaches here.
+// Embedded sessions are refused as a second lock behind gateEmbedded.
+func (a *app) requireFacilitatorOrSpaceOwner(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		sess := sessionFrom(r.Context())
+		if p.Embedded || p.IsLinkGuest() {
+			http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+			return
+		}
+		if sess.FacilitatorID != p.UserID {
+			role, err := a.spaces.RoleOf(r.Context(), sess.SpaceID, p.UserID)
+			if errors.Is(err, store.ErrNotMember) {
+				// Removed since requireSessionMember: the same 404 the
+				// in-transaction recheck gives, so timing reveals nothing.
+				http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+				return
+			}
+			if err != nil {
+				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
+				return
+			}
+			if role != store.RoleOwner {
+				http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 type spaceKey struct{}
 
 func spaceFrom(ctx context.Context) store.Space {

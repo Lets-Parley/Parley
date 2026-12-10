@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,7 +62,7 @@ func TestLinkByTokenRefusesExpiredRevokedAndExhausted(t *testing.T) {
 
 	_, expiredToken := newLink(t, links, sess.ID, members[0].ID, -time.Minute)
 	revoked, revokedToken := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, revoked.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, revoked.ID); err != nil {
 		t.Fatal(err)
 	}
 	exhausted, exhaustedToken := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
@@ -90,16 +93,16 @@ func TestLinkRevokeIsIdempotentAndScopedToItsSession(t *testing.T) {
 	links := &Links{Pool: pool}
 
 	link, _ := newLink(t, links, sess.ID, members[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, link.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
 		t.Fatalf("first revoke: %v", err)
 	}
-	if _, err := links.Revoke(ctx, sess.ID, link.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
 		t.Fatalf("second revoke: %v", err)
 	}
 	// A link belonging to another room must not be revocable through this one,
 	// and the mismatch must not read as a successful no-op either.
 	foreign, _ := newLink(t, links, other.ID, otherMembers[0].ID, LinkLifetime)
-	if _, err := links.Revoke(ctx, sess.ID, foreign.ID); !errors.Is(err, ErrNoLink) {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, foreign.ID); !errors.Is(err, ErrNoLink) {
 		t.Fatalf("cross-session revoke = %v, want ErrNoLink", err)
 	}
 }
@@ -117,7 +120,7 @@ func TestLinkCreateHoldsThePerSessionCap(t *testing.T) {
 	}
 	// Revoking frees the slot: the cap counts live links, not the whole
 	// history, which is never deleted.
-	if _, err := links.Revoke(ctx, sess.ID, first.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := links.Create(ctx, sess.ID, members[0].ID, hash, time.Now().Add(LinkLifetime), 1); err != nil {
@@ -233,7 +236,7 @@ func TestRevokeClosesTheLinkSessionsItOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	revoked, err := links.Revoke(ctx, sess.ID, link.ID)
+	revoked, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +286,7 @@ func TestIsMemberOrLinkGuestIgnoresDeadLinks(t *testing.T) {
 		"update session_links set expires_at = now() - interval '1 minute' where id = $1", expired.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := links.Revoke(ctx, sess.ID, revoked.ID); err != nil {
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, revoked.ID); err != nil {
 		t.Fatal(err)
 	}
 	stranger, _ := newUser(t, pool, "Sal")
@@ -392,5 +395,310 @@ func TestLinkRedemptionStillHitsTheGlobalCeiling(t *testing.T) {
 	var limited *IdentityRateLimitError
 	if _, err := users.CreateForLink(ctx, "Gus", link.ID, hash, link.ExpiresAt, LinkRedemptionCap, "10.0.0.11", LinkRedemptionCap, 1); !errors.As(err, &limited) {
 		t.Fatalf("over-ceiling redemption = %v, want IdentityRateLimitError", err)
+	}
+}
+
+// waitUntilBlockedBy polls until some backend is waiting on blocker, so the
+// test commits only once the write under test really overlaps it.
+func waitUntilBlockedBy(t *testing.T, pool *pgxpool.Pool, blocker int, done <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("write finished while the lock was held: %v", err)
+		default:
+		}
+		var blocked bool
+		if err := pool.QueryRow(ctx,
+			"select exists(select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", blocker,
+		).Scan(&blocked); err != nil {
+			t.Fatalf("waiting for the write to block: %v", err)
+		}
+		if blocked {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+const (
+	demoteMember = "update members set role = 'member' where space_id = $1 and user_id = $2"
+	removeMember = "delete from members where space_id = $1 and user_id = $2"
+)
+
+// A mint holds the session row, so it must not wait on a membership change
+// holding the caller's member row: it fails at once with lock_not_available
+// and writes nothing.
+func TestLinkCreateRefusesAtOnceWhileMemberRowIsHeld(t *testing.T) {
+	for name, change := range map[string]string{"demote": demoteMember, "remove": removeMember} {
+		t.Run(name, func(t *testing.T) {
+			pool := testPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sess, _ := newSession(t, pool, "Fay", "Olu")
+			links := &Links{Pool: pool}
+			holdLock(t, pool, change, sess.SpaceID, sess.FacilitatorID)
+			_, hash := NewToken()
+			start := time.Now()
+			_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+				t.Fatalf("mint while held: got %v, want 55P03", err)
+			}
+			if elapsed := time.Since(start); elapsed >= 2*time.Second {
+				t.Errorf("mint took %v, want under 2s", elapsed)
+			}
+			var n int
+			if err := pool.QueryRow(context.Background(), "select count(*) from session_links where session_id = $1", sess.ID).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 0 {
+				t.Fatalf("links written: %d, want 0", n)
+			}
+		})
+	}
+}
+
+// holdLock opens a transaction that runs stmt and stays open.
+func holdLock(t *testing.T, pool *pgxpool.Pool, stmt string, args ...any) (pgx.Tx, int) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback(context.Background()) })
+	var pid int
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, stmt, args...); err != nil {
+		t.Fatal(err)
+	}
+	return tx, pid
+}
+
+func isPgCode(err error, code string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == code
+}
+
+// A kudo and a scheduled rollover lock the session row and then the space row.
+// A mint that overlaps them must wait on the session row before it holds
+// anything, so neither side ever sees a deadlock.
+func TestLinkCreateFollowsSessionThenSpaceOrder(t *testing.T) {
+	for name, first := range map[string]string{
+		"kudo":     "select 1 from sessions where id = $1 for update",
+		"rollover": "update sessions set version = version + 1 where id = $1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sess, _ := newSession(t, pool, "Fay", "Olu")
+			links := &Links{Pool: pool}
+			other, pid := holdLock(t, pool, first, sess.ID)
+			_, hash := NewToken()
+			mint := make(chan error, 1)
+			go func() {
+				_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+				mint <- err
+			}()
+			waitUntilBlockedBy(t, pool, pid, mint)
+			if _, err := other.Exec(ctx, "select 1 from spaces where id = $1 for update", sess.SpaceID); err != nil {
+				t.Fatalf("space lock after session: %v", err)
+			}
+			if err := other.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-mint; err != nil {
+				t.Fatalf("mint after the other write: %v", err)
+			}
+		})
+	}
+}
+
+// A space deletion or custody edit holding the space row refuses a mint or
+// revoke at once, after it has locked only the session row, so it never stalls
+// room traffic or joins a cycle with the cascade. The deletion still completes.
+func TestLinkWritesRefuseAtOnceWhileSpaceRowIsHeld(t *testing.T) {
+	for _, mint := range []bool{true, false} {
+		t.Run(fmt.Sprintf("mint=%v", mint), func(t *testing.T) {
+			pool := testPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sess, _ := newSession(t, pool, "Fay", "Olu")
+			links := &Links{Pool: pool}
+			link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+			del, _ := holdLock(t, pool, "select 1 from spaces where id = $1 for update", sess.SpaceID)
+			var err error
+			start := time.Now()
+			if mint {
+				_, hash := NewToken()
+				_, err = links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+			} else {
+				_, err = links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
+			}
+			if !isPgCode(err, "55P03") {
+				t.Fatalf("write while space held: got %v, want 55P03", err)
+			}
+			if elapsed := time.Since(start); elapsed >= 2*time.Second {
+				t.Errorf("write took %v, want under 2s", elapsed)
+			}
+			if _, err := del.Exec(ctx, "delete from spaces where id = $1", sess.SpaceID); err != nil {
+				t.Fatalf("space deletion: %v", err)
+			}
+			if err := del.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Revoke locks the session row before reading the facilitator, so a handoff in
+// flight decides: the old facilitator is refused once it commits.
+func TestLinkRevokeRechecksFacilitatorAfterHandoff(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, members := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	handoff, pid := holdLock(t, pool, "update sessions set facilitator_id = $2 where id = $1", sess.ID, members[1].ID)
+	revoke := make(chan error, 1)
+	go func() {
+		_, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
+		revoke <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, revoke)
+	if err := handoff.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-revoke; !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("revoke after handoff: got %v, want ErrNotLinkManager", err)
+	}
+}
+
+func TestLinkRevokeOfDeletedRoomIsNoSession(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	if _, err := pool.Exec(ctx, "delete from sessions where id = $1", sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("revoke in deleted room: got %v, want ErrNoSession", err)
+	}
+}
+
+// Revoke refuses at once while a demotion holds the owner's member row, and
+// the demotion decides once it commits; the facilitator can still revoke.
+func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, members := newSession(t, pool, "Fay", "Olu")
+	owner := members[1]
+	if _, err := pool.Exec(ctx, "update members set role = 'owner' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, owner.ID, LinkLifetime)
+	demote, _ := holdLock(t, pool, demoteMember, sess.SpaceID, owner.ID)
+	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !isPgCode(err, "55P03") {
+		t.Fatalf("revoke while demotion held: got %v, want 55P03", err)
+	}
+	if err := demote.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("revoke after demotion: got %v, want ErrNotLinkManager", err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {
+		t.Fatalf("facilitator revoke: %v", err)
+	}
+}
+
+// A write holding the room past the 2s lock_timeout turns a mint away as
+// 55P03 in about 2s, holding no pool connection longer, and writes no link.
+func TestLinkCreateTimesOutOnAHeldRoom(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	holdLock(t, pool, "select 1 from sessions where id = $1 for update", sess.ID)
+	_, hash := NewToken()
+	start := time.Now()
+	_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+	if !isPgCode(err, "55P03") {
+		t.Fatalf("mint while room held: got %v, want 55P03", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 4*time.Second {
+		t.Errorf("mint took %v, want under 4s", elapsed)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from session_links where session_id = $1", sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("links written: %d, want 0", n)
+	}
+}
+
+// A redemption holding the link row times revoke out in about 2s, and revoke
+// lets go of the room so votes are not queued behind it.
+func TestLinkRevokeTimesOutOnAHeldLink(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	holdLock(t, pool, "select 1 from session_links where id = $1 for update", link.ID)
+	start := time.Now()
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); !isPgCode(err, "55P03") {
+		t.Fatalf("revoke while link held: got %v, want 55P03", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 4*time.Second {
+		t.Errorf("revoke took %v, want under 4s", elapsed)
+	}
+	if _, err := pool.Exec(ctx, "select 1 from sessions where id = $1 for update nowait", sess.ID); err != nil {
+		t.Fatalf("vote path after revoke: %v", err)
+	}
+}
+
+// A close that commits while a mint waits on the room wins: the mint is
+// ErrSessionEnded and writes no link.
+func TestLinkCreateRechecksEndedAfterWait(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	closer, pid := holdLock(t, pool, "update sessions set ended_at = now() where id = $1", sess.ID)
+	_, hash := NewToken()
+	mint := make(chan error, 1)
+	go func() {
+		_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+		mint <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, mint)
+	if err := closer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-mint; !errors.Is(err, ErrSessionEnded) {
+		t.Fatalf("mint after close: got %v, want ErrSessionEnded", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from session_links where session_id = $1", sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("links written: %d, want 0", n)
 	}
 }

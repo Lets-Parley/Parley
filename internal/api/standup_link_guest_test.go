@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -29,7 +30,8 @@ func standupLinkGuest(t *testing.T, srv *httptest.Server, sessionID, name string
 // A link guest redeemed into a standup holds no members row, so a roster built
 // from members alone leaves it able to write an update that nobody ever calls
 // on. It takes a turn like anybody else in the room — and still may not run
-// the round: start/next/skip stay facilitator-only.
+// the round: start and skip stay facilitator-only, and next is refused
+// until the turn is its own (TestStandupLinkGuestEndsOwnTurn).
 func TestStandupLinkGuestTakesATurn(t *testing.T) {
 	srv := testServer(t)
 	cookies, ids, id := standupSpace(t, srv, "Guest Standup Space", "Amy", "Ben")
@@ -215,5 +217,150 @@ func TestStandupRoundOutlivesARevokedTurnHolder(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("speaking order = %v, want %v", got, want)
 		}
+	}
+}
+
+// The speaker may end their own turn; nobody but the facilitator moves anyone
+// else's. Order is Amy, Ben, Cal (roster order), and Amy facilitates.
+func TestStandupSpeakerEndsOwnTurn(t *testing.T) {
+	srv := testServer(t)
+	cookies, ids, id := standupSpace(t, srv, "Own Turn Space", "Amy", "Ben", "Cal")
+	fac, ben, cal := cookies[0], cookies[1], cookies[2]
+	defer closeAll(connectAll(t, srv, id, fac, ben, cal))()
+
+	post := func(action string, c *http.Cookie, want int) {
+		t.Helper()
+		if resp, _ := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/"+action, "", c); resp.StatusCode != want {
+			t.Fatalf("%s: got %d, want %d", action, resp.StatusCode, want)
+		}
+	}
+	speaker := func() any {
+		t.Helper()
+		_, env := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+		return standupState(env)["currentSpeakerId"]
+	}
+
+	post("start", fac, http.StatusNoContent)
+	post("next", ben, http.StatusForbidden) // Amy's turn, not Ben's
+	if _, out := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/next", "", ben); out["error"] != "only the current speaker or the facilitator can do that" {
+		t.Fatalf("403 body: %v", out)
+	}
+	post("skip", ben, http.StatusForbidden)
+	post("next", fac, http.StatusNoContent) // Amy ends her own turn
+	if got := speaker(); got != ids[1] {
+		t.Fatalf("speaker after Amy: %v, want Ben %s", got, ids[1])
+	}
+	post("next", cal, http.StatusForbidden) // Ben's turn, not Cal's
+	post("skip", ben, http.StatusForbidden) // skip stays the facilitator's, own turn included
+	post("next", ben, http.StatusNoContent) // Ben: Done
+	if got := speaker(); got != ids[2] {
+		t.Fatalf("speaker after Ben: %v, want Cal %s", got, ids[2])
+	}
+	post("next", ben, http.StatusForbidden) // a second Done must not end Cal's turn
+	if got := speaker(); got != ids[2] {
+		t.Fatalf("Ben's second Done moved the turn: %v", got)
+	}
+	post("skip", fac, http.StatusNoContent) // the facilitator skips someone else
+	_, env := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+	if env["phase"] != "done" {
+		t.Fatalf("phase after skipping the last speaker: %v", env["phase"])
+	}
+}
+
+// A link guest speaks in the round like anybody else, so it may end its own
+// turn: a participate action. It may not skip, nor end a member's turn.
+func TestStandupLinkGuestEndsOwnTurn(t *testing.T) {
+	srv := testServer(t)
+	cookies, _, id := standupSpace(t, srv, "Guest Own Turn Space", "Amy", "Ben")
+	fac, ben := cookies[0], cookies[1]
+	guest, guestID := standupLinkGuest(t, srv, id, "Gus", fac)
+	defer closeAll(connectAll(t, srv, id, fac, ben, guest))()
+
+	post := func(action string, c *http.Cookie, want int) {
+		t.Helper()
+		if resp, _ := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/"+action, "", c); resp.StatusCode != want {
+			t.Fatalf("%s: got %d, want %d", action, resp.StatusCode, want)
+		}
+	}
+	post("start", fac, http.StatusNoContent)
+	post("next", guest, http.StatusForbidden) // Amy's turn
+	post("next", fac, http.StatusNoContent)
+	post("next", guest, http.StatusForbidden) // Ben's turn
+	post("next", ben, http.StatusNoContent)
+	_, env := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+	if got := standupState(env)["currentSpeakerId"]; got != guestID {
+		t.Fatalf("speaker: %v, want Gus %s", got, guestID)
+	}
+	post("skip", guest, http.StatusForbidden)
+	post("next", guest, http.StatusNoContent)
+	_, env = doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+	if env["phase"] != "done" {
+		t.Fatalf("phase after Gus's Done: %v", env["phase"])
+	}
+}
+
+// next and skip may name the speaker whose turn they end. Two calls naming the
+// same speaker move the round on once: the second is 409, not a skipped turn.
+// Order is Amy, Ben, Cal, and Amy facilitates.
+func TestStandupNextExpectedSpeaker(t *testing.T) {
+	srv := testServer(t)
+	cookies, ids, id := standupSpace(t, srv, "Expected Speaker Space", "Amy", "Ben", "Cal")
+	fac, ben := cookies[0], cookies[1]
+	defer closeAll(connectAll(t, srv, id, fac, ben, cookies[2]))()
+
+	path := "/api/sessions/" + id + "/actions/"
+	speaker := func() any {
+		t.Helper()
+		_, env := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+		return standupState(env)["currentSpeakerId"]
+	}
+	if resp, _ := doJSON(t, srv, "POST", path+"start", "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("start: %d", resp.StatusCode)
+	}
+	amy := `{"expectedSpeakerId":"` + ids[0] + `"}`
+	if resp, _ := doJSON(t, srv, "POST", path+"next", amy, fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("first next: %d", resp.StatusCode)
+	}
+	if resp, out := doJSON(t, srv, "POST", path+"next", amy, fac); resp.StatusCode != http.StatusConflict || out["error"] != "the turn has already moved on" {
+		t.Fatalf("second next for Amy: %d %v", resp.StatusCode, out)
+	}
+	if resp, _ := doJSON(t, srv, "POST", path+"skip", amy, fac); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("skip for Amy: %d", resp.StatusCode)
+	}
+	if got := speaker(); got != ids[1] {
+		t.Fatalf("speaker: %v, want Ben %s", got, ids[1])
+	}
+
+	// Ben's Done and the facilitator's Next for Ben race on the row lock.
+	benBody := `{"expectedSpeakerId":"` + ids[1] + `"}`
+	codes := make(chan int, 2)
+	var wg sync.WaitGroup
+	for _, c := range []*http.Cookie{ben, fac} {
+		wg.Add(1)
+		go func(c *http.Cookie) {
+			defer wg.Done()
+			resp, _ := doJSON(t, srv, "POST", path+"next", benBody, c)
+			codes <- resp.StatusCode
+		}(c)
+	}
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[http.StatusNoContent] != 1 || got[http.StatusConflict] != 1 {
+		t.Fatalf("racing next codes: %v, want one 204 and one 409", got)
+	}
+	if got := speaker(); got != ids[2] {
+		t.Fatalf("speaker after the race: %v, want Cal %s", got, ids[2])
+	}
+	// The round ends with Cal; a late call naming Cal finds no speaker at all.
+	cal := `{"expectedSpeakerId":"` + ids[2] + `"}`
+	if resp, _ := doJSON(t, srv, "POST", path+"next", cal, fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("next for Cal: %d", resp.StatusCode)
+	}
+	if resp, out := doJSON(t, srv, "POST", path+"next", cal, fac); resp.StatusCode != http.StatusConflict || out["error"] != "the turn has already moved on" {
+		t.Fatalf("next for Cal after the round: %d %v", resp.StatusCode, out)
 	}
 }

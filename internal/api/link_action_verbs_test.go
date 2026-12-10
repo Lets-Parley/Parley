@@ -72,12 +72,15 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		"story": {refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 	},
 	"standup": {
-		// next and skip are literally the same handler, so behavior alone
-		// cannot tell them apart. They are enumerated separately anyway: the
-		// point of the table is that a new verb forces a decision.
 		"start": {facilitatorOnly: true, refused: true},
-		"next":  {facilitatorOnly: true, refused: true},
-		"skip":  {facilitatorOnly: true, refused: true},
+		// next carries no dispatcher flag: the current speaker may end their
+		// own turn, a link guest included. The handler still refuses anyone
+		// else with 403, under the session row lock — that speaker/non-speaker
+		// pair is pinned by TestStandupLinkGuestEndsOwnTurn and
+		// TestStandupLinkGuestTakesATurn. Here the guest names a turn that is
+		// not current, so the handler answers 409 and nothing moves.
+		"next": {body: `{"expectedSpeakerId":"00000000-0000-0000-0000-000000000000"}`},
+		"skip": {facilitatorOnly: true, refused: true},
 		// Extending a turn that ran out of time is the facilitator's call, by the
 		// dispatcher flag, so a link guest is refused before the body is read.
 		"wrap-up": {facilitatorOnly: true, refused: true},
