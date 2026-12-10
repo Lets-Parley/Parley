@@ -660,15 +660,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px]">
-      <div className="flex items-center gap-2">
-        <span
-          className={"font-mono text-[13px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
-        >
-          {currentOrdinal >= 0 && currentFamily
-            ? `${currentOrdinal + 1} of ${currentFamily.planning.length}${current.ref ? ` · ${current.ref}` : ""}`
-            : current.ref || "ad hoc · no ticket"}
-        </span>
-      </div>
+      <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
+        {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
+        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>ad hoc · no ticket</span>}
+      </p>
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
@@ -888,6 +883,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const isPeeking = Boolean(fan && current && !isCurrentInFan);
+  // In a split the on-table slip is the ticket; the round controls ride in the header.
+  const isTicketInRail = Boolean(fan && current && !ended && !isDraftingOnTable && current.parentId === fan.parent.id);
+  const isNowCardShown = Boolean(fan && current && !ended && !isDraftingOnTable && !isTicketInRail);
   const canParkDrafts = canWriteSplit && isDraftingOnTable && Boolean(fan?.drafted.length);
   const canGoBackToTable = isPeeking || canParkDrafts;
   const stripActions = fan && (
@@ -903,6 +901,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           onClick={() => showSplit(isSplitCollapsed)}
         >
           {isSplitCollapsed ? "Show the split" : "Hide the split"}
+        </button>
+      )}
+      {isSplitCollapsed && canWriteSplit && fan.removed.length > 0 && (
+        <button
+          type="button"
+          className={buttonQuiet + " min-h-[44px]"}
+          aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
+          onClick={() => {
+            showSplit(true);
+            window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
+          }}
+        >
+          {fan.removed.length} removed
         </button>
       )}
       <span ref={setUndoSlot} className="contents" />
@@ -1089,7 +1100,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 {roundVerdict}
               </span>
             )}
-            {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
+            {isTicketInRail && current && (
+              <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" className="flex flex-wrap items-center gap-2">
+                <h2 ref={tableHeading} tabIndex={-1} className="sr-only">{current.title || current.ref || "ad hoc round"}</h2>
+                {currentOrdinal >= 0 && currentFamily && <p className="sr-only">{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</p>}
+                {roundVerdict && <span className="contents" data-round-verdict>{roundVerdict}</span>}
+                {roomMenu}
+              </section>
+            )}
+            {!isNowCardShown && !isTicketInRail && roomMenu}
             {!ended && (
               <RoomToolbar
                 kind="poker"
@@ -1169,10 +1188,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onBackToTable={canGoBackToTable ? goBackToTable : undefined}
             undoSlot={undoSlot}
             isCollapsed={isSplitCollapsed}
-            onExpand={() => {
-              showSplit(true);
-              window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
-            }}
             onUndoStart={() => setPeekedParentId(fan.parent.id)}
             onUndone={() => {
               setDraftingParentId(null);
@@ -1217,9 +1232,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`))}
         />
 
-        {fan && current && !ended && !isDraftingOnTable && (
+        {isNowCardShown && (
           <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" data-split-now="">
-                  <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
                 {roundVerdict}
@@ -1233,7 +1248,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
           <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
-                  <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
               <span className="contents" data-round-verdict>
                 {nextStoryButton}

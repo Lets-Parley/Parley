@@ -33,6 +33,7 @@ export function StandingWords({ story, isOnTable }: { story: Story; isOnTable: b
         <b>
           <span className="sr-only">Estimate {face}, </span>
           {provenanceText(story.estimateProvenance)}
+          <span data-stand-face="" aria-hidden="true">{` · ${face}`}</span>
         </b>
       )}
       {standing === "needs-review" && (

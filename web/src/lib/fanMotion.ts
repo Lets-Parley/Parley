@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
-const SET_MS = 260;
 const CAPTION_MS = 320;
 const FLIP_ID = "fan-reflow";
 const GHOST_PREFIX = "ghost:";
@@ -132,9 +131,17 @@ function playEntrance(element: HTMLElement, box: LayoutBox, origin: LayoutBox | 
 
 function playInkSetting(element: HTMLElement) {
   animateSpring(element, DEAL_SPRING, (progress) => ({ scale: String(1.045 - 0.045 * progress) }));
-  for (const control of element.querySelectorAll("[data-slip-acts], [data-slip-corner]")) {
-    control.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SET_MS, easing: EASE_OUT });
-  }
+}
+
+// A box with no width was measured while hidden: it has no place to move from.
+export function previousBox(
+  element: HTMLElement,
+  before: Map<string, LayoutBox>,
+  presentKeys: Set<string>,
+  claimedKeys: Set<string>,
+): LayoutBox | undefined {
+  const ownBox = before.get(element.dataset.fanItem ?? "");
+  return ownBox?.width ? ownBox : inheritedBox(element, before, presentKeys, claimedKeys);
 }
 
 export function inheritedBox(
@@ -168,13 +175,12 @@ function reflow(scope: HTMLElement, before: Map<string, LayoutBox>, shouldAnimat
     const box = layoutBoxOf(element, scope);
     after.set(key, box);
     if (!shouldAnimate || !canAnimate(element)) continue;
-    const ownBox = before.get(key);
-    const previous = ownBox ?? inheritedBox(element, before, presentKeys, claimedKeys);
+    const previous = previousBox(element, before, presentKeys, claimedKeys);
     if (!previous) {
       if (!element.closest("[data-fan-quiet]")) playEntrance(element, box, origin);
       continue;
     }
-    const isSetFromGhost = !ownBox && element.dataset.fanGhost === undefined;
+    const isSetFromGhost = !before.get(key)?.width && element.dataset.fanGhost === undefined;
     if (isSetFromGhost) playInkSetting(element);
     const carrier = element.parentElement?.closest<HTMLElement>("[data-fan-item]");
     const carried = (carrier && shifts.get(carrier)) || { x: 0, y: 0 };

@@ -193,6 +193,16 @@ describe("ToastProvider", () => {
     expect(region.textContent).toBe("");
   });
 
+  it("draws no empty pill when told to say nothing", async () => {
+    render(
+      <ToastProvider>
+        <Say msg="" />
+      </ToastProvider>,
+    );
+    await click();
+    expect(screen.getByRole("status").childElementCount).toBe(0);
+  });
+
   it("shows one toast at a time and restarts the clock on the next message", async () => {
     render(
       <ToastProvider>

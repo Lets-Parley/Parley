@@ -11,14 +11,13 @@ export type SplitRailProps = {
   /** Facilitators in the room deal from the rail; everyone else, and Present, only reads it. */
   canEdit: boolean;
   onDeal?: (story: Story) => void;
-  onExpand?: () => void;
   /** Hands each estimate card to the caller, so a landing estimate can be played on it. */
   cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
 };
 
 /** The split folded to one row of stories while one of them is on the table. */
 export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function SplitRail(
-  { fan, currentStoryId, canEdit, onDeal, onExpand, cardRef },
+  { fan, currentStoryId, canEdit, onDeal, cardRef },
   ref,
 ) {
   const count = fan.planning.length;
@@ -75,18 +74,6 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
           </li>
         );
       })}
-      {canEdit && fan.removed.length > 0 && onExpand && (
-        <li data-rail-item="" data-quiet="">
-          <button
-            type="button"
-            className="tt-btn tt-btn-ghost"
-            aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
-            onClick={onExpand}
-          >
-            {fan.removed.length} removed
-          </button>
-        </li>
-      )}
     </ol>
   );
 });

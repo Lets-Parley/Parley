@@ -1309,3 +1309,18 @@ it("lays two to four stories out in one row, and five or more as one column", ()
   expect(row().style.getPropertyValue("--cols")).toBe("1");
   expect(row().hasAttribute("data-stack")).toBe(true);
 });
+
+it("counts the story being typed as a fifth card, so the row stacks while it is written", async () => {
+  const row = () => screen.getByRole("list", { name: "Stories in this split" });
+  const names = ["API", "UI", "Docs", "Tests"];
+  renderApp(<FanHarness room={splitRoom([parentStory, ...names.map((name) => childStory(name))])} isComposerRequested />);
+  expect(row().hasAttribute("data-stack")).toBe(false);
+  await userEvent.type(composer(), "Deploy");
+  expect(row().hasAttribute("data-stack")).toBe(true);
+});
+
+it("shows no resting summary while one of the split's stories is on the table", () => {
+  renderApp(<FanHarness room={splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: "API" })} />);
+  expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
+  expect(screen.queryByText("2 stories. 0 estimated, 2 not estimated.")).toBeNull();
+});

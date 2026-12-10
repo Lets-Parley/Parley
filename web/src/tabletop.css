@@ -2158,10 +2158,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard] { --w: 26px; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard="face"] { font-size: 13px; }
 [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { font-size: 13px; white-space: nowrap; }
-[data-world="tabletop"] [data-rail-item][data-quiet] { background: transparent; box-shadow: inset 0 0 0 1px var(--tt-line); align-self: stretch; display: grid; place-items: center; min-height: 88px; padding: 0; }
-[data-world="tabletop"] [data-rail-item][data-quiet] .tt-btn { width: 100%; height: 100%; color: var(--tt-ink-soft); }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 170px; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 4px; }
+  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 208px; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 4px 6px; margin: -4px -4px 0; }
+  [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { white-space: normal; }
   [data-world="tabletop"] [data-rail-item] { scroll-snap-align: start; }
 }
 
@@ -2194,13 +2193,14 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 }
 
 /* Present: the rail sits on the felt as translucent items, felt ink only. */
-[data-world="tabletop"][data-present] [data-fan-strip] { background: rgb(0 0 0 / 0.18); box-shadow: none; color: var(--tt-felt-ink); }
-[data-world="tabletop"][data-present] [data-fan-strip] :is([data-split-state], .tt-mono) { color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"][data-present] [data-split-rail] { gap: 12px; grid-template-columns: repeat(auto-fit, minmax(13.75em, 1fr)); grid-auto-flow: row; grid-auto-columns: auto; overflow: visible; }
-[data-world="tabletop"][data-present] [data-rail-item] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; min-height: 0; padding: 14px 16px; background: rgb(0 0 0 / 0.18); box-shadow: none; color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-stand-face] { display: none; }
+[data-world="tabletop"][data-present] [data-stand-face] { display: inline; }
+[data-world="tabletop"][data-present] [data-split-note] { color: var(--tt-felt-ink-soft); }
+[data-world="tabletop"][data-present] [data-split-rail] { gap: 0.75em; grid-template-columns: repeat(auto-fit, minmax(13.75em, 1fr)); grid-auto-flow: row; grid-auto-columns: auto; overflow: visible; }
+[data-world="tabletop"][data-present] [data-rail-item] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.25em 0.875em; min-height: 0; padding: 0.875em 1em; border-radius: 0.875em; background: rgb(0 0 0 / 0.18); box-shadow: none; color: var(--tt-felt-ink); }
 [data-world="tabletop"][data-present] [data-rail-item][data-on-table] { background: transparent; }
 [data-world="tabletop"][data-present] [data-split-marker] { background: rgb(0 0 0 / 0.32); box-shadow: inset 0 0 0 2px var(--tt-felt-ink); }
-[data-world="tabletop"][data-present] [data-ord] { width: 30px; height: 30px; border-radius: 8px; background: rgb(255 255 255 / 0.14); color: var(--tt-felt-ink); font-size: 16px; }
+[data-world="tabletop"][data-present] [data-ord] { width: 1.875em; height: 1.875em; border-radius: 0.5em; background: rgb(255 255 255 / 0.14); color: var(--tt-felt-ink); font-size: 1em; }
 [data-world="tabletop"][data-present] [data-rail-item] h3 { font: 700 1.25em/1.2 var(--tt-font-display); color: var(--tt-felt-ink); letter-spacing: -0.01em; }
 [data-world="tabletop"][data-present] [data-rail-sub] { grid-column: 2 / 4; font-size: 1em; line-height: 1.25; color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] [data-rail-sub] svg { color: var(--tt-felt-ink-soft); }
@@ -2208,11 +2208,17 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] [data-rail-foot] [data-est] { grid-row: 1; grid-column: 3; }
 [data-world="tabletop"][data-present] [data-rail-foot] [data-stand-txt] { grid-column: 2 / 4; font: 600 1em/1.25 var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"][data-present] [data-rail-foot] [data-stand-txt] b { font: inherit; color: inherit; }
-[data-world="tabletop"][data-present] [data-rail-item] [data-est][data-pcard] { --w: 36px; }
-[data-world="tabletop"][data-present] [data-rail-item] [data-est][data-pcard="face"] { font-size: 18px; }
+[data-world="tabletop"][data-present] [data-rail-item] [data-est][data-pcard] { --w: 2.25em; }
+[data-world="tabletop"][data-present] [data-rail-item] [data-est][data-pcard="face"] { font-size: 1.125em; }
 [data-world="tabletop"][data-present] [data-est]:is([data-stale], [data-vacant]) { border-color: rgb(255 255 255 / 0.5); color: var(--tt-felt-ink-soft); }
+/* With a split on the stage the tally steps down to the reference size, so it clears the join card. */
+[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) { gap: 1.25em; }
+[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-arc { height: 14em; }
+[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-center { min-height: 0; }
+[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-big { font-size: 2.125em; letter-spacing: -0.03em; }
+[data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-csub { font-size: 1.0625em; line-height: 1.4; }
 @media (max-width: 760px) {
-  [data-world="tabletop"][data-present] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 220px; grid-template-columns: none; overflow-x: auto; }
+  [data-world="tabletop"][data-present] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 13.75em; grid-template-columns: none; overflow-x: auto; }
 }
 
 /* The table area tucks away while drafting, and the hand rises in and drops out. */

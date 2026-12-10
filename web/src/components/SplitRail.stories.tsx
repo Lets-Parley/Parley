@@ -10,7 +10,7 @@ const fan = splitFanOf(env.state, "parent")!;
 const meta = {
   component: SplitRail,
   decorators: [(S) => <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}><S /></div>],
-  args: { fan, currentStoryId: "b", canEdit: true, onDeal: () => {}, onExpand: () => {} },
+  args: { fan, currentStoryId: "b", canEdit: true, onDeal: () => {} },
 } satisfies Meta<typeof SplitRail>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -19,7 +19,7 @@ export const Interactive: Story = {
   play: async ({ canvasElement }) => {
     const rail = within(canvasElement);
     await expect(rail.getAllByRole("button", { name: /^Deal / }).length).toBe(3);
-    await expect(rail.getByRole("button", { name: "Show the split and its 1 removed story" })).toBeTruthy();
+    await expect(rail.getAllByRole("listitem").length).toBe(4);
   },
 };
 export const ReadOnly: Story = {

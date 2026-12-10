@@ -164,7 +164,6 @@ export type StoryTreeProps = {
   onBackToTable?: () => void;
   undoSlot?: HTMLElement | null;
   isCollapsed?: boolean;
-  onExpand?: () => void;
   onUndoStart?: () => void;
   onUndone?: (draftCount: number) => void;
 };
@@ -200,7 +199,6 @@ function SplitFanStage({
   onBackToTable,
   undoSlot,
   isCollapsed = false,
-  onExpand,
   onUndoStart,
   onUndone,
 }: StoryTreeProps & { fan: SplitFan }) {
@@ -814,7 +812,6 @@ function SplitFanStage({
           currentStoryId={round.currentStoryId}
           canEdit={canWrite}
           onDeal={onDeal}
-          onExpand={onExpand}
           cardRef={(storyId, element) => {
             if (element) slotElements.current.set(storyId, element);
             else slotElements.current.delete(storyId);

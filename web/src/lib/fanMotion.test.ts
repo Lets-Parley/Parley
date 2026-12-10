@@ -4,6 +4,7 @@ import {
   estimateFallFrames,
   bringRoundIntoView,
   inheritedBox,
+  previousBox,
   permittedScroll,
   roundScroll,
   scrollClearOfTray,
@@ -191,4 +192,12 @@ describe("moving the page for the round", () => {
       expect(scrolled).toHaveBeenCalledWith({ top: 48 });
     });
   });
+});
+
+it("deals the blank card in fresh when it shows after being hidden, instead of flying it from the corner", () => {
+  const blank = itemWith({ "data-fan-item": "ghost:0", "data-fan-ghost": "" });
+  const hidden = new Map([["ghost:0", { left: 0, top: 0, width: 0, height: 0 }]]);
+  expect(previousBox(blank, hidden, new Set(["ghost:0"]), new Set())).toBeUndefined();
+  const shown = new Map([["ghost:0", boxAt(300)]]);
+  expect(previousBox(blank, shown, new Set(["ghost:0"]), new Set())).toEqual(boxAt(300));
 });
