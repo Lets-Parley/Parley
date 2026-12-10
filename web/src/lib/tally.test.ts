@@ -41,14 +41,13 @@ describe("tally", () => {
   it("½ is its own card", () => {
     const deck = ["0", "½", "1", "2", "?", "coffee"];
     const mixed = tally({ a: "½", b: "1" }, ["a", "b"], deck);
-    expect(mixed.kind).toBe("Tie");
+    expect(mixed.kind).toBe("Spread");
   });
 
   it("a vote off the deck breaks Consensus", () => {
     const deck = ["1", "2", "3", "5", "8"];
     const r = tally({ a: "5", b: "99" }, ["a", "b"], deck);
-    expect(r.kind).toBe("Tie");
-
+    expect(r.kind).toBe("Spread");
   });
 
   it("an empty vote is missing, not a card", () => {
@@ -76,6 +75,13 @@ describe("tally", () => {
   it("a ? beside one number is not Consensus", () => {
     const r = tally({ a: "5", b: "5", c: "?", d: "5" }, ids, FIB);
     expect(r.kind).toBe("No consensus");
+  });
+
+  it("no repeated value is a Spread, a repeat is not", () => {
+    const five = ["a", "b", "c", "d"];
+    expect(tally({ a: "1", b: "2", c: "3", d: "5" }, five, FIB).kind).toBe("Spread");
+    expect(tally({ a: "3", b: "3", c: "5" }, ["a", "b", "c"], FIB).kind).toBe("No consensus");
+    expect(tally({ a: "3", b: "3", c: "5", d: "5" }, five, FIB).kind).toBe("Tie");
   });
 
   it("only specials has no numbers", () => {
@@ -113,7 +119,7 @@ describe("resultStats", () => {
 
   it("takes the midpoint of an even count", () => {
     const s = resultStats(tally({ a: "3", b: "8" }, ["a", "b"], FIB));
-    expect(s.stats.map((x) => x.value)).toEqual(["3 / 8 (1 each)", "5.5", "5.5", "3", "8"]);
+    expect(s.stats.map((x) => x.value)).toEqual(["No repeats", "5.5", "5.5", "3", "8"]);
     expect(s.card).toBe("3");
   });
 
@@ -133,8 +139,24 @@ describe("resultStats", () => {
   it("keeps coffee, unsure and missing voters out of the math, named in the note", () => {
     const r = tally({ a: "3", b: "8", c: "coffee", d: "?" }, five, FIB);
     const s = resultStats(r, (id) => id.toUpperCase());
-    expect(s.stats.map((x) => x.value)).toEqual(["3 / 8 (1 each)", "5.5", "5.5", "3", "8"]);
+    expect(s.stats.map((x) => x.value)).toEqual(["No repeats", "5.5", "5.5", "3", "8"]);
     expect(s.note).toBe("1 coffee · 1 unsure · no card from E");
+  });
+
+  it("says No repeats on a spread, Most on a repeat", () => {
+    const spread = resultStats(tally({ a: "1", b: "2", c: "3", d: "5" }, ["a", "b", "c", "d"], FIB));
+    expect(spread.stats).toEqual([
+      { label: "Most", value: "No repeats" },
+      { label: "Median", value: "2.5" },
+      { label: "Mean", value: "2.8" },
+      { label: "Min", value: "1" },
+      { label: "Max", value: "5" },
+    ]);
+    expect(spread.sentence).toBe("No repeats. Median 2.5, mean 2.8, min 1, max 5.");
+    const most = resultStats(tally({ a: "3", b: "3", c: "5" }, ["a", "b", "c"], FIB));
+    expect(most.stats[0]).toEqual({ label: "Most", value: "3 (2 of 3)" });
+    const tie = resultStats(tally({ a: "3", b: "3", c: "5", d: "5" }, ["a", "b", "c", "d"], FIB));
+    expect(tie.stats[0]).toEqual({ label: "Most", value: "3 / 5 (2 each)" });
   });
 
   it("has no numeric votes when only specials were played", () => {

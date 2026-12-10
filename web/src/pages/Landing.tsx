@@ -32,6 +32,7 @@ const PluginChrome = lazy(() =>
 );
 import { Avatar } from "../components/Avatar";
 import { Felt } from "../components/Felt";
+import { VoteDistribution } from "../components/VoteDistribution";
 import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
@@ -206,16 +207,6 @@ function FeltDemo() {
             )}
           >
             <span data-pcard="face">{DEMO_RESULT.card}</span>
-            {DEMO_RESULT.headline ?? (
-              <dl data-dstats>
-                {DEMO_RESULT.stats.map((st) => (
-                  <div key={st.label}>
-                    <dt>{st.label}</dt>
-                    <dd>{st.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
           </div>
           <p data-dstatus>
             {!calm &&
@@ -253,6 +244,19 @@ function FeltDemo() {
           );
         })}
       </div>
+      {/* The same people strip the room shows, dropping in once the result lands. */}
+      <Felt key={`dist-${run}`} variant="slim" aria-hidden style={{ padding: "20px clamp(14px, 3vw, 24px)" }}>
+        <VoteDistribution
+          votes={DEMO_VOTES}
+          voterIds={DEMO_SEATS.map((s) => s.id)}
+          deck={DEMO_DECK}
+          person={(id) => DEMO_SEATS.find((s) => s.id === id)!}
+          me="carrie"
+          still={calm}
+          paused={paused}
+          delay={flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}
+        />
+      </Felt>
       <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
         <TtIcon name="k-poker" size={16} />
         <span>A planning poker round, as Carrie sees it</span>

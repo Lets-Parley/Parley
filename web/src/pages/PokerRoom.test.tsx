@@ -3997,39 +3997,43 @@ describe("PokerRoom Tabletop table", () => {
       results: { histogram, consensus: histogram.length === 1 },
     });
     renderApp(<PokerRoom env={env} me={me} />);
-    const stats = document.querySelector("[data-result-stats]");
+    const strip = document.querySelector<HTMLElement>("[data-poker-results] [data-vote-distribution]")!;
     return {
-      pairs: [...(stats?.querySelectorAll("dl > div") ?? [])].map((d) => `${d.querySelector("dt")?.textContent} ${d.querySelector("dd")?.textContent}`),
-      text: stats?.textContent ?? "",
+      strip,
+      kind: strip.dataset.kind,
+      hero: strip.querySelector("[data-vd-hero]")?.textContent ?? null,
+      lab: strip.querySelector("[data-vd-hero-lab]")?.textContent ?? "",
+      said: strip.querySelector("[data-vd-sr]")?.textContent ?? "",
     };
   }
 
-  it("lays the result out as labeled stats, the big card the most-voted one (the lower on a tie)", () => {
-    const { pairs } = revealedWith([["dana", "3"], ["marcus", "8"]]);
-    expect(pairs).toEqual(["Most 3 / 8 (1 each)", "Median 5.5", "Mean 5.5", "Min 3", "Max 8"]);
-    // The big number is the card alone: no small label above it.
-    expect(screen.queryByText("most")).toBeNull();
-    expect(document.querySelector("[data-result-stats]")?.parentElement?.firstElementChild?.textContent).toBe("3");
-    // On a phone the five stats sit 2 + 3 on a six-column grid, so none is left alone.
-    expect(document.querySelector("[data-result-stats] dl")?.className).toContain("grid-cols-6");
-    expect([...document.querySelectorAll("[data-result-stats] dl > div")].map((d) => d.className.match(/col-span-\d/)?.[0])).toEqual(
-      ["col-span-3", "col-span-3", "col-span-2", "col-span-2", "col-span-2"],
-    );
-    expect(document.querySelector("[data-result-line]")).toBeNull();
+  it("draws the result as the people strip, Spread when no card repeats", () => {
+    const r = revealedWith([["dana", "3"], ["marcus", "8"]]);
+    expect(r.kind).toBe("Spread");
+    expect(r.hero).toBeNull();
+    expect(r.lab).toBe("Most No repeatsSpread");
+    expect(r.said).toBe("No repeats. Median 5.5, mean 5.5, min 3, max 8.");
+    // Each voter sits on their own card's column, marigold ring on mine only.
+    const cols = [...r.strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length);
+    expect(cols).toEqual([0, 0, 1, 0, 1]);
+    expect(r.strip.querySelectorAll("[data-vd-dot][data-me]").length).toBe(1);
+    expect(document.querySelector("[data-result-stats]")).toBeNull();
   });
 
   it("says only who agreed when everyone played the same card", () => {
-    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "5"]]);
-    expect(pairs).toEqual([]);
-    expect(text).toBe("Everyone voted 5");
-    expect(screen.getByText("Everyone voted 5.", { selector: ".sr-only" })).toBeTruthy();
+    const r = revealedWith([["dana", "5"], ["marcus", "5"]]);
+    expect(r.kind).toBe("Consensus");
+    expect(r.hero).toBe("5");
+    expect(r.lab).toBe("Everyone voted 5Consensus");
+    expect(r.said).toBe("Everyone voted 5.");
   });
 
-  it("leaves an unsure card out of the math and says so on its own quiet line", () => {
-    const { pairs, text } = revealedWith([["dana", "5"], ["marcus", "?"]]);
-    expect(pairs).toEqual(["Most 5 (1 of 2)", "Median 5", "Mean 5", "Min 5", "Max 5"]);
-    expect(text.endsWith("1 unsure")).toBe(true);
-    expect(screen.getByText("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5.", { selector: ".sr-only" })).toBeTruthy();
+  it("leaves an unsure card out of the math, draws it apart and counts it for a screen reader", () => {
+    const r = revealedWith([["dana", "5"], ["marcus", "?"]]);
+    expect(r.hero).toBe("5");
+    expect(r.lab).toBe("Most 1 of 2No consensus");
+    expect(r.strip.querySelector("[data-vd-extras]")?.textContent).toBe("?unsure ×1");
+    expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5, min 5, max 5. 1 unsure.");
   });
 
   it("opens the room tools from the shared toolbar", async () => {

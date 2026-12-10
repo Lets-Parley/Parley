@@ -1,8 +1,9 @@
 import type { Results } from "../lib/api";
-import type { ResultStats } from "../lib/tally";
 import { faceOf } from "./Table";
 import { useEffect, useState } from "react";
 import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
+import { Felt } from "./Felt";
+import { VoteDistribution } from "./VoteDistribution";
 
 function round(n: number): string {
   return (Math.round(n * 10) / 10).toString();
@@ -124,14 +125,12 @@ export function spreadOf(results: Results, deck: string[]) {
 }
 
 /**
- * `stats` (the room's own count, from resultStats) replaces the hero's median,
- * spread and sub line: the big card is the most-voted card, then the labeled
- * Most / Median / Mean / Min / Max, or one headline when there is nothing to
- * weigh, and a quiet line for what the math left out. Screen readers get the
- * one sentence instead of the pieces.
+ * With `vote` (the room's own count) the result is the shared people strip on
+ * the felt; without it, the older hero and stacks drawn from the server's
+ * histogram.
  */
-export function ResultsPanel({ results, deck, still = false, stats, seats }: { results: Results; deck: string[]; still?: boolean; stats?: ResultStats; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
-  const hero = stats ? { ...heroOf(results, deck), label: "", value: stats.card ?? "—" } : heroOf(results, deck);
+export function ResultsPanel({ results, deck, still = false, vote, seats }: { results: Results; deck: string[]; still?: boolean; vote?: Omit<Parameters<typeof VoteDistribution>[0], "deck" | "still" | "delay">; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
+  const hero = heroOf(results, deck);
   const spread = spreadOf(results, deck);
   const max = Math.max(...results.histogram.map((r) => r.count), 1);
   // The closing beat of the reveal, not a fifth effect racing the other four:
@@ -149,6 +148,14 @@ export function ResultsPanel({ results, deck, still = false, stats, seats }: { r
     const id = setTimeout(() => setShown(true), landAt);
     return () => clearTimeout(id);
   }, [shown, landAt]);
+
+  if (vote)
+    return (
+      // The strip holds every piece hidden until the last face lands, then drops them in.
+      <Felt variant="slim" data-results-shown={shown || undefined} style={{ padding: "24px clamp(14px, 3vw, 32px)" }}>
+        <VoteDistribution {...vote} deck={deck} still={still} delay={still ? 0 : landAt} />
+      </Felt>
+    );
 
   return (
     // The ground follows the field to DAY so a bright table is not immediately
@@ -183,36 +190,12 @@ export function ResultsPanel({ results, deck, still = false, stats, seats }: { r
         >
           {hero.value}
         </div>
-        {stats ? (
-          <>
-            <p className="sr-only">{stats.sentence}</p>
-            <div aria-hidden="true" data-result-stats className="mt-1">
-              {stats.headline ? (
-                <div className="text-xl font-bold text-ink">{stats.headline}</div>
-              ) : (
-                <dl className="grid grid-cols-6 gap-x-5 gap-y-2 sm:flex sm:flex-wrap">
-                  {/* On a phone: Most and Median share a row, the other three the next (2 + 3), never one alone. */}
-                  {stats.stats.map((x, i) => (
-                    <div key={x.label} className={`flex flex-col ${i < 2 ? "col-span-3" : "col-span-2"}`}>
-                      <dt className="text-[12px] font-semibold text-ink-soft">{x.label}</dt>
-                      <dd className="m-0 font-mono text-xl font-bold text-ink">{x.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              {stats.note && <div className="mt-2 text-[13px] font-semibold text-ink-soft">{stats.note}</div>}
-            </div>
-          </>
-        ) : (
-          <>
-            {spread && (
-              <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
-                {spreadText(spread)}
-              </div>
-            )}
-            <div className="mt-1 text-[13px] font-semibold text-ink-soft">{hero.sub}</div>
-          </>
+        {spread && (
+          <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
+            {spreadText(spread)}
+          </div>
         )}
+        <div className="mt-1 text-[13px] font-semibold text-ink-soft">{hero.sub}</div>
         {results.consensus && (
           <div
             className="mt-2.5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-bold text-go"

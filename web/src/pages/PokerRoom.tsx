@@ -24,7 +24,6 @@ import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
-import { resultStats, tally as voteResult } from "../lib/tally";
 import { StoryQueue } from "../components/StoryQueue";
 import { Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
@@ -1214,10 +1213,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               deck={st.deck.values}
               still={revealedOnLoad.current}
               seats={seated.length}
-              stats={resultStats(
-                voteResult(Object.fromEntries(votes), seated.map((p) => p.userId), st.deck.values),
-                (id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone"),
-              )}
+              vote={{
+                votes: Object.fromEntries(votes),
+                voterIds: seated.map((p) => p.userId),
+                me: me.id,
+                person: (id) => {
+                  const p = env.participants.find((q) => q.userId === id);
+                  return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
+                },
+              }}
             />
           </div>
         )}

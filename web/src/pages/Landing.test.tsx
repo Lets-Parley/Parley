@@ -1633,13 +1633,18 @@ describe("Landing, a stranger with a join code", () => {
     });
   }
 
-  it("labels the demo result with median, mean, min and max", async () => {
+  it("shows the demo result as the people strip: Most, Median, Mean, Min and Max labeled", async () => {
     renderApp(<Landing />);
     // The hand is 3, 5, 5, 8, 5.
     // Most 5 (three of five), median 5, mean (3+5+5+8+5)/5 = 5.2, min 3, max 8; no "Revealed" line.
-    const res = (await screen.findByText("Median")).closest("[data-dres]")!;
-    expect([...res.querySelectorAll("dt, dd")].map((e) => e.textContent)).toEqual(["Most", "5 (3 of 5)", "Median", "5", "Mean", "5.2", "Min", "3", "Max", "8"]);
-    expect(res.querySelector("[data-pcard]")?.textContent).toBe("5");
+    const strip = (await screen.findByText("Median")).closest<HTMLElement>("[data-vote-distribution]")!;
+    expect(strip.querySelector("[data-vd-hero]")?.textContent).toBe("5");
+    expect(strip.querySelector("[data-vd-hero-lab]")?.textContent).toBe("Most 3 of 5No consensus");
+    expect([...strip.querySelectorAll("[data-vd-mk]")].map((e) => e.textContent)).toEqual(["Median 5", "Mean 5.2"]);
+    expect([...strip.querySelectorAll("[data-vd-axis] small")].map((e) => `${e.textContent} ${e.parentElement?.firstChild?.textContent}`)).toEqual(["Min 3", "Max 8"]);
+    // Deck 1 2 3 5 8 13: Meghan on 3, Carrie, Kyle and Derek on 5, Yolanda on 8.
+    expect([...strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length)).toEqual([0, 0, 1, 3, 1, 0]);
+    expect(document.querySelector("[data-dres] [data-pcard]")?.textContent).toBe("5");
     expect(screen.queryByText(/Revealed/)).toBeNull();
     expect(screen.getByRole("img", { name: /Most 5, 3 of 5 votes\. Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
   });

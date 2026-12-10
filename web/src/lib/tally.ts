@@ -1,5 +1,5 @@
 /** Kinds of poker result. No mean of the deck: a split is named, not averaged. */
-export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "No consensus" | "No numbers" | "No votes";
+export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "Spread" | "No consensus" | "No numbers" | "No votes";
 
 export type Tally = {
   kind: ResultKind;
@@ -30,6 +30,7 @@ const SPECIALS = new Set(["?", "coffee"]);
  * averaged. A played value off the deck is its own card, after the deck's.
  * A room of one is "One vote", never Consensus. Nobody played a card: "No
  * votes"; only ? or coffee: "No numbers". An empty vote counts as missing.
+ * Two or more cards with no card played twice is a "Spread", not a Tie.
  *
  * Callers pass only eligible voters: spectators are excluded, and link guests
  * who can vote are included.
@@ -58,7 +59,9 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
         : oneCard
           ? "Not everyone voted"
           : modes.length > 1
-            ? "Tie"
+            ? top === 1
+              ? "Spread"
+              : "Tie"
             : "No consensus";
   return { ...base, kind, modes, top, lo, hi };
 }
@@ -105,8 +108,9 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id)
     return { headline, stats: [], card, note, sentence: `${headline}.` };
   }
   const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-  const most = modes.length > 1 ? `${modes.join(" / ")} (${top} each)` : `${card} (${top} of ${r.n})`;
-  const mostSay = modes.length > 1 ? `Most ${modes.join(" / ")}, ${top} votes each.` : `Most ${card}, ${top} of ${r.n} votes.`;
+  const spread = modes.length > 1 && top === 1;
+  const most = spread ? "No repeats" : modes.length > 1 ? `${modes.join(" / ")} (${top} each)` : `${card} (${top} of ${r.n})`;
+  const mostSay = spread ? "No repeats." : modes.length > 1 ? `Most ${modes.join(" / ")}, ${top} votes each.` : `Most ${card}, ${top} of ${r.n} votes.`;
   const stats = [
     { label: "Most", value: most },
     { label: "Median", value: fmt(median) },
