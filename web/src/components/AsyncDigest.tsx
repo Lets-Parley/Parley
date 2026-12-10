@@ -170,7 +170,7 @@ export function AsyncDigest({
               <li key={e.userId}>
                 <details className="group rounded-chip border border-line px-3 py-2">
                   <summary className="flex cursor-pointer list-none items-start gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
-                    <span className="mt-px shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none">
+                    <span className="mt-0.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none">
                       <TtIcon name="chev" size={16} />
                     </span>
                     <span>
