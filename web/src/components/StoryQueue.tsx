@@ -21,7 +21,11 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     if (!el) return;
     const prev = last.current;
     last.current = { ended, html: el.outerHTML, h: el.offsetHeight };
-    if (!prev || prev.ended === ended || typeof el.animate !== "function") return;
+    if (!prev) return;
+    // The ended flip, and any later reshuffle of an ended queue (its facilitator
+    // controls going, the server's final frame), each crossfade.
+    const changed = prev && (prev.ended !== ended || (ended && prev.html !== last.current.html && prev.h !== last.current.h));
+    if (!changed || typeof el.animate !== "function") return;
     const r = el.getBoundingClientRect();
     const holder = document.createElement("div");
     holder.innerHTML = prev.html;
@@ -35,9 +39,11 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     const ms = motionReduced() ? 160 : 280;
     ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
-    if (!motionReduced() && prev.h !== el.offsetHeight) {
-      el.animate(QUEUE_SPRING.map((x) => ({ height: `${(el.offsetHeight + (prev.h - el.offsetHeight) * x).toFixed(1)}px`, overflow: "hidden" })), {
-        duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear",
+    if (prev.h !== el.offsetHeight) {
+      const h = el.offsetHeight;
+      const curve = motionReduced() ? [1, 0] : QUEUE_SPRING;
+      el.animate(curve.map((x) => ({ height: `${(h + (prev.h - h) * x).toFixed(1)}px`, overflow: "hidden" })), {
+        duration: motionReduced() ? ms : QUEUE_SPRING.length * FRAME_MS, easing: motionReduced() ? "ease-in-out" : "linear",
       });
     }
   });

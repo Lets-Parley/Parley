@@ -63,7 +63,7 @@ export function PokerSummary({
       el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
       return;
     }
-    el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, (i + 1) / 8) })), {
+    el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, i / 12) })), {
       duration: ENTER_SPRING.length * FRAME_MS, easing: "linear",
     });
     // Mount only: the entrance plays once.

@@ -526,3 +526,23 @@ describe("StoryQueue reorder glide", () => {
     }
   });
 });
+
+describe("StoryQueue ended crossfade", () => {
+  it("lays the old panel over the new one hidden from assistive tech, inert, and without ids", () => {
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel: vi.fn() }));
+    try {
+      const props = { sessionId: "s", stories, currentStoryId: null, isFacilitator: true, onQuickRound: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn() };
+      const { rerender } = renderApp(<StoryQueue {...props} />);
+      rerender(<StoryQueue {...props} ended isFacilitator={false} />);
+      const ghost = document.querySelector<HTMLElement>("aside[aria-hidden='true']")!;
+      expect(ghost).toBeTruthy();
+      expect(ghost.inert).toBe(true);
+      expect(ghost.hasAttribute("aria-labelledby")).toBe(false);
+      expect(ghost.querySelectorAll("[id]")).toHaveLength(0);
+      expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    } finally {
+      delete proto.animate;
+    }
+  });
+});

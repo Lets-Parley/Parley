@@ -4112,7 +4112,12 @@ describe("PokerRoom seat emotes", () => {
     // Closed by the room leaving, not by the table unmounting under it.
     expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
     await waitFor(() => expect(container.querySelector("[data-summary][data-enter]")).toBeTruthy());
+    // Laid over the stage while it still falls: nothing takes focus inside the inert room.
+    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
+    const heading = screen.getByRole("heading", { level: 1, name: "Sprint 12" });
+    expect(document.activeElement).not.toBe(heading);
     await waitFor(() => expect(container.querySelector("[data-room-leaving]")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(container.querySelector("[data-room-leaving]")).toBeNull();
   });
 
@@ -4146,9 +4151,9 @@ describe("PokerRoom seat emotes", () => {
 
 describe("PokerRoom leave timing", () => {
   it("waits for the last of every stage piece to land, and brings the summary in 200ms before", () => {
-    // 420ms fall; seven pieces start 50ms apart, so the last lands at 420 + 6 * 50 = 720ms.
-    expect(leaveTimes(7, false)).toEqual({ overlap: 520, done: 720 });
-    expect(leaveTimes(1, false)).toEqual({ overlap: 220, done: 420 });
-    expect(leaveTimes(7, true)).toEqual({ overlap: 0, done: 160 });
+    // 420ms fall; seven pieces start 50ms apart, so the last lands at 420 + 6 * 50 = 720ms, unmounted 34ms later.
+    expect(leaveTimes(7, false)).toEqual({ overlap: 554, done: 754 });
+    expect(leaveTimes(1, false)).toEqual({ overlap: 254, done: 454 });
+    expect(leaveTimes(7, true)).toEqual({ overlap: 0, done: 194 });
   });
 });

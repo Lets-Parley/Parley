@@ -36,6 +36,7 @@ const LEAVE_STAGGER_MS = 50;
 const LEAVE_REDUCED_MS = 160;
 /** The summary starts rising this long before the last piece has fallen. */
 const ENTER_LEAD_MS = 200;
+const LEAVE_SETTLE_MS = 34;
 
 /**
  * When the summary comes in (`overlap`) and when the live stage is gone
@@ -43,8 +44,9 @@ const ENTER_LEAD_MS = 200;
  * every stagger before it. Reduced motion is one crossfade.
  */
 export function leaveTimes(pieces: number, reduced: boolean): { overlap: number; done: number } {
-  if (reduced) return { overlap: 0, done: LEAVE_REDUCED_MS };
-  const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS;
+  if (reduced) return { overlap: 0, done: LEAVE_REDUCED_MS + LEAVE_SETTLE_MS };
+  // Two frames past the last landing: animations start on the next frame, and nothing may unmount before it reaches 0.
+  const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS + LEAVE_SETTLE_MS;
   return { overlap: Math.max(0, done - ENTER_LEAD_MS), done };
 }
 /** Free fall from rest (g = 2600px/s², a slight tip as it goes); it fades only over its last third. */
@@ -441,6 +443,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     revealSettledAt(seated.length) + CELEBRATION_ALLOWANCE_MS,
   );
   const stage = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!exiting) return;
     const parts = [...(stage.current?.children ?? [])] as HTMLElement[];
@@ -1164,7 +1167,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {(ended || overlap) && (
-          <div data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
+          <div ref={slot} data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
           <PokerSummary
             env={env}
             stories={planningStories}
@@ -1293,9 +1296,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         sessionId={env.id}
         stories={planningStories}
         allStories={st.stories}
-        currentStoryId={ended ? null : st.currentStoryId}
+        currentStoryId={ended || overlap ? null : st.currentStoryId}
         ended={ended || overlap}
-        shownSplitId={ended ? null : (fan?.parent.id ?? null)}
+        shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
           setUndoneParentId(null);
           setPeekedParentId(parent.id);
