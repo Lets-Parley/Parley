@@ -219,6 +219,11 @@ func seedLinkGuest(t *testing.T, pool *pgxpool.Pool, creatorID, spaceID string) 
 		spaceID, creatorID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
+	// Minting requires the facilitator to still be a member of the space, as
+	// the creator always is outside this hand-seeded fixture.
+	if _, err := pool.Exec(ctx, "insert into members (space_id, user_id) values ($1, $2)", spaceID, creatorID); err != nil {
+		t.Fatal(err)
+	}
 	links := &store.Links{Pool: pool}
 	linkHash := sha256.Sum256([]byte("link-token"))
 	link, err := links.Create(ctx, sessionID, creatorID, linkHash[:], time.Now().Add(store.LinkLifetime), 20)

@@ -63,7 +63,7 @@ vi.mock("../lib/api", async () => {
       if (path.startsWith("/api/sessions/")) {
         if (method === "GET") return { links: links[path.split("/")[3]] ?? [] };
         calls.push([method, path, body]);
-        if (refuseLinks) throw new actual.ApiError(403, "only the facilitator can do that");
+        if (refuseLinks) throw new actual.ApiError(403, "only the facilitator or a space owner can do that");
         if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
         return undefined;
       }
@@ -531,12 +531,12 @@ describe("SpaceSettingsPage guest links", () => {
     await waitFor(() => expect(url()).toBeNull());
   });
 
-  it("shows the server's refusal when the owner is not the room's facilitator", async () => {
+  it("shows the server's refusal when the caller may not manage the room's links", async () => {
     view = { ...base, sessions: rooms } as unknown as SpaceView;
     refuseLinks = true;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await userEvent.click(await screen.findByRole("button", { name: "Create link" }));
-    expect(await screen.findByText("only the facilitator can do that")).toBeTruthy();
+    expect(await screen.findByText("only the facilitator or a space owner can do that")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
   });
 });

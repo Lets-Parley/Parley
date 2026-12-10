@@ -871,14 +871,15 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// embedded sessions, never stored, rate limited per person.
 			r.With(rejectEnded).Post("/emote", a.handleEmote)
 			// Signed links. Any member may see how many links a room has and
-			// how often they have been used; only the facilitator may mint or
-			// revoke one, and only while the room is still open.
+			// how often they have been used; only the facilitator or an owner of
+			// the room's space may mint or revoke one, and minting only while
+			// the room is still open.
 			// A link guest never sees the links to its own room, minted or
 			// otherwise: how many exist and how often they have been used is
 			// the room's business, not its guests'.
 			r.With(rejectLinkPrincipal).Get("/links", a.handleListSessionLinks)
-			r.With(rejectEnded, rejectLinkPrincipal, requireFacilitator).Post("/links", a.handleCreateSessionLink)
-			r.With(rejectLinkPrincipal, requireFacilitator).Delete("/links/{linkId}", a.handleRevokeSessionLink)
+			r.With(rejectEnded, rejectLinkPrincipal, a.requireFacilitatorOrSpaceOwner).Post("/links", a.handleCreateSessionLink)
+			r.With(rejectLinkPrincipal, a.requireFacilitatorOrSpaceOwner).Delete("/links/{linkId}", a.handleRevokeSessionLink)
 			r.Group(func(r chi.Router) {
 				r.Use(rejectEnded)
 				r.Use(rejectLinkPrincipal)
