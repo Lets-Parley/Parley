@@ -9,7 +9,7 @@ import { focusedParentId, splitFanOf } from "../lib/splitFan";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
-import { FRAME_MS, RESULT_BEAT_MS, batonFlight, cardFlipMs, fallFrames, flipStartsAt, motionReduced, slideOff, springSettle, squash } from "../lib/motion";
+import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fallFrames, flipPlan, motionReduced, slideOff, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
 import { sessionTally } from "../lib/derive";
 import { resultStats, tally } from "../lib/tally";
@@ -34,10 +34,10 @@ function play(el: Element | null | undefined, frames: Keyframe[], delay = 0) {
  * falls), so nothing hangs in the air waiting its turn.
  */
 function drop(el: Element | null | undefined, h: number, delay: number) {
-  if (!el || motionReduced()) return;
+  if (!el || motionReduced()) return undefined;
   const ys = fallFrames(h);
   play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, i / 3) })), delay);
-  setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
+  return setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
 }
 
 /** When something dropped from `h` px first touches down, in ms. */
@@ -55,23 +55,6 @@ function sink(el: Element | null | undefined, depth = 90, g = 2600) {
     }),
   );
   return (n + 1) * FRAME_MS;
-}
-
-/**
- * The reveal's order: out from the facilitator's seat, nearest first, ties
- * broken clockwise. Seat `i`'s turn starts at `start[i]` and takes `ms[i]`,
- * each its own pace (main's cardFlipMs), so no two seats move in lockstep.
- */
-function flipPlan(n: number, fac: number) {
-  const cw = (i: number) => (i - fac + n) % n;
-  const seats = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.min(cw(a), n - cw(a)) - Math.min(cw(b), n - cw(b)) || cw(a) - cw(b));
-  const start: number[] = [];
-  const ms: number[] = [];
-  seats.forEach((seat, rank) => {
-    start[seat] = flipStartsAt(rank);
-    ms[seat] = cardFlipMs(rank);
-  });
-  return { start, ms };
 }
 
 /** A tab this page did not open refuses window.close(); fall back to the room. */
@@ -331,7 +314,12 @@ function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus;
   // The last face lands at the latest start plus that seat's own turn.
   const lastFace = Math.max(0, ...seated.map((p, i) => (valueOf(p.userId) !== undefined ? plan.start[i] + plan.ms[i] : 0)));
 
-  const count = story ? (
+  const count = story && voters.length === 0 ? (
+    <>
+      <div className="tt-p-big tt-p-msg">No one is at the table</div>
+      {away.length > 0 && <div className="tt-p-csub">away: {listNames(away)}</div>}
+    </>
+  ) : story ? (
     <>
       <div className="tt-p-big">
         {votedCount} of {voters.length} voted
@@ -440,14 +428,14 @@ function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus;
 function useDelayedFace(revealed: boolean, delay: number, watched: boolean) {
   const instant = !watched || motionReduced();
   const [turned, setTurned] = useState(false);
+  // Once turned, a card stays turned until the round is hidden again, even if
+  // the table changes size and moves this seat's place in the wave.
+  if (!revealed && turned) setTurned(false);
   useEffect(() => {
-    if (!revealed || instant) return;
+    if (!revealed || instant || turned) return;
     const t = setTimeout(() => setTurned(true), delay);
-    return () => {
-      clearTimeout(t);
-      setTurned(false);
-    };
-  }, [revealed, delay, instant]);
+    return () => clearTimeout(t);
+  }, [revealed, delay, instant, turned]);
   return revealed && (instant || turned);
 }
 
@@ -502,27 +490,36 @@ function PokerResult({
     if (!shown || !watched || !w) return;
     // The numeral falls first; the badge and each stat follow it down once it
     // touches the felt, each from its own height, so no line reads whole at once.
+    const timers: (ReturnType<typeof setTimeout> | undefined)[] = [];
     const num = w.querySelector(".tt-p-num, .tt-p-count");
-    drop(num, 64, 0);
-    const after = touchdownMs(64);
-    [...w.querySelectorAll(".tt-p-badge, .tt-p-headline, .tt-p-stats > div, .tt-p-note")].forEach((el, k) =>
-      drop(el, 30 + (k % 3) * 6, after + k * (55 + (k % 2) * 20)),
-    );
+    timers.push(drop(num, 64, 0));
+    // Each line follows the one before it by a wider gap than the last, so
+    // they land in reading order and never two at once.
+    let t = touchdownMs(64);
+    [...w.querySelectorAll(".tt-p-badge, .tt-p-headline, .tt-p-stats > div, .tt-p-note")].forEach((el, k) => {
+      timers.push(drop(el, 30 + (k % 3) * 6, t));
+      t += 50 + k * 12;
+    });
     const hist = w.querySelector(".tt-p-hist");
-    drop(hist, 24, 140);
+    timers.push(drop(hist, 24, 140));
     const cols = [...(hist?.querySelectorAll("[data-pcol]") ?? [])];
     const win = Math.max(0, cols.findIndex((c) => c.hasAttribute("data-win")));
     cols.forEach((col, i) => {
-      const d = Math.abs(i - win);
-      drop(col.querySelector("[data-pcard]"), 20, 300 + d * 40);
-      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => drop(el, 38 + j * 8, 540 + d * 44 + j * 80));
+      // Out from the winner, the right-hand neighbor first at each distance,
+      // each column from its own height, so mirrored columns never match.
+      const rank = i === win ? 0 : 2 * Math.abs(i - win) - (i > win ? 1 : 0);
+      const lift = (i * 7) % 11;
+      const land = 300 + rank * 26 + rank * rank * 3;
+      timers.push(drop(col.querySelector("[data-pcard]"), 18 + lift, land));
+      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => timers.push(drop(el, 34 + lift + j * 8, land + 240 + j * (70 + rank * 6))));
     });
+    return () => timers.forEach((x) => x !== undefined && clearTimeout(x));
   }, [shown, watched]);
   return (
     <div ref={wrap} className="tt-p-result-wrap" data-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
       {answer ? (
         <div className="tt-p-result">
-          <span className="tt-p-num" data-tie={tie || undefined} data-present-answer>
+          <span className="tt-p-num" data-tie={tie ? Math.min(r.modes.length, 4) : undefined} data-present-answer>
             {answer}
           </span>
           <div className="tt-p-meta">
@@ -614,39 +611,48 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   const title = useRef<HTMLHeadingElement>(null);
   const nextLine = useRef<HTMLDivElement>(null);
   const [prev, setPrev] = useState(st.currentSpeakerId);
-  const [passing, setPassing] = useState<{ from: string; to: string } | null>(null);
+  // The turn clock as it stood, so the old speaker's time keeps running until the marker lands.
+  const [clock, setClock] = useState({ startedAt: st.speakerStartedAt, wrapUntil: st.speakerWrapUntil });
+  const [passing, setPassing] = useState<{ from: string; to: string; clock: typeof clock } | null>(null);
+  const [landed, setLanded] = useState(false);
   if (prev !== st.currentSpeakerId) {
     const from = prev;
     setPrev(st.currentSpeakerId);
-    setPassing(from && st.currentSpeakerId && !motionReduced() ? { from, to: st.currentSpeakerId } : null);
+    setLanded(false);
+    setPassing(from && st.currentSpeakerId && !motionReduced() ? { from, to: st.currentSpeakerId, clock } : null);
   }
-  const shownId = passing ? passing.from : st.currentSpeakerId;
+  if (clock.startedAt !== st.speakerStartedAt || clock.wrapUntil !== st.speakerWrapUntil) setClock({ startedAt: st.speakerStartedAt, wrapUntil: st.speakerWrapUntil });
+  const turning = passing && !landed ? passing : null;
+  const shownId = turning ? turning.from : st.currentSpeakerId;
   const ghost = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (!passing) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const off = slideOff(Math.max(120, ghost.current?.offsetWidth ?? 0));
-    play(ghost.current, off.xs.map((x, i) => ({ translate: `${(-x).toFixed(1)}px 0`, opacity: 1 - i / off.xs.length })));
-    // The new name waits, unpainted, until the old one has nearly cleared.
+    const g = ghost.current;
+    const off = slideOff(Math.max(120, g?.offsetWidth ?? 0));
+    play(g, off.xs.map((x, i) => ({ translate: `${(-x).toFixed(1)}px 0`, opacity: 1 - i / off.xs.length })));
+    // The new name waits, unpainted, until the old one has cleared.
     const settle = springSettle();
-    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms * 0.8);
-    const seatAt = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"] [data-seat-av]`)?.getBoundingClientRect();
-    const a = seatAt(passing.from);
-    const b = seatAt(passing.to);
+    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms);
+    const seatOf = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"]`);
+    const a = seatOf(passing.from)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
+    const b = seatOf(passing.to)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     let ms = 0;
     if (a && b && marker.current) {
       const flight = batonFlight({ x: a.left - b.left, y: a.top - b.top }, { x: 0, y: 0 }, 70);
       ms = flight.ms;
       marker.current.animate(flight.frames, { duration: ms, easing: "linear" });
     }
+    // The seats, their labels and the Next line turn over the moment the marker lands.
     timers.push(
       setTimeout(() => {
-        setPassing(null);
-        // The Next line turns over with the seats, when the marker lands.
+        setLanded(true);
         play(nextLine.current, springSettle().map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })));
-        const seat = arc.current?.querySelector(`[data-seat-user="${CSS.escape(passing.to)}"] [data-seat-av]`);
+        arc.current?.querySelectorAll("[data-seat-state]").forEach((el) => play(el, [0, 0.25, 0.5, 0.75, 1].map((o) => ({ opacity: o }))));
+        const seat = seatOf(passing.to)?.querySelector("[data-seat-av]");
         if (seat) void squash(seat, { amount: 0.1 });
-      }, Math.max(ms, off.ms)),
+      }, ms),
+      setTimeout(() => setPassing(null), Math.max(ms, off.ms)),
     );
     return () => timers.forEach(clearTimeout);
   }, [passing]);
@@ -700,7 +706,8 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     const skipped = order.filter((e) => e.skipped).length;
     const blocked = order.filter((e) => !e.skipped && has(e.blockers)).length;
     head = env.phase === "done" ? "Round complete" : speaking ? "Round ended early" : "Updates on file";
-    sub = `${gave === 1 ? "1 gave an update" : `${gave} gave updates`} · ${skipped} skipped · ${blocked === 1 ? "1 reported a blocker" : `${blocked} reported blockers`}`;
+    // With a center count, the head carries only what the count does not.
+    sub = `${order.length > 0 ? "" : `${gave === 1 ? "1 gave an update" : `${gave} gave updates`} · `}${skipped} skipped · ${blocked === 1 ? "1 reported a blocker" : `${blocked} reported blockers`}`;
     if (order.length > 0)
       center = (
         <div className="tt-p-count">
@@ -711,44 +718,40 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         </div>
       );
   } else if (speaker) {
-    head = (
-      <>
-        <span className="tt-p-head-av">
-          <Avatar name={speaker.name} hue={speaker.avatarHue} icon={speaker.avatarIcon} size="lg" decorative />
-        </span>
-        {safeDisplayName(speaker.name)}
-        {speaker.guest && <span className="tt-p-guest"> · guest</span>} is speaking
-      </>
-    );
+    head = speakingHead(speaker);
   } else {
     head = speaking ? "Nobody is speaking" : "Gathering updates";
     if (!speaking && order.length > 0) {
-      const awayNote = away.length > 0 && <> · away: {listNames(away.map((e) => name(e.userId)))}</>;
-      sub = (
-        <>
-          <b>
-            {ready.length} of {present}
-          </b>{" "}
-          ready
-          {waiting.length > 0 && <> · still writing: {listNames(waiting.map((e) => name(e.userId)))}</>}
-          {awayNote}
-        </>
-      );
-      center = (
-        <div className="tt-p-count">
-          <div className="tt-p-big">
-            {ready.length} of {present}
+      const awayNames = away.length > 0 ? `away: ${listNames(away.map((e) => name(e.userId)))}` : "";
+      // The count lives in the center; the head names who the round waits on.
+      if (waiting.length > 0) sub = <>still writing: <b>{listNames(waiting.map((e) => name(e.userId)))}</b></>;
+      center =
+        present === 0 ? (
+          <div className="tt-p-count">
+            <div className="tt-p-big tt-p-msg">No one is at the table</div>
+            {awayNames && <div className="tt-p-csub">{awayNames}</div>}
           </div>
-          <div className="tt-p-csub">ready to start{awayNote}</div>
-        </div>
-      );
+        ) : (
+          <div className="tt-p-count">
+            <div className="tt-p-big">
+              {ready.length} of {present}
+            </div>
+            <div className="tt-p-csub">ready to start{awayNames && ` · ${awayNames}`}</div>
+          </div>
+        );
     }
   }
   const passingFrom = passing && env.participants.find((p) => p.userId === passing.from);
   if (!done && speaker && st.speakerStartedAt) {
     center = (
       <div className="tt-p-count">
-        <Clock startedAt={st.speakerStartedAt} wrapUntil={st.speakerWrapUntil} seconds={st.secondsPerPerson} serverTime={env.serverTime} live={live} />
+        <Clock
+          startedAt={turning?.clock.startedAt ?? st.speakerStartedAt}
+          wrapUntil={turning ? turning.clock.wrapUntil : st.speakerWrapUntil}
+          seconds={st.secondsPerPerson}
+          serverTime={env.serverTime}
+          live={live}
+        />
         {speaking && realAt >= 0 && (
           <>
             <div ref={nextLine} className="tt-p-csub">
@@ -781,7 +784,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         ghost={
           passingFrom && (
             <h1 ref={ghost} className="tt-p-ghost" aria-hidden="true">
-              {safeDisplayName(passingFrom.name)} is speaking
+              {speakingHead(passingFrom)}
             </h1>
           )
         }
@@ -796,6 +799,19 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
           {center}
         </div>
       </section>
+    </>
+  );
+}
+
+/** "<avatar> Name is speaking": the title, and the outgoing copy that slides off as one piece. */
+function speakingHead(p: Person) {
+  return (
+    <>
+      <span className="tt-p-head-av">
+        <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="lg" decorative />
+      </span>
+      {safeDisplayName(p.name)}
+      {p.guest && <span className="tt-p-guest"> · guest</span>} is speaking
     </>
   );
 }

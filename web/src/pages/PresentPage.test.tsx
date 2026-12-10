@@ -159,6 +159,27 @@ describe("PresentPage", () => {
     expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
   });
 
+  it("says no one is at the table when every seat is away and none has played", () => {
+    const env = poker(false);
+    env.presence = [];
+    env.state.stories[0].votedUserIds = [];
+    env.state.stories[0].votes = [];
+    show(env);
+    expect(screen.getByText("No one is at the table")).toBeTruthy();
+    expect(screen.getByText("away: Dana Whitfield and Marcus Okonjo")).toBeTruthy();
+    expect(screen.queryByText(/voted/)).toBeNull();
+  });
+
+  it("scales a tie of three or more cards down by how many tied", () => {
+    const env = poker(true);
+    env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" })];
+    env.presence = ["dana", "marcus", "rafael"];
+    env.state.stories[0].votedUserIds = ["dana", "marcus", "rafael"];
+    env.state.stories[0].votes = [{ userId: "dana", value: "3" }, { userId: "marcus", value: "5" }, { userId: "rafael", value: "8" }];
+    show(env);
+    expect(screen.getByText("3 / 5 / 8", { selector: "[data-present-answer]" }).getAttribute("data-tie")).toBe("3");
+  });
+
   it("renders no vote values before the reveal", async () => {
     const { container } = show(poker(false));
     expect(container.textContent).not.toContain("13");
@@ -231,7 +252,8 @@ describe("PresentPage", () => {
   it("shows the ready count and who is still writing while gathering", () => {
     const { container } = show(standupEnv("", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
-    expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "1 of 2 ready · still writing: Marcus Okonjo")).toBeTruthy();
+    expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "still writing: Marcus Okonjo")).toBeTruthy();
+    expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("1 of 2");
   });
 
   it("shows who is next and where the round is while speaking", () => {
@@ -253,7 +275,7 @@ describe("PresentPage", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round complete" })).toBeTruthy();
-    expect(screen.getByText("2 gave updates · 0 skipped · 2 reported blockers")).toBeTruthy();
+    expect(screen.getByText("0 skipped · 2 reported blockers")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("2 of 2");
   });
 
@@ -261,7 +283,8 @@ describe("PresentPage", () => {
     const env = standupEnv("", { entries: [...rows, { userId: "rafael", position: 3, ready: false, skipped: false }] });
     env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" })];
     show(env);
-    expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "1 of 2 ready · still writing: Marcus Okonjo · away: Rafael Diaz")).toBeTruthy();
+    expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "still writing: Marcus Okonjo")).toBeTruthy();
+    expect(screen.getByText("ready to start · away: Rafael Diaz")).toBeTruthy();
     expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
   });
 
@@ -272,8 +295,24 @@ describe("PresentPage", () => {
     const { container } = show(env);
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round ended early" })).toBeTruthy();
-    expect(screen.getByText("1 gave an update · 1 skipped · 1 reported a blocker")).toBeTruthy();
+    expect(screen.getByText("1 skipped · 1 reported a blocker")).toBeTruthy();
+    expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("1 of 2");
     expect(container.textContent).not.toMatch(/Each turn is/);
+  });
+
+  it("says no one is at the table when every writer is away", () => {
+    const env = standupEnv("", { entries: rows.map((e) => ({ ...e, ready: false })) });
+    env.presence = [];
+    show(env);
+    expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("No one is at the table");
+    expect(screen.getByText("away: Dana Whitfield and Marcus Okonjo")).toBeTruthy();
+    expect(document.querySelector(".tt-p-sub")).toBeNull();
+  });
+
+  it("counts a round where everyone skipped as no updates", () => {
+    show(standupEnv("done", { entries: rows.map((e) => ({ ...e, skipped: true })) }));
+    expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("0 of 2");
+    expect(screen.getByText("2 skipped · 0 reported blockers")).toBeTruthy();
   });
 
   it("shows updates on file when the standup ends before the first turn", () => {

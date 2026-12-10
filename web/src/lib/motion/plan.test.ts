@@ -3,6 +3,7 @@ import { dropBounce } from "./physics";
 import {
   DROP_DISTANCE_PX,
   FLIP_MS,
+  flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
   STRAGGLER_MS,
@@ -384,5 +385,14 @@ describe("planKick", () => {
     expect(planKick({ ...g, avatar: { ...g.avatar, radius: 0 } })).toBeNull();
     expect(planKick({ ...g, bootRadius: 0 })).toBeNull();
     expect(planKick({ ...g, seat: { ...g.seat, width: 0, height: 0 } })).toBeNull();
+  });
+});
+
+describe("flipPlan", () => {
+  // Five seats, facilitator in seat 1: nearest first (2, then 0, then 3, then 4),
+  // ties broken clockwise. Starts are the stagger 70 * [_, .85, .9, 1.15, 1.2]
+  // summed (60, 63, 81, 84); paces are 300 * [1, 1.15, .85, 1.1, .88].
+  it("turns out from the facilitator, nearest first, ties clockwise", () => {
+    expect(flipPlan(5, 1)).toEqual({ start: [123, 0, 60, 204, 288], ms: [255, 300, 345, 330, 264] });
   });
 });
