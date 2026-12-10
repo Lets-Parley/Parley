@@ -12,8 +12,9 @@ const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const ROW = 41;
 /** Every avatar is let go from this far above the top of the strip. */
 const RELEASE = 72;
-/** Gravity and bounce of the drop, the same constants as `fallFrames`. */
+/** Gravity and restitution of the drop, the same constants as `fallFrames`. */
 const G = 4200;
+const E = 0.34;
 /** The tallest stack drawn; past it the top disc is "+n". */
 const CAP = 6;
 /** Ms from release to first touch, falling `h` px under G. */
@@ -66,6 +67,7 @@ export function VoteDistribution({
   still = false,
   delay = 0,
   paused = false,
+  onSettled,
 }: {
   votes: Record<string, string | null | undefined>;
   voterIds: string[];
@@ -75,6 +77,8 @@ export function VoteDistribution({
   still?: boolean;
   delay?: number;
   paused?: boolean;
+  /** Called once every piece has come to rest (never under `still` or reduced motion). */
+  onSettled?: () => void;
 }) {
   const t = tally(votes, voterIds, deck);
   const s = resultStats(t, (id) => first(person(id).name));
@@ -94,6 +98,11 @@ export function VoteDistribution({
   const loI = t.lo ? faces.indexOf(t.lo) : -1;
   const hiI = t.hi ? faces.indexOf(t.hi) : -1;
   const ends = t.lo !== t.hi;
+  // Min and Max name the numeric extremes, as the stats do: an off-deck 0 is
+  // the Min even though it sits after the deck, and ∞ is never the Max.
+  const byNum = faces.filter((f) => t.counts[f] && Number.isFinite(num(f))).sort((a, b) => num(a) - num(b));
+  const minF = byNum[0] ?? t.lo;
+  const maxF = byNum[byNum.length - 1] ?? t.hi;
   const label = (step: number) => `clamp(44px, ${x(step)}, calc(100% - 44px))`;
   const voted = faces.flatMap((f, i) => (t.counts[f] ? [i] : []));
   const starts = columnStarts(voted, Math.max(0, faces.indexOf(t.modes[0] ?? "")));
@@ -118,11 +127,13 @@ export function VoteDistribution({
     const firstLand = delay + hitMs(RELEASE + (rows - 1) * ROW);
     let last = firstLand;
     el.querySelectorAll<HTMLElement>("[data-vd-col]").forEach((col) => {
-      let below = -Infinity;
+      // A disc lands as the one beneath comes back down from its first
+      // rebound, so the gap shrinks up the stack with the shorter falls.
+      let next = -Infinity;
       col.querySelectorAll<HTMLElement>("[data-vd-dot]").forEach((dot, j) => {
         const h = RELEASE + (rows - 1 - j) * ROW;
-        const start = Math.max(delay + Number(col.dataset.vdStart), below + 60 - hitMs(h));
-        below = start + hitMs(h);
+        const start = Math.max(delay + Number(col.dataset.vdStart), next - hitMs(h));
+        next = start + hitMs(h) * (1 + 2 * E);
         drop(dot, h, start);
         last = Math.max(last, start + fallFrames(h, G).length * FRAME_MS);
       });
@@ -132,7 +143,7 @@ export function VoteDistribution({
     el.querySelectorAll("[data-vd-axis]").forEach((a) => rise(a, delay));
     el.querySelectorAll("[data-vd-axis] small, [data-vd-aside]").forEach((a) => rise(a, firstLand));
     el.querySelectorAll("[data-vd-axis] [data-on]").forEach((a) =>
-      anims.push(a.animate([{ color: "var(--tt-felt-ink-soft)", fontWeight: 600 }, {}], { duration: 1, delay: firstLand, fill: "backwards" })),
+      anims.push(a.animate([{ color: "var(--tt-felt-ink-soft)", fontWeight: 600 }, {}], { duration: 260, delay: firstLand, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" })),
     );
     el.querySelectorAll("[data-vd-lane]").forEach((l) =>
       run(l, springSettle(170, 16).map((u, k) => ({ transform: `scaleX(${(1 - u).toFixed(3)})`, opacity: fadeIn(k) })), firstLand),
@@ -150,7 +161,12 @@ export function VoteDistribution({
     el.querySelectorAll("[data-vd-hero]").forEach((h) => drop(h, 28, last, 0.3));
     el.querySelectorAll("[data-vd-hero-lab]").forEach((h) => drop(h, 16, last, 0.3));
     el.querySelectorAll("[data-vd-headline]").forEach((h) => drop(h, 28, delay, 0.3));
-    return () => anims.forEach((a) => a.cancel());
+    let live = true;
+    Promise.all(anims.map((a) => a.finished)).then(() => live && onSettled?.(), () => {});
+    return () => {
+      live = false;
+      anims.forEach((a) => a.cancel());
+    };
     // A new round remounts; the votes of one round never change after reveal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [still, delay]);
@@ -249,8 +265,8 @@ export function VoteDistribution({
                 {faces.map((f) => (
                   <div key={f} data-on={t.modes.includes(f) && !spread ? "" : undefined}>
                     {f}
-                    {ends && f === t.lo && <small>Min</small>}
-                    {ends && f === t.hi && <small>Max</small>}
+                    {ends && f === minF && <small>Min</small>}
+                    {ends && f === maxF && <small>Max</small>}
                   </div>
                 ))}
               </div>

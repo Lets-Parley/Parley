@@ -713,7 +713,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* The revealed result in the middle of the ring (prototype .center .result-row):
      the field grows to hold it, the seats keep their ellipse around it. */
   [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
-  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(56%, 1100px); margin: 0; padding: 150px 0; }
+  /* 240px a side clears the side seats' avatar and card by 24px or more (measured at 1440, 1920, 2560). */
+  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
 }
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
@@ -889,8 +890,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-dstory] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-felt-ink); text-wrap: balance; }
 [data-world="tabletop"] [data-dstory] [data-ref] { color: var(--tt-felt-ink-soft); margin-right: 4px; }
-[data-world="tabletop"] [data-dres] { display: flex; align-items: center; gap: 10px; min-height: 64px; font: 700 15px/20px var(--tt-font-display); color: var(--tt-felt-ink); text-align: left; }
-[data-world="tabletop"] [data-dres] [data-pcard] { --w: 40px; }
 /* Slide across the felt from Carrie's end, slowing on the cloth, landing on its tilt. */
 @keyframes tt-demo-deal {
   from { transform: translate(calc((50 - var(--x)) * 1cqw), calc((96 - var(--y)) * 1cqh)) rotate(calc(var(--tilt) - 24deg)); }
@@ -915,9 +914,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* Phones: the side seats sit lower so the middle has room. */
   [data-world="tabletop"] [data-dseat] { top: calc(var(--yp) * 1%); }
   [data-world="tabletop"] [data-dmid] { width: 62%; top: 44%; }
-  [data-world="tabletop"] [data-dres] { min-height: 44px; }
   [data-world="tabletop"] [data-dstory] { font-size: 13px; line-height: 18px; }
-  [data-world="tabletop"] [data-dres] [data-pcard] { --w: 34px; }
 }
 
 /* Join code box. */
@@ -1688,7 +1685,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (prefers-reduced-motion: no-preference) { [data-world="tabletop"]:has([data-settings]) { scroll-behavior: smooth; } }
 
 /* Vote distribution: the revealed round as a people strip on the felt. */
-[data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; overflow: clip; overflow-clip-margin: 6px; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
+[data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; overflow: clip visible; overflow-clip-margin: 6px; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [data-world="tabletop"] [data-vd-body] { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 [data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 24px; align-items: end; width: 100%; }
@@ -1730,9 +1727,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
   [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
 }
-@container (max-width: 520px) {
+/* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
+@container (max-width: 720px) {
   [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }
   [data-world="tabletop"] [data-vd-hero-row] { display: flex; align-items: center; gap: 14px; }
+}
+@container (max-width: 520px) {
   [data-world="tabletop"] [data-vd-dot] { zoom: 0.72; }
   [data-world="tabletop"] [data-vd-slots] { --vd-row: 30px; }
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 12px; }

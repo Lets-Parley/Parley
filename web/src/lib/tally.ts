@@ -105,6 +105,7 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id)
   const mostSay = spread ? "No repeats." : r.modes.length > 1 ? `Most ${r.modes.join(" / ")}, ${r.top} votes each.` : `Most ${card}, ${r.top} of ${r.n} votes.`;
   if (!nums.length) {
     if (!card) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
+    if (r.top === r.n && !note) return { headline: `Everyone voted ${card}`, stats: [], card, note, sentence: `Everyone voted ${card}.` };
     return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
   }
   const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);

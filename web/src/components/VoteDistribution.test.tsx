@@ -58,6 +58,23 @@ describe("VoteDistribution", () => {
     expect(root.querySelector<HTMLElement>("[data-vd-lane]")?.style.width).toBe("calc(75% - 4px)");
   });
 
+  it("labels Min and Max by number, as the stats do, not by place on the axis", () => {
+    // 0 is off the 1..8 deck, so it sits last on the axis, yet it is the Min (0) and 5 the Max.
+    const off = strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]);
+    expect(off.axis).toEqual(["1", "2", "3", "5Max", "8", "0Min"]);
+    expect(off.root.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2.5, mean 2.5, min 0, max 5.");
+    // ∞ is no number: the stats' min and max are both 1, so both labels sit under 1.
+    const inf = strip({ a: "1", b: "1", c: "∞" }, ["1", "2", "∞"]);
+    expect(inf.axis).toEqual(["1MinMax", "2", "∞"]);
+    expect(inf.root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 1, 2 of 3 votes. Median 1, mean 1, min 1, max 1.");
+  });
+
+  it("says Everyone voted for a unanimous T-shirt round, as for numbers", () => {
+    const { root } = strip({ a: "M", b: "M" }, ["S", "M", "L", "?"]);
+    expect(root.querySelector("[data-vd-hero-lab] b")?.textContent).toBe("Everyone voted M");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M.");
+  });
+
   it("reads ½ as a half", () => {
     const { root } = strip({ a: "½", b: "½", c: "2" }, ["0", "½", "1", "2", "3", "?"]);
     expect(root.querySelector("[data-vd-hero]")?.textContent).toBe("½");

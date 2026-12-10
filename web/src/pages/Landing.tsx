@@ -166,7 +166,6 @@ function FeltDemo() {
         data-felt="table"
         role="img"
         aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT.sentence}`}
-        onAnimationEnd={(e) => e.animationName === "stamp-in" && setDone(true)}
       >
         {DEMO_SEATS.map((seat) => {
           const order = DEAL_ORDER.indexOf(seat.id);
@@ -200,13 +199,6 @@ function FeltDemo() {
           <p data-dstory>
             <span data-ref>PLAT-412</span> Retry failed webhook deliveries
           </p>
-          <div
-            data-dres
-            style={anim(
-              `stamp-in 350ms var(--ease-settle) ${flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}ms both`,
-            )}
-            aria-hidden
-          />
           <p data-dstatus>
             {!calm &&
               statuses.map((st, k) => (
@@ -253,6 +245,7 @@ function FeltDemo() {
           me="carrie"
           still={calm}
           paused={paused}
+          onSettled={() => setDone(true)}
           delay={flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}
         />
       </Felt>

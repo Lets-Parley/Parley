@@ -34,7 +34,6 @@ import {
   TRAY_CLEARANCE_PX,
   TRAY_SETTLE_MS,
   bringRoundIntoView,
-  primaryRoundControl,
   scrollRoundBy,
   trayFreeArea,
   useClearOfTray,
@@ -72,7 +71,6 @@ const HAND_LEAVE_MS = 260;
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
-const RESULTS_HEAD_PX = 160;
 const FINISH_TYPING = "Add or clear what you typed first";
 const FINISH_RENAMING = "Save or cancel the rename first";
 
@@ -378,11 +376,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       const box = shown.getBoundingClientRect();
       const free = trayFreeArea();
       const hidden = Math.max(0, box.bottom - free.bottom);
-      // The hand collapses to a strip on reveal, so nothing covers the result;
-      // once its headline (label, numeral, spread) is on screen, leave the page be.
-      if (hidden <= 0 || box.top + RESULTS_HEAD_PX <= free.bottom) return;
+      // The whole strip (numeral, axis, lane, Median and Mean) comes clear of
+      // the collapsed tray, not only its headline.
+      if (hidden <= 0) return;
       // Smooth, and before the strip drops in (it lands at the last face), so the page never jumps under it.
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)], true, true);
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [], true, true);
     }, TRAY_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [isRevealed, tableStoryId]);

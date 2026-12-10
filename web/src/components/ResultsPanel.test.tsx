@@ -353,6 +353,31 @@ describe("ResultsPanel arrival", () => {
     }
   });
 
+  it("shows the vote strip as the faces come up under reduced motion, fading it in over 180ms", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") })) as typeof window.matchMedia;
+    const animate = vi.fn();
+    const realAnimate = Element.prototype.animate;
+    Element.prototype.animate = animate as unknown as typeof realAnimate;
+    try {
+      const { container } = render(
+        <ResultsPanel
+          results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }] })}
+          deck={fib}
+          seats={6}
+          vote={{ votes: { a: "3", b: "8" }, voterIds: ["a", "b"], person: (id) => ({ name: id, hue: 0 }) }}
+        />,
+      );
+      // Not after the full-motion 704ms clock: at once.
+      const wrap = container.querySelector<HTMLElement>("[data-results-shown]")!;
+      expect(wrap.style.visibility).toBe("");
+      expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    } finally {
+      window.matchMedia = real;
+      Element.prototype.animate = realAnimate;
+    }
+  });
+
   it("shows at once when the reveal is already over", () => {
     const { container } = render(<ResultsPanel results={results({ histogram: [{ value: "3", count: 1 }] })} deck={fib} still />);
     expect((container.querySelector("section") as HTMLElement).style.visibility).toBe("");

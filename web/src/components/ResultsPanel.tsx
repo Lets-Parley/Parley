@@ -1,6 +1,6 @@
 import type { Results } from "../lib/api";
 import { faceOf } from "./Table";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
 import { VoteDistribution } from "./VoteDistribution";
 
@@ -141,8 +141,13 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
   // The panel would spoil the reveal: it stays hidden (its space held, so
   // nothing shifts) until the last seat's face has landed, then rises in.
   const landAt = flipEndsAt(seatCount);
-  // A vote strip waits for the faces under reduced motion too: it is the resting strip, shown late.
-  const [shown, setShown] = useState(() => still || (!vote && motionReduced()));
+  // Under reduced motion the faces are up at once (Table swaps them in place),
+  // so the resting strip shows at once too, faded in (fadeRef).
+  const [shown, setShown] = useState(() => still || motionReduced());
+  const fadeRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!still && motionReduced()) fadeRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }, [still]);
   useEffect(() => {
     if (shown) return;
     const id = setTimeout(() => setShown(true), landAt);
@@ -153,7 +158,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
     return (
       // Its space is held from the reveal; nothing shows until the last face
       // lands (the resting strip under reduced motion), then the pieces drop in.
-      <div data-results-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
+      <div ref={fadeRef} data-results-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
         <VoteDistribution {...vote} deck={deck} still={still} delay={still ? 0 : landAt} />
       </div>
     );

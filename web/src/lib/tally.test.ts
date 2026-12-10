@@ -190,6 +190,11 @@ describe("resultStats", () => {
     expect(s.sentence).toBe("No repeats. Median 3, mean 3, min 3, max 3.");
   });
 
+  it("says Everyone voted M for a unanimous T-shirt round", () => {
+    const s = resultStats(tally({ a: "M", b: "M" }, ["a", "b"], ["S", "M", "L", "?"]));
+    expect(s).toEqual({ headline: "Everyone voted M", stats: [], card: "M", note: "", sentence: "Everyone voted M." });
+  });
+
   it("names the Most of a T-shirt round for a screen reader", () => {
     const s = resultStats(tally({ a: "M", b: "L", c: "M" }, ["a", "b", "c"], ["S", "M", "L", "?"]));
     expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 3)" }], card: "M", note: "", sentence: "Most M, 2 of 3 votes." });

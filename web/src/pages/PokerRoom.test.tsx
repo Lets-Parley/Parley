@@ -3104,7 +3104,7 @@ describe("estimating a committed split one story after another", () => {
       page.restore();
     });
 
-    it("leaves the page where it is when the result's headline already sits above the collapsed hand", async () => {
+    it("scrolls the whole strip clear of the page bottom even when its headline already shows", async () => {
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 800, height: 56 }
@@ -3125,7 +3125,9 @@ describe("estimating a committed split one story after another", () => {
       view.rerender(<PokerRoom env={revealed} me={me} />);
       await screen.findByRole("button", { name: "Save 3 to story" });
       await new Promise((resolve) => window.setTimeout(resolve, 600));
-      expect(page.scrolled).not.toHaveBeenCalled();
+      // jsdom's window is 768 tall and the hand starts below it, so the free
+      // area ends at 768; the strip ends at 560 + 240 = 800: 32 hidden + 12 clearance.
+      expect(page.scrolled).toHaveBeenCalledWith(expect.objectContaining({ top: 44 }));
       page.restore();
     });
 

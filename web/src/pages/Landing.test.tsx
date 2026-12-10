@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "../lib/ui";
@@ -1645,7 +1645,7 @@ describe("Landing, a stranger with a join code", () => {
     // Deck 1 2 3 5 8 13: Meghan on 3, Carrie, Kyle and Derek on 5, Yolanda on 8.
     expect([...strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length)).toEqual([0, 0, 1, 3, 1, 0]);
     // Shown once: the strip's numeral, no second card on the table.
-    expect(document.querySelector("[data-dres]")?.childElementCount).toBe(0);
+    expect(document.querySelector("[data-dres]")).toBeNull();
     expect(screen.queryByText(/Revealed/)).toBeNull();
     expect(screen.getByRole("img", { name: /Most 5, 3 of 5 votes\. Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
   });
@@ -1654,8 +1654,8 @@ describe("Landing, a stranger with a join code", () => {
     renderApp(<Landing />);
     await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
     const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-demo-wrap] [style*='animation']"));
-    // 5 deals + 5 faces + 5 backs + result + 6 voting steps + Carrie's hand card.
-    expect(layers.length).toBe(23);
+    // 5 deals + 5 faces + 5 backs + 6 voting steps + Carrie's hand card.
+    expect(layers.length).toBe(22);
     expect(layers.filter((l) => l.style.animationPlayState !== "paused")).toEqual([]);
     expect(layers.some((l) => /infinite/.test(l.style.animation))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Play" }));
@@ -1685,18 +1685,22 @@ describe("Landing, a stranger with a join code", () => {
     expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
   });
 
-  it("turns Pause into Replay in the same place once the result lands, and Replay plays again", async () => {
-    renderApp(<Landing />);
-    const toggle = await screen.findByRole("button", { name: "Pause" });
-    const res = document.querySelector("[data-dres]")!;
-    // jsdom has no AnimationEvent, so the name is set by hand; React may
-    // listen under the prefixed name, so both are sent.
-    for (const type of ["animationend", "webkitAnimationEnd"]) {
-      const ended = new Event(type, { bubbles: true });
-      Object.defineProperty(ended, "animationName", { value: "stamp-in" });
-      fireEvent(res, ended);
+  it("turns Pause into Replay in the same place once the strip settles, and Replay plays again", async () => {
+    // jsdom has no Web Animations: every piece of the strip "finishes" when its settle promise resolves.
+    let settle = () => {};
+    const settled = new Promise<void>((done) => (settle = done));
+    const real = Element.prototype.animate;
+    Element.prototype.animate = (() => ({ finished: settled, cancel() {} })) as unknown as typeof real;
+    try {
+      renderApp(<Landing />);
+      const toggle = await screen.findByRole("button", { name: "Pause" });
+      expect(toggle.textContent).toBe("Pause");
+      settle();
+      await waitFor(() => expect(toggle.textContent).toBe("Replay"));
+    } finally {
+      Element.prototype.animate = real;
     }
-    expect(toggle.textContent).toBe("Replay");
+    const toggle = screen.getByRole("button", { name: "Replay" });
     const hand = document.querySelector("[data-dhand]");
     await userEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Pause" })).toBe(toggle);
