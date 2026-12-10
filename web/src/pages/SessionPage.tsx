@@ -197,7 +197,7 @@ function SessionRoom({ id }: { id: string }) {
           <ActionMenu
             label="Invite"
             triggerClassName={buttonPrimary + " inline-flex items-center gap-1.5"}
-            trigger={<><TtIcon name="link" /><span>Invite</span></>}
+            trigger={<><TtIcon name="link" /><span data-wide-label="">Invite</span></>}
           >
             {(close) => (
               <>

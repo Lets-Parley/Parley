@@ -646,6 +646,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-tabbar] { display: none; }
 @media (max-width: 760px) {
+  /* Header words that give way to the room's name; the icon stays, named. */
+  [data-world="tabletop"] [data-top] [data-wide-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* A phone header keeps the status as a dot; "Ended" keeps its word. */
   [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) { margin-left: 2px; }
   [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) [data-conn-word] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
