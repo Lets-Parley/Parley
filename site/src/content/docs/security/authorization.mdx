@@ -68,7 +68,7 @@ Four things hold that line, and they hold it together:
 
 - **The response type is the allow-list.** Custody answers with a fixed struct
   — `id`, `slug`, `name`, `ownerIds`, `visibility`, `memberCount`,
-  `archivedAt` — so "carries no session content" is enforced by the compiler
+  `archivedAt`, `protected` (whether a passcode is set, never the passcode) — so "carries no session content" is enforced by the compiler
   rather than by a reviewer remembering the forbidden field names. A test
   intercepts the response as raw JSON and fails on any key outside that list,
   which also catches a handler that marshaled an untyped map instead.

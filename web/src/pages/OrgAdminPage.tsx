@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
 import { useDocumentTitle, useToast } from "../lib/ui";
+import { dayWhen, seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
 import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
@@ -25,8 +26,18 @@ type CustodySpace = {
   visibility: "org" | "private";
   memberCount: number;
   archivedAt: string | null;
+  /** A passcode is set; the passcode itself never reaches the browser. */
+  protected: boolean;
 };
-type OrgMember = { userId: string; name: string; role: "admin" | "member"; revokedAt: string | null };
+type OrgMember = {
+  userId: string;
+  name: string;
+  role: "admin" | "member";
+  revokedAt: string | null;
+  /** Spaces in this org they belong to, and when they were last in one. */
+  spaceCount: number;
+  lastSeenAt: string | null;
+};
 
 type AuditEntry = {
   id: string;
@@ -171,7 +182,25 @@ function EmptyCard({ title, line, onClear }: { title: string; line: string; onCl
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // "Mar 4, 2026", never 3/4/2026: which is the month depends on who is reading.
-const date = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+/** Listed or unlisted, and protected, as separate badges, as in the prototype. */
+function AccessBadges({ s }: { s: CustodySpace }) {
+  return (
+    <>
+      {s.archivedAt && <span className="tt-badge">Archived</span>}
+      <span className="tt-badge tt-badge-outline">
+        <TtIcon name={s.visibility === "org" ? "eye" : "eye-off"} size={16} />
+        {s.visibility === "org" ? "Listed" : "Unlisted"}
+      </span>
+      {s.protected && (
+        <span className="tt-badge tt-badge-outline">
+          <TtIcon name="lock" size={16} />
+          Protected
+        </span>
+      )}
+    </>
+  );
+}
+
 /** A member record's detail is "<user id>" or "<user id> to <role>"; the id is shown as the person. */
 function memberDetail(detail: string, names: Map<string, string>) {
   const [id, ...rest] = detail.split(" ");
@@ -336,10 +365,10 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
               <thead>
                 <tr>
                   <SortHead k="name" label="Space" sort={sort} onSort={setSort} />
-                  <th scope="col" className="tt-hide-sm">Slug</th>
-                  <th scope="col" className="tt-hide-sm">Visibility</th>
-                  <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} className="tt-num" />
-                  <th scope="col" className="tt-hide-sm">Owners</th>
+                  <th scope="col" className="tt-fix tt-hide-sm">Slug</th>
+                  <th scope="col" className="tt-fix tt-hide-sm">Access</th>
+                  <SortHead k="members" label="Members" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-num" />
+                  <th scope="col" className="tt-fix-lg tt-hide-sm">Owners</th>
                 </tr>
               </thead>
               <tbody>
@@ -351,16 +380,19 @@ function SpacesTable({ org, spaces, members }: { org: string; spaces: CustodySpa
                           <button type="button" data-row-open className={`tt-nm ${TOUCH_HIT}`} onClick={() => setOpenId(s.id)}>
                             <span className="sr-only">Manage</span> <span>{s.name}</span>
                           </button>
-                          {/* On a phone the Visibility column folds into this line. */}
+                          {/* On a phone the Access column folds into this line. */}
                           <div data-subline="" className="tt-badges tt-only-sm">
-                            <span className="tt-badge">{s.visibility === "org" ? "Listed" : "Unlisted"}</span>
-                            {s.archivedAt && <span className="tt-badge">Archived</span>}
+                            <AccessBadges s={s} />
                           </div>
                         </div>
                       </div>
                     </td>
                     <td data-label="Slug" className="tt-hide-sm tt-mono">{s.slug}</td>
-                    <td data-label="Visibility" className="tt-hide-sm">{s.visibility === "org" ? "Listed" : "Unlisted"}</td>
+                    <td data-label="Access" className="tt-hide-sm">
+                      <div className="tt-badges">
+                        <AccessBadges s={s} />
+                      </div>
+                    </td>
                     <td data-label="Members" className="tt-num">{s.memberCount}</td>
                     <td data-label="Owners" className="tt-hide-sm">
                       {s.ownerIds.length ? s.ownerIds.map((id) => names.get(id) ?? "Unknown").join(", ") : "None"}
@@ -552,7 +584,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<"" | "admin" | "member">("");
   const [status, setStatus] = useState<"all" | "active" | "revoked">("all");
-  const [sort, setSort] = useState<Sort<"name" | "role" | "status">>({ key: "name", dir: 1 });
+  const [sort, setSort] = useState<Sort<"name" | "role" | "status" | "spaces" | "seen">>({ key: "name", dir: 1 });
   const me = useMe().data;
   const opened = members.find((m) => m.userId === openId);
   const q = query.trim().toLowerCase();
@@ -570,10 +602,13 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
       name: (m) => m.name.toLowerCase(),
       role: (m) => m.role,
       status: (m) => (m.revokedAt ? Date.parse(m.revokedAt) : 0),
+      spaces: (m) => m.spaceCount,
+      seen: (m) => (m.lastSeenAt ? Date.parse(m.lastSeenAt) : 0),
     },
   );
   const roleText = (m: OrgMember) => (m.role === "admin" ? "Admin" : "Member");
-  const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${date(m.revokedAt)}` : "Active");
+  const statusText = (m: OrgMember) => (m.revokedAt ? `Revoked ${dayWhen(m.revokedAt)}` : "Active");
+  const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
       <Toolbar>
@@ -599,8 +634,13 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
               <thead>
                 <tr>
                   <SortHead k="name" label="Member" sort={sort} onSort={setSort} />
-                  <SortHead k="role" label="Role" sort={sort} onSort={setSort} className="tt-hide-sm" />
-                  <SortHead k="status" label="Status" sort={sort} onSort={setSort} className="tt-hide-sm" />
+                  <SortHead k="role" label="Role" sort={sort} onSort={setSort} className="tt-fix tt-hide-sm" />
+                  <SortHead k="spaces" label="Spaces" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-num tt-hide-sm" />
+                  <SortHead k="seen" label="Last seen" sort={sort} onSort={setSort} first={-1} className="tt-fix tt-hide-sm" />
+                  <SortHead k="status" label="Status" sort={sort} onSort={setSort} className="tt-fix-lg tt-hide-sm" />
+                  <th scope="col" className="tt-act">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -617,11 +657,28 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                             <span className="tt-badge">{roleText(m)}</span>
                             <span className={m.revokedAt ? "tt-badge tt-badge-stop" : "tt-badge"}>{statusText(m)}</span>
                           </div>
+                          <div className="tt-sub tt-only-sm">
+                            {plural(m.spaceCount, "space")} · {m.lastSeenAt ? `Seen ${seenWhen(m.lastSeenAt)}` : "Never seen"}
+                          </div>
                         </div>
                       </div>
                     </td>
                     <td data-label="Role" className="tt-hide-sm">{roleText(m)}</td>
+                    <td data-label="Spaces" className="tt-num tt-hide-sm">{m.spaceCount}</td>
+                    <td data-label="Last seen" className="tt-hide-sm">{seenText(m)}</td>
                     <td data-label="Status" className="tt-hide-sm">{statusText(m)}</td>
+                    <td className="tt-act">
+                      {/* Opens the same panel as the name: no action here that the panel lacks. */}
+                      <button
+                        type="button"
+                        className="tt-btn tt-btn-ghost tt-btn-icon"
+                        disabled={m.userId === me?.id}
+                        aria-label={m.userId === me?.id ? "No actions on your own account" : `Actions for ${m.name}`}
+                        onClick={() => setOpenId(m.userId)}
+                      >
+                        <TtIcon name="more" size={16} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -680,7 +737,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
     <Modal title={member.name} onClose={onClose} anchor="side" width="24rem" passThrough>
       <p className="text-sm text-ink-soft">
         {member.role === "admin" ? "Admin" : "Member"} ·{" "}
-        {member.revokedAt ? `Revoked ${date(member.revokedAt)}` : "Active"}
+        {member.revokedAt ? `Revoked ${dayWhen(member.revokedAt)}` : "Active"}
       </p>
       <p role="status" className="mt-2 text-sm font-bold">{said}</p>
       {act.error && (
