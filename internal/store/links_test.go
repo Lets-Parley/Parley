@@ -622,3 +622,83 @@ func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
 		t.Fatalf("facilitator revoke: %v", err)
 	}
 }
+
+// A write holding the room past the 2s lock_timeout turns a mint away as
+// 55P03 in about 2s, holding no pool connection longer, and writes no link.
+func TestLinkCreateTimesOutOnAHeldRoom(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	holdLock(t, pool, "select 1 from sessions where id = $1 for update", sess.ID)
+	_, hash := NewToken()
+	start := time.Now()
+	_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+	if !isPgCode(err, "55P03") {
+		t.Fatalf("mint while room held: got %v, want 55P03", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 4*time.Second {
+		t.Errorf("mint took %v, want under 4s", elapsed)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from session_links where session_id = $1", sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("links written: %d, want 0", n)
+	}
+}
+
+// A redemption holding the link row times revoke out in about 2s, and revoke
+// lets go of the room so votes are not queued behind it.
+func TestLinkRevokeTimesOutOnAHeldLink(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	holdLock(t, pool, "select 1 from session_links where id = $1 for update", link.ID)
+	start := time.Now()
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); !isPgCode(err, "55P03") {
+		t.Fatalf("revoke while link held: got %v, want 55P03", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 4*time.Second {
+		t.Errorf("revoke took %v, want under 4s", elapsed)
+	}
+	if _, err := pool.Exec(ctx, "select 1 from sessions where id = $1 for update nowait", sess.ID); err != nil {
+		t.Fatalf("vote path after revoke: %v", err)
+	}
+}
+
+// A close that commits while a mint waits on the room wins: the mint is
+// ErrSessionEnded and writes no link.
+func TestLinkCreateRechecksEndedAfterWait(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	closer, pid := holdLock(t, pool, "update sessions set ended_at = now() where id = $1", sess.ID)
+	_, hash := NewToken()
+	mint := make(chan error, 1)
+	go func() {
+		_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+		mint <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, mint)
+	if err := closer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-mint; !errors.Is(err, ErrSessionEnded) {
+		t.Fatalf("mint after close: got %v, want ErrSessionEnded", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from session_links where session_id = $1", sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("links written: %d, want 0", n)
+	}
+}

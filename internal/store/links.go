@@ -37,20 +37,32 @@ var ErrNotLinkManager = errors.New("not the facilitator or a space owner")
 // row (share) then follow with NOWAIT. Any contention there fails with
 // lock_not_available (55P03), which the API answers as a retryable 503, so a
 // link write never joins a lock cycle with kudos, rollover, space deletion,
-// custody edits or membership changes. A missing space, session or member row
-// is ErrNoSession, the same answer a non-member gets.
+// custody edits or membership changes. It must be the transaction's first
+// statement: it sets a 2s lock_timeout for the rest of the transaction, so the
+// session wait and revoke's later waits (a redemption holding the link row,
+// token and voter deletes) also end in 55P03 instead of holding a pool
+// connection and the session lock. A missing space, session or member row is
+// ErrNoSession, the same answer a non-member gets. A mint into a room that
+// closed while it waited is ErrSessionEnded.
 func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID string, mint bool) error {
-	sessionQuery := "select space_id, facilitator_id from sessions where id = $1 for share"
+	if _, err := tx.Exec(ctx, "set local lock_timeout = '2s'"); err != nil {
+		return fmt.Errorf("setting lock timeout: %w", err)
+	}
+	sessionQuery := "select space_id, facilitator_id, ended_at from sessions where id = $1 for share"
 	if mint {
-		sessionQuery = "select space_id, facilitator_id from sessions where id = $1 for update"
+		sessionQuery = "select space_id, facilitator_id, ended_at from sessions where id = $1 for update"
 	}
 	var spaceID, facilitatorID string
-	err := tx.QueryRow(ctx, sessionQuery, sessionID).Scan(&spaceID, &facilitatorID)
+	var endedAt *time.Time
+	err := tx.QueryRow(ctx, sessionQuery, sessionID).Scan(&spaceID, &facilitatorID, &endedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
 	if err != nil {
 		return fmt.Errorf("locking the session: %w", err)
+	}
+	if mint && endedAt != nil {
+		return ErrSessionEnded
 	}
 	err = tx.QueryRow(ctx, "select 1 from spaces where id = $1 for key share nowait", spaceID).Scan(new(int))
 	if errors.Is(err, pgx.ErrNoRows) {
