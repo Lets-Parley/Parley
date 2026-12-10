@@ -1436,22 +1436,28 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-logbook] td { padding: var(--tt-s3) var(--tt-s2); }
 }
 /* Space nav people rows carry a Thank beside the person (#1075). */
-[data-world="tabletop"] [data-nav-person] { display: flex; align-items: center; gap: 4px; }
+[data-world="tabletop"] [data-nav-person] { display: flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 48px; }
 [data-world="tabletop"] [data-nav-person] > [data-nav-row] { flex: 1; min-width: 0; }
 [data-world="tabletop"] [data-nav-thank] {
   flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tt-r-round); background: transparent; cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-micro) var(--tt-font-sans);
 }
 [data-world="tabletop"] [data-nav-thank]:hover { background: var(--tt-sunken); color: var(--tt-ink); }
-/* The presence dot already says away; the row keeps the name, not the word. */
-[data-world="tabletop"] [data-nav-person]:has([data-nav-thank]) [data-presence="away"] ~ [data-end] { display: none; }
+[data-world="tabletop"] [data-nav-thank]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-history-back] { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; margin-bottom: calc(var(--tt-s4) * -1); color: var(--tt-ink-soft); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: none; }
 [data-world="tabletop"] [data-history-back]:hover { color: var(--tt-ink); text-decoration: underline; }
 /* Kudos sits in the team aside as a section, not a second panel. */
 [data-world="tabletop"] [data-space-aside] [data-kudos] { padding: 0; border: 0; border-radius: 0; background: none; }
 [data-world="tabletop"] [data-space-aside] [data-kudos] > h2 { font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); color: var(--tt-ink); }
-/* A row with Thank keeps the name; where they are shows on the live card. */
-[data-world="tabletop"] [data-nav-person]:has([data-nav-thank]) [data-end] { display: none; }
+/* The name keeps the whole row; where they are and Owner sit on their own line. */
+[data-world="tabletop"] [data-nav-who] { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+[data-world="tabletop"] [data-nav-line] { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+[data-world="tabletop"] [data-nav-name] { min-width: 0; white-space: normal; overflow-wrap: break-word; }
+[data-world="tabletop"] [data-nav-guest] { flex: none; font-weight: 400; color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-nav-who] { white-space: normal; overflow: visible; }
+[data-world="tabletop"] [data-nav-tells] { display: flex; gap: 6px; min-width: 0; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-nav-where] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-world="tabletop"] [data-nav-owner] { flex: none; color: var(--tt-ink-soft); }
 
 /* Round 3: owner menus on open rooms, phone hit areas, the wide layout. */
 [data-world="tabletop"] [data-space-open] { display: flex; flex-direction: column; gap: var(--tt-s6); min-width: 0; }
