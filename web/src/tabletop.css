@@ -1729,7 +1729,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
    so 1920 and 2560 keep the 1440 composition at a larger scale instead of
    leaving gutters. One scroll region only when the window is too small. */
 [data-world="tabletop"][data-present] {
-  font-size: clamp(16px, 1.112vw, 32px);
+  font-size: clamp(16px, min(1.112vw, 1.78vh), 32px);
   height: 100dvh; overflow-y: auto; padding: 2.5em 3.5em 2em; position: relative; color: var(--tt-felt-ink);
   display: grid; grid-template-rows: auto 1fr auto; gap: 1.5em;
   background: radial-gradient(110% 85% at 50% 42%, var(--tt-felt-hi) 0%, var(--tt-felt) 52%, var(--tt-felt-deep) 100%);
