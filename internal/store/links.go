@@ -28,51 +28,41 @@ var ErrNotLinkManager = errors.New("not the facilitator or a space owner")
 
 // authorizeLinkManager rechecks, inside the write transaction, that actorID is
 // still a member of the session's space and is either its facilitator or an
-// owner. Locks are taken in one order on every link write, parent first:
-// the space row (key share), then, for a mint, the session row (for update,
-// holding the per-room cap), then the caller's member row (share). A space
-// deletion therefore queues on the space row before the write holds anything
-// the cascade needs, so the two never deadlock. Revoke reads the session row
-// without locking it, so votes and heartbeats never queue behind it.
-//
-// A mint takes the member row with NOWAIT: it holds the session row, so
-// waiting on a concurrent demotion or removal would stall room traffic. It
-// fails with lock_not_available (55P03) instead, which the API answers as a
-// retryable 503. Revoke holds no session lock and waits, so a demotion, removal
-// or org revoke that commits first is seen. A missing space, session or member
-// row is ErrNoSession, the same answer a non-member gets.
+// owner. It follows Parley's lock order, session row before space row (the
+// order kudos and scheduled rollover use), and never waits on a lock while it
+// holds one. The first lock, the session row, may wait: a mint takes it for
+// update (holding the per-room cap), a revoke for share (so a facilitator
+// transfer cannot commit between the check and the write, and a room deletion
+// cannot cascade under it). The space row (key share) and the caller's member
+// row (share) then follow with NOWAIT. Any contention there fails with
+// lock_not_available (55P03), which the API answers as a retryable 503, so a
+// link write never joins a lock cycle with kudos, rollover, space deletion,
+// custody edits or membership changes. A missing space, session or member row
+// is ErrNoSession, the same answer a non-member gets.
 func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID string, mint bool) error {
-	var spaceID string
-	err := tx.QueryRow(ctx, "select space_id from sessions where id = $1", sessionID).Scan(&spaceID)
+	sessionQuery := "select space_id, facilitator_id from sessions where id = $1 for share"
+	if mint {
+		sessionQuery = "select space_id, facilitator_id from sessions where id = $1 for update"
+	}
+	var spaceID, facilitatorID string
+	err := tx.QueryRow(ctx, sessionQuery, sessionID).Scan(&spaceID, &facilitatorID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
 	if err != nil {
-		return fmt.Errorf("reading the session: %w", err)
+		return fmt.Errorf("locking the session: %w", err)
 	}
-	err = tx.QueryRow(ctx, "select 1 from spaces where id = $1 for key share", spaceID).Scan(new(int))
+	err = tx.QueryRow(ctx, "select 1 from spaces where id = $1 for key share nowait", spaceID).Scan(new(int))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
 	if err != nil {
 		return fmt.Errorf("locking the space: %w", err)
 	}
-	sessionQuery, memberQuery := "select facilitator_id from sessions where id = $1",
-		"select role from members where space_id = $1 and user_id = $2 for share"
-	if mint {
-		sessionQuery += " for update"
-		memberQuery += " nowait"
-	}
-	var facilitatorID string
-	err = tx.QueryRow(ctx, sessionQuery, sessionID).Scan(&facilitatorID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNoSession
-	}
-	if err != nil {
-		return fmt.Errorf("reading the session: %w", err)
-	}
 	var role string
-	err = tx.QueryRow(ctx, memberQuery, spaceID, actorID).Scan(&role)
+	err = tx.QueryRow(ctx,
+		"select role from members where space_id = $1 and user_id = $2 for share nowait",
+		spaceID, actorID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}

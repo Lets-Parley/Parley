@@ -275,9 +275,10 @@ poker. If a standup's facilitator vanishes, end the session and start another.
 The room's facilitator or an owner of the room's space can mint a signed link
 to one room and hand it to somebody who has no account and never joins the
 space. Both roles are rechecked inside the mint or revoke transaction, so a
-demotion or removal that commits first refuses the write, and a mint that
-meets one still in flight is refused at once with a retryable 503
-(`Retry-After: 1`) rather than waiting. Redeeming it mints an ordinary user row
+demotion, removal or facilitator handoff that commits first refuses the
+write. After locking the room, a mint or revoke that finds the space or the
+caller's membership locked by another write in flight is refused at once with
+a retryable 503 (`Retry-After: 1`) rather than waiting. Redeeming it mints an ordinary user row
 flagged link-bound, so presence, the roster and CSV attribution need no second
 code path — but authorization treats it as a capability, not a membership.
 

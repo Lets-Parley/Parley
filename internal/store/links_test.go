@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -397,26 +398,6 @@ func TestLinkRedemptionStillHitsTheGlobalCeiling(t *testing.T) {
 	}
 }
 
-// holdMemberRow opens a transaction that runs change against userID's member
-// row and stays open, so a link write that rechecks the role must wait on it.
-func holdMemberRow(t *testing.T, pool *pgxpool.Pool, change, spaceID, userID string) (pgx.Tx, int) {
-	t.Helper()
-	ctx := context.Background()
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { tx.Rollback(context.Background()) })
-	var pid int
-	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, change, spaceID, userID); err != nil {
-		t.Fatal(err)
-	}
-	return tx, pid
-}
-
 // waitUntilBlockedBy polls until some backend is waiting on blocker, so the
 // test commits only once the write under test really overlaps it.
 func waitUntilBlockedBy(t *testing.T, pool *pgxpool.Pool, blocker int, done <-chan error) {
@@ -458,7 +439,7 @@ func TestLinkCreateRefusesAtOnceWhileMemberRowIsHeld(t *testing.T) {
 			defer cancel()
 			sess, _ := newSession(t, pool, "Fay", "Olu")
 			links := &Links{Pool: pool}
-			holdMemberRow(t, pool, change, sess.SpaceID, sess.FacilitatorID)
+			holdLock(t, pool, change, sess.SpaceID, sess.FacilitatorID)
 			_, hash := NewToken()
 			start := time.Now()
 			_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
@@ -480,51 +461,146 @@ func TestLinkCreateRefusesAtOnceWhileMemberRowIsHeld(t *testing.T) {
 	}
 }
 
-// A space deletion that has locked the space row must be waited on before the
-// mint locks anything the cascade needs (session, member), so the two never
-// deadlock: the mint queues on the space, the deletion completes, and the mint
-// then finds no room.
-func TestLinkCreateQueuesBehindSpaceDeletion(t *testing.T) {
-	pool := testPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	sess, _ := newSession(t, pool, "Fay", "Olu")
-	links := &Links{Pool: pool}
-	del, err := pool.Begin(ctx)
+// holdLock opens a transaction that runs stmt and stays open.
+func holdLock(t *testing.T, pool *pgxpool.Pool, stmt string, args ...any) (pgx.Tx, int) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { del.Rollback(context.Background()) })
+	t.Cleanup(func() { tx.Rollback(context.Background()) })
 	var pid int
-	if err := del.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := del.Exec(ctx, "select 1 from spaces where id = $1 for update", sess.SpaceID); err != nil {
+	if _, err := tx.Exec(ctx, stmt, args...); err != nil {
 		t.Fatal(err)
 	}
-	_, hash := NewToken()
-	mint := make(chan error, 1)
-	go func() {
-		_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
-		mint <- err
-	}()
-	waitUntilBlockedBy(t, pool, pid, mint)
-	if _, err := del.Exec(ctx, "delete from spaces where id = $1", sess.SpaceID); err != nil {
-		t.Fatalf("space deletion: %v", err)
-	}
-	if err := del.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-mint; !errors.Is(err, ErrNoSession) {
-		t.Fatalf("mint after deletion: got %v, want ErrNoSession", err)
+	return tx, pid
+}
+
+func isPgCode(err error, code string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == code
+}
+
+// A kudo and a scheduled rollover lock the session row and then the space row.
+// A mint that overlaps them must wait on the session row before it holds
+// anything, so neither side ever sees a deadlock.
+func TestLinkCreateFollowsSessionThenSpaceOrder(t *testing.T) {
+	for name, first := range map[string]string{
+		"kudo":     "select 1 from sessions where id = $1 for update",
+		"rollover": "update sessions set version = version + 1 where id = $1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sess, _ := newSession(t, pool, "Fay", "Olu")
+			links := &Links{Pool: pool}
+			other, pid := holdLock(t, pool, first, sess.ID)
+			_, hash := NewToken()
+			mint := make(chan error, 1)
+			go func() {
+				_, err := links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+				mint <- err
+			}()
+			waitUntilBlockedBy(t, pool, pid, mint)
+			if _, err := other.Exec(ctx, "select 1 from spaces where id = $1 for update", sess.SpaceID); err != nil {
+				t.Fatalf("space lock after session: %v", err)
+			}
+			if err := other.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-mint; err != nil {
+				t.Fatalf("mint after the other write: %v", err)
+			}
+		})
 	}
 }
 
-// The same for revoke: the demotion it waited on decides, and the facilitator
-// can still revoke afterward.
-func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
+// A space deletion or custody edit holding the space row refuses a mint or
+// revoke at once, after it has locked only the session row, so it never stalls
+// room traffic or joins a cycle with the cascade. The deletion still completes.
+func TestLinkWritesRefuseAtOnceWhileSpaceRowIsHeld(t *testing.T) {
+	for _, mint := range []bool{true, false} {
+		t.Run(fmt.Sprintf("mint=%v", mint), func(t *testing.T) {
+			pool := testPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sess, _ := newSession(t, pool, "Fay", "Olu")
+			links := &Links{Pool: pool}
+			link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+			del, _ := holdLock(t, pool, "select 1 from spaces where id = $1 for update", sess.SpaceID)
+			var err error
+			start := time.Now()
+			if mint {
+				_, hash := NewToken()
+				_, err = links.Create(ctx, sess.ID, sess.FacilitatorID, hash, time.Now().Add(LinkLifetime), 10)
+			} else {
+				_, err = links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
+			}
+			if !isPgCode(err, "55P03") {
+				t.Fatalf("write while space held: got %v, want 55P03", err)
+			}
+			if elapsed := time.Since(start); elapsed >= 2*time.Second {
+				t.Errorf("write took %v, want under 2s", elapsed)
+			}
+			if _, err := del.Exec(ctx, "delete from spaces where id = $1", sess.SpaceID); err != nil {
+				t.Fatalf("space deletion: %v", err)
+			}
+			if err := del.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Revoke locks the session row before reading the facilitator, so a handoff in
+// flight decides: the old facilitator is refused once it commits.
+func TestLinkRevokeRechecksFacilitatorAfterHandoff(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, members := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	handoff, pid := holdLock(t, pool, "update sessions set facilitator_id = $2 where id = $1", sess.ID, members[1].ID)
+	revoke := make(chan error, 1)
+	go func() {
+		_, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID)
+		revoke <- err
+	}()
+	waitUntilBlockedBy(t, pool, pid, revoke)
+	if err := handoff.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-revoke; !errors.Is(err, ErrNotLinkManager) {
+		t.Fatalf("revoke after handoff: got %v, want ErrNotLinkManager", err)
+	}
+}
+
+func TestLinkRevokeOfDeletedRoomIsNoSession(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
+	sess, _ := newSession(t, pool, "Fay", "Olu")
+	links := &Links{Pool: pool}
+	link, _ := newLink(t, links, sess.ID, sess.FacilitatorID, LinkLifetime)
+	if _, err := pool.Exec(ctx, "delete from sessions where id = $1", sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("revoke in deleted room: got %v, want ErrNoSession", err)
+	}
+}
+
+// Revoke refuses at once while a demotion holds the owner's member row, and
+// the demotion decides once it commits; the facilitator can still revoke.
+func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	sess, members := newSession(t, pool, "Fay", "Olu")
 	owner := members[1]
 	if _, err := pool.Exec(ctx, "update members set role = 'owner' where space_id = $1 and user_id = $2", sess.SpaceID, owner.ID); err != nil {
@@ -532,17 +608,14 @@ func TestLinkRevokeRechecksRoleAfterConcurrentDemotion(t *testing.T) {
 	}
 	links := &Links{Pool: pool}
 	link, _ := newLink(t, links, sess.ID, owner.ID, LinkLifetime)
-	demote, pid := holdMemberRow(t, pool, demoteMember, sess.SpaceID, owner.ID)
-	revoke := make(chan error, 1)
-	go func() {
-		_, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID)
-		revoke <- err
-	}()
-	waitUntilBlockedBy(t, pool, pid, revoke)
+	demote, _ := holdLock(t, pool, demoteMember, sess.SpaceID, owner.ID)
+	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !isPgCode(err, "55P03") {
+		t.Fatalf("revoke while demotion held: got %v, want 55P03", err)
+	}
 	if err := demote.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-revoke; !errors.Is(err, ErrNotLinkManager) {
+	if _, err := links.Revoke(ctx, sess.ID, owner.ID, link.ID); !errors.Is(err, ErrNotLinkManager) {
 		t.Fatalf("revoke after demotion: got %v, want ErrNotLinkManager", err)
 	}
 	if _, err := links.Revoke(ctx, sess.ID, sess.FacilitatorID, link.ID); err != nil {

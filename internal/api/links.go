@@ -160,9 +160,9 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 
 // linkManagerRefused answers the outcomes of the in-transaction role recheck:
 // a caller who lost their membership (or a room that is gone) gets the same
-// 404 as any non-member, a demoted caller gets 403, and the rare deadlock with
-// a concurrent space deletion, or a mint that finds the caller's member row
-// locked by a membership change (NOWAIT), is a retryable 503 rather than a 500.
+// 404 as any non-member, a demoted caller gets 403, and a write that finds the
+// space or the caller's member row locked (NOWAIT) is a retryable 503 rather
+// than a 500.
 func linkManagerRefused(w http.ResponseWriter, err error) bool {
 	var pgErr *pgconn.PgError
 	switch {
