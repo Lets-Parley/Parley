@@ -779,7 +779,7 @@ describe("audit polish (#882)", () => {
     expect(screen.getByText("in Sprint 42 planning")).toBeTruthy();
   });
 
-  it("keeps an owner's name visible and truncates where they are", () => {
+  it("keeps an owner's name visible and puts where they are and Owner on a line of their own", () => {
     stubAuthMode("open");
     renderShell({
       tabletop: true,
@@ -789,9 +789,12 @@ describe("audit polish (#882)", () => {
     });
     const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
     expect(within(row as HTMLElement).getByText("Carrie Whitfield")).toBeTruthy();
-    const end = row.querySelector("[data-end]")!;
-    expect(end.textContent).toBe("in Sprint 34 planning · Owner");
-    expect(end.classList.contains("truncate")).toBe(true);
+    const name = row.querySelector("[data-nav-name]")!;
+    expect(name.textContent).toBe("Carrie Whitfield");
+    const tells = row.querySelector("[data-nav-tells]")!;
+    expect(name.contains(tells)).toBe(false);
+    expect(within(tells as HTMLElement).getByText("in Sprint 34 planning")).toBeTruthy();
+    expect(within(tells as HTMLElement).getByText("Owner")).toBeTruthy();
   });
 
   it("opens the profile from an account menu", async () => {
