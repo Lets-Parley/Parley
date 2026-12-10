@@ -202,7 +202,7 @@ export function StoryQueue({
   const segLabel = [
     `${count("done")} estimated`,
     count("current") && "1 on the table",
-    count("review") && `${count("review")} need review`,
+    count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");

@@ -85,7 +85,7 @@ export function PokerSummary({
     : nums.every(Number.isFinite) ? `${plural(points, "point", "points")} across ${plural(done.length, "story", "stories")}`
     : `${plural(done.length, "story", "stories")} estimated`;
   const parts = [
-    count("review") && `${count("review")} need review`,
+    count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
     count("skipped") && `${count("skipped")} unestimated`,
     count("never") && `${count("never")} never dealt`,
   ].filter(Boolean);

@@ -498,7 +498,7 @@ describe("StoryQueue progress", () => {
   it("calls a revised split child's estimate needs review, as the summary does, never not dealt", () => {
     const stale = { ...base, id: "e", ref: "", title: "Revised", position: 5, estimate: "5", status: "estimated" as const, estimateNeedsReview: true };
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 1 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
     expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
   });
 });
