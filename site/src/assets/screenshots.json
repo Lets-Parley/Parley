@@ -159,7 +159,7 @@
         "site/src/assets/space-room-code-dark.png",
         "docs/screenshot-space.png"
       ],
-      "shot_at": "dd2164b3d142077d7510cabba8d8d2f319dfd548",
+      "shot_at": "4d64266de4be87edb255db96d6f8cee7b0bddfdd",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/KindChip.tsx",
