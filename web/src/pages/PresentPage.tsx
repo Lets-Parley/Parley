@@ -33,12 +33,14 @@ function play(el: Element | null | undefined, frames: Keyframe[], delay = 0) {
  * Unpainted until its own fall starts (the first frames fade it in as it
  * falls), so nothing hangs in the air waiting its turn.
  */
-function drop(el: Element | null | undefined, h: number, delay: number) {
+function drop(el: Element | null | undefined, h: number, delay: number, squashBy = 0.08) {
   if (!el || motionReduced()) return undefined;
   const ys = fallFrames(h);
-  // The fade eases open over ten frames instead of jumping to a third at once.
-  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / 10) ** 2) })), delay);
-  return setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
+  // The fade eases open over ten frames, or the whole fall if it is shorter,
+  // so a short drop is fully opaque by its last frame instead of popping.
+  const ramp = Math.max(1, Math.min(10, ys.length - 1));
+  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / ramp) ** 2) })), delay);
+  return squashBy ? setTimeout(() => void squash(el, { amount: squashBy }), delay + ys.length * FRAME_MS) : undefined;
 }
 
 /** When something dropped from `h` px first touches down, in ms. */
@@ -548,8 +550,9 @@ function PokerResult({
       const land = 300 + rank * 26 + rank * rank * 3;
       timers.push(drop(col.querySelector("[data-pcard]"), 18 + lift, land));
       // The count falls from height; the faces and the chip are set down from
-      // just above their slots, so none ever passes over the count.
-      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => timers.push(drop(el, j ? 8 : 34 + lift, land + 240 + j * (70 + rank * 6))));
+      // just above their slots, so none ever passes over the count. No
+      // landing squash here: the bounce is the landing, and nothing steps.
+      col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => timers.push(drop(el, j ? 8 : 34 + lift, land + 240 + j * (70 + rank * 6), 0)));
     });
     return () => timers.forEach((x) => x !== undefined && clearTimeout(x));
   }, [shown, watched]);

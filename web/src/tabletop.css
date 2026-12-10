@@ -1736,7 +1736,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-present] .tt-p-seat { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 0.0625em); translate: -50% 0; width: min(9.4em, calc(82% / max(var(--n, 2) - 1, 1))); }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat] { width: 100%; gap: 0.5em; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { transform-origin: 50% 85%; }
-[data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { display: block; width: min(6em, 100%); aspect-ratio: 1; position: relative; }
+[data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { display: block; width: min(6em, 86%); aspect-ratio: 1; position: relative; }
+/* Initials scale with the disc when a crowded arc shrinks it (Avatar sets 0.34 of its size). */
+[data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { container-type: inline-size; }
+[data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] > span:first-child { font-size: 34cqi !important; }
 /* The speaking ring: shrinks in on the new speaker as the old one's swells and fades. */
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av]::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0.125em var(--tt-signal); opacity: 0; scale: 1.3; pointer-events: none; }
 [data-world="tabletop"][data-present] .tt-p-seat[data-now] [data-seat-av]::after { opacity: 1; scale: 1; }
@@ -1809,6 +1812,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-present] .tt-p-status { margin: 0; padding: 0.4em 0.8em; border-radius: 0.5em; background: var(--tt-stop-solid); color: var(--tt-stop-solid-ink); font-weight: 600; text-wrap: balance; }
 
 @media (max-width: 1100px) {
+  [data-world="tabletop"][data-present] { height: auto; min-height: 100dvh; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
   [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
   [data-world="tabletop"][data-present] .tt-p-hist { max-width: 100%; gap: 0.4em; padding-inline: 0.75em; }
