@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRACE_SECONDS, claimState, deckLabel, voteTally } from "./derive";
+import { GRACE_SECONDS, claimState, deckLabel, sessionTally, voteTally } from "./derive";
 import type { Envelope, Person } from "./api";
 
 const person = (userId: string, over: Partial<Person> = {}): Person => ({
@@ -160,5 +160,12 @@ describe("voteTally away", () => {
     const t = voteTally(seated, new Set(["a"]), ["c"], new Map());
     expect(t.away).toBe(1);
     expect(t.canVote).toBe(2);
+  });
+});
+
+describe("sessionTally", () => {
+  it("counts a ½ estimate as 0.5", () => {
+    const s = (id: string, estimate: string) => ({ id, ref: "", title: id, notes: "", position: 1, estimate, status: "estimated" as const, votedUserIds: [] });
+    expect(sessionTally([s("a", "½"), s("b", "3"), s("c", "?")]).points).toBe(3.5);
   });
 });

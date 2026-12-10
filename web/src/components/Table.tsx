@@ -36,7 +36,8 @@ import {
 } from "../lib/motion";
 import { useRosterDelta } from "../lib/rosterDelta";
 import type { ConnectionStatus } from "../lib/socket";
-import { Seat } from "./Seat";
+import { Seat, type Emote } from "./Seat";
+import type { SeatEmote } from "../lib/socket";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
@@ -338,6 +339,8 @@ export function Table({
   status = "live",
   onRemove,
   kicked = null,
+  emotes,
+  onReact,
   antics = false,
   roundVersion = 0,
   deck = [],
@@ -388,6 +391,9 @@ export function Table({
    * a second removal of the same person is a second event.
    */
   kicked?: { userId: string; seq: number } | null;
+  emotes?: Record<string, Emote>;
+  /** Your seat's React control; absent once the room has ended or the socket is down. */
+  onReact?: (emote: SeatEmote) => void;
 }) {
   const { joined } = useRosterDelta([...online], status, meId);
 
@@ -784,6 +790,8 @@ export function Table({
                   offline={Boolean(dim)}
                   state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
                   avatarStyle={{ animation: five.animation }}
+                  emote={emotes?.[p.userId]}
+                  onReact={p.userId === meId ? onReact : undefined}
                 >
                 {/* Sinks by `top`, never a transform: this is the flip's
                     perspective container. Absent before a story is dealt:

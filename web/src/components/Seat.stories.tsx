@@ -111,3 +111,17 @@ export const EmoteArrivalReduced: Story = {
   ),
   play: EmoteArrival.play,
 };
+
+/** Your seat while live: React opens the reaction bar; a pick flies the badge off the avatar. */
+export const MeReacting: Story = {
+  render: function Render(args) {
+    const [emote, setEmote] = useState<{ emote: "party"; id: number } | null>(null);
+    return <Seat {...args} emote={emote} onReact={(e) => setEmote((p) => ({ emote: e as "party", id: (p?.id ?? 0) + 1 }))} />;
+  },
+  args: { me: true, name: "Carrie Mitchell", state: "you · choosing", children: <PlayingCard state="slot" /> },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: "React" }));
+    await expect(c.getByRole("group", { name: "Reactions" })).toBeVisible();
+  },
+};

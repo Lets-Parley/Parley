@@ -5,6 +5,7 @@ import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, 
 import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
+import { cardNumber } from "../lib/tally";
 import { ActionMenu, menuItem } from "./ActionMenu";
 
 // A story may carry only a ref or only a title, so name it by whichever it has.
@@ -66,14 +67,23 @@ export function StoryQueue({
     (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
   );
 
-  // "1 of 4 estimated · 8 pts". Points only when every estimate is a number:
-  // a sum over T-shirt sizes would be a lie, and a partial one worse.
+  // Points only when every estimate is a number: a sum over T-shirt sizes
+  // would be a lie, and a partial one worse.
   const estimatedStories = stories.filter((s) => s.estimate && !s.estimateNeedsReview);
-  const points = estimatedStories.map((s) => (s.estimate === "½" ? 0.5 : Number(s.estimate)));
+  const points = estimatedStories.map((s) => cardNumber(s.estimate!));
   const showPoints = estimatedStories.length > 0 && points.every(Number.isFinite);
-  const progress = `${estimatedStories.length} of ${stories.length} estimated${
-    showPoints ? ` · ${Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10} pts` : ""
-  }`;
+  const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
+  // One segment per story, in queue order (prototype .segbar).
+  const segs = stories.map((s) =>
+    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.status === "voting" ? "skip" : "",
+  );
+  const count = (c: string) => segs.filter((x) => x === c).length;
+  const segLabel = [
+    `${count("done")} estimated`,
+    count("current") && "1 on the table",
+    count("skip") && `${count("skip")} left unestimated`,
+    `${count("")} to go`,
+  ].filter(Boolean).join(", ");
 
   async function run(fn: () => Promise<unknown>, retryable = true) {
     try {
@@ -101,8 +111,8 @@ export function StoryQueue({
   return (
     <aside aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 pb-1">
-        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-          Story queue · {stories.length}
+        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-display text-base font-bold text-ink">
+          Story queue
         </h2>
         {isFacilitator && (
           <button
@@ -113,7 +123,23 @@ export function StoryQueue({
           </button>
         )}
       </div>
-      {stories.length > 0 && <p className="px-1.5 text-xs font-semibold text-ink-soft">{progress}</p>}
+      {stories.length > 0 && (
+        <div data-queue-meta className="flex flex-col gap-2 px-1.5">
+          <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
+            <span><b className="font-bold text-ink">{estimatedStories.length} of {stories.length}</b> estimated</span>
+            {showPoints && <span><b className="font-bold text-ink">{total}</b> {total === 1 ? "point" : "points"}{currentStoryId ? " so far" : ""}</span>}
+          </p>
+          <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
+            {segs.map((c, i) => <i key={stories[i].id} data-seg={c || "todo"} />)}
+          </div>
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-ink-faint">
+            <span><i data-seg="done" />Estimated</span>
+            {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
+            {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
+            <span><i data-seg="todo" />To go</span>
+          </div>
+        </div>
+      )}
 
       {fail && (
         <ErrorRow

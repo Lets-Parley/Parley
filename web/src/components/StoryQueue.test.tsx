@@ -71,7 +71,7 @@ describe("StoryQueue add flow", () => {
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();
-    expect(screen.getByText("1 of 3 estimated · 5 pts")).toBeTruthy();
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points");
   });
 
   it("leaves points out when an estimate is not a number", () => {
@@ -79,7 +79,7 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={[{ ...stories[0], estimate: "M" }, stories[1]] as Story[]}
         currentStoryId={null} isFacilitator onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getByText("1 of 2 estimated")).toBeTruthy();
+    expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 2 estimated");
   });
 
   it("marks a story that was dealt and left, but not one never dealt or the current one", () => {
@@ -455,5 +455,24 @@ describe("a committed ticket in the queue", () => {
   });
   it("says the ticket is on the table when it is the one being estimated", () => {
     expect(within(renderCommitted("p", { estimate: null })).getByText("On the table: Checkout")).toBeTruthy();
+  });
+});
+
+describe("StoryQueue progress", () => {
+  const base = { notes: "", votedUserIds: [] as string[] };
+  const four = [
+    { ...base, id: "a", ref: "", title: "Half", position: 1, estimate: "½", status: "estimated" as const },
+    { ...base, id: "b", ref: "", title: "Three", position: 2, estimate: "3", status: "estimated" as const },
+    { ...base, id: "c", ref: "", title: "Left", position: 3, estimate: null, status: "voting" as const },
+    { ...base, id: "d", ref: "", title: "Next", position: 4, estimate: null, status: "pending" as const },
+  ];
+
+  it("heads the queue in plain sans and counts ½ as half a point", () => {
+    renderApp(<StoryQueue sessionId="s" stories={four} currentStoryId={null} isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
+    const heading = screen.getByRole("heading", { name: "Story queue" });
+    expect(heading.className).not.toContain("font-mono");
+    expect(heading.className).not.toContain("uppercase");
+    expect(screen.getByText("3.5")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 left unestimated, 1 to go" })).toBeTruthy();
   });
 });

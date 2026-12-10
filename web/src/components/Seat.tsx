@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { SeatEmote } from "../lib/socket";
+import { SEAT_EMOTES, type SeatEmote } from "../lib/socket";
 import { EMOTE_HOLD_MS, EMOTE_REDUCED_MS, EMOTE_SINK_MS, motionReduced, simulateEmote } from "../lib/motion";
 import { Avatar } from "./Avatar";
 import { TableIcon } from "./TableIcon";
 
-const EMOTE_LABELS: Record<SeatEmote, string> = {
+export const EMOTE_LABELS: Record<SeatEmote, string> = {
   "thumbs-up": "thumbs up",
   party: "party",
   laugh: "laughing",
@@ -12,7 +12,7 @@ const EMOTE_LABELS: Record<SeatEmote, string> = {
   heart: "heart",
 };
 
-type Emote = { emote: SeatEmote; id: number };
+export type Emote = { emote: SeatEmote; id: number };
 
 const BADGE = 38;
 /** Resting y relative to the launch point: badge bottom 10px into the avatar's top edge. */
@@ -70,6 +70,7 @@ export function Seat({
   facilitator = false,
   offline = false,
   emote,
+  onReact,
   avatarStyle,
   children,
 }: {
@@ -82,6 +83,8 @@ export function Seat({
   /** Dims the avatar; says "Offline" unless `state` says something else. */
   offline?: boolean;
   emote?: Emote | null;
+  /** Your own seat while the room is live: a React button opens the emote bar. */
+  onReact?: (emote: SeatEmote) => void;
   /** Style on the avatar's box, for table animations that move the face. */
   avatarStyle?: CSSProperties;
   /** The seat's card, usually a PlayingCard. */
@@ -101,6 +104,7 @@ export function Seat({
       <span data-seat-av data-avatar className="relative" style={avatarStyle}>
         <Avatar name={name} hue={hue} icon={icon} size="lg" dim={offline} facilitator={facilitator} decorative />
         {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
+        {onReact && <ReactControl onReact={onReact} />}
       </span>
       <span data-seat-name>
         <span data-seat-name-text>{name}</span>
@@ -111,5 +115,44 @@ export function Seat({
       <span data-seat-state data-testid="seat-state">{shownState}</span>
       {children}
     </div>
+  );
+}
+
+/** Prototype .react-btn and .emote-bar: a click path, keyboard and pointer alike; Escape closes and returns focus. */
+function ReactControl({ onReact }: { onReact: (emote: SeatEmote) => void }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    bar.current?.querySelector("button")?.focus();
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target instanceof Node && (bar.current?.contains(e.target) || button.current?.contains(e.target)))) {
+        setOpen(false);
+        if (e instanceof KeyboardEvent) button.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [open]);
+  return (
+    <>
+      <button ref={button} type="button" data-react-btn aria-label="React" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <TableIcon name="smile" />
+      </button>
+      {open && (
+        <div ref={bar} data-emote-bar role="group" aria-label="Reactions">
+          {SEAT_EMOTES.map((e) => (
+            <button key={e} type="button" aria-label={EMOTE_LABELS[e]} title={EMOTE_LABELS[e]} onClick={() => onReact(e)}>
+              <TableIcon name={e} />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

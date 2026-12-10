@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
+import { action, api, ApiError, errorText, type Envelope, type Person, type Story, sendEmote } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
 import type { RoomProps } from "../lib/kinds";
 import { voteTally, isPlanningStory, sessionTally } from "../lib/derive";
@@ -25,6 +25,7 @@ import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
 import { StoryQueue } from "../components/StoryQueue";
+import { PokerSummary } from "../components/PokerSummary";
 import { Table, faceOf } from "../components/Table";
 import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { spacePath } from "../lib/paths";
@@ -82,7 +83,7 @@ function readSplitShown(storageKey: string): boolean {
   }
 }
 
-export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null }: RoomProps) {
+export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null, emotes }: RoomProps) {
   const toast = useToast();
   const lastSaid = useRef("");
   const isQuestionOpen = useRef(false);
@@ -442,7 +443,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Next skips the current story without inferring completion.
   const unfinished = planningStories.filter((s) => !s.estimate || s.estimateNeedsReview);
   const endTally = sessionTally(st.stories);
-  const estimated = endTally.estimated;
   if (st.currentStoryId && st.currentStoryId !== lastTableStoryId) setLastTableStoryId(st.currentStoryId);
   const lastTableStory = st.stories.find((s) => s.id === lastTableStoryId);
   const lastTableFan = lastTableStory ? splitFanOf(st, lastTableStory.parentId ?? lastTableStory.id) : null;
@@ -952,6 +952,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       cueState={hasRound ? cueState : null}
       status={status}
       kicked={hasRound ? kicked : null}
+      emotes={emotes}
+      onReact={!ended && status === "live" ? (e) => void sendEmote(env.id, e).catch(() => {}) : undefined}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}
@@ -1103,35 +1105,20 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             announce={justEnded}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           >
-            <p className="mt-3 text-[15px] font-semibold">
-              {endTally.line}
-            </p>
             {!guest && (
               <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonQuiet + " mt-3 inline-flex min-h-[44px] items-center"}>
                 Export CSV
               </a>
             )}
-            {estimated.length > 0 && (
-              <div className="mt-5 text-left">
-                <h2 id="poker-estimated" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-                  Estimated
-                </h2>
-                <ul aria-labelledby="poker-estimated" className="mt-2 flex flex-col gap-1">
-                  {estimated.map((s) => (
-                    <li key={s.id} className="flex justify-between gap-3 text-[13px] font-semibold">
-                      <span className="min-w-0 wrap-anywhere">{s.title || s.ref || "ad hoc round"}</span>
-                      <span className="font-mono">{faceOf(s.estimate!)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <PokerSummary
+              stories={planningStories}
+              points={endTally.points}
+              deck={st.deck.values}
+              nameOf={(id) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone")}
+            />
             {unfinished.length > 0 ? (
               <div className="mt-5 text-left">
-                <h2
-                  id="poker-unfinished"
-                  className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint"
-                >
+                <h2 id="poker-unfinished" className="font-display text-lg font-bold">
                   Not estimated
                 </h2>
                 <ul aria-labelledby="poker-unfinished" className="mt-2 flex flex-col gap-1">
@@ -1152,9 +1139,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   })}
                 </ul>
               </div>
-            ) : (
-              <p className="mt-5 text-[13px] text-ink-soft">Every story was estimated.</p>
-            )}
+            ) : null}
           </EndedBanner>
         )}
 

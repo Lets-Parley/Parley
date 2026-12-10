@@ -17,7 +17,7 @@ it("counts and deals only retained planning stories from a split", () => {
     { id: "child", title: "Planning child", planningRole: "planning", estimate: "3" },
   ].map((s, i) => ({ ref: "", notes: "", position: i, status: "pending", votedUserIds: [], ...s })) as Envelope["state"]["stories"];
   renderApp(<PokerRoom env={env} me={me} />);
-  expect(screen.getByRole("complementary", { name: "Story queue · 1" })).toBeTruthy();
+  expect(screen.getByRole("complementary", { name: "Story queue" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Deal Proposed draft" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Deal Parent context" })).toBeNull();
 });
@@ -475,9 +475,10 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(screen.getByText("2 of 3 estimated · 8 points")).toBeTruthy();
-    const done = within(screen.getByRole("list", { name: "Estimated" })).getAllByRole("listitem");
-    expect(done.map((li) => li.textContent)).toEqual(["First5", "Second3"]);
+    expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
+    expect(screen.getByText("1 never dealt")).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1);
+    expect(rows.map((tr) => tr.textContent)).toEqual(["First5No votes", "Second3No votes", "ThirdNot dealtNo votes"]);
     expect(screen.getByText(/^Ended Aug 18, /)).toBeTruthy();
     // The way out comes after the summary, not between the heading and it.
     const back = screen.getByRole("link", { name: "Back to the space" });
@@ -1612,7 +1613,7 @@ it("keeps a nullable split parent acceptance unsaved for the current round", () 
 it("groups a split in the queue and keeps the one editor on its card in the main story area", async () => {
   const env=envelope({facilitatorId:me.id,facilitatorConnected:true});const parent=env.state.stories[0];Object.assign(parent,{planningRole:"context",estimate:"13"});
   env.state.stories.push({...parent,id:"child",title:"API",parentId:parent.id,planningRole:"planning",estimate:null});env.state.currentStoryId="child";
-  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue · 1"});
+  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});
   expect(within(queue).getByText("On the table: API")).toBeTruthy();expect(within(queue).queryByRole("button",{name:"More for API"})).toBeNull();
   await userEvent.click(screen.getByRole("button",{name:"Show the split"}));
   await userEvent.click(screen.getByRole("button",{name:"More for API"}));await userEvent.click(screen.getByRole("button",{name:"Rename or add notes"}));
@@ -1625,7 +1626,7 @@ it("redacts the whole room when reading authority is refused during reconciliati
 
 it("keeps room and queue counts at two planning units when an adopted parent gets a new proposal",()=>{
   const env=envelope({facilitatorId:me.id});const parent={...env.state.stories[0],planningRole:"context" as const,estimate:"13"};env.state.stories=[parent,{...parent,id:"api",title:"API",parentId:parent.id,planningRole:"planning",estimate:"3"},{...parent,id:"ui",title:"UI",parentId:parent.id,planningRole:"planning",estimate:"5"},{...parent,id:"draft",title:"New proposal",parentId:parent.id,planningRole:"proposed",estimate:null}];env.state.currentStoryId="api";
-  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue · 2"});expect(within(queue).getByText("2 estimated, 0 not estimated · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
+  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});expect(within(queue).getByText("2 estimated, 0 not estimated · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
 });
 
 it("groups unfinished children beneath context and names stale accepted estimates", () => {

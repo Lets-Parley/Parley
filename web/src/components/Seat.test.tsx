@@ -100,3 +100,23 @@ describe("Seat emote", () => {
     expect(animate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Seat react control", () => {
+  it("opens the reactions by click, sends one, and closes on Escape back to the button", async () => {
+    const onReact = vi.fn();
+    render(<Seat name="Carrie" hue={10} me onReact={onReact} />);
+    const button = screen.getByRole("button", { name: "React" });
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    act(() => screen.getByRole("button", { name: "party" }).click());
+    expect(onReact).toHaveBeenCalledWith("party");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("has no React button on someone else's seat", () => {
+    render(<Seat name="Kyle" hue={10} />);
+    expect(screen.queryByRole("button", { name: "React" })).toBeNull();
+  });
+});
