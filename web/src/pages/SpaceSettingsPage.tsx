@@ -134,7 +134,6 @@ export function SpaceSettingsPage() {
 
   return (
     <AppShell
-      tabletop
       orgSlug={org}
       spaceSlug={sp.slug}
       spaceName={sp.name}

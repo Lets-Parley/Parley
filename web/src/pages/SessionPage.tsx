@@ -202,6 +202,7 @@ function SessionRoom({ id }: { id: string }) {
   return (
     <>
       <AppShell
+        room
         orgSlug={env.orgSlug}
         spaceSlug={env.spaceSlug}
         spaceName={space.data?.name ?? env.spaceSlug}
@@ -241,7 +242,22 @@ function SessionRoom({ id }: { id: string }) {
         presence={env.presence}
         sessions={space.data?.sessions}
         activeSessionId={env.id}
-        sidebarDefault={false}
+        guestNote={
+          guest && (
+            /* Say what the link is and when it runs out, so nobody discovers
+               the second half by being dropped mid-round. */
+            <span data-testid="link-guest-banner" className="contents">
+              <strong>Guest link</strong>
+              <span aria-hidden>·</span>
+              <span>
+this room only, until {new Date(guest.expiresAt).toLocaleString()}
+              </span>
+              <button type="button" onClick={leave}>
+                Leave room
+              </button>
+            </span>
+          )
+        }
         navExtra={!guest && env.orgSlug ? <PluginChrome slot="nav" orgSlug={env.orgSlug} /> : null}
         actions={
           <>
@@ -289,24 +305,6 @@ function SessionRoom({ id }: { id: string }) {
           </>
         }
       >
-        {guest && (
-          /* Say what the link is and when it runs out, so nobody discovers the
-             second half by being dropped mid-round. */
-          <p
-            data-testid="link-guest-banner"
-            className="border-b border-line bg-felt-deep px-5 py-2 text-[13px] text-ink-soft"
-          >
-            You're in this room on a guest link — just this room, and only until{" "}
-            {new Date(guest.expiresAt).toLocaleString()}.{" "}
-            <button
-              type="button"
-              onClick={leave}
-              className="font-bold underline underline-offset-2 hover:text-ink"
-            >
-              Leave room
-            </button>
-          </p>
-        )}
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is
           // still here and comes back the moment somebody switches it on.

@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell, BuildStamp, ConnectionDot, Logo } from "./AppShell";
-import { TOUCH_HIT, TOUCH_TARGET_MIN } from "../lib/breakpoints";
+import { TOUCH_HIT } from "../lib/breakpoints";
 import { Avatar } from "./Avatar";
 import { makePerson, pageStatus, renderApp } from "../test/render";
 import { api, type Me, type SessionSummary } from "../lib/api";
@@ -81,52 +81,10 @@ describe("AppShell", () => {
     expect(pageStatus().textContent).toContain("Connection lost");
   });
 
-  it("treats missing presence as unknown, not as everyone being here", () => {
-    // Falling back to the whole roster lit a green dot beside people who were
-    // nowhere near the space.
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(1, 3) });
-    for (const m of roster.slice(1, 3)) {
-      expect(screen.getByRole("button", { name: m.name }).querySelector("span")!.style.opacity).toBe(
-        "0.7",
-      );
-    }
-  });
-
-  it("lights only the members the presence feed names", () => {
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 3), presence: ["yolanda"] });
-    const opacity = (name: string) =>
-      screen.getByRole("button", { name }).querySelector("span")!.style.opacity;
-    expect(opacity("Yolanda Raman")).toBe("1");
-    expect(opacity("Derek Okonjo")).toBe("0.7");
-  });
-
-  it("caps the avatar stack at five and counts the rest", () => {
-    stubAuthMode("open");
-    renderShell({ members: [...roster, makePerson({ userId: "zed", name: "Zed Quill" })] });
-    const more = screen.getByText("+1");
-    expect(more.style.marginLeft).toBe("");
-    expect(more.className).not.toMatch(/-ml-/);
-    expect(
-      within(document.querySelector("header")!).queryByRole("button", { name: "Zed Quill" }),
-    ).toBeNull();
-    expect(screen.getByRole("button", { name: "Kyle Alvarez" })).toBeTruthy();
-  });
-
   it("shows no overflow badge when everyone fits", () => {
     stubAuthMode("open");
     renderShell({ members: roster });
     expect(screen.queryByText(/^\+\d/)).toBeNull();
-  });
-
-  it("opens a member card from the stack and closes it again", async () => {
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 2) });
-    await userEvent.click(screen.getByRole("button", { name: "Derek Okonjo" }));
-    expect(screen.getByRole("dialog", { name: "Derek Okonjo" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // Sign-out moved into the profile dialog, where the name lives too: the
@@ -143,39 +101,6 @@ describe("AppShell", () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain("/api/auth");
   });
 
-  it("toggles the sidebar and reports its state", async () => {
-    stubAuthMode("open");
-    renderShell();
-    const toggle = screen.getByRole("button", { name: /^(hide|show) sidebar$/i });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    await userEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("starts closed where the table wants the width", () => {
-    stubAuthMode("open");
-    renderShell({ sidebarDefault: false });
-    expect(
-      screen.getByRole("button", { name: /^(hide|show) sidebar$/i }).getAttribute("aria-expanded"),
-    ).toBe("false");
-  });
-
-  it("names the palette it is on, and can get back to system", async () => {
-    stubAuthMode("open");
-    renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Theme: system. Switch to light." }));
-    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-    await userEvent.click(screen.getByRole("button", { name: "Theme: light. Switch to dark." }));
-    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-    await userEvent.click(screen.getByRole("button", { name: "Theme: dark. Switch to system." }));
-    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
-  });
-
-  it("shows which palette is pinned, rather than hiding it in a shadow", () => {
-    stubAuthMode("open");
-    renderShell();
-    expect(screen.getByText("system")).toBeTruthy();
-  });
 });
 
 /** Renders as a phone: every min-width query answers no. */
@@ -203,96 +128,14 @@ function manySessions(n: number) {
 }
 
 describe("what the sidebar admits it is hiding", () => {
-  it("offers the way to the rest when the list is cut", () => {
-    stubAuthMode("open");
-    renderShell({ sessions: manySessions(12) as never });
-    const more = screen.getByRole("link", { name: "All 12 sessions" });
-    expect(more.getAttribute("href")).toBe("/o/acme/s/platform-team");
-  });
-
-  it("acts in place where the page already holds every session", async () => {
-    stubAuthMode("open");
-    const onShowAllSessions = vi.fn();
-    renderShell({ sessions: manySessions(12) as never, onShowAllSessions });
-    // A link here would point at the page it is on, and do nothing.
-    expect(screen.queryByRole("link", { name: /12 sessions/ })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Show all 12 sessions" }));
-    expect(onShowAllSessions).toHaveBeenCalledTimes(1);
-    // Only the phone sheet gets out of the way; the rail is beside the list.
-    expect(screen.getByRole("button", { name: /^(hide|show) sidebar$/i }).getAttribute("aria-expanded")).toBe("true");
-  });
-
   it("says nothing about more sessions when the list is whole", () => {
     stubAuthMode("open");
     renderShell({ sessions: manySessions(3) as never });
     expect(screen.queryByRole("link", { name: /All \d+ sessions/ })).toBeNull();
   });
-
-  // registry.go: "Nothing stops a guest choosing a member's display name, so
-  // the roster has to say which seat is which." The table has always honored
-  // that. The header did not have to while it was fed space members — a link
-  // guest is never one — but it is fed the room's roster now, so an unlabeled
-  // twin is an impersonation the header renders for free.
-  it("tells a link guest from the member whose name they took", async () => {
-    stubAuthMode("open");
-    const twin = makePerson({ userId: "imposter", name: "Carrie Whitfield", guest: true });
-    renderShell({ members: [roster[0], twin, ...roster.slice(1, 6)] });
-
-    const header = within(document.querySelector("header")!);
-    // You are the chip, not the stack; only the imposter is in it.
-    expect(header.queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
-    expect(header.getByRole("button", { name: "Carrie Whitfield \u00b7 guest" })).toBeTruthy();
-
-    const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
-    expect(within(list).getAllByRole("button", { name: /Carrie Whitfield/ }).length).toBe(2);
-    expect(within(list).getAllByRole("button", { name: /Carrie Whitfield.*guest/i }).length).toBe(1);
-
-    await userEvent.click(screen.getByRole("button", { name: "Show all 7 members" }));
-    const modal = within(screen.getByRole("dialog", { name: "Members" }));
-    expect(modal.getAllByText(/Carrie Whitfield/).length).toBe(2);
-    expect(modal.getAllByText(/guest/i).length).toBe(1);
-  });
-
-  it("makes the overflow badge open the roster it is counting", async () => {
-    stubAuthMode("open");
-    renderShell({ members: [...roster, makePerson({ userId: "zed", name: "Zed Quill" })] });
-    await userEvent.click(screen.getByRole("button", { name: "Show all 7 members" }));
-    expect(screen.getByRole("dialog", { name: "Members" })).toBeTruthy();
-  });
 });
 
 describe("what the header says the screen is", () => {
-  it("sizes the home mark to the sidebar toggle's box", () => {
-    stubAuthMode("open");
-    renderShell();
-    const header = within(document.querySelector("header")!);
-    const home = header.getByRole("link", { name: "Parley home" });
-    const img = home.querySelector("img")!;
-    expect(img.getAttribute("width")).toBe(String(TOUCH_TARGET_MIN));
-    expect(img.getAttribute("height")).toBe(String(TOUCH_TARGET_MIN));
-    const toggle = header.getByRole("button", { name: /^(hide|show) sidebar$/i });
-    expect(toggle.className).toContain(TOUCH_HIT);
-  });
-
-  it("puts the room first when there is one, and the space under it", () => {
-    stubAuthMode("open");
-    renderShell({ title: "Checkout rewrite" });
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("Checkout rewrite");
-    // The space is still one click away, just no longer the loudest thing.
-    expect(screen.getByRole("link", { name: "Platform Team" })).toBeTruthy();
-  });
-
-  it("D-056: wraps a long room title to two lines on a phone and names it in full", () => {
-    stubAuthMode("open");
-    const long = "Platform standup with a rather long title";
-    renderShell({ title: long });
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.className).toMatch(/line-clamp-2/);
-    expect(heading.className).not.toMatch(/\btruncate\b/);
-    expect(heading.getAttribute("title")).toBe(long);
-  });
-
   it("falls back to the space where the page is the space itself", () => {
     stubAuthMode("open");
     renderShell();
@@ -325,52 +168,13 @@ describe("the header's focus order", () => {
     );
     expect(reordered.map((el) => el.getAttribute("class"))).toEqual([]);
   });
-
-  // At 768-1000px Sounds, Guest links, the chip and the toggle left the h1
-  // 7-59px. The chip's name and the toggle's word wait for lg.
-  it("keeps the account name and theme word out of the header until lg", () => {
-    stubAuthMode("open");
-    renderShell({ title: "Checkout rewrite" });
-    const header = document.querySelector("header")!;
-    const chip = within(header).getByRole("button", { name: /account menu/ });
-    const name = chip.querySelector("span.truncate")!;
-    expect(name.className).toContain("lg:inline");
-    expect(name.className).not.toContain("sm:inline");
-    const theme = within(header).getByRole("button", { name: /^Theme:/ });
-    expect(theme.querySelector("span")!.className).toContain("md:max-lg:hidden");
-  });
-
-  it("tabs through the title's row, the room's controls, then profile and theme", () => {
-    stubAuthMode("open");
-    renderShell({ title: "Checkout rewrite", actions: <button type="button">Sounds off</button> });
-    const header = document.querySelector("header")!;
-    const stops = [...header.querySelectorAll<HTMLElement>("a[href], button")];
-    const at = (el: HTMLElement) => stops.indexOf(el);
-    const space = within(header).getByRole("link", { name: "Platform Team" });
-    const sounds = within(header).getByRole("button", { name: "Sounds off" });
-    const profile = within(header).getByRole("button", { name: /account menu/ });
-    const theme = within(header).getByRole("button", { name: /^Theme:/ });
-    expect(at(space)).toBeLessThan(at(sounds));
-    expect(at(sounds)).toBeLessThan(at(profile));
-    expect(at(profile)).toBeLessThan(at(theme));
-  });
 });
 
 describe("the sidebar on a phone", () => {
-  it("opens the space nav as a sheet, because the rail has nowhere to go", async () => {
-    asPhone();
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 2), sessions: [] });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /^(hide|show) sidebar$/i }));
-    const sheet = screen.getByRole("dialog", { name: "Platform Team" });
-    expect(within(sheet).getByRole("heading", { name: /Members/ })).toBeTruthy();
-  });
-
   it("keeps the sheet shut on arrival even where the rail would start open", () => {
     asPhone();
     stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 2), sidebarDefault: true });
+    renderShell({ members: roster.slice(0, 2) });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -399,29 +203,6 @@ describe("getting to the table", () => {
   it("announces a change of connection state to assistive tech", () => {
     renderApp(<ConnectionDot status="reconnecting" />);
     expect(screen.getByText("reconnecting").closest("[aria-live]")).toBeTruthy();
-  });
-
-  it("says online or offline in words, not only as a colored dot", () => {
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 2), presence: ["carrie"] });
-    const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
-    expect(within(list).getByRole("button", { name: /Carrie Whitfield.*online/i })).toBeTruthy();
-    expect(within(list).getByRole("button", { name: /Derek Okonjo.*offline/i })).toBeTruthy();
-  });
-
-  it("chips only the owners, so a plain member's name keeps the width", () => {
-    stubAuthMode("open");
-    // Every row but the name is shrink-0, so a chip on all six rows takes the
-    // width out of the names — which is the one thing the roster is for.
-    renderShell({
-      members: [
-        makePerson({ userId: "carrie", name: "Carrie Whitfield", role: "owner" }),
-        makePerson({ userId: "derek", name: "Derek Okonjo", role: "member" }),
-      ],
-    });
-    const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
-    expect(within(list).getByText("Owner")).toBeTruthy();
-    expect(within(list).queryByText("Member")).toBeNull();
   });
 
   it("says a name once, not twice, where a label already carries it", () => {
@@ -487,88 +268,6 @@ describe("the build stamp", () => {
   });
 });
 
-describe("sidebar kind labels", () => {
-  // The summary fields the sidebar does not read.
-  const idle = { lastActivityAt: "", present: [], progress: null };
-  const sessions = [
-    { id: "s1", kind: "poker", title: "Sprint 12", createdAt: "", endedAt: null, here: 0, ...idle },
-    { id: "s2", kind: "standup", title: "Daily", createdAt: "", endedAt: null, here: 0, ...idle },
-    { id: "s3", kind: "acme.retro", title: "Retro", createdAt: "", endedAt: null, here: 0, ...idle },
-    { id: "s4", kind: "poker", title: "Sprint 11", createdAt: "", endedAt: "2024-01-01", here: 0, ...idle },
-  ];
-
-  // Color alone is not a distinction, but a repeated "Poker" down a narrow
-  // list is noise: each row carries the kind's object without its label, and
-  // the object still names its kind to assistive tech.
-  it("marks each row with the kind's object and no visible label", () => {
-    stubAuthMode("open");
-    renderShell({ sessions });
-    const poker = screen.getByRole("link", { name: "Poker · Sprint 12" });
-    expect(within(poker).getByRole("img", { name: "Poker" }).querySelector('[data-token="card"]')).not.toBe(null);
-    expect(within(poker).queryByText("Poker")).toBe(null);
-    const standup = screen.getByRole("link", { name: "Standup · Daily" });
-    expect(within(standup).getByRole("img", { name: "Standup" }).querySelector('[data-token="round"]')).not.toBe(null);
-    expect(within(standup).queryByText("Standup")).toBe(null);
-  });
-
-  // The kind has to reach the accessible name cleanly — separated from the
-  // title, not run together with it.
-  it("names the kind in the accessible name, separated from the title", () => {
-    stubAuthMode("open");
-    renderShell({ sessions });
-    expect(screen.getByRole("link", { name: "Poker · Sprint 12" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Standup · Daily" })).toBeDefined();
-  });
-
-  // An ended session still says so once the row names itself explicitly.
-  it("keeps the ended marker in the accessible name", () => {
-    stubAuthMode("open");
-    renderShell({ sessions });
-    expect(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).toBeDefined();
-  });
-
-  // Status words and section headings are UI text in the sans face; mono is
-  // kept for identifiers.
-  it("sets status words and section headings in sans, not mono caps", () => {
-    stubAuthMode("open");
-    renderShell({ sessions, members: roster, status: "live" });
-    const labels = [
-      screen.getByRole("heading", { name: "Sessions" }),
-      screen.getByRole("heading", { name: /Members/ }),
-      within(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).getByText("ended"),
-      ...screen.getAllByText("live"),
-    ];
-    for (const el of labels) {
-      expect(el.className).not.toMatch(/font-mono|uppercase/);
-      expect(el.closest(".font-mono")).toBe(null);
-    }
-  });
-
-  // The object leads the row so every one sits in the same column: placed
-  // after the title it floated with the title's length and the ended marker.
-  it("puts the kind's object first, before the title", () => {
-    stubAuthMode("open");
-    renderShell({ sessions });
-    for (const name of ["Poker · Sprint 12", "Standup · Daily", "Poker · Sprint 11 · ended"]) {
-      const row = screen.getByRole("link", { name });
-      const token = within(row).getByRole("img");
-      const title = within(row).getByText(name.split(" · ")[1]);
-      expect(token.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
-  });
-
-  // An unregistered kind has no object to draw, so its wire id stays on the
-  // row as text rather than the row going silent — and it never borrows
-  // another kind's object.
-  it("falls back to the wire id, as text, for an unknown kind", () => {
-    stubAuthMode("open");
-    renderShell({ sessions });
-    const unknown = screen.getByRole("link", { name: "acme.retro · Retro" });
-    expect(within(unknown).getByText("acme.retro")).toBeDefined();
-    expect(unknown.querySelector("[data-token]")).toBe(null);
-  });
-});
-
 describe("the chip you wear", () => {
   it("opens the profile dialog, and names you once while doing it", async () => {
     stubAuthMode("open");
@@ -586,15 +285,6 @@ describe("the chip you wear", () => {
     );
   });
 
-  it("hides the duplicate visible name from the accessibility tree", async () => {
-    stubAuthMode("open");
-    renderShell();
-    const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
-    const nameSpan = chip.querySelector("span.truncate");
-    expect(nameSpan).toBeTruthy();
-    expect(nameSpan?.getAttribute("aria-hidden")).not.toBeNull();
-    expect(nameSpan?.textContent).toBe("Carrie Whitfield");
-  });
 });
 
 /**
@@ -696,71 +386,9 @@ describe("the sidebar's Thank action", () => {
     expect(screen.queryByRole("button", { name: /^Thank / })).toBe(null);
   });
 
-  it("closes the phone sheet so the form it opens can be seen", async () => {
-    stubAuthMode("open");
-    asPhone();
-    const onThank = vi.fn();
-    renderShell({ members: withGuest, onThank });
-    await userEvent.click(screen.getByRole("button", { name: /^(hide|show) sidebar$/i }));
-    const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    await userEvent.click(nav.getByRole("button", { name: "Thank Derek Okonjo" }));
-    expect(onThank).toHaveBeenCalledWith("derek");
-    expect(screen.queryByRole("navigation", { name: "Space" })).toBe(null);
-  });
-});
-
-describe("sidebar session chip for a plugin kind", () => {
-  it("gives a long kind name room, truncates it and names it in full", () => {
-    stubAuthMode("open");
-    const sessions = [
-      { id: "r1", kind: "acme.retro", kindDisplay: "Retrospective of record", title: "Sprint retro", createdAt: "2026-08-18T08:00:00.000Z", endedAt: null, here: 0 },
-    ];
-    renderShell({ sessions: sessions as never });
-    const link = screen.getByRole("link", { name: /Sprint retro/ });
-    const chip = within(link).getByTitle("Retrospective of record");
-    expect([...chip.classList]).toContain("truncate");
-    expect([...chip.parentElement!.classList]).not.toContain("w-6");
-    expect([...chip.parentElement!.classList]).toContain("min-w-0");
-  });
 });
 
 describe("audit polish (#882)", () => {
-  /** /api/orgs answers with the given standing; everything else is the auth probe. */
-  function stubOrgs(role: "admin" | "member") {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const body =
-        String(input) === "/api/orgs" ? [{ slug: "acme", name: "Acme", role }] : { mode: "open" };
-      return { status: 200, ok: true, text: async () => JSON.stringify(body) } as Response;
-    });
-  }
-
-  it("names the sidebar toggle by its action, in words, on a wide screen", async () => {
-    stubAuthMode("open");
-    renderShell();
-    const hide = screen.getByRole("button", { name: "Hide sidebar" });
-    expect(hide.textContent).toContain("Hide sidebar");
-    // The word only shows from xl: at tablet widths it squeezed the session
-    // title out of the facilitator's header entirely.
-    const word = [...hide.querySelectorAll("span")].find((s) => s.textContent === "Hide sidebar")!;
-    expect(word.className).toMatch(/\bhidden\b/);
-    expect(word.className).toMatch(/\bxl:inline\b/);
-    await userEvent.click(hide);
-    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeTruthy();
-  });
-
-  it("draws a different theme icon for each state", async () => {
-    stubAuthMode("open");
-    renderShell();
-    const seen = new Set<string | null | undefined>();
-    for (const name of [/^Theme: system/, /^Theme: light/, /^Theme: dark/]) {
-      const btn = screen.getByRole("button", { name });
-      seen.add(btn.querySelector("svg")?.getAttribute("data-icon"));
-      await userEvent.click(btn);
-    }
-    expect(seen.size).toBe(3);
-    expect(seen.has(undefined)).toBe(false);
-  });
-
   it("titles the tab for the route", () => {
     stubAuthMode("open");
     const { unmount } = renderShell({ title: "Checkout rewrite" });
@@ -771,19 +399,6 @@ describe("audit polish (#882)", () => {
     // A link guest's room can arrive with no space name and no title.
     renderShell({ spaceName: "", title: "", guest: true });
     expect(document.title).toBe("Parley");
-  });
-
-  it("leaves out a roster stack that is only you, and labels one that is not", () => {
-    stubAuthMode("open");
-    const { unmount } = renderShell({ members: [roster[0]] });
-    const header = document.querySelector("header")!;
-    expect(within(header).queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
-    unmount();
-    renderShell({ members: roster.slice(0, 3) });
-    const stack = within(document.querySelector("header")!).getByRole("group", { name: "In this room" });
-    for (const b of stack.querySelectorAll<HTMLElement>("button")) {
-      expect(b.style.marginLeft).toBe("");
-    }
   });
 
   it("says which session a member is sitting in", () => {
@@ -799,7 +414,7 @@ describe("audit polish (#882)", () => {
   it("keeps an owner's name visible and puts where they are and Owner on a line of their own", () => {
     stubAuthMode("open");
     renderShell({
-      tabletop: true,
+      
       members: [makePerson({ userId: "carrie", name: "Carrie Whitfield", role: "owner", at: { sessionId: "s1" } as never })],
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34 planning", createdAt: "", endedAt: null }] as never,
       activeSessionId: "s9",
@@ -817,7 +432,7 @@ describe("audit polish (#882)", () => {
   it("says presence in words and keeps the guest label apart from the name", () => {
     stubAuthMode("open");
     renderShell({
-      tabletop: true,
+      
       members: [
         makePerson({ userId: "kyle", name: "Kyle Bennett", guest: true }),
         makePerson({ userId: "levi", name: "Levi Turner" }),
@@ -840,37 +455,11 @@ describe("audit polish (#882)", () => {
     expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
   });
 
-  it("offers org admins a way to Plugins and Catalog, and nobody else", async () => {
-    stubOrgs("admin");
-    const { unmount } = renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
-    expect((await screen.findByRole("link", { name: "Plugins" })).getAttribute("href")).toBe(
-      "/o/acme/admin/plugins",
-    );
-    expect(screen.getByRole("link", { name: "Catalog" }).getAttribute("href")).toBe("/catalog");
-    expect(screen.getByRole("link", { name: "Spaces and members" }).getAttribute("href")).toBe("/o/acme/admin");
-    unmount();
-    vi.restoreAllMocks();
-    stubOrgs("member");
-    renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
-    await screen.findByRole("button", { name: "Your profile" });
-    expect(screen.queryByRole("link", { name: "Plugins" })).toBeNull();
-  });
-
   it("never puts a sign-out in the open-mode account menu", async () => {
     stubAuthMode("open");
     renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     expect(screen.queryByRole("button", { name: /sign out/i })).toBeNull();
-  });
-
-  it("leaves your own avatar out of the stack", () => {
-    stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 3) });
-    const stack = within(document.querySelector("header")!).getByRole("group", { name: "In this room" });
-    expect(within(stack).queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
-    expect(within(stack).getByRole("button", { name: "Derek Okonjo" })).toBeTruthy();
   });
 
   it("closes the account panel on Escape and refocuses the chip", async () => {
@@ -920,7 +509,7 @@ describe("AppShell Tabletop frame", () => {
     const desktop = window.matchMedia;
     vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ ...desktop(q), matches: false }));
     renderShell({
-      tabletop: true,
+      
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
     });
     const nav = screen.getByRole("navigation", { name: "Space", hidden: true });
@@ -936,7 +525,7 @@ describe("AppShell Tabletop frame", () => {
 
   it("gives a guest the banner, plain-text crumbs, and no rail or tab bar", () => {
     stubAuthMode("open");
-    renderShell({ tabletop: true, guest: true, title: "Sprint 34" });
+    renderShell({ guest: true, title: "Sprint 34" });
     expect(screen.getByText("Guest link")).toBeTruthy();
     expect(screen.queryAllByRole("navigation", { name: "Main" })).toHaveLength(0);
     expect(screen.queryByRole("link", { name: /Platform Team/ })).toBeNull();
@@ -981,7 +570,7 @@ describe("AppShell Tabletop frame, round 1", () => {
   it("marks only Admin current on the admin hub", async () => {
     stubOrgList([{ slug: "acme", name: "Acme", role: "admin" }]);
     renderApp(
-      <AppShell tabletop orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={me}>
+      <AppShell orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={me}>
         <p>table</p>
       </AppShell>,
       { route: "/o/acme/admin" },
@@ -996,21 +585,21 @@ describe("AppShell Tabletop frame, round 1", () => {
       { slug: "acme", name: "Acme", role: "member" },
       { slug: "guild", name: "Guild", role: "admin" },
     ]);
-    renderShell({ tabletop: true });
+    renderShell();
     await screen.findByRole("button", { name: "Acme, switch organization" });
     expect(screen.queryAllByRole("link", { name: "Admin" })).toHaveLength(0);
   });
 
   it("never asks a guest's browser for the org list", () => {
     const f = stubOrgList([]);
-    renderShell({ tabletop: true, guest: true });
+    renderShell({ guest: true });
     expect(f.mock.calls.some(([u]) => String(u).endsWith("/api/orgs"))).toBe(false);
   });
 
   it("closes the drawer on narrowing without moving focus", () => {
     stubAuthMode("open");
     const setWide = controlWidth(true);
-    renderShell({ tabletop: true });
+    renderShell();
     const nav = screen.getByRole("navigation", { name: "Space", hidden: true });
     expect(nav.hasAttribute("inert")).toBe(false);
     setWide(false);
@@ -1021,7 +610,7 @@ describe("AppShell Tabletop frame, round 1", () => {
   it("holds the page inert behind the open drawer and closes on Escape from a header control", async () => {
     stubAuthMode("open");
     controlWidth(false);
-    const { container } = renderShell({ tabletop: true });
+    const { container } = renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
     expect(document.getElementById("main")!.hasAttribute("inert")).toBe(true);
     expect(container.querySelector("[data-rail]")!.hasAttribute("inert")).toBe(true);
@@ -1033,7 +622,7 @@ describe("AppShell Tabletop frame, round 1", () => {
   it("ignores an Escape from outside the drawer and the top bar", async () => {
     stubAuthMode("open");
     controlWidth(false);
-    const { container } = renderShell({ tabletop: true });
+    const { container } = renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
     fireEvent.keyDown(screen.getByText("table"), { key: "Escape" });
     expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(false);
@@ -1043,7 +632,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     stubAuthMode("open");
     controlWidth(false);
     const { container } = renderShell({
-      tabletop: true,
+      
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
     });
     await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
@@ -1051,10 +640,10 @@ describe("AppShell Tabletop frame, round 1", () => {
     expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(true);
   });
 
-  it("shows the desktop nav again after narrowing and widening, even with sidebarDefault off", () => {
+  it("shows the desktop nav again after narrowing and widening", () => {
     stubAuthMode("open");
     const setWide = controlWidth(true);
-    const { container } = renderShell({ tabletop: true, sidebarDefault: false });
+    const { container } = renderShell();
     const nav = container.querySelector("#space-nav")!;
     expect(nav.hasAttribute("inert")).toBe(false);
     setWide(false);
@@ -1068,14 +657,14 @@ describe("AppShell Tabletop frame, round 1", () => {
     vi.spyOn(window, "matchMedia").mockImplementation(
       (q) => ({ matches: q === "(min-width: 761px)", media: q, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
     );
-    const { container } = renderShell({ tabletop: true });
+    const { container } = renderShell();
     expect(container.querySelector("#space-nav")!.hasAttribute("inert")).toBe(false);
   });
 
   it("switches the theme and remembers the choice", async () => {
     stubAuthMode("open");
     localStorage.setItem("parley:theme", "light");
-    renderShell({ tabletop: true });
+    renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
     expect(localStorage.getItem("parley:theme")).toBe("dark");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");

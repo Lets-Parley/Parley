@@ -46,7 +46,6 @@ const meta = {
     viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
   },
   args: {
-    tabletop: true,
     orgSlug: "acme",
     spaceSlug: "platform-team",
     spaceName: "Platform Team",
@@ -160,3 +159,27 @@ export const MemberAway: Story = {
   },
 };
 export const MemberAwayDark: Story = { ...MemberAway, globals: { theme: "dark" } };
+
+/** A room: the nav stays behind its toggle, the status sits after the crumbs. */
+export const Room: Story = { args: { room: true, status: "live" } };
+export const RoomDark: Story = { ...Room, globals: { theme: "dark" } };
+export const RoomWide: Story = {
+  ...Room,
+  globals: { viewport: { value: "wide", isRotated: false } },
+  parameters: { viewport: { options: { wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" } } } },
+};
+export const RoomPhone: Story = { ...Room, globals: { viewport: { value: "phone", isRotated: false } } };
+export const RoomEnded: Story = { args: { room: true, status: "live", ended: true } };
+export const RoomInteraction: Story = {
+  ...Room,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByText("live")).toBeVisible();
+    const nav = canvasElement.querySelector("#space-nav")!;
+    await expect(nav).toHaveAttribute("inert");
+    await userEvent.click(page.getByRole("button", { name: "Rooms and people" }));
+    await expect(nav).not.toHaveAttribute("inert");
+    await expect(within(nav as HTMLElement).getByRole("link", { name: /Sprint 34 planning/ })).toHaveAttribute("aria-current", "page");
+    await expect(within(nav as HTMLElement).getByText("In this room · 2")).toBeVisible();
+  },
+};

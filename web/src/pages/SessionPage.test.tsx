@@ -369,24 +369,30 @@ describe("SessionPage wiring", () => {
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 
-  // The header used to be handed every member of the space, so somebody who
-  // had never opened the meeting sat in the avatar strip looking like an
-  // attendee — the same confusion the table was fixed for, one row higher.
-  it("shows the room's roster in the header, not the whole space", async () => {
+  // The shell used to be handed every member of the space, so somebody who
+  // had never opened the meeting sat in the roster looking like an attendee —
+  // the same confusion the table was fixed for, one panel over.
+  it("lists the room's roster in the space nav, not the whole space, beside this room", async () => {
     mockSpaceMembers = [
       { userId: "dana", name: "Dana Whitfield", avatarHue: 120, spectator: false },
       { userId: "priya", name: "Priya Rao", avatarHue: 220, spectator: false },
     ];
+    mockSpaceExtra = {
+      sessions: [
+        { id: "sess-1", kind: "standup", title: "Daily", endedAt: null },
+        { id: "sess-9", kind: "poker", title: "Sprint 34 planning", endedAt: null },
+      ],
+    };
     renderApp(<SessionPage />);
-    await waitFor(() => expect(screen.getAllByText("Platform Team").length).toBeGreaterThan(0));
-    const header = () => within(document.querySelector("header")!);
-    // The stack's avatars are decorative, so each one's name is on its button.
-    // Dana is on the envelope's roster, so the header seats her.
-    await waitFor(() =>
-      expect(header().getAllByRole("button", { name: "Dana Whitfield" }).length).toBe(1),
-    );
-    // Priya is a member of the space who never opened the room.
-    expect(header().queryByRole("button", { name: "Priya Rao" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav.getByRole("link", { name: /^Daily/ })).toBeTruthy());
+    expect(nav.getByRole("link", { name: /^Daily/ }).getAttribute("aria-current")).toBe("page");
+    expect(nav.getByRole("link", { name: /^Sprint 34 planning/ }).getAttribute("aria-current")).toBe(null);
+    // Dana is on the envelope's roster; Priya is a member who never opened it.
+    expect(nav.getByText("In this room · 1")).toBeTruthy();
+    expect(nav.getAllByRole("button", { name: /^Dana Whitfield/ }).length).toBe(1);
+    expect(nav.queryByRole("button", { name: /^Priya Rao/ })).toBeNull();
   });
 
   // Person.at is populated by the space endpoint alone. Feeding the shell the
@@ -396,9 +402,10 @@ describe("SessionPage wiring", () => {
   it("says a seated person is at this table, not that they are nowhere", async () => {
     mockData = { ...envelope, presence: ["marcus", "dana"] };
     renderApp(<SessionPage />);
-    const header = () => within(document.querySelector("header")!);
-    await waitFor(() => expect(header().getByRole("button", { name: "Dana Whitfield" })).toBeTruthy());
-    await userEvent.click(header().getByRole("button", { name: "Dana Whitfield" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = () => within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav().getByRole("button", { name: /^Dana Whitfield/ })).toBeTruthy());
+    await userEvent.click(nav().getByRole("button", { name: /^Dana Whitfield/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Dana Whitfield" }));
     expect(card.getByText("at this table now")).toBeTruthy();
@@ -429,9 +436,10 @@ describe("SessionPage wiring", () => {
       },
     ];
     renderApp(<SessionPage />);
-    const header = () => within(document.querySelector("header")!);
-    await waitFor(() => expect(header().getByRole("button", { name: "Priya Rao" })).toBeTruthy());
-    await userEvent.click(header().getByRole("button", { name: "Priya Rao" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = () => within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav().getByRole("button", { name: /^Priya Rao/ })).toBeTruthy());
+    await userEvent.click(nav().getByRole("button", { name: /^Priya Rao/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Priya Rao" }));
     expect(card.getAllByText(/Sprint Planning/).length).toBeGreaterThan(0);
@@ -609,6 +617,22 @@ describe.each([
     expect((await screen.findByTestId("link-guest-banner")).textContent).toMatch(/guest link/i);
     // The redacted envelope must not be mistaken for a failed session read.
     expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+  });
+
+  // The room renders in the Tabletop frame, and a link guest's frame is one
+  // room: no rail, no space nav or its toggle, no tab bar, no crumb out.
+  it("frames a guest in one room: banner, no rail, space nav or tab bar", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    const banner = await screen.findByTestId("link-guest-banner");
+    const shell = document.querySelector('[data-world="tabletop"][data-shell]')!;
+    expect(shell.hasAttribute("data-guest")).toBe(true);
+    expect(shell.getAttribute("data-nav")).toBe("closed");
+    expect(banner.closest("[data-guest-banner]")!.parentElement!.id).toBe("main");
+    expect(banner.textContent).toContain("this room only, until");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
+    expect(document.querySelector("[data-rail], [data-tabbar], #space-nav")).toBeNull();
   });
 
   it("offers a guest no invite of any kind", async () => {
