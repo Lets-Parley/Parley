@@ -642,21 +642,10 @@ export function Table({
     if (!onTable.some((p) => p.userId === id)) dropsRef.current.delete(id);
   }
 
-  // FLIP, every render: the row has already re-laid-out by the time this runs,
-  // so the seats that moved are pushed back to where they were and released.
-  // A joiner is absent from the previous map and so is left to its own drop.
-  const seatBoxes = useRef<Map<string, Box>>(new Map());
-  useLayoutEffect(() => {
-    const el = ranksRef.current;
-    if (!el) return;
-    const last = measureSeats(el);
-    if (!reduced) releaseFlip(el, flipDeltas(seatBoxes.current, last), FLIP_MS);
-    seatBoxes.current = last;
-  });
-
   // The field grows to hold the center once the hand has gone. Measured in px
   // and animated here, so every engine eases it (CSS cannot transition to auto
-  // outside Chromium); the old height holds through the delay.
+  // outside Chromium); the old height holds through the delay. Ahead of the
+  // seat FLIP below, so it measures the seats at the held height.
   const fieldHeight = useRef(0);
   const hasCenter = !!center;
   useLayoutEffect(() => {
@@ -672,6 +661,18 @@ export function Table({
     );
     return () => grow.cancel();
   }, [hasCenter]);
+
+  // FLIP, every render: the row has already re-laid-out by the time this runs,
+  // so the seats that moved are pushed back to where they were and released.
+  // A joiner is absent from the previous map and so is left to its own drop.
+  const seatBoxes = useRef<Map<string, Box>>(new Map());
+  useLayoutEffect(() => {
+    const el = ranksRef.current;
+    if (!el) return;
+    const last = measureSeats(el);
+    if (!reduced) releaseFlip(el, flipDeltas(seatBoxes.current, last), FLIP_MS);
+    seatBoxes.current = last;
+  });
 
   // Background-color only, and never a transform or filter: this div is an
   // ancestor of the per-seat `perspective: 600px` containers, and either one
