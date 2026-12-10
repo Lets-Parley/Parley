@@ -996,6 +996,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-mini-name] { font: 600 var(--tt-t-ui) var(--tt-font-sans); padding: 6px 10px; border-radius: var(--tt-r-control); box-shadow: inset 0 0 0 1px var(--tt-line-strong); min-width: 76px; }
 [data-world="tabletop"] [data-mini-in] { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"] [data-steps] [data-felt] [data-avatar-disc] { margin-left: -4px; box-shadow: 0 0 0 2px var(--tt-felt) !important; }
+[data-world="tabletop"] [data-steps] [data-felt] { padding: 8px 12px; }
 [data-world="tabletop"] [data-you-ring] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt), 0 0 0 4px var(--tt-signal) !important; }
 @media (min-width: 1080px) {
   [data-world="tabletop"] [data-steps-card] { grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding: 20px 24px; }
