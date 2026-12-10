@@ -1436,7 +1436,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-logbook] td { padding: var(--tt-s3) var(--tt-s2); }
 }
 /* Space nav people rows carry a Thank beside the person (#1075). */
-[data-world="tabletop"] [data-nav-person] { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+[data-world="tabletop"] [data-nav-person] { display: flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 48px; }
 [data-world="tabletop"] [data-nav-person] > [data-nav-row] { flex: 1; min-width: 0; }
 [data-world="tabletop"] [data-nav-thank] {
   flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tt-r-round); background: transparent; cursor: pointer;
@@ -1452,12 +1452,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* The name keeps the whole row; where they are and Owner sit on their own line. */
 [data-world="tabletop"] [data-nav-who] { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
 [data-world="tabletop"] [data-nav-line] { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
-[data-world="tabletop"] [data-nav-name] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-world="tabletop"] [data-nav-name] { min-width: 0; white-space: normal; overflow-wrap: break-word; }
 [data-world="tabletop"] [data-nav-guest] { flex: none; font-weight: 400; color: var(--tt-ink-mute); }
-@media (max-width: 760px) {
-  [data-world="tabletop"] [data-nav-who] { white-space: normal; overflow: visible; }
-  [data-world="tabletop"] [data-nav-name] { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
-}
+[data-world="tabletop"] [data-nav-who] { white-space: normal; overflow: visible; }
 [data-world="tabletop"] [data-nav-tells] { display: flex; gap: 6px; min-width: 0; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-nav-where] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-nav-owner] { flex: none; color: var(--tt-ink-soft); }
