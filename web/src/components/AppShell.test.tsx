@@ -797,6 +797,24 @@ describe("audit polish (#882)", () => {
     expect(within(tells as HTMLElement).getByText("Owner")).toBeTruthy();
   });
 
+  it("says presence in words and keeps the guest label apart from the name", () => {
+    stubAuthMode("open");
+    renderShell({
+      tabletop: true,
+      members: [
+        makePerson({ userId: "kyle", name: "Kyle Bennett", guest: true }),
+        makePerson({ userId: "levi", name: "Levi Turner" }),
+      ],
+      presence: ["kyle"],
+    });
+    const rows = document.querySelectorAll("[data-nav-person] [data-nav-row]");
+    expect(rows[0].querySelector(".sr-only")?.textContent).toBe(", online");
+    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(", offline");
+    expect(rows[0].querySelector("[data-nav-name]")?.textContent).toBe("Kyle Bennett");
+    expect(rows[0].querySelector("[data-nav-guest]")?.textContent).toBe("\u00b7 guest");
+    expect(rows[1].querySelector("[data-nav-where]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("opens the profile from an account menu", async () => {
     stubAuthMode("open");
     renderShell();

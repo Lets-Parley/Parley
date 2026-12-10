@@ -692,9 +692,12 @@ export function AppShell({
                       <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
                     </span>
                     <span data-nav-who="">
-                      <span data-nav-name="">
-                        {safeDisplayName(m.name)}
-                        {m.guest && ` ${GUEST_TELL}`}
+                      <span data-nav-line="">
+                        <span data-nav-name="" title={safeDisplayName(m.name)}>
+                          {safeDisplayName(m.name)}
+                        </span>
+                        {m.guest && <span data-nav-guest="">{GUEST_TELL}</span>}
+                        <span className="sr-only">{online.has(m.userId) ? ", online" : ", offline"}</span>
                       </span>
                       {(() => {
                         const where = m.at
@@ -702,7 +705,11 @@ export function AppShell({
                           : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
                         return (where || m.role === "owner") && (
                           <span data-nav-tells="">
-                            {where && <span data-nav-where="">{where}</span>}
+                            {where && (
+                              <span data-nav-where="" aria-hidden={where === "away" || undefined}>
+                                {where}
+                              </span>
+                            )}
                             {m.role === "owner" && <span data-nav-owner="">Owner</span>}
                           </span>
                         );
