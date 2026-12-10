@@ -572,6 +572,67 @@ describe("PresentPage shared screen", () => {
     }
   });
 
+  it("holds the result until the last face has turned, then shows it exactly then", () => {
+    vi.useFakeTimers();
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      // Dana (the facilitator) is the only card: she turns first, at 0, for
+      // 300ms; the result follows the 90ms beat, at 390ms.
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      act(() => vi.advanceTimersByTime(389));
+      expect(shown()).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(shown()).not.toBeNull();
+      view.unmount();
+      // Every landing and squash timer goes with the result.
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows at most three slots in a histogram column, so faces never cover each other", () => {
+    const env = poker(true);
+    env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" }), makePerson({ userId: "levi", name: "Levi Carter" })];
+    env.presence = ["dana", "marcus", "rafael", "levi"];
+    env.state.stories[0].votedUserIds = ["dana", "marcus", "rafael", "levi"];
+    env.state.stories[0].votes = ["dana", "marcus", "rafael", "levi"].map((userId) => ({ userId, value: "5" }));
+    show(env);
+    const col = document.querySelector(".tt-p-col[data-win]")!;
+    expect(col.querySelectorAll("[data-pface]:not([data-more])").length).toBe(2);
+    expect(col.querySelector("[data-more]")?.textContent).toBe("+2");
+  });
+
+  it("keeps a turned card face-up when a seat joins mid-reveal", () => {
+    vi.useFakeTimers();
+    try {
+      const both = (revealed: boolean, extra = false) => {
+        const env = poker(revealed);
+        env.state.stories[0].votedUserIds = ["dana", "marcus"];
+        env.state.stories[0].votes = [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }];
+        if (extra) env.participants = [env.participants[0], makePerson({ userId: "rafael", name: "Rafael Diaz" }), env.participants[1]];
+        return env;
+      };
+      mockEnv = both(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = both(true);
+      view.rerender(<PresentPage />);
+      // Marcus turns at 60ms with two seats; with Rafael seated before him he would turn at 123ms.
+      act(() => vi.advanceTimersByTime(100));
+      const marcus = () => document.querySelector('[data-seat-user="marcus"] [data-pcard]')?.getAttribute("data-pcard");
+      expect(marcus()).toBe("face");
+      mockEnv = both(true, true);
+      view.rerender(<PresentPage />);
+      expect(marcus()).toBe("face");
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("marks each standup seat's place in the turn order", () => {
     mockEnv = {
       ...base,

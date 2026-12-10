@@ -2,14 +2,14 @@ import { useDocumentTitle, useTheme } from "../lib/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "../lib/useSession";
-import type { Envelope, Person } from "../lib/api";
+import { api, type Envelope, type Me, type Person } from "../lib/api";
 import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
 import { focusedParentId, splitFanOf } from "../lib/splitFan";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
-import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fallFrames, flipPlan, motionReduced, slideOff, springSettle, squash } from "../lib/motion";
+import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
 import { sessionTally } from "../lib/derive";
 import { resultStats, tally } from "../lib/tally";
@@ -36,7 +36,8 @@ function play(el: Element | null | undefined, frames: Keyframe[], delay = 0) {
 function drop(el: Element | null | undefined, h: number, delay: number) {
   if (!el || motionReduced()) return undefined;
   const ys = fallFrames(h);
-  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, i / 3) })), delay);
+  // The fade eases open over six frames instead of jumping to a third at once.
+  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / 6) ** 2) })), delay);
   return setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
 }
 
@@ -81,6 +82,18 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
   const [search] = useSearchParams();
   const id = given ?? params.id ?? "";
   const session = useSession(id);
+  // Who is looking: their own face stays visible in a crowded histogram column.
+  const [meId, setMeId] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    api<Me>("GET", "/api/me").then(
+      (m) => live && setMeId(m.id),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   useDocumentTitle(session.data ? `${session.data.title} - Parley` : undefined);
   // This page has no theme control. useTheme is what copies the saved
   // light/dark choice onto <html>; a direct load otherwise follows the OS.
@@ -92,6 +105,7 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
       status={session.status}
       kindHint={search.get("kind")}
       roomUrl={given ? null : `/session/${encodeURIComponent(id)}`}
+      meId={meId}
     />
   );
 }
@@ -101,9 +115,9 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
  * falls back to; null on the Meet stage, which has no Exit.
  */
 export function PresentView({
-  env, isLoading = false, status, kindHint = null, roomUrl,
+  env, isLoading = false, status, kindHint = null, roomUrl, meId,
 }: {
-  env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null;
+  env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null; meId?: string;
 }) {
   const kind: Kind = (env?.kind ?? kindHint) === "standup" ? "standup" : "poker";
   const exitable = roomUrl !== null;
@@ -160,7 +174,7 @@ export function PresentView({
   return (
     <main data-world="tabletop" data-present data-kind={kind}>
       {env.kind === "poker" ? (
-        env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} />
+        env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} meId={meId} />
       ) : env.kind === "standup" ? (
         <Standup env={env} live={live} exit={exitLink} />
       ) : (
@@ -184,7 +198,7 @@ export function PresentView({
                 ? "Access ended — this display is no longer updating."
                 : status === "stale"
                   ? "Connection lost — showing the last received state. It may be out of date."
-                  : "Reconnecting — showing the last received state until the connection returns."}
+                  : "Reconnecting — showing the last state received."}
             </p>
           )}
         </div>
@@ -285,7 +299,18 @@ function PokerEnded({ env, exit }: { env: Envelope; exit: ReactNode }) {
 
 const isNeverHeld = () => false;
 
-function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus; exit: ReactNode }) {
+/**
+ * A card settling onto the felt: a damped spring that starts at rest with a
+ * downward velocity, so the first frame matches the last frame of the turn and
+ * the last frame matches the card at rest. Nothing steps.
+ */
+const landing: Keyframe[] = Array.from({ length: 33 }, (_, i) => {
+  const t = (i * FRAME_MS) / 1000;
+  const s = i === 32 ? 0 : Math.exp(-6 * t) * Math.sin(2 * Math.PI * 1.9 * t);
+  return { transform: `scale(${(1 + 0.04 * s).toFixed(4)}, ${(1 - 0.07 * s).toFixed(4)})` };
+});
+
+function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string }) {
   const st = env.state;
   const story = st.stories.find((s) => s.id === st.currentStoryId);
   const fan = splitFanOf(st, focusedParentId(st, null));
@@ -408,7 +433,7 @@ function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus;
                 </div>
               )}
               {story && env.revealed ? (
-                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} at={lastFace + RESULT_BEAT_MS} />
+                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} at={lastFace + RESULT_BEAT_MS} meId={meId} />
               ) : story ? (
                 <div className="tt-p-count">{count}</div>
               ) : (
@@ -451,11 +476,17 @@ function PokerSeat({
   const thinking = hasRound && !reached && !away && !has;
   const state = !hasRound ? (away ? "away" : "here") : reached ? (has ? "" : away ? "away" : "no card") : has ? "played" : away ? "away" : "thinking";
   const card: CardState | null = !hasRound ? null : has ? (reached && value !== undefined ? "face" : "back") : thinking ? "slot" : null;
+  const at = useRef<HTMLSpanElement>(null);
+  const faceUp = card === "face";
+  // The card's own turn takes flipMs; it lands, on the tilted holder, when that ends.
+  useEffect(() => {
+    if (faceUp && watched) play(at.current, landing, flipMs);
+  }, [faceUp, watched, flipMs]);
   return (
     <li className="tt-p-seat" data-seat-user={person.userId} data-thinking={thinking || undefined} style={seatStyle(index, count, tilt)}>
       <Seat name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
-        <span className="tt-p-card-at" data-waiting={card === "slot" || undefined}>
-          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} flipMs={flipMs} />}
+        <span ref={at} className="tt-p-card-at" data-waiting={card === "slot" || undefined}>
+          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} flipMs={flipMs} settle={false} />}
         </span>
       </Seat>
     </li>
@@ -465,9 +496,9 @@ function PokerSeat({
 const voteLabel = (v: string) => (v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v);
 
 function PokerResult({
-  env, voters, seated, name, watched, votes, at,
+  env, voters, seated, name, watched, votes, at, meId,
 }: {
-  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; at: number;
+  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; at: number; meId?: string;
 }) {
   const deck = env.state.deck.values;
   const byUser = Object.fromEntries(votes.map((v) => [v.userId, v.value]));
@@ -560,17 +591,25 @@ function PokerResult({
       >
         {columns.map((v) => {
           const people = by(v);
+          // Three slots at most, so faces never cover each other: past three,
+          // two faces (the viewer's first) and a count of the rest.
+          const shownFaces = people.length > 3 ? [...people].sort((a, b) => Number(b.userId === meId) - Number(a.userId === meId)).slice(0, 2) : people;
           return (
             <div key={v} className="tt-p-col" data-pcol data-none={people.length ? undefined : ""} data-win={people.length && r.modes.includes(v) ? "" : undefined}>
               <span className="tt-p-n" data-pn>
                 {people.length || ""}
               </span>
               <div className="tt-p-faces">
-                {people.map((p) => (
+                {shownFaces.map((p) => (
                   <span key={p.userId} data-pface>
                     <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" decorative />
                   </span>
                 ))}
+                {people.length > shownFaces.length && (
+                  <span data-pface data-more>
+                    +{people.length - shownFaces.length}
+                  </span>
+                )}
               </div>
               <span data-pcard="face" style={{ "--w": "52px" } as CSSProperties}>
                 <CardFace value={v} />
@@ -629,11 +668,6 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     if (!passing) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const g = ghost.current;
-    const off = slideOff(Math.max(120, g?.offsetWidth ?? 0));
-    play(g, off.xs.map((x, i) => ({ translate: `${(-x).toFixed(1)}px 0`, opacity: 1 - i / off.xs.length })));
-    // The new name waits, unpainted, until the old one has cleared.
-    const settle = springSettle();
-    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms);
     const seatOf = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"]`);
     const a = seatOf(passing.from)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     const b = seatOf(passing.to)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
@@ -643,6 +677,14 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
       ms = flight.ms;
       marker.current.animate(flight.frames, { duration: ms, easing: "linear" });
     }
+    // The old title is pushed off, gathering speed, and is gone before the
+    // marker is halfway; the new one springs in so it is settling as the seats
+    // turn over, not after.
+    const out = Math.max(6, Math.round((ms || 300) * 0.5 / FRAME_MS));
+    const w = Math.max(120, g?.offsetWidth ?? 0) + 40;
+    play(g, Array.from({ length: out + 1 }, (_, i) => ({ translate: `${(-w * (i / out) ** 2).toFixed(1)}px 0`, opacity: 1 - i / out })));
+    const settle = springSettle();
+    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), out * FRAME_MS);
     // The seats, their labels and the Next line turn over the moment the marker lands.
     timers.push(
       setTimeout(() => {
@@ -652,7 +694,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         const seat = seatOf(passing.to)?.querySelector("[data-seat-av]");
         if (seat) void squash(seat, { amount: 0.1 });
       }, ms),
-      setTimeout(() => setPassing(null), Math.max(ms, off.ms)),
+      setTimeout(() => setPassing(null), Math.max(ms, (out + 1) * FRAME_MS)),
     );
     return () => timers.forEach(clearTimeout);
   }, [passing]);

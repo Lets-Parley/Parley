@@ -15,24 +15,26 @@ export function CardFace({ value }: { value?: string }) {
  * perspective flip, which swaps the face edge-on and lands with a squash; the
  * reduced-motion path inside `flip` swaps at once.
  */
-export function PlayingCard({ state, value, width = 46, flipMs }: { state: CardState; value?: string; width?: number; flipMs?: number }) {
+export function PlayingCard({
+  state, value, width = 46, flipMs, settle = true,
+}: { state: CardState; value?: string; width?: number; flipMs?: number; settle?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(state);
   const prev = useRef(state);
   const latest = useRef(state);
   // Read when a turn starts: a new pace never restarts or cuts short a turn already under way.
-  const pace = useRef(flipMs);
+  const pace = useRef({ ms: flipMs, settle });
   useLayoutEffect(() => {
     latest.current = state;
-    pace.current = flipMs;
-  }, [state, flipMs]);
+    pace.current = { ms: flipMs, settle };
+  }, [state, flipMs, settle]);
   useEffect(() => {
     const from = prev.current;
     prev.current = state;
     if (from === "back" && state === "face" && ref.current) {
       // The swap and a cancelled flip both settle on whatever the card is now,
       // not on the state that started the turn.
-      void flip(ref.current, { swap: () => setShown(latest.current), ms: pace.current }).then((status) => {
+      void flip(ref.current, { swap: () => setShown(latest.current), ...pace.current }).then((status) => {
         if (status === "cancelled") setShown(latest.current);
       });
     } else {
