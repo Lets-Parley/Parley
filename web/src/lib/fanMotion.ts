@@ -429,10 +429,11 @@ export function scrollRoundBy(
   alsoKeptInView: (Element | null | undefined)[] = [],
   isFocusKeptInView = true,
   smooth = false,
+  isPrimaryKeptInView = true,
 ): void {
   if (wanted === 0 || isPageHeldStill()) return;
   const focused = isFocusKeptInView ? document.activeElement : null;
-  const kept = [primaryRoundControl(), focused && focused !== document.body ? focused : null, ...alsoKeptInView]
+  const kept = [isPrimaryKeptInView ? primaryRoundControl() : null, focused && focused !== document.body ? focused : null, ...alsoKeptInView]
     .filter((element): element is Element => Boolean(element))
     .map((element) => element.getBoundingClientRect());
   const distance = permittedScroll(wanted, kept, trayFreeArea());

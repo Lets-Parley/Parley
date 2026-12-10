@@ -379,8 +379,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       // The whole strip (numeral, axis, lane, Median and Mean) comes clear of
       // the collapsed tray, not only its headline.
       if (hidden <= 0) return;
-      // Smooth, and before the strip drops in (it lands at the last face), so the page never jumps under it.
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [], true, true);
+      // Smooth, and before the strip drops in (it lands at the last face), so
+      // the page never jumps under it. On a phone the strip outweighs keeping
+      // the Save control on screen, and the round is over, so focus may go too.
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [], false, true, false);
     }, TRAY_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [isRevealed, tableStoryId]);

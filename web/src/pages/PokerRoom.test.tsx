@@ -3080,7 +3080,7 @@ describe("estimating a committed split one story after another", () => {
       expect(queue.querySelector(".bg-felt-deep")).toBeNull();
     });
 
-    it("does not scroll Save out of view to show the results in a room with no split", async () => {
+    it("scrolls Save out of view when that is what it takes to show the whole result in a room with no split", async () => {
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 600, height: 170 }
@@ -3100,7 +3100,9 @@ describe("estimating a committed split one story after another", () => {
       await screen.findByRole("button", { name: "Save 3 to story" });
       await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
       expect(page.scrolled).toHaveBeenCalledTimes(1);
-      expect(page.scrolled).toHaveBeenCalledWith({ top: 108, behavior: "smooth" });
+      // The result ends at 800, the hand starts at 600: 200 hidden + 12 clearance,
+      // not the 108 that would keep Save (top 120) on screen.
+      expect(page.scrolled).toHaveBeenCalledWith({ top: 212, behavior: "smooth" });
       page.restore();
     });
 
@@ -3113,7 +3115,7 @@ describe("estimating a committed split one story after another", () => {
             : element.tagName === "H2"
               ? { top: 200, height: 30 }
               : element.tagName === "BUTTON" && element.closest("[data-round-verdict]")
-              ? { top: 120, height: 44 }
+              ? { top: 20, height: 44 }
               : null,
       );
       const env = envelope({ facilitatorId: me.id, facilitatorConnected: true, revealed: false });
@@ -3126,7 +3128,8 @@ describe("estimating a committed split one story after another", () => {
       await screen.findByRole("button", { name: "Save 3 to story" });
       await new Promise((resolve) => window.setTimeout(resolve, 600));
       // jsdom's window is 768 tall and the hand starts below it, so the free
-      // area ends at 768; the strip ends at 560 + 240 = 800: 32 hidden + 12 clearance.
+      // area ends at 768; the strip ends at 560 + 240 = 800: 32 hidden + 12 clearance,
+      // the full 44 even though Save (top 20) would allow only 8.
       expect(page.scrolled).toHaveBeenCalledWith(expect.objectContaining({ top: 44 }));
       page.restore();
     });
