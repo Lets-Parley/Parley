@@ -28,6 +28,15 @@ function show(stories: Story[], e = env()) {
 const cardCaptions = () => within(screen.getByRole("list", { name: "Cards played" })).getAllByRole("listitem").map((li) => li.textContent);
 
 describe("PokerSummary", () => {
+  it("says need, not needs, when two estimates need review", () => {
+    show([
+      row("1", "Audit log", "5", "estimated"),
+      row("2", "Copy", "8", "estimated", { estimateNeedsReview: true }),
+      row("3", "Export", "3", "estimated", { estimateNeedsReview: true }),
+    ]);
+    expect(screen.getByText("2 need review")).toBeTruthy();
+  });
+
   it("adds up the points and labels every card by what happened to its story", () => {
     show([
       row("1", "Audit log", "5", "estimated"),

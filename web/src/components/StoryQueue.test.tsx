@@ -501,6 +501,12 @@ describe("StoryQueue progress", () => {
     expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
     expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
   });
+
+  it("says need, not needs, when two estimates need review", () => {
+    const stale = (id: string, position: number) => ({ ...base, id, ref: "", title: "Revised " + id, position, estimate: "5", status: "estimated" as const, estimateNeedsReview: true });
+    renderApp(<StoryQueue sessionId="s" stories={[...four, stale("e", 5), stale("f", 6)]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+  });
 });
 
 describe("StoryQueue reorder glide", () => {
