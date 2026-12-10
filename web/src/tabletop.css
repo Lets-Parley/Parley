@@ -1733,6 +1733,19 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
   [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
 }
+/* Beside the strip, what sat out (coffee, unsure, away) heads the hero
+   column, so a short viewport keeps it in view with the story title. */
+@container (min-width: 721px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; column-gap: 24px; row-gap: 14px; align-items: end; }
+  [data-world="tabletop"] [data-vd-people] { display: contents; }
+  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 2; }
+  [data-world="tabletop"] [data-vd-strip] { grid-column: 2; grid-row: 1 / span 2; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 1; align-self: start; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] [data-vd-extras] { justify-content: flex-start; }
+}
+@container (min-width: 1000px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
+}
 /* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
 @container (max-width: 720px) {
   [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }

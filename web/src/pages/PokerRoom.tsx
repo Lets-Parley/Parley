@@ -394,8 +394,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       // Smooth, and before the strip drops in (it lands at the last face), so
       // the page never jumps under it. Only on a phone does the strip outweigh
       // keeping Save and focus on screen; the top of the result always stays.
+      // Wider, the story title stays in view too (the scroll stops short).
       const isPhone = window.matchMedia("(max-width: 639px)").matches;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [shown], !isPhone, true, !isPhone);
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, isPhone ? [shown] : [shown, tableHeading.current], !isPhone, true, !isPhone);
     };
     // On the ring the field grows to hold the result once the hand has gone;
     // measure where it ends, not halfway.

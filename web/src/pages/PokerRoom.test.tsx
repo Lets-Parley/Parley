@@ -2900,7 +2900,7 @@ describe("estimating a committed split one story after another", () => {
         const isTray = this.hasAttribute("data-poker-hand");
         const isResults = this.hasAttribute("data-poker-results");
         const isTable = this.getAttribute("aria-label") === "On the table";
-        const top = isTray ? 800 : isResults ? 700 : isTable ? 300 : this.tagName === "BUTTON" ? 320 : 0;
+        const top = isTray ? 800 : isResults ? 700 : isTable ? 300 : this.tagName === "BUTTON" ? 320 : this.tagName === "H2" ? 330 : 0;
         const height = isResults ? 260 : isTable ? 120 : this.tagName === "BUTTON" ? 44 : 0;
         return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
       });
@@ -3080,7 +3080,11 @@ describe("estimating a committed split one story after another", () => {
       expect(queue.querySelector(".bg-felt-deep")).toBeNull();
     });
 
-    it("wider than a phone, keeps Save on screen when the whole result would push it off", async () => {
+    it.each([
+      [140, 108],
+      // The story title above Save stops the scroll first: 60 less 12 clearance is 48.
+      [60, 48],
+    ])("wider than a phone, keeps Save and the story title (top %i) on screen when the whole result would push them off", async (headingTop, wanted) => {
       const page = trackScrolling((element) =>
         element.hasAttribute("data-poker-hand")
           ? { top: 600, height: 170 }
@@ -3088,7 +3092,9 @@ describe("estimating a committed split one story after another", () => {
             ? { top: 560, height: 240 }
             : element.tagName === "BUTTON" && element.closest("[data-round-verdict]")
               ? { top: 120, height: 44 }
-              : null,
+              : element.tagName === "H2"
+                ? { top: headingTop, height: 28 }
+                : null,
       );
       const env = envelope({ facilitatorId: me.id, facilitatorConnected: true, revealed: false });
       env.state.stories[0].votedUserIds = ["dana"];
@@ -3101,7 +3107,7 @@ describe("estimating a committed split one story after another", () => {
       await waitFor(() => expect(page.scrolled).toHaveBeenCalled(), { timeout: 2000 });
       expect(page.scrolled).toHaveBeenCalledTimes(1);
       // 212 would show the whole result; Save's top at 120 less 12 clearance caps it at 108.
-      expect(page.scrolled).toHaveBeenCalledWith({ top: 108, behavior: "smooth" });
+      expect(page.scrolled).toHaveBeenCalledWith({ top: wanted, behavior: "smooth" });
       page.restore();
     });
 
