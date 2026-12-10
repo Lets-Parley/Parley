@@ -526,8 +526,9 @@ const expiry = (iso: string) => {
 
 /**
  * Guest links, one room each, through the per-session links API. Minting and
- * revoking are the room facilitator's (requireFacilitator, internal/api/
- * authz.go): an owner who is not facilitating gets the server's 403 message.
+ * revoking are open to the room's facilitator or an owner of its space
+ * (requireFacilitatorOrSpaceOwner, internal/api/authz.go); anyone else gets the
+ * server's 403 message.
  */
 function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; onError: (msg: string) => void }) {
   const qc = useQueryClient();
@@ -604,7 +605,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
           </button>
         </div>
         <p className="tt-hint">
-          Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins. Only the room’s facilitator can create or revoke one.
+          Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins. The room’s facilitator or a space owner can create or revoke one.
         </p>
         {minted && (
           <div data-link-new="">
