@@ -184,7 +184,7 @@
         "site/src/assets/space-settings-light.png",
         "site/src/assets/space-settings-dark.png"
       ],
-      "shot_at": "fc4e28ce666b10fd21142a4cf98c1455c2993f12",
+      "shot_at": "0abcc47cce67392fad65cd8f173ea8618bb332c6",
       "depicts": [
         "web/src/pages/SpaceSettingsPage.tsx",
         "web/src/components/AppShell.tsx",
@@ -274,7 +274,7 @@
         "site/src/assets/standup-schedule-light.png",
         "site/src/assets/standup-schedule-dark.png"
       ],
-      "shot_at": "fc4e28ce666b10fd21142a4cf98c1455c2993f12",
+      "shot_at": "0abcc47cce67392fad65cd8f173ea8618bb332c6",
       "depicts": [
         "web/src/components/StandupSchedulePanel.tsx",
         "web/src/pages/SpaceSettingsPage.tsx",
