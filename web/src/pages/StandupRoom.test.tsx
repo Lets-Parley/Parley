@@ -1440,7 +1440,11 @@ describe("StandupRoom turn controls per role", () => {
 
   it("shows no turn controls to a member while someone else speaks", () => {
     renderApp(<StandupRoom env={envelope()} me={me} />);
-    expect(screen.queryByTestId("speaker-bar")).toBeNull();
+    // Mounted so it can drop away, but hidden and out of reach.
+    const bar = screen.getByTestId("speaker-bar");
+    expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+    expect(bar.getAttribute("aria-hidden")).toBe("true");
+    expect(bar.hasAttribute("inert")).toBe(true);
     expect(screen.queryByTestId("facilitator-bar")).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Done|Next|Skip turn|Finish round)$/ })).toBeNull();
   });
@@ -1449,6 +1453,67 @@ describe("StandupRoom turn controls per role", () => {
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} guest />);
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Skip turn" })).toBeNull();
+  });
+
+  it("keeps the speaker's bar, and its Done, through the turn passing", () => {
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    const bar = screen.getByTestId("speaker-bar");
+    expect(bar.getAttribute("data-turn-bar")).toBe("shown");
+    rerender(<StandupRoom env={envelope({ state: standupState("dana") })} me={me} />);
+    expect(screen.getByTestId("speaker-bar")).toBe(bar);
+    expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+    expect(bar.textContent).toBe("Done");
+  });
+
+  it("sends the speaker whose turn it ends with next and skip", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Skip turn" }));
+    const call = send.mock.calls.find((c) => String(c[0]).endsWith("/actions/skip"))!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ expectedSpeakerId: "marcus" });
+    send.mockRestore();
+  });
+
+  // Label order: viewing another seat names whose turn ends; the facilitator's
+  // own last turn finishes the round; the speaker's own turn is Done, marigold
+  // only while somebody follows.
+  it("gives the facilitator speaking mid-round a marigold Done", () => {
+    renderApp(<StandupRoom env={envelope()} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 12 }} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.className).toContain("tt-btn-signal");
+    expect(done.className).not.toContain("tt-btn-piece");
+    expect(screen.getByRole("button", { name: "Skip turn" }).className).not.toContain("tt-btn-signal");
+  });
+
+  it("gives the facilitator speaking last Finish round, not Done", () => {
+    const st = standupState("dana");
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    renderApp(<StandupRoom env={envelope({ state: st })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 12 }} />);
+    const finish = screen.getByRole("button", { name: "Finish round" });
+    expect(finish.className).toContain("tt-btn-piece");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("gives a member speaking last a plain Done", () => {
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.className).toContain("tt-btn-piece");
+    expect(done.className).not.toContain("tt-btn-signal");
+  });
+
+  it("keeps Done on the speaker's own turn while they view another seat", async () => {
+    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
+    await userEvent.click(seatButton("Dana Whitfield"));
+    expect(screen.getByTestId("speaker-card").textContent).toContain("Viewing Dana Whitfield’s update");
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Finish Marcus/ })).toBeNull();
+  });
+
+  it("names the speaker when the facilitator ends their turn from another seat", async () => {
+    renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={{ ...me, id: "dana" }} />);
+    await userEvent.click(seatButton("Priya Raman"));
+    expect(screen.getByRole("button", { name: "Finish Marcus Okonjo’s turn" })).toBeTruthy();
   });
 
   it("shows Skip and Next to the facilitator on someone else's turn", () => {

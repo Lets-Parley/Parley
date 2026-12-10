@@ -1023,6 +1023,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-title h2 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: var(--tt-track-title); outline: 0; }
 [data-world="tabletop"] .tt-su-sub { margin-top: 2px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] .tt-su-acts, [data-world="tabletop"] .tt-su-tools { display: flex; align-items: center; gap: var(--tt-s2); }
+/* The turn bar stays mounted through the round. In the header it fades and
+   slides a few pixels on its own turn and leaves the same way, quicker. */
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] { transition: opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), display 200ms allow-discrete; }
+@starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] { opacity: 0; translate: 0 -6px; } }
+[data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { display: none; opacity: 0; translate: 0 -6px; transition-duration: 140ms; transition-timing-function: cubic-bezier(0.4, 0, 1, 1); }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
@@ -1219,6 +1224,15 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-tools { align-self: flex-end; margin-top: calc(var(--tt-s3) * -1 - 36px); }
   [data-world="tabletop"] .tt-su-acts[data-sticky-bar] { order: 99; position: sticky; bottom: 0; z-index: 20; margin: 0 calc(var(--tt-s3) * -1); padding: var(--tt-s2) var(--tt-s3) calc(var(--tt-s2) + env(safe-area-inset-bottom)); background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); }
   [data-world="tabletop"] .tt-su-acts > * { flex: 1; justify-content: center; }
+  /* At the bottom edge the bar keeps its slot all round, so nothing jumps:
+     its buttons rise from below on a damped spring and settle, and fall
+     away under gravity when the turn passes. The felt keeps room for it. */
+  [data-world="tabletop"] .tt-su-main:has([data-turn-bar]) .tt-su-circle { padding-bottom: calc(var(--tt-s4) + 64px + env(safe-area-inset-bottom)); }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar] { display: flex; opacity: 1; translate: none; overflow: clip; transition: background-color 200ms ease-out, box-shadow 200ms ease-out, visibility 0s; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: translate 560ms linear(0, 0.079, 0.254, 0.457, 0.647, 0.802, 0.915, 0.99, 1.032, 1.051, 1.054, 1.048, 1.038, 1.027, 1.017, 1.009, 1.003, 1, 0.998, 0.997, 1); }
+  @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; background-color: transparent; box-shadow: none; transition: background-color 220ms ease-in, box-shadow 220ms ease-in, visibility 0s 220ms; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); transition: translate 220ms cubic-bezier(0.55, 0, 1, 0.45); }
   [data-world="tabletop"] .tt-su-circle { min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: var(--tt-s5) var(--tt-s3) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-ring { position: relative; inset: auto; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); row-gap: var(--tt-s3); column-gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-orbit { display: none; }
@@ -1254,6 +1268,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"] .tt-su-arc { transition: none; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar], [data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { translate: none; transition-property: opacity, visibility, display; transition-duration: 120ms; transition-timing-function: linear; }
+  [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { opacity: 0; }
 }
 [data-world="tabletop"] .tt-su-gather { display: contents; }
 [data-world="tabletop"] .tt-su-head-wrap { position: relative; }

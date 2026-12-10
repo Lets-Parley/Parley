@@ -3,6 +3,7 @@ package standup
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 	"unicode/utf8"
@@ -389,21 +390,38 @@ func wrapUp(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	done(w, r, ac)
 }
 
-var errNotStarted = errors.New("standup not started")
+var (
+	errNotStarted = errors.New("standup not started")
+	errNotSpeaker = errors.New("not the speaker")
+)
+
+// errTurnMoved: the caller named the speaker whose turn they meant to end and
+// the turn is no longer theirs, so a Done and a Next sent together move the
+// round on once, not twice.
+var errTurnMoved = errors.New("turn moved on")
 
 func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
+	// expectedSpeakerId is optional so older API clients keep working; the web
+	// client always sends it.
+	var body struct {
+		ExpectedSpeakerID *string `json:"expectedSpeakerId"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil && !errors.Is(err, io.EOF) {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, markSkipped,
 		func(tx pgx.Tx, sess store.Session) error {
-			if sess.FacilitatorID != ac.UserID {
-				var speaking bool
-				if err := tx.QueryRow(r.Context(),
-					"select current_speaker_id is not distinct from $2 from sessions where id = $1",
-					sess.ID, ac.UserID).Scan(&speaking); err != nil {
-					return err
-				}
-				if !speaking {
-					return store.ErrNotFacilitator
-				}
+			var speaker *string
+			if err := tx.QueryRow(r.Context(),
+				"select current_speaker_id::text from sessions where id = $1", sess.ID).Scan(&speaker); err != nil {
+				return err
+			}
+			if body.ExpectedSpeakerID != nil && (speaker == nil || *speaker != *body.ExpectedSpeakerID) {
+				return errTurnMoved
+			}
+			if sess.FacilitatorID != ac.UserID && (speaker == nil || *speaker != ac.UserID) {
+				return errNotSpeaker
 			}
 			if markSkipped {
 				if _, err := tx.Exec(r.Context(), `
@@ -437,6 +455,14 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 		})
 	if errors.Is(err, errNotStarted) {
 		http.Error(w, `{"error":"the standup has not started"}`, http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errNotSpeaker) {
+		http.Error(w, `{"error":"only the current speaker or the facilitator can do that"}`, http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, errTurnMoved) {
+		http.Error(w, `{"error":"the turn has already moved on"}`, http.StatusConflict)
 		return
 	}
 	if err != nil {

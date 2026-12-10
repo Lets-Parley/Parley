@@ -28,6 +28,9 @@ import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupC
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
 import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../lib/motion";
 
+// Marigold is "me, now": the speaker ending their own turn.
+const buttonSignal = buttonPrimary.replace("tt-btn-piece", "tt-btn-signal");
+
 export type StandupEntry = {
   userId: string;
   yesterday: string;
@@ -382,7 +385,9 @@ export function StandupRoom({
   const turnAction = (name: "next" | "skip") => {
     if (lockedRef.current) return;
     lockBriefly();
-    void run(() => action(env.id, name));
+    // Names the turn being ended, so a Done and a Next sent together move
+    // the round on once.
+    void run(() => action(env.id, name, { expectedSpeakerId: st.currentSpeakerId }));
   };
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
@@ -784,6 +789,22 @@ export function StandupRoom({
   // facilitator's, which is all the server accepts.
   const myTurn = speaking && current?.userId === me.id;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
+  // Label order: ending someone else's turn while viewing another seat names
+  // them; the facilitator's last turn finishes the round; the speaker's own
+  // turn is Done, in marigold while someone follows.
+  const turnBarNow = current && (isFacilitator || myTurn)
+    ? {
+        shown: true,
+        skip: isFacilitator ? (pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn") : "",
+        label: pickedId && !myTurn
+          ? `Finish ${nameOf(current.userId)}’s turn`
+          : !nextUp && isFacilitator ? "Finish round" : myTurn ? "Done" : nextUp ? "Next" : "Finish round",
+        signal: myTurn && !!nextUp,
+      }
+    : null;
+  const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
+  if (turnBarNow) lastTurnBar.current = turnBarNow;
+  const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
   useEffect(() => {
     if (!barShown) return;
     const root = document.documentElement;
@@ -1086,16 +1107,25 @@ export function StandupRoom({
               {readyButton}
             </div>
           )}
-          {speaking && current && (isFacilitator || myTurn) && (
-            <div className="tt-su-acts" data-testid={isFacilitator ? "facilitator-bar" : "speaker-bar"} data-sticky-bar>
-              {isFacilitator && (
+          {speaking && current && (
+            // Mounted for the whole round so it can rise and drop away rather
+            // than pop; hidden, it keeps the labels it was last shown with.
+            <div
+              className="tt-su-acts"
+              data-testid={isFacilitator ? "facilitator-bar" : "speaker-bar"}
+              data-sticky-bar
+              data-turn-bar={turnBar.shown ? "shown" : "hidden"}
+              aria-hidden={!turnBar.shown || undefined}
+              inert={!turnBar.shown || undefined}
+            >
+              {turnBar.skip && (
                 <button type="button" className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
                   <SkipIcon />
-                  {pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn"}
+                  {turnBar.skip}
                 </button>
               )}
-              <button type="button" className={buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
-                {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : current.userId === me.id ? "Done" : nextUp ? "Next" : "Finish round"}
+              <button type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
+                {turnBar.label}
                 <ArrowRight />
               </button>
             </div>
