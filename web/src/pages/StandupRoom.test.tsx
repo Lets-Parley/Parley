@@ -1310,6 +1310,14 @@ describe("StandupRoom round composition", () => {
     expect(screen.getByTestId("next-speaker").textContent).toBe("Next: Marcus Okonjo");
   });
 
+  it("caps the Next faces at three and counts the rest", () => {
+    const ids = ["dana", "marcus", "ana", "ben", "cy", "dee"];
+    const state = { ...standupState(), entries: ids.map((userId, i) => entry({ userId, position: i + 1 })) } as Envelope["state"];
+    const participants = ids.map((userId) => makePerson({ userId, name: userId }));
+    renderApp(<StandupRoom env={envelope({ state, participants })} me={me} />);
+    expect(document.querySelector("[data-on] .tt-su-more")?.textContent).toBe("+2");
+  });
+
   it("says it is the last turn rather than naming nobody", () => {
     // Marcus is second of three and Priya is skipped, so nobody follows him.
     const env = envelope({ state: standupState("marcus") });

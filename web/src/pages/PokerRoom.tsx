@@ -662,7 +662,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <div className="min-w-0 flex-1 basis-[280px]">
       <div className="flex items-center gap-2">
         <span
-          className={"font-mono text-[13px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
+          className={"text-[13px] text-ink-faint " + (current.ref ? "font-mono" : currentOrdinal >= 0 ? "font-sans" : "font-sans italic")}
         >
           {currentOrdinal >= 0 && currentFamily
             ? `${currentOrdinal + 1} of ${currentFamily.planning.length}${current.ref ? ` · ${current.ref}` : ""}`
@@ -722,12 +722,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
-      className={buttonPrimary + " block max-w-full truncate text-left"}
+      className={buttonPrimary + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
     >
-      Next story: {nextStoryLabel}
+      <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
   );
   const roundVerdict = isFacilitator && !ended && current && (
@@ -749,8 +749,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="max-w-full rounded-full border border-go px-4 py-2 font-mono text-sm font-bold text-go wrap-anywhere">
-              Saved {faceOf(current.estimate)} to {current.ref || (current.parentId ? current.title : "") || "the ad-hoc round"}
+            <span className="max-w-full rounded-full border border-go px-4 py-2 text-sm font-bold text-go wrap-anywhere">
+              Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
             {nextStoryButton}
           </>

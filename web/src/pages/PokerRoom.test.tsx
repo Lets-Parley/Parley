@@ -806,16 +806,18 @@ describe("PokerRoom saved estimate", () => {
     // The button used to read "Save 5 to story" after the save had landed.
     renderApp(<PokerRoom env={saved()} me={dana} />);
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
-    expect(screen.getByText(/Saved 5 to PLAT-412/)).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.classList.contains("rounded-full") === true && el.textContent === "Saved 5 to PLAT-412")).toBeTruthy();
   });
 
   it("wears the success color, not the settled pink, and keeps the next title to one line", () => {
     renderApp(<PokerRoom env={saved()} me={dana} />);
-    const chip = screen.getByText(/Saved 5 to PLAT-412/);
+    const chip = screen.getByText((_, el) => el?.classList.contains("rounded-full") === true && el.textContent === "Saved 5 to PLAT-412");
     expect(chip.className).toContain("text-go");
     expect(chip.className).not.toContain("settled");
+    expect(chip.className).not.toContain("font-mono");
+    expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");
     const next = screen.getByRole("button", { name: /^Next story/ });
-    expect(next.className).toContain("truncate");
+    expect(next.querySelector("span")?.className).toContain("truncate");
     expect(next.getAttribute("title")).toBe("PLAT-413 · Rotate the passcodes");
   });
 
@@ -4242,4 +4244,14 @@ it("moves keyboard focus from Reveal to Next story when the round has nothing to
   view.rerender(<PokerRoom env={revealed} me={me} />);
   const next = await screen.findByRole("button", { name: /^Next story: / });
   await waitFor(() => expect(document.activeElement).toBe(next));
+});
+
+it("sets the ad hoc header in sans, not the ticket mono", () => {
+  const env = envelope({ facilitatorId: me.id });
+  env.state.stories = [
+    { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
+  ] as unknown as Envelope["state"]["stories"];
+  env.state.currentStoryId = "q";
+  renderApp(<PokerRoom env={env} me={me} />);
+  expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
 });
