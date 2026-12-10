@@ -101,7 +101,7 @@ export function PokerSummary({
               return (
                 <li key={s.id} data-pl className="flex flex-col items-center gap-2 text-center">
                   {f === "estimated" ? <PlayingCard state="face" value={s.estimate!} width={58} />
-                    : <span data-pl-blank={f === "never" ? "slot" : "skipped"}><PlayingCard state={f === "never" ? "slot" : "back"} width={58} /></span>}
+                    : <span data-pl-blank={f === "never" ? "slot" : "skipped"} className="flex"><PlayingCard state={f === "never" ? "slot" : "back"} width={58} /></span>}
                   <span className="w-full truncate text-xs font-semibold text-[var(--tt-felt-ink)]" title={nameOf(s)}>{s.ref || nameOf(s)}</span>
                   <span className="text-xs font-medium text-[var(--tt-felt-ink-soft)]">{CAPTION[f]}</span>
                 </li>
