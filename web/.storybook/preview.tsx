@@ -39,19 +39,27 @@ const settle = (parts: (Element | null)[]) => {
 };
 const checkFocusRings: NonNullable<Preview["afterEach"]> = async ({ canvasElement }) => {
   const missing: string[] = [];
-  for (const el of canvasElement.querySelectorAll<HTMLElement>(`[data-world="tabletop"] :is(${FOCUSABLE})`)) {
+  const unreached: string[] = [];
+  for (const el of canvasElement.ownerDocument.body.querySelectorAll<HTMLElement>(`[data-world="tabletop"] :is(${FOCUSABLE})`)) {
     // An inline box-shadow (a token specimen) cannot carry a :focus-visible state.
     if (!el.checkVisibility({ visibilityProperty: true }) || el.style.boxShadow) continue;
+    // Behind an open modal dialog a control is inert and cannot take focus.
+    const modal = document.querySelector("dialog:modal");
+    if (modal && !modal.contains(el)) continue;
     const parts = [el, el.parentElement, el.firstElementChild];
     (document.activeElement as HTMLElement | null)?.blur();
     const rest = settle(parts);
     el.focus({ focusVisible: true } as FocusOptions);
-    // After a pointer click Chromium can withhold :focus-visible; nothing to measure then.
-    if (document.activeElement !== el || !el.matches(":focus-visible")) continue;
+    // A visible, enabled control that cannot reach :focus-visible is a failure, not a skip.
+    if (document.activeElement !== el || !el.matches(":focus-visible")) {
+      unreached.push(el.outerHTML.slice(0, 120));
+      continue;
+    }
     const focused = settle(parts);
     el.blur();
     if (focused.every((r, i) => r === rest[i])) missing.push(el.outerHTML.slice(0, 120));
   }
+  if (unreached.length) throw new Error(`Never reached :focus-visible:\n${unreached.join("\n")}`);
   if (missing.length) throw new Error(`No :focus-visible ring on:\n${missing.join("\n")}`);
 };
 

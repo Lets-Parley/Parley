@@ -15,7 +15,13 @@ const block = (head: string) => {
   return Object.fromEntries([...body.matchAll(/--tt-([\w-]+):\s*(#[0-9A-Fa-f]{6})\b/g)].map((m) => [m[1], m[2]]));
 };
 const light = block('[data-world="tabletop"]');
-const themes = { light, dark: { ...light, ...block(':root[data-theme="dark"] [data-world="tabletop"]') } };
+const dark = block(':root[data-theme="dark"] [data-world="tabletop"]');
+const themes = { light, dark: { ...light, ...dark } };
+
+// The OS-dark block (no data-theme) must carry the same palette as the toggle.
+it("prefers-color-scheme dark matches the data-theme dark palette", () => {
+  expect(block('  :root:not([data-theme="light"]) [data-world="tabletop"]')).toEqual(dark);
+});
 
 // The declaration value of `prop` in the rule whose selector ends with `selector`.
 const decl = (selector: string, prop: string) => {
@@ -116,7 +122,7 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
 
   // The rules the audit fixed, read from the stylesheet so a revert fails here.
   it("plain button on the felt uses a text token that holds 4.5 on the felt", () => {
-    const fg = tokenIn(decl('[data-felt] .tt-btn:not([class*="tt-btn-"])', "color"));
+    const fg = tokenIn(decl('[data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"])', "color"));
     expect(ratio(hex(fg), hex("felt"))).toBeGreaterThanOrEqual(TEXT);
   });
 
@@ -130,10 +136,28 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     expect(shadow).toContain("inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink)");
   });
 
-  it("empty card slot ring holds 3 on the felt", () => {
+  it("empty card slot ring holds 3 on the felt and its light pool", () => {
     const m = decl('[data-pcard="slot"]', "box-shadow").match(/rgb\(255 255 255 \/ ([\d.]+)\)/);
     expect(m).not.toBeNull();
     const alpha = Number(m![1]);
-    expect(ratio(over([255, 255, 255], alpha, hex("felt")), hex("felt"))).toBeGreaterThanOrEqual(UI);
+    for (const bg of ["felt", "felt-hi"]) expect(ratio(over([255, 255, 255], alpha, hex(bg)), hex(bg))).toBeGreaterThanOrEqual(UI);
   });
+});
+
+// Theme-free stylesheet pins.
+const EDGE = "inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink)";
+it.each([
+  "[data-present] .tt-p-col[data-mine] [data-pcard]",
+  "[data-present] .tt-p-col[data-win][data-mine] [data-pcard]",
+])("present view %s keeps the card-ink edge inside marigold", (sel) => {
+  expect(decl(sel, "box-shadow")).toContain(EDGE);
+});
+
+// A restated focus ring keeps the control's state layer under it.
+it.each([
+  [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring)"],
+  ['.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible', "inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)"],
+  ['[data-nav-row][aria-current="true"]:focus-visible', "inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring)"],
+])("%s keeps its state layer", (sel, shadow) => {
+  expect(decl(sel, "box-shadow")).toBe(shadow);
 });

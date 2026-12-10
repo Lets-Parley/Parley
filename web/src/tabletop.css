@@ -269,10 +269,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn:active { transform: translateY(2px); box-shadow: 0 0 0 transparent; }
 [data-world="tabletop"] .tt-btn:focus-visible { box-shadow: var(--tt-focus-ring); }
 /* A plain button on the felt takes the felt ink: --tt-ink on felt is 2.2:1. */
-[data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"]) { color: var(--tt-felt-ink); }
+[data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
 /* These rules draw their own box-shadow, which outranks the shared
-   :focus-visible ring, so the ring is restated for them. */
-[data-world="tabletop"] :is([data-logo], [data-home-logo], [data-days] button[aria-pressed="true"], [data-btn-group] > .tt-btn[aria-pressed="true"], [data-nav-row][aria-current="true"], .tt-su-q[aria-pressed="true"]):focus-visible { box-shadow: var(--tt-focus-ring); }
+   :focus-visible ring, so the ring is restated after their state layer. */
+[data-world="tabletop"] :is([data-days] button[aria-pressed="true"], [data-btn-group] > .tt-btn[aria-pressed="true"]):focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
+[data-world="tabletop"] :is(.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
+[data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
@@ -385,7 +388,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), var(--tt-shadow-card-play);
   font: 800 calc(var(--w) * 0.5) / 1 var(--tt-font-display); letter-spacing: -0.03em;
 }
-[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.5); }
+[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 
 /* Seats: the avatar sits in the felt with a rail ring; marigold rings you. */
 [data-world="tabletop"] [data-seat] { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--tt-felt-ink); }
