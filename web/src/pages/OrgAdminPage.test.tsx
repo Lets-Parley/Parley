@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { api } from "../lib/api";
 import { OrgAdminPage } from "./OrgAdminPage";
+import { seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf } from "../lib/auditActions";
 
 /**
@@ -47,19 +48,19 @@ vi.mock("../lib/api", async () => {
       if (failGet[path]) throw new actual.ApiError(failGet[path], "broken");
       if (path === "/api/orgs/acme/admin/spaces")
         return [
-          { id: "s1", slug: "design", name: "Design crit", ownerIds: ["u1", "u2"], visibility: "org", memberCount: 4, archivedAt: null },
-          { id: "s3", slug: "gone", name: "Orphaned", ownerIds: ["u9"], visibility: "private", memberCount: 2, archivedAt: null },
-          { id: "s5", slug: "retro", name: "Retro", ownerIds: ["u4"], visibility: "private", memberCount: 3, archivedAt: null },
-          { id: "s6", slug: "standup", name: "Standup", ownerIds: ["u3", "u4"], visibility: "private", memberCount: 3, archivedAt: null },
-          { id: "s4", slug: "empty", name: "Empty room", ownerIds: [], visibility: "private", memberCount: 0, archivedAt: null },
-          { id: "s2", slug: "old", name: "Old planning", ownerIds: ["u2"], visibility: "private", memberCount: 1, archivedAt: "2026-01-02T00:00:00Z" },
+          { id: "s1", slug: "design", name: "Design crit", ownerIds: ["u1", "u2"], visibility: "org", memberCount: 4, archivedAt: null, protected: false },
+          { id: "s3", slug: "gone", name: "Orphaned", ownerIds: ["u9"], visibility: "private", memberCount: 2, archivedAt: null, protected: true },
+          { id: "s5", slug: "retro", name: "Retro", ownerIds: ["u4"], visibility: "private", memberCount: 3, archivedAt: null, protected: false },
+          { id: "s6", slug: "standup", name: "Standup", ownerIds: ["u3", "u4"], visibility: "private", memberCount: 3, archivedAt: null, protected: false },
+          { id: "s4", slug: "empty", name: "Empty room", ownerIds: [], visibility: "private", memberCount: 0, archivedAt: null, protected: false },
+          { id: "s2", slug: "old", name: "Old planning", ownerIds: ["u2"], visibility: "private", memberCount: 1, archivedAt: "2026-01-02T00:00:00Z", protected: false },
         ];
       if (path === "/api/orgs/acme/admin/members")
         return [
-          { userId: "u1", name: "Dana Whitfield", role: "admin", revokedAt: null },
-          { userId: "u2", name: "Marcus Okonjo", role: "member", revokedAt: "2026-03-04T00:00:00Z" },
-          { userId: "u3", name: "Priya Raman", role: "member", revokedAt: null },
-          { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null },
+          { userId: "u1", name: "Dana Whitfield", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-05-06T12:00:00Z" },
+          { userId: "u2", name: "Marcus Okonjo", role: "member", revokedAt: "2026-03-04T12:00:00Z", spaceCount: 2, lastSeenAt: "2026-03-01T12:00:00Z" },
+          { userId: "u3", name: "Priya Raman", role: "member", revokedAt: null, spaceCount: 0, lastSeenAt: null },
+          { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
@@ -727,7 +728,6 @@ describe("org admin hub", () => {
       expect(screen.getAllByText("(you)")).toHaveLength(1);
       const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
       expect(revoked.hasAttribute("data-dim")).toBe(true);
-      expect(revoked.querySelector('[data-label="Status"]')!.textContent).toMatch(/^Revoked [A-Z][a-z]{2} \d{1,2}, 2026$/);
       await expectNoViolations(container);
     });
 
@@ -808,9 +808,60 @@ describe("org admin hub", () => {
       const design = (await screen.findByText("Design crit")).closest("tr")!;
       expect(design.querySelector("[data-subline]")!.textContent).toBe("Listed");
       const orphan = screen.getByText("Orphaned").closest("tr")!;
-      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("Unlisted");
-      // No Protected field exists, so the subline shows no lock.
-      expect(orphan.querySelector("[data-subline] svg")).toBeNull();
+      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedProtected");
+      // Listed wears an eye, Unlisted an eye with a slash, Protected a lock.
+      expect(design.querySelectorAll("[data-subline] svg")).toHaveLength(1);
+      expect(design.querySelector("[data-subline] svg circle")).not.toBeNull();
+      expect(orphan.querySelectorAll("[data-subline] svg")).toHaveLength(2);
+      expect(orphan.querySelector("[data-subline] svg rect")).not.toBeNull();
+      // On desktop, Protected is its own badge beside Unlisted in Access.
+      const access = orphan.querySelector('td[data-label="Access"]')!;
+      expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Protected"]);
+    });
+
+    it("says last seen as Today/Yesterday with 24-hour time, then the date, and the year only outside this one", () => {
+      const now = new Date(2026, 11, 8, 12, 0);
+      expect(seenWhen(new Date(2026, 11, 8, 11, 40).toISOString(), now)).toBe("Today 11:40");
+      expect(seenWhen(new Date(2026, 11, 8, 9, 5).toISOString(), now)).toBe("Today 09:05");
+      expect(seenWhen(new Date(2026, 11, 7, 15, 20).toISOString(), now)).toBe("Yesterday 15:20");
+      expect(seenWhen(new Date(2026, 10, 30, 11, 0).toISOString(), now)).toBe("Nov 30");
+      expect(seenWhen(new Date(2025, 10, 30, 11, 0).toISOString(), now)).toBe("Nov 30, 2025");
+    });
+
+    it("sorts members by their space count, most first", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByText("Leo Fischer");
+      const spaces = screen.getByRole("columnheader", { name: /Spaces/ });
+      await userEvent.click(within(spaces).getByRole("button"));
+      expect(spaces.getAttribute("aria-sort")).toBe("descending");
+      const names = [...document.querySelectorAll("tbody tr [data-row-open] span:last-child")].map((n) => n.textContent);
+      // Dana 3, Marcus 2, Leo 1, Priya 0.
+      expect(names).toEqual(["Dana Whitfield", "Marcus Okonjo", "Leo Fischer", "Priya Raman"]);
+    });
+
+    it("shows spaces and last seen per member, and the actions button opens the same panel", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 4, 10, 12, 0));
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      render("/o/acme/admin/members");
+      const leo = (await screen.findByText("Leo Fischer")).closest("tr")!;
+      expect(leo.querySelector('td[data-label="Spaces"]')!.textContent).toBe("1");
+      expect(leo.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Apr 20");
+      // Revoked this year drops the year, like Last seen.
+      expect(screen.getByText("Marcus Okonjo").closest("tr")!.querySelector('td[data-label="Status"]')!.textContent).toBe("Revoked Mar 4");
+      const priya = screen.getByText("Priya Raman").closest("tr")!;
+      expect(priya.querySelector('td[data-label="Last seen"]')!.textContent).toBe("Never");
+      expect(within(priya).getByText("0 spaces · Never seen")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "No actions on your own account" }) as HTMLButtonElement).disabled).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Leo Fischer" }));
+      expect(within(await screen.findByRole("dialog")).getByText("Leo Fischer")).toBeTruthy();
+      // Most recent first on the first click: Dana May 6, Leo Apr 20, Marcus Mar 1, Priya never.
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(within(screen.getByRole("columnheader", { name: /Last seen/ })).getByRole("button"));
+      const names = [...document.querySelectorAll("tbody tr [data-row-open] span:last-child")].map((n) => n.textContent);
+      expect(names).toEqual(["Dana Whitfield", "Leo Fischer", "Marcus Okonjo", "Priya Raman"]);
     });
   });
 });
