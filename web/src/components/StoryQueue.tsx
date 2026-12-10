@@ -23,7 +23,7 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     const prev = last.current;
     // While a height ease runs, offsetHeight is the eased value: the natural height is the content's.
     const shown = el.offsetHeight;
-    const natural = easing.current ? el.scrollHeight + (el.offsetHeight - el.clientHeight) : shown;
+    const natural = easing.current ? contentHeight(el) : shown;
     last.current = { ended, html: el.outerHTML, h: natural };
     if (!prev) return;
     // The ended flip, and any later reshuffle of an ended queue (its facilitator
@@ -56,6 +56,13 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
       a.finished?.then(() => { if (easing.current === a) easing.current = null; }, () => {});
     }
   });
+}
+
+/** The height the panel would have unclamped: its last child's bottom plus the padding and border below it. */
+function contentHeight(el: HTMLElement): number {
+  const end = el.lastElementChild?.getBoundingClientRect().bottom ?? el.getBoundingClientRect().top;
+  const cs = getComputedStyle(el);
+  return end - el.getBoundingClientRect().top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth);
 }
 
 /** Prototype flipMove: springFrames(420, 30), here run through to rest. */
