@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { renderApp, makePerson, pageStatus } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import type { Envelope } from "../lib/api";
@@ -134,10 +135,28 @@ describe("PresentPage", () => {
     expect(screen.getByText("Tie")).toBeTruthy();
     const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
     expect(stats).toEqual({ Most: "3 / 8 (1 each)", Median: "5.5", Mean: "5.5", Min: "3", Max: "8" });
+    // A tie shows every tied card, not the first of them.
+    expect(screen.getByText("3 / 8", { selector: "[data-present-answer]" }).hasAttribute("data-tie")).toBe(true);
     expect(screen.getByRole("img", { name: "Votes on the deck: 1 on 3 (Dana Whitfield); 1 on 8 (Marcus Okonjo)" })).toBeTruthy();
     unmount();
     show(poker(false));
     expect(screen.getByText("1 of 2 voted")).toBeTruthy();
+  });
+
+  it("leaves an away seat out of the count and reads it as away", () => {
+    const withAway = (revealed: boolean) => {
+      const env = poker(revealed);
+      env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" })];
+      return env;
+    };
+    const { unmount } = show(withAway(false));
+    expect(screen.getByText("1 of 2 voted")).toBeTruthy();
+    expect(screen.getByText((_, n) => n?.className === "tt-p-csub" && n.textContent === "waiting on Marcus Okonjo · away: Rafael Diaz")).toBeTruthy();
+    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
+    unmount();
+    show(withAway(true));
+    expect(screen.getByText("no card from Marcus Okonjo")).toBeTruthy();
+    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
   });
 
   it("renders no vote values before the reveal", async () => {
@@ -230,10 +249,20 @@ describe("PresentPage", () => {
     expect(progress.getAttribute("aria-valuemax")).toBe("2");
   });
 
-  it("says the round is complete when it is done", () => {
+  it("says the round is complete when it is done, with what was given", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round complete" })).toBeTruthy();
+    expect(screen.getByText("2 gave updates · 0 skipped · 2 reported blockers")).toBeTruthy();
+    expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("2 of 2");
+  });
+
+  it("counts an away writer as away, not still writing", () => {
+    const env = standupEnv("", { entries: [...rows, { userId: "rafael", position: 3, ready: false, skipped: false }] });
+    env.participants = [...env.participants, makePerson({ userId: "rafael", name: "Rafael Diaz" })];
+    show(env);
+    expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "1 of 2 ready · still writing: Marcus Okonjo · away: Rafael Diaz")).toBeTruthy();
+    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
   });
 
   it("shows only counts for an ended standup, never entry text", () => {
@@ -243,7 +272,7 @@ describe("PresentPage", () => {
     const { container } = show(env);
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round ended early" })).toBeTruthy();
-    expect(screen.getByText("1 gave updates · 1 skipped · 1 reported blockers")).toBeTruthy();
+    expect(screen.getByText("1 gave an update · 1 skipped · 1 reported a blocker")).toBeTruthy();
     expect(container.textContent).not.toMatch(/Each turn is/);
   });
 
@@ -313,7 +342,7 @@ describe("PresentPage", () => {
 
   it("shows the can't-be-shown message and does not crash when there is no session data", () => {
     const { container } = show(undefined);
-    expect(screen.getByRole("heading", { name: "This room can't be shown" })).toBeTruthy();
+    expect(screen.getByText("This room can't be shown")).toBeTruthy();
     expect(container.textContent).not.toContain("undefined");
   });
 });
@@ -424,7 +453,7 @@ describe("PresentPage shared screen", () => {
     try {
       renderApp(<PresentPage />, { route: "/session/sess-1/present?kind=standup", path: "/session/:id/present" });
       expect(document.querySelector("main")?.getAttribute("data-kind")).toBe("standup");
-      expect(screen.getByRole("heading", { name: "Pulling up a chair…" })).toBeTruthy();
+      expect(screen.getByText("Pulling up a chair…")).toBeTruthy();
     } finally {
       mockIsLoading = false;
     }
@@ -447,7 +476,61 @@ describe("PresentPage shared screen", () => {
   it("offers no Exit when mounted as the Meet main stage", () => {
     mockEnv = poker(false);
     renderApp(<PresentPage id="sess-1" />);
-    expect(screen.queryByRole("link", { name: "Exit" })).toBeNull();
+    expect(screen.queryByText("Exit")).toBeNull();
+    expect(document.querySelector(".tt-p-exit")).toBeNull();
+  });
+
+  it("falls back to the room when the browser refuses to close the tab", () => {
+    vi.useFakeTimers();
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    try {
+      mockEnv = poker(false);
+      const Where = () => <p data-testid="where">{useLocation().pathname}</p>;
+      render(
+        <MemoryRouter initialEntries={["/session/sess-1/present"]}>
+          <Routes>
+            <Route path="/session/:id/present" element={<PresentPage />} />
+            <Route path="/session/:id" element={<Where />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByText("Exit"));
+      act(() => vi.advanceTimersByTime(249));
+      expect(screen.queryByTestId("where")).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByTestId("where").textContent).toBe("/session/sess-1");
+    } finally {
+      close.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the tab on Escape", () => {
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    show(poker(false));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+    close.mockRestore();
+  });
+
+  it("shows where to join from the room's space", () => {
+    show(poker(false));
+    expect(screen.getByText(`${location.host}/o/acme/s/platform-team`)).toBeTruthy();
+  });
+
+  it("leaves no reveal timer running when unmounted mid-reveal", () => {
+    vi.useFakeTimers();
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("marks each standup seat's place in the turn order", () => {

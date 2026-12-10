@@ -1,4 +1,5 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { expect } from "storybook/test";
 import { PresentView } from "./PresentPage";
@@ -33,13 +34,13 @@ function poker(revealed: boolean, votes: Record<string, string>, dealt = true): 
   } as unknown as Envelope;
 }
 
-function standup(phase: "lobby" | "speaking" | "done"): Envelope {
-  const order = ["kyle", "yolanda", "carrie", "derek", "meghan"];
+function standup(phase: "lobby" | "speaking" | "done", speaker = "yolanda"): Envelope {
+  const order = ["kyle", "yolanda", "carrie", "derek", "meghan", "rafael"];
   return {
     ...room, kind: "standup", title: "Daily standup", phase, revealed: false,
     state: {
-      entries: order.map((userId, i) => ({ userId, position: i + 1, ready: phase !== "lobby" || i < 2, skipped: phase === "done" && i === 4, today: phase === "done" ? "x" : "" })),
-      currentSpeakerId: phase === "speaking" ? "yolanda" : null, speakerStartedAt: now, secondsPerPerson: 90,
+      entries: order.map((userId, i) => ({ userId, position: i + 1, ready: phase !== "lobby" || i < 2, skipped: phase === "done" && i >= 4, today: phase === "done" ? "x" : "", blockers: phase === "done" && i === 1 ? "x" : "" })),
+      currentSpeakerId: phase === "speaking" ? speaker : null, speakerStartedAt: now, secondsPerPerson: 90,
     },
   } as unknown as Envelope;
 }
@@ -90,6 +91,7 @@ export const PokerEnded: Story = { args: { env: { ...poker(true, split), endedAt
 export const StandupGathering: Story = { args: { env: standup("lobby") } };
 export const StandupSpeaking: Story = { args: { env: standup("speaking") } };
 export const StandupDone: Story = { args: { env: standup("done") } };
+export const StandupEnded: Story = { args: { env: { ...standup("done"), endedAt: now } } };
 export const ConnectionLost: Story = { args: { env: poker(true, split), status: "stale" } };
 export const CannotBeShown: Story = { args: { env: undefined } };
 export const MeetStage: Story = { args: { roomUrl: null } };
@@ -98,3 +100,16 @@ export const Wide: Story = { args: { env: poker(true, split) }, globals: { viewp
 export const Projector: Story = { args: { env: standup("speaking") }, globals: { viewport: { value: "projector", isRotated: false } } };
 export const Phone: Story = { args: { env: poker(true, split) }, globals: { viewport: { value: "phone", isRotated: false } }, play: noSidewaysScroll };
 export const PhoneStandup: Story = { args: { env: standup("speaking") }, globals: { viewport: { value: "phone", isRotated: false } }, play: noSidewaysScroll };
+export const Tie: Story = { args: { env: poker(true, { carrie: "3", kyle: "3", yolanda: "8", derek: "8", meghan: "5" }) } };
+
+/** Plays `then` over `first` after a beat, so the transition itself can be watched and recorded. */
+function After({ first, then, ms = 1500 }: { first: Envelope; then: Envelope; ms?: number }) {
+  const [env, setEnv] = useState(first);
+  useEffect(() => {
+    const t = setTimeout(() => setEnv(then), ms);
+    return () => clearTimeout(t);
+  }, [then, ms]);
+  return <PresentView env={env} status="live" roomUrl="/session/sess-1" />;
+}
+export const RevealPlays: Story = { render: () => <After first={poker(false, split)} then={poker(true, split)} /> };
+export const TurnPlays: Story = { render: () => <After first={standup("speaking", "kyle")} then={{ ...standup("speaking", "yolanda"), state: { ...standup("speaking", "yolanda").state, speakerStartedAt: new Date(Date.now() + 1500).toISOString() } } as Envelope} /> };

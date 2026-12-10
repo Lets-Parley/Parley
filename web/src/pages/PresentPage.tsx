@@ -1,6 +1,6 @@
 import { useDocumentTitle, useTheme } from "../lib/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "../lib/useSession";
 import type { Envelope, Person } from "../lib/api";
 import { useFanReflow } from "../lib/fanMotion";
@@ -9,7 +9,7 @@ import { focusedParentId, splitFanOf } from "../lib/splitFan";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
-import { FRAME_MS, fallFrames, flipStartsAt, motionReduced, resultStampsAt, springSettle, squash } from "../lib/motion";
+import { FRAME_MS, RESULT_BEAT_MS, batonFlight, cardFlipMs, fallFrames, flipStartsAt, motionReduced, slideOff, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
 import { sessionTally } from "../lib/derive";
 import { resultStats, tally } from "../lib/tally";
@@ -28,22 +28,62 @@ function play(el: Element | null | undefined, frames: Keyframe[], delay = 0) {
   el.animate(frames, { duration: frames.length * FRAME_MS, delay, easing: "linear", fill: "backwards" });
 }
 
-/** Dropped from `h` px, bounced on gravity until it rests, squashed on landing. */
+/**
+ * Dropped from `h` px, bounced on gravity until it rests, squashed on landing.
+ * Unpainted until its own fall starts (the first frames fade it in as it
+ * falls), so nothing hangs in the air waiting its turn.
+ */
 function drop(el: Element | null | undefined, h: number, delay: number) {
   if (!el || motionReduced()) return;
   const ys = fallFrames(h);
-  play(el, ys.map((y) => ({ translate: `0 ${y.toFixed(2)}px` })), delay);
+  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, i / 3) })), delay);
   setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
+}
+
+/** When something dropped from `h` px first touches down, in ms. */
+const touchdownMs = (h: number) => fallFrames(h).findIndex((y) => y >= 0) * FRAME_MS;
+
+/** Fallen through the felt under gravity, fading as it goes: a block leaving the table. */
+function sink(el: Element | null | undefined, depth = 90, g = 2600) {
+  const T = Math.sqrt((2 * depth) / g);
+  const n = Math.max(2, Math.ceil(T / (FRAME_MS / 1000)));
+  play(
+    el,
+    Array.from({ length: n + 1 }, (_, i) => {
+      const y = 0.5 * g * ((i / n) * T) ** 2;
+      return { translate: `0 ${y.toFixed(2)}px`, opacity: 1 - (y / depth) ** 1.5 };
+    }),
+  );
+  return (n + 1) * FRAME_MS;
+}
+
+/**
+ * The reveal's order: out from the facilitator's seat, nearest first, ties
+ * broken clockwise. Seat `i`'s turn starts at `start[i]` and takes `ms[i]`,
+ * each its own pace (main's cardFlipMs), so no two seats move in lockstep.
+ */
+function flipPlan(n: number, fac: number) {
+  const cw = (i: number) => (i - fac + n) % n;
+  const seats = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.min(cw(a), n - cw(a)) - Math.min(cw(b), n - cw(b)) || cw(a) - cw(b));
+  const start: number[] = [];
+  const ms: number[] = [];
+  seats.forEach((seat, rank) => {
+    start[seat] = flipStartsAt(rank);
+    ms[seat] = cardFlipMs(rank);
+  });
+  return { start, ms };
+}
+
+/** A tab this page did not open refuses window.close(); fall back to the room. */
+function leave(to: string, navigate: (to: string) => unknown) {
+  window.close();
+  setTimeout(() => {
+    if (!window.closed) void navigate(to);
+  }, 250);
 }
 
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
-function leave(roomUrl: string) {
-  window.close();
-  setTimeout(() => {
-    if (!window.closed) location.href = roomUrl;
-  }, 250);
-}
 
 /**
  * A read-only view of a room for a shared screen or a meeting's main stage.
@@ -68,7 +108,7 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
       isLoading={session.isLoading}
       status={session.status}
       kindHint={search.get("kind")}
-      roomUrl={given ? null : `/session/${id}`}
+      roomUrl={given ? null : `/session/${encodeURIComponent(id)}`}
     />
   );
 }
@@ -84,21 +124,22 @@ export function PresentView({
 }) {
   const kind: Kind = (env?.kind ?? kindHint) === "standup" ? "standup" : "poker";
   const exitable = roomUrl !== null;
+  const navigate = useNavigate();
   useEffect(() => {
     if (!exitable) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") leave(roomUrl!);
+      if (e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) leave(roomUrl!, navigate);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [exitable, roomUrl]);
+  }, [exitable, roomUrl, navigate]);
   const exitLink = exitable ? (
     <a
       className="tt-btn tt-p-exit"
       href={roomUrl!}
       onClick={(e) => {
         e.preventDefault();
-        leave(roomUrl!);
+        leave(roomUrl!, navigate);
       }}
     >
       <TtIcon name="door" />
@@ -106,12 +147,29 @@ export function PresentView({
     </a>
   ) : null;
 
+  const brand = (
+    <span className="tt-p-logo" aria-hidden="true">
+      <Logo size={22} />
+    </span>
+  );
   if (isLoading || !env) {
     return (
       <main data-world="tabletop" data-present data-kind={kind}>
-        <Head exit={exitLink} sub={isLoading ? undefined : "The link may be old, or the room was removed. Open it again from the room."}>
-          {isLoading ? "Pulling up a chair…" : "This room can't be shown"}
-        </Head>
+        <Head exit={exitLink} />
+        <section className="tt-p-table" aria-label="Room">
+          <div className="tt-p-center">
+            <div className="tt-p-count" role={isLoading ? "status" : "alert"}>
+              <div className="tt-p-big tt-p-msg">{isLoading ? "Pulling up a chair…" : "This room can't be shown"}</div>
+              {!isLoading && <div className="tt-p-csub">The link may be old, or the room was removed. Open it again from the room.</div>}
+            </div>
+          </div>
+        </section>
+        <footer className="tt-p-foot">
+          <div className="tt-p-where">
+            {brand}
+            <span className="tt-p-room">Parley</span>
+          </div>
+        </footer>
       </main>
     );
   }
@@ -133,9 +191,7 @@ export function PresentView({
           </div>
         )}
         <div className="tt-p-where">
-          <span className="tt-p-logo" aria-hidden="true">
-            <Logo size={22} />
-          </span>
+          {brand}
           <span className="tt-p-room">{env.title}</span>
           {live ? (
             <span className="tt-p-live">{env.endedAt ? "Session ended" : "Live"}</span>
@@ -155,10 +211,13 @@ export function PresentView({
 }
 
 /** The page head: what the room is doing, big enough to read across a room. */
-function Head({ children, sub, exit, refCode, titleRef }: { children?: ReactNode; sub?: ReactNode; exit: ReactNode; refCode?: string; titleRef?: Ref<HTMLHeadingElement> }) {
+function Head({
+  children, sub, exit, refCode, titleRef, ghost,
+}: { children?: ReactNode; sub?: ReactNode; exit: ReactNode; refCode?: string; titleRef?: Ref<HTMLHeadingElement>; ghost?: ReactNode }) {
   return (
     <header className="tt-p-head">
       <div className="tt-p-txt">
+        {ghost}
         {children !== undefined && (
           <h1 ref={titleRef}>
             {refCode && <><span className="tt-p-ref">{refCode}</span>{" "}</>}
@@ -187,9 +246,9 @@ const seatName = (p: Person) => `${safeDisplayName(p.name)}${p.guest ? " · gues
 
 type ArcSeat = { person: Person; state: string; away?: boolean; now?: boolean; thinking?: boolean };
 
-function Arc({ seats, facilitatorId }: { seats: ArcSeat[]; facilitatorId: string }) {
+function Arc({ seats, facilitatorId, arcRef, children }: { seats: ArcSeat[]; facilitatorId: string; arcRef?: Ref<HTMLUListElement>; children?: ReactNode }) {
   return (
-    <ul className="tt-p-arc" aria-label="Seats">
+    <ul ref={arcRef} className="tt-p-arc" aria-label="Seats">
       {seats.map((s, i) => (
         <li
           key={s.person.userId}
@@ -210,6 +269,7 @@ function Arc({ seats, facilitatorId }: { seats: ArcSeat[]; facilitatorId: string
           />
         </li>
       ))}
+      {children}
     </ul>
   );
 }
@@ -259,10 +319,53 @@ function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus;
   const [watched, setWatched] = useState(!env.revealed);
   if (!env.revealed && !watched) setWatched(true);
   const name = (id: string) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone");
-  const n = seated.length;
   const fac = Math.max(0, seated.findIndex((p) => p.userId === env.facilitatorId));
-  const votedCount = seated.filter((p) => voted.has(p.userId)).length;
-  const waiting = seated.filter((p) => online.has(p.userId) && !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
+  const plan = flipPlan(seated.length, fac);
+  // Who the round waits on: everyone online, plus anyone who played and left.
+  // An away seat with no card is not holding the table up.
+  const isVoter = (p: Person) => online.has(p.userId) || voted.has(p.userId) || valueOf(p.userId) !== undefined;
+  const voters = seated.filter(isVoter);
+  const away = seated.filter((p) => !isVoter(p)).map((p) => safeDisplayName(p.name));
+  const votedCount = voters.filter((p) => voted.has(p.userId)).length;
+  const waiting = voters.filter((p) => !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
+  // The last face lands at the latest start plus that seat's own turn.
+  const lastFace = Math.max(0, ...seated.map((p, i) => (valueOf(p.userId) !== undefined ? plan.start[i] + plan.ms[i] : 0)));
+
+  const count = story ? (
+    <>
+      <div className="tt-p-big">
+        {votedCount} of {voters.length} voted
+      </div>
+      <div className="tt-p-csub">
+        {waiting.length ? (
+          <>
+            waiting on <b>{listNames(waiting)}</b>
+          </>
+        ) : (
+          "everyone has played"
+        )}
+        {away.length > 0 && <> · away: {listNames(away)}</>}
+      </div>
+    </>
+  ) : null;
+  // At a watched reveal the count falls through the felt instead of vanishing.
+  const lastCount = useRef<ReactNode>(null);
+  const [leaving, setLeaving] = useState<ReactNode>(null);
+  const leavingRef = useRef<HTMLDivElement>(null);
+  const wasRevealed = useRef(env.revealed);
+  useLayoutEffect(() => {
+    if (env.revealed && !wasRevealed.current && lastCount.current && !motionReduced()) setLeaving(lastCount.current);
+    wasRevealed.current = env.revealed;
+  }, [env.revealed]);
+  useLayoutEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => setLeaving(null), sink(leavingRef.current));
+    return () => clearTimeout(t);
+  }, [leaving]);
+  useLayoutEffect(() => {
+    if (!env.revealed) lastCount.current = count;
+  });
+
   return (
     <>
       {isParentOnTable ? (
@@ -297,37 +400,29 @@ function Poker({ env, status, exit }: { env: Envelope; status: ConnectionStatus;
                   key={p.userId}
                   person={p}
                   index={i}
-                  count={n}
+                  count={seated.length}
                   facilitator={p.userId === env.facilitatorId}
                   away={!online.has(p.userId)}
                   has={voted.has(p.userId) || valueOf(p.userId) !== undefined}
                   value={valueOf(p.userId)}
                   hasRound={Boolean(story)}
                   revealed={env.revealed}
-                  // The flip runs out from the facilitator's seat, nearest first.
-                  delay={flipStartsAt(Math.min(Math.abs(i - fac), n - Math.abs(i - fac)))}
+                  delay={plan.start[i]}
+                  flipMs={plan.ms[i]}
                   watched={watched}
                 />
               ))}
             </ul>
             <div className="tt-p-center" aria-live="polite">
-              {story && env.revealed ? (
-                <PokerResult env={env} seated={seated} name={name} watched={watched} votes={votes} />
-              ) : story ? (
-                <div className="tt-p-count">
-                  <div className="tt-p-big">
-                    {votedCount} of {n} voted
-                  </div>
-                  <div className="tt-p-csub">
-                    {waiting.length ? (
-                      <>
-                        waiting on <b>{listNames(waiting)}</b>
-                      </>
-                    ) : (
-                      "everyone has played"
-                    )}
-                  </div>
+              {leaving && (
+                <div ref={leavingRef} className="tt-p-count tt-p-leaving" aria-hidden="true">
+                  {leaving}
                 </div>
+              )}
+              {story && env.revealed ? (
+                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} at={lastFace + RESULT_BEAT_MS} />
+              ) : story ? (
+                <div className="tt-p-count">{count}</div>
               ) : (
                 <div className="tt-p-count">
                   <div className="tt-p-csub">The facilitator deals the next story from the queue.</div>
@@ -357,21 +452,22 @@ function useDelayedFace(revealed: boolean, delay: number, watched: boolean) {
 }
 
 function PokerSeat({
-  person, index, count, facilitator, away, has, value, hasRound, revealed, delay, watched,
+  person, index, count, facilitator, away, has, value, hasRound, revealed, delay, flipMs, watched,
 }: {
   person: Person; index: number; count: number; facilitator: boolean; away: boolean; has: boolean; value?: string;
-  hasRound: boolean; revealed: boolean; delay: number; watched: boolean;
+  hasRound: boolean; revealed: boolean; delay: number; flipMs: number; watched: boolean;
 }) {
-  const face = useDelayedFace(revealed, delay, watched);
+  // Everything about the seat changes when the reveal's wave reaches it, not before.
+  const reached = useDelayedFace(revealed, delay, watched);
   const tilt = ((index * 37) % 15) - 7;
-  const thinking = hasRound && !revealed && !away && !has;
-  const state = !hasRound ? (away ? "away" : "here") : revealed ? (has ? "" : "no card") : has ? "played" : away ? "away" : "thinking";
-  const card: CardState | null = !hasRound ? null : has ? (face && value !== undefined ? "face" : "back") : thinking ? "slot" : null;
+  const thinking = hasRound && !reached && !away && !has;
+  const state = !hasRound ? (away ? "away" : "here") : reached ? (has ? "" : away ? "away" : "no card") : has ? "played" : away ? "away" : "thinking";
+  const card: CardState | null = !hasRound ? null : has ? (reached && value !== undefined ? "face" : "back") : thinking ? "slot" : null;
   return (
     <li className="tt-p-seat" data-seat-user={person.userId} data-thinking={thinking || undefined} style={seatStyle(index, count, tilt)}>
       <Seat name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
         <span className="tt-p-card-at" data-waiting={card === "slot" || undefined}>
-          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} />}
+          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} flipMs={flipMs} />}
         </span>
       </Seat>
     </li>
@@ -381,20 +477,19 @@ function PokerSeat({
 const voteLabel = (v: string) => (v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v);
 
 function PokerResult({
-  env, seated, name, watched, votes,
+  env, voters, seated, name, watched, votes, at,
 }: {
-  env: Envelope; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[];
+  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; at: number;
 }) {
   const deck = env.state.deck.values;
   const byUser = Object.fromEntries(votes.map((v) => [v.userId, v.value]));
-  const r = tally(byUser, seated.map((p) => p.userId), deck);
+  const r = tally(byUser, voters.map((p) => p.userId), deck);
   const stats = resultStats(r, name);
-  const answer = stats.card ?? r.modes[0] ?? null;
+  const tie = r.modes.length > 1;
+  const answer = tie ? r.modes.join(" / ") : (stats.card ?? r.modes[0] ?? null);
   const columns = [...new Set([...deck, ...seated.flatMap((p) => (byUser[p.userId] ? [byUser[p.userId]] : []))])];
   const by = (v: string) => seated.filter((p) => byUser[p.userId] === v);
-  const num = useRef<HTMLSpanElement>(null);
-  const hist = useRef<HTMLDivElement>(null);
-  const at = resultStampsAt(seated.length);
+  const wrap = useRef<HTMLDivElement>(null);
   // The result waits, its space held, until the last card is face-up.
   const [shown, setShown] = useState(!watched || motionReduced());
   useEffect(() => {
@@ -403,21 +498,31 @@ function PokerResult({
     return () => clearTimeout(t);
   }, [shown, at]);
   useLayoutEffect(() => {
-    if (!shown || !watched) return;
-    drop(num.current, 64, 0);
-    const cols = [...(hist.current?.querySelectorAll("[data-pcol]") ?? [])];
+    const w = wrap.current;
+    if (!shown || !watched || !w) return;
+    // The numeral falls first; the badge and each stat follow it down once it
+    // touches the felt, each from its own height, so no line reads whole at once.
+    const num = w.querySelector(".tt-p-num, .tt-p-count");
+    drop(num, 64, 0);
+    const after = touchdownMs(64);
+    [...w.querySelectorAll(".tt-p-badge, .tt-p-headline, .tt-p-stats > div, .tt-p-note")].forEach((el, k) =>
+      drop(el, 30 + (k % 3) * 6, after + k * (55 + (k % 2) * 20)),
+    );
+    const hist = w.querySelector(".tt-p-hist");
+    drop(hist, 24, 140);
+    const cols = [...(hist?.querySelectorAll("[data-pcol]") ?? [])];
     const win = Math.max(0, cols.findIndex((c) => c.hasAttribute("data-win")));
     cols.forEach((col, i) => {
       const d = Math.abs(i - win);
-      drop(col.querySelector("[data-pcard]"), 20, 260 + d * 40);
+      drop(col.querySelector("[data-pcard]"), 20, 300 + d * 40);
       col.querySelectorAll("[data-pface], [data-pn]").forEach((el, j) => drop(el, 38 + j * 8, 540 + d * 44 + j * 80));
     });
   }, [shown, watched]);
   return (
-    <div className="tt-p-result-wrap" data-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
+    <div ref={wrap} className="tt-p-result-wrap" data-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
       {answer ? (
         <div className="tt-p-result">
-          <span ref={num} className="tt-p-num" data-present-answer>
+          <span className="tt-p-num" data-tie={tie || undefined} data-present-answer>
             {answer}
           </span>
           <div className="tt-p-meta">
@@ -449,7 +554,6 @@ function PokerResult({
         </div>
       )}
       <div
-        ref={hist}
         className="tt-p-hist"
         role="img"
         aria-label={`Votes on the deck: ${columns
@@ -494,36 +598,73 @@ type StandupView = {
 function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: ReactNode }) {
   const st = env.state as unknown as StandupView;
   const online = new Set(env.presence);
-  const speaker = env.participants.find((p) => p.userId === st.currentSpeakerId);
   const name = (id: string) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "Someone");
   const seated = env.participants.filter((p) => !p.spectator);
   const order = (st.entries ?? []).filter((e) => seated.some((p) => p.userId === e.userId));
-  const at = order.findIndex((e) => e.userId === st.currentSpeakerId);
-  const next = order.slice(at + 1).find((e) => !e.skipped);
-  const ready = order.filter((e) => e.ready);
-  const waiting = order.filter((e) => !e.ready);
   const speaking = env.phase === "speaking";
   const ended = Boolean(env.endedAt);
   const done = env.phase === "done" || ended;
   const has = (t?: string) => Boolean(t?.trim());
 
-  // A turn change this view watched: the new speaker's name settles in on a
-  // spring, and their seat takes the hit.
+  // A turn change this view watched: the old name slides off, the new one
+  // settles in on a spring, and the speaking marker is thrown seat to seat.
+  // Until it lands, the seats keep the old turn's labels.
+  const arc = useRef<HTMLUListElement>(null);
+  const marker = useRef<HTMLLIElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const prev = useRef(st.currentSpeakerId);
+  const nextLine = useRef<HTMLDivElement>(null);
+  const [prev, setPrev] = useState(st.currentSpeakerId);
+  const [passing, setPassing] = useState<{ from: string; to: string } | null>(null);
+  if (prev !== st.currentSpeakerId) {
+    const from = prev;
+    setPrev(st.currentSpeakerId);
+    setPassing(from && st.currentSpeakerId && !motionReduced() ? { from, to: st.currentSpeakerId } : null);
+  }
+  const shownId = passing ? passing.from : st.currentSpeakerId;
+  const ghost = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    const had = prev.current;
-    prev.current = st.currentSpeakerId;
-    if (had === st.currentSpeakerId || !had || !st.currentSpeakerId) return;
-    play(title.current, springSettle().map((x) => ({ translate: `${(x * 56).toFixed(2)}px 0` })));
-    const seat = document.querySelector(`[data-seat-user="${CSS.escape(st.currentSpeakerId)}"] [data-seat-av]`);
-    if (seat) void squash(seat, { amount: 0.1 });
-  }, [st.currentSpeakerId]);
+    if (!passing) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const off = slideOff(Math.max(120, ghost.current?.offsetWidth ?? 0));
+    play(ghost.current, off.xs.map((x, i) => ({ translate: `${(-x).toFixed(1)}px 0`, opacity: 1 - i / off.xs.length })));
+    // The new name waits, unpainted, until the old one is half gone.
+    const settle = springSettle();
+    play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), off.ms / 2);
+    play(nextLine.current, settle.map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })), off.ms / 2);
+    const seatAt = (id: string) => arc.current?.querySelector(`[data-seat-user="${CSS.escape(id)}"] [data-seat-av]`)?.getBoundingClientRect();
+    const a = seatAt(passing.from);
+    const b = seatAt(passing.to);
+    let ms = 0;
+    if (a && b && marker.current) {
+      const flight = batonFlight({ x: a.left - b.left, y: a.top - b.top }, { x: 0, y: 0 }, 70);
+      ms = flight.ms;
+      marker.current.animate(flight.frames, { duration: ms, easing: "linear" });
+    }
+    timers.push(
+      setTimeout(() => {
+        setPassing(null);
+        const seat = arc.current?.querySelector(`[data-seat-user="${CSS.escape(passing.to)}"] [data-seat-av]`);
+        if (seat) void squash(seat, { amount: 0.1 });
+      }, Math.max(ms, off.ms)),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [passing]);
+
+  const speaker = env.participants.find((p) => p.userId === st.currentSpeakerId);
+  const at = order.findIndex((e) => e.userId === shownId);
+  const realAt = order.findIndex((e) => e.userId === st.currentSpeakerId);
+  const next = order.slice(realAt + 1).find((e) => !e.skipped);
+  const shownNext = order.slice(at + 1).find((e) => !e.skipped);
+  const ready = order.filter((e) => e.ready);
+  // Away and not ready: not holding the round up, and not "still writing".
+  const away = order.filter((e) => !e.ready && !online.has(e.userId));
+  const waiting = order.filter((e) => !e.ready && online.has(e.userId));
+  const present = ready.length + waiting.length;
 
   const seats: ArcSeat[] = [
     ...order.map((e, i) => {
       const p = seated.find((x) => x.userId === e.userId)!;
-      const away = !online.has(p.userId);
+      const isAway = !online.has(p.userId);
       const state =
         done || (speaking && i < at)
           ? e.skipped
@@ -532,17 +673,19 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
           : speaking
             ? i === at
               ? "speaking"
-              : e.userId === next?.userId
+              : e.userId === shownNext?.userId
                 ? "up next"
                 : e.skipped
                   ? "skipped"
-                  : "waiting"
+                  : isAway
+                    ? "away"
+                    : "waiting"
             : e.ready
               ? "ready"
-              : away
+              : isAway
                 ? "away"
                 : "writing";
-      return { person: p, away, state, now: speaking && i === at, thinking: !speaking && !done && !e.ready && !away };
+      return { person: p, away: isAway, state, now: speaking && i === at, thinking: !speaking && !done && !e.ready && !isAway };
     }),
     ...seated
       .filter((p) => !order.some((e) => e.userId === p.userId))
@@ -552,12 +695,21 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   let head: ReactNode;
   let sub: ReactNode;
   let center: ReactNode = null;
-  if (ended) {
+  if (done) {
     const gave = order.filter((e) => !e.skipped && (has(e.yesterday) || has(e.today) || has(e.blockers))).length;
     const skipped = order.filter((e) => e.skipped).length;
     const blocked = order.filter((e) => !e.skipped && has(e.blockers)).length;
     head = env.phase === "done" ? "Round complete" : speaking ? "Round ended early" : "Updates on file";
-    sub = `${gave} gave updates · ${skipped} skipped · ${blocked} reported blockers`;
+    sub = `${gave === 1 ? "1 gave an update" : `${gave} gave updates`} · ${skipped} skipped · ${blocked === 1 ? "1 reported a blocker" : `${blocked} reported blockers`}`;
+    if (order.length > 0)
+      center = (
+        <div className="tt-p-count">
+          <div className="tt-p-big">
+            {gave} of {order.length}
+          </div>
+          <div className="tt-p-csub">gave updates</div>
+        </div>
+      );
   } else if (speaker) {
     head = (
       <>
@@ -569,62 +721,77 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
       </>
     );
   } else {
-    head = done ? "Round complete" : speaking ? "Nobody is speaking" : "Gathering updates";
-    if (!speaking && !done && order.length > 0) {
+    head = speaking ? "Nobody is speaking" : "Gathering updates";
+    if (!speaking && order.length > 0) {
+      const awayNote = away.length > 0 && <> · away: {listNames(away.map((e) => name(e.userId)))}</>;
       sub = (
         <>
           <b>
-            {ready.length} of {order.length}
+            {ready.length} of {present}
           </b>{" "}
           ready
           {waiting.length > 0 && <> · still writing: {listNames(waiting.map((e) => name(e.userId)))}</>}
+          {awayNote}
         </>
       );
       center = (
         <div className="tt-p-count">
           <div className="tt-p-big">
-            {ready.length} of {order.length}
+            {ready.length} of {present}
           </div>
-          <div className="tt-p-csub">ready to start</div>
+          <div className="tt-p-csub">ready to start{awayNote}</div>
         </div>
       );
     }
   }
-  if (!ended && speaker && st.speakerStartedAt) {
+  const passingFrom = passing && env.participants.find((p) => p.userId === passing.from);
+  if (!done && speaker && st.speakerStartedAt) {
     center = (
       <div className="tt-p-count">
-        {st.speakerStartedAt && (
-          <Clock startedAt={st.speakerStartedAt} wrapUntil={st.speakerWrapUntil} seconds={st.secondsPerPerson} serverTime={env.serverTime} live={live} />
-        )}
-        {speaking && at >= 0 && (
-        <>
-        <div className="tt-p-csub">
-          {next ? (
-            <>
-              Next: <b>{name(next.userId)}</b>
-            </>
-          ) : (
-            "Last turn"
-          )}{" "}
-          · {at + 1} of {order.length}
-        </div>
-        <div className="tt-p-turns" role="progressbar" aria-label="Turn progress" aria-valuenow={at + 1} aria-valuemin={1} aria-valuemax={order.length}>
-          {order.map(({ userId }, i) => (
-            <i key={userId} data-turn={i < at ? "done" : i === at ? "now" : undefined} />
-          ))}
-        </div>
-        </>
+        <Clock startedAt={st.speakerStartedAt} wrapUntil={st.speakerWrapUntil} seconds={st.secondsPerPerson} serverTime={env.serverTime} live={live} />
+        {speaking && realAt >= 0 && (
+          <>
+            <div ref={nextLine} className="tt-p-csub">
+              {next ? (
+                <>
+                  Next: <b>{name(next.userId)}</b>
+                </>
+              ) : (
+                "Last turn"
+              )}{" "}
+              · {realAt + 1} of {order.length}
+            </div>
+            <div className="tt-p-turns" role="progressbar" aria-label="Turn progress" aria-valuenow={realAt + 1} aria-valuemin={1} aria-valuemax={order.length}>
+              {order.map(({ userId }, i) => (
+                <i key={userId} data-turn={i < at ? "done" : i === at ? "now" : undefined} />
+              ))}
+            </div>
+          </>
         )}
       </div>
     );
   }
+  const markerIndex = speaking ? seats.findIndex((s) => s.person.userId === (passing ? passing.to : st.currentSpeakerId)) : -1;
   return (
     <>
-      <Head exit={exit} sub={sub} titleRef={title}>
+      <Head
+        exit={exit}
+        sub={sub}
+        titleRef={title}
+        ghost={
+          passingFrom && (
+            <h1 ref={ghost} className="tt-p-ghost" aria-hidden="true">
+              {safeDisplayName(passingFrom.name)} is speaking
+            </h1>
+          )
+        }
+      >
         {head}
       </Head>
       <section className="tt-p-table" aria-label="Room">
-        <Arc seats={seats} facilitatorId={env.facilitatorId} />
+        <Arc seats={seats} facilitatorId={env.facilitatorId} arcRef={arc}>
+          {markerIndex >= 0 && <li ref={marker} className="tt-p-marker" aria-hidden="true" style={seatStyle(markerIndex, seats.length)} />}
+        </Arc>
         <div className="tt-p-center" aria-live="polite">
           {center}
         </div>

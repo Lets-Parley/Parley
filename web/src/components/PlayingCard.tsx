@@ -15,7 +15,7 @@ export function CardFace({ value }: { value?: string }) {
  * perspective flip, which swaps the face edge-on and lands with a squash; the
  * reduced-motion path inside `flip` swaps at once.
  */
-export function PlayingCard({ state, value, width = 46 }: { state: CardState; value?: string; width?: number }) {
+export function PlayingCard({ state, value, width = 46, flipMs }: { state: CardState; value?: string; width?: number; flipMs?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(state);
   const prev = useRef(state);
@@ -29,13 +29,13 @@ export function PlayingCard({ state, value, width = 46 }: { state: CardState; va
     if (from === "back" && state === "face" && ref.current) {
       // The swap and a cancelled flip both settle on whatever the card is now,
       // not on the state that started the turn.
-      void flip(ref.current, { swap: () => setShown(latest.current) }).then((status) => {
+      void flip(ref.current, { swap: () => setShown(latest.current), ms: flipMs }).then((status) => {
         if (status === "cancelled") setShown(latest.current);
       });
     } else {
       setShown(state);
     }
-  }, [state]);
+  }, [state, flipMs]);
   const label =
     state === "face" ? (value === "coffee" ? "card Coffee break" : `card ${value ?? "none"}`) : state === "back" ? "face-down card" : "empty slot";
   return (
