@@ -48,6 +48,10 @@ export const HAND_LEAVE_MS = 260;
 
 const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
+/** A custom face may run to 8 characters: past 3 it takes a small size, and the card clips it with an ellipsis. */
+export const faceText = (value?: string | null) =>
+  value && faceOf(value).length > 3 ? "text-[11px] lg:text-xs" : "text-2xl lg:text-3xl";
+
 export function faceOf(value: string): string {
   return value === "coffee" ? "☕" : value;
 }
@@ -94,9 +98,9 @@ function SeatCard({
         <span
           aria-hidden
           data-reduced-card-face
-          className={`absolute inset-0 flex items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest lg:text-3xl ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
-          {state === "face" && value && faceOf(value)}
+          {state === "face" && value && <span className="max-w-full truncate px-0.5">{faceOf(value)}</span>}
         </span>
         {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
       </span>
@@ -148,7 +152,8 @@ function SeatCard({
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip border border-line bg-surface font-mono text-2xl shadow-rest [grid-area:1/1] lg:text-3xl"
+        title={value && faceOf(value).length > 3 ? faceOf(value) : undefined}
+        className={`flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest [grid-area:1/1] ${faceText(value)}`}
         style={
           {
             "--rot": `${rot}deg`,
@@ -157,7 +162,7 @@ function SeatCard({
           } as CSSProperties
         }
       >
-        {value ? faceOf(value) : "—"}
+        <span className="max-w-full truncate px-0.5">{value ? faceOf(value) : "—"}</span>
       </span>
     );
     // A seat with no card has nothing to turn over (prototype poker.html: an

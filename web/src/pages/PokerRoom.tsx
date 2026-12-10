@@ -246,9 +246,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Whether a card had focus when the reveal came: the hand is disabled while
   // it leaves, which drops that focus before the strip mounts to take it.
   const focusAtReveal = useRef(false);
+  // Reveal pressed from the keyboard: its button is swapped out, so focus
+  // moves to what replaces it (Save, or Vote again) rather than to the body.
+  const revealByKey = useRef(false);
+  const verdictFocus = useRef(false);
   const wasRevealed = useRef(env.revealed);
   if (env.revealed !== wasRevealed.current) {
     wasRevealed.current = env.revealed;
+    verdictFocus.current = env.revealed && revealByKey.current;
+    revealByKey.current = false;
     focusAtReveal.current = env.revealed && handHadFocus.current;
   }
   // Computed once so the render guard, the click handler and the label can
@@ -286,6 +292,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const pinnedParentId = [draftingParentId, peekedParentId].find(canPin) ?? null;
   const focusedFan = splitFanOf(st, focusedParentId(st, pinnedParentId));
   const fan = focusedFan && focusedFan.parent.id !== undoneParentId ? focusedFan : null;
+  useEffect(() => {
+    if (!env.revealed || !verdictFocus.current) return;
+    verdictFocus.current = false;
+    // A split's table region takes focus itself, never a control that commits.
+    if (fan) return;
+    document.querySelector<HTMLElement>("[data-after-reveal]")?.focus({ preventScroll: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [env.revealed]);
   const parkedDraftCount = fan ? 0 : parkedDraftsOf(st, current).length;
   const canWriteSplit = isFacilitator && !ended && status === "live" && !room.isRefreshing;
   const canSplitCurrent = canWriteSplit && !fan && canBeSplit(current);
@@ -423,14 +437,23 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       // Smooth, and before the strip drops in (it lands at the last face), so
       // the page never jumps under it. Only on a phone does the strip outweigh
       // keeping Save and focus on screen; the top of the result always stays.
+      // Wider, the story title stays in view too (the scroll stops short).
       const isPhone = window.matchMedia("(max-width: 639px)").matches;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [shown], !isPhone, true, !isPhone);
+      // A focused control (Save after a keyboard Reveal) is always kept.
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, isPhone ? [shown] : [shown, tableHeading.current], true, true, !isPhone);
+    };
+    // On a phone the scroll waits for the strip to finish dropping, so the
+    // page never moves under a falling disc.
+    const afterDrop = () => {
+      if (!window.matchMedia("(max-width: 639px)").matches) return settle();
+      const dropping = resultsArea.current?.getAnimations?.({ subtree: true }) ?? [];
+      void Promise.all(dropping.map((a) => a.finished)).then(settle, settle);
     };
     // On the ring the field grows to hold the result once the hand has gone;
     // measure where it ends, not halfway.
     const timer = window.setTimeout(() => {
       const growing = resultsArea.current?.closest('[data-testid="table-field"]')?.getAnimations?.() ?? [];
-      void Promise.all(growing.map((a) => a.finished)).then(settle, settle);
+      void Promise.all(growing.map((a) => a.finished)).then(afterDrop, afterDrop);
     }, TRAY_SETTLE_MS);
     return () => {
       live = false;
@@ -698,6 +721,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const nextStoryButton = nextStory && (
     <button
       key="next-story"
+      data-after-reveal=""
       className={buttonPrimary + " block max-w-full truncate text-left"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
@@ -715,7 +739,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current || (current.votedUserIds.length === 0)}
           aria-disabled={isAnswerPending || undefined}
-          onClick={() => void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true }))}
+          onClick={(e) => { revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
@@ -737,6 +761,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           {results && hero && (hero.save ? (
             <button
               key="save"
+              data-after-reveal=""
               className={buttonGo}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               aria-disabled={isAnswerPending || undefined}
@@ -765,7 +790,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" className={buttonPrimary} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" className={buttonPrimary} onClick={() => setConfirmReset(true)}>
               Vote again
             </button>
           ))}
@@ -984,6 +1009,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           votes: Object.fromEntries(votes),
           voterIds: seated.map((p) => p.userId),
           me: me.id,
+          ordinal: st.deck.ordinal,
           person: (id) => {
             const p = env.participants.find((q) => q.userId === id);
             return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
@@ -1058,7 +1084,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             {stripActions}
             {!fan && roundVerdict && (
-              <span className="contents" data-round-verdict>
+              // On a phone the verdict takes its own row before and after the
+              // reveal, so Reveal turning into Save never re-wraps the header.
+              <span className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:gap-2" data-round-verdict>
                 {roundVerdict}
               </span>
             )}

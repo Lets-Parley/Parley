@@ -187,7 +187,7 @@ describe("resultStats", () => {
   it("never says Everyone voted when a card off the number line was also played", () => {
     const s = resultStats(tally({ a: "3", b: "∞" }, ["a", "b"], ["1", "3", "∞"]));
     expect(s.headline).toBe(null);
-    expect(s.sentence).toBe("No repeats. Median 3, mean 3, min 3, max 3.");
+    expect(s.sentence).toBe("No repeats. Median 3, mean 3.");
   });
 
   it("says Everyone voted M for a unanimous T-shirt round", () => {

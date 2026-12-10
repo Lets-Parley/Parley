@@ -48,7 +48,7 @@ export const ClearWinner: Story = {
     await expect(page.getByText("3 of 5")).toBeVisible();
     await expect(page.getByText("Min")).toBeVisible();
     await expect(page.getByText("Max")).toBeVisible();
-    await expect(sr(canvasElement)).toBe("Most 5, 3 of 5 votes. Median 5, mean 5.2, min 3, max 8.");
+    await expect(sr(canvasElement)).toBe("Most 5, 3 of 5 votes. Median 5, mean 5.2, min 3, max 8. 3: 1 vote, 5: 3 votes, 8: 1 vote.");
   },
 };
 export const ClearWinnerDark: Story = { globals: { theme: "dark" } };
@@ -68,7 +68,7 @@ export const Spread: Story = {
     const page = within(canvasElement);
     await expect(page.getByText("No repeats")).toBeVisible();
     await expect(page.getByText("Spread")).toBeVisible();
-    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.43, min 1, max 40.");
+    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.43, min 1, max 40. 1: 1 vote, 2: 1 vote, 3: 1 vote, 8: 1 vote, 13: 1 vote, 20: 1 vote, 40: 1 vote.");
   },
 };
 
@@ -89,7 +89,7 @@ export const CoffeeUnsureAway: Story = {
     await expect(page.getByText("unsure ×1")).toBeVisible();
     await expect(page.getByText("Rafael")).toBeVisible();
     await expect(sr(canvasElement)).toBe(
-      "Most 5, 2 of 5 votes. Median 5, mean 6, min 5, max 8. 1 coffee · 1 unsure · no card from Rafael and Levi.",
+      "Most 5, 2 of 5 votes. Median 5, mean 6, min 5, max 8. 5: 2 votes, 8: 1 vote. 1 coffee · 1 unsure · no card from Rafael and Levi.",
     );
   },
 };
@@ -137,7 +137,7 @@ export const HalfVotes: Story = {
   args: round({ carrie: "½", kyle: "½", yolanda: "2" }),
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("[data-vd-hero]")?.textContent).toBe("½");
-    await expect(sr(canvasElement)).toBe("Most ½, 2 of 3 votes. Median ½, mean 1, min ½, max 2.");
+    await expect(sr(canvasElement)).toBe("Most ½, 2 of 3 votes. Median ½, mean 1, min ½, max 2. ½: 2 votes, 2: 1 vote.");
   },
 };
 
