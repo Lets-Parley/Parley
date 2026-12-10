@@ -682,7 +682,11 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     // turn over, not after.
     const out = Math.max(6, Math.round((ms || 300) * 0.5 / FRAME_MS));
     const w = Math.max(120, g?.offsetWidth ?? 0) + 40;
-    play(g, Array.from({ length: out + 1 }, (_, i) => ({ translate: `${(-w * (i / out) ** 2).toFixed(1)}px 0`, opacity: 1 - i / out })));
+    // Held at its last frame (gone) until the turn is over, never snapping back.
+    if (g && typeof g.animate === "function") g.animate(
+      Array.from({ length: out + 1 }, (_, i) => ({ translate: `${(-w * (i / out) ** 2).toFixed(1)}px 0`, opacity: 1 - i / out })),
+      { duration: (out + 1) * FRAME_MS, easing: "linear", fill: "forwards" },
+    );
     const settle = springSettle();
     play(title.current, settle.map((x, i) => ({ translate: `${(x * 56).toFixed(2)}px 0`, opacity: Math.min(1, i / 4) })), out * FRAME_MS);
     // The seats, their labels and the Next line turn over the moment the marker lands.
