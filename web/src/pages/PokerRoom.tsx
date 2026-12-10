@@ -675,7 +675,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   if (status === "kicked") return <ShownTheDoor message={kickReason} env={env} guest={guest} />;
 
   const storyOnTable = current ? (
-    <div className="min-w-0 flex-1 basis-[280px]">
+    <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
       <div className="flex items-center gap-2">
         <span
           className={"font-mono text-[13px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
@@ -1117,7 +1117,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       }}
       onKeyDownCapture={swallowHeldActivation}
     >
-      {phone && (
+      {phone && !ended && (
         <div role="group" aria-label="Pane" data-pane-seg="" className="flex gap-1">
           {(["table", "queue"] as const).map((p) => (
             <button key={p} type="button" className={buttonQuiet + " flex-1"} aria-pressed={pane === p} onClick={() => setPane(p)}>
@@ -1126,7 +1126,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ))}
         </div>
       )}
-      <div ref={stage} hidden={phone && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+      <div ref={stage} hidden={phone && !ended && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
           data-fan-item="strip"
@@ -1328,14 +1328,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
           <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed && handGone ? "" : " lg:sticky lg:bottom-0")}>
-            {phone && roundVerdict && (
-              <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pb-2">
-                {roundVerdict}
-              </div>
-            )}
             {env.revealed && handGone ? (
               <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
+                {phone && roundVerdict && (
+                  <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2">
+                    {roundVerdict}
+                  </div>
+                )}
               </div>
             ) : (
             // While it leaves, the hand is the one you last saw, exactly: the
@@ -1343,6 +1343,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <div inert={env.revealed} style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
               {...(env.revealed ? leavingHand.current : handView)}
+              action={phone ? roundVerdict : undefined}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>
@@ -1356,7 +1357,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
       </div>
 
-      <div className="contents" hidden={phone && pane === "table"}>
+      <div className="contents" hidden={phone && !ended && pane === "table"}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}

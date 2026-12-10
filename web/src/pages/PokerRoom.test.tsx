@@ -4272,3 +4272,22 @@ describe("the page's reserve for the phone hand", () => {
     }
   });
 });
+
+describe("a phone poker room", () => {
+  it("shows the table or the queue, and docks Reveal in the hand", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    try {
+      renderApp(<PokerRoom env={envelope({ facilitatorId: me.id })} me={me} />);
+      const queue = screen.getByRole("button", { name: "Queue" });
+      const reveal = screen.getByRole("button", { name: "Reveal" });
+      expect(reveal.closest("[data-hand]")).not.toBeNull();
+      await userEvent.click(queue);
+      expect(queue.getAttribute("aria-pressed")).toBe("true");
+      expect((document.querySelector("[data-fan-scope]") as HTMLElement).hidden).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
