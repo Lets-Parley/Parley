@@ -1,5 +1,6 @@
 import type { Envelope, Person, SessionProgress, Story } from "./api";
 import { provenanceText } from "./splitFan";
+import { cardNumber } from "./tally";
 
 const DECK_LABELS: Record<string, string> = {
   fibonacci: "Fibonacci",
@@ -83,7 +84,7 @@ export function sessionTally(stories: Story[]) {
   const planning = stories.filter(isPlanningStory);
   const estimated = planning.filter((s) => s.estimate && !s.estimateNeedsReview);
   // ponytail: non-numeric cards (?, coffee, T-shirt sizes) count as estimated but add no points.
-  const points = estimated.reduce((sum, s) => sum + (Number(s.estimate) || 0), 0);
+  const points = estimated.reduce((sum, s) => sum + (cardNumber(s.estimate as string) || 0), 0);
   const line = `${estimated.length} of ${planning.length} estimated · ${points} ${points === 1 ? "point" : "points"}`;
   return { planning, estimated, points, line };
 }

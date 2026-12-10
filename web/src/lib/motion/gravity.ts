@@ -1,3 +1,5 @@
+import { cardNumber } from "../tally";
+
 /**
  * Gravity cards: after a reveal each numeric card sinks into the felt by its
  * rank in the deck, the top value deepest. The settle is a damped mass on a
@@ -12,7 +14,7 @@ export function maxSink(feltWidth: number): number {
 
 /** The deck's numeric values, in deck order. `?`, coffee and other specials drop out. */
 function numericValues(deck: readonly string[]): string[] {
-  return deck.filter((v) => v.trim() !== "" && Number.isFinite(Number(v)));
+  return deck.filter((v) => v.trim() !== "" && Number.isFinite(cardNumber(v)));
 }
 
 /** How far a revealed card sinks: max × rank / (numericCount − 1). Specials stay put. */
