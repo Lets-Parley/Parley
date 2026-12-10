@@ -297,7 +297,9 @@ describe("PresentPage", () => {
       // Mid-flight: every cue still names Dana's turn.
       expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "speaking", next: "Next: Marcus Okonjo · 1 of 2" });
       // Landed: Marcus's 90s turn, 2s of it gone.
-      act(() => vi.advanceTimersByTime(2000));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
       expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "done", next: "Last turn · 2 of 2" });
     } finally {
       proto.animate = had;
@@ -575,9 +577,13 @@ describe("PresentPage shared screen", () => {
         </MemoryRouter>,
       );
       fireEvent.click(screen.getByText("Exit"));
-      act(() => vi.advanceTimersByTime(249));
+      act(() => {
+        vi.advanceTimersByTime(249);
+      });
       expect(screen.queryByTestId("where")).toBeNull();
-      act(() => vi.advanceTimersByTime(1));
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(screen.getByTestId("where").textContent).toBe("/session/sess-1");
     } finally {
       close.mockRestore();
@@ -623,9 +629,13 @@ describe("PresentPage shared screen", () => {
       // Dana (the facilitator) is the only card: she turns first, at 0, for
       // 300ms; the result follows the 90ms beat, at 390ms.
       const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
-      act(() => vi.advanceTimersByTime(389));
+      act(() => {
+        vi.advanceTimersByTime(389);
+      });
       expect(shown()).toBeNull();
-      act(() => vi.advanceTimersByTime(1));
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(shown()).not.toBeNull();
       view.unmount();
       // Every landing and squash timer goes with the result.
@@ -686,7 +696,9 @@ describe("PresentPage shared screen", () => {
       mockEnv = both(true);
       view.rerender(<PresentPage />);
       // Marcus turns at 60ms with two seats; with Rafael seated before him he would turn at 123ms.
-      act(() => vi.advanceTimersByTime(100));
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
       const marcus = () => document.querySelector('[data-seat-user="marcus"] [data-pcard]')?.getAttribute("data-pcard");
       expect(marcus()).toBe("face");
       mockEnv = both(true, true);
@@ -719,13 +731,17 @@ describe("PresentPage shared screen", () => {
       const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
       mockEnv = both(true);
       view.rerender(<PresentPage />);
-      act(() => vi.advanceTimersByTime(1000));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
       const marcusAt = document.querySelector('[data-seat-user="marcus"] .tt-p-card-at');
       expect(landings.filter((el) => el === marcusAt)).toHaveLength(1);
       // Rafael sits down before Marcus, so Marcus's flipMs changes.
       mockEnv = both(true, true);
       view.rerender(<PresentPage />);
-      act(() => vi.advanceTimersByTime(1000));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
       expect(landings.filter((el) => el === marcusAt)).toHaveLength(1);
       view.unmount();
     } finally {
