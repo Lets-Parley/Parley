@@ -28,16 +28,43 @@ var ErrNotLinkManager = errors.New("not the facilitator or a space owner")
 
 // authorizeLinkManager rechecks, inside the write transaction, that actorID is
 // still a member of the session's space and is either its facilitator or an
-// owner. It reads the session row without locking it, so votes, heartbeats and
-// joins never queue behind a link write, and share-locks the caller's member
-// row, so a demotion, removal or org revoke that commits first is seen and one
-// that comes later waits for this write. A missing member row or session is
-// ErrNoSession, the same answer a non-member gets.
-func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID string) error {
-	var facilitatorID, spaceID string
-	err := tx.QueryRow(ctx,
-		"select facilitator_id, space_id from sessions where id = $1", sessionID,
-	).Scan(&facilitatorID, &spaceID)
+// owner. Locks are taken in one order on every link write, parent first:
+// the space row (key share), then, for a mint, the session row (for update,
+// holding the per-room cap), then the caller's member row (share). A space
+// deletion therefore queues on the space row before the write holds anything
+// the cascade needs, so the two never deadlock. Revoke reads the session row
+// without locking it, so votes and heartbeats never queue behind it.
+//
+// A mint takes the member row with NOWAIT: it holds the session row, so
+// waiting on a concurrent demotion or removal would stall room traffic. It
+// fails with lock_not_available (55P03) instead, which the API answers as a
+// retryable 503. Revoke holds no session lock and waits, so a demotion, removal
+// or org revoke that commits first is seen. A missing space, session or member
+// row is ErrNoSession, the same answer a non-member gets.
+func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID string, mint bool) error {
+	var spaceID string
+	err := tx.QueryRow(ctx, "select space_id from sessions where id = $1", sessionID).Scan(&spaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoSession
+	}
+	if err != nil {
+		return fmt.Errorf("reading the session: %w", err)
+	}
+	err = tx.QueryRow(ctx, "select 1 from spaces where id = $1 for key share", spaceID).Scan(new(int))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoSession
+	}
+	if err != nil {
+		return fmt.Errorf("locking the space: %w", err)
+	}
+	sessionQuery, memberQuery := "select facilitator_id from sessions where id = $1",
+		"select role from members where space_id = $1 and user_id = $2 for share"
+	if mint {
+		sessionQuery += " for update"
+		memberQuery += " nowait"
+	}
+	var facilitatorID string
+	err = tx.QueryRow(ctx, sessionQuery, sessionID).Scan(&facilitatorID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
@@ -45,9 +72,7 @@ func authorizeLinkManager(ctx context.Context, tx pgx.Tx, sessionID, actorID str
 		return fmt.Errorf("reading the session: %w", err)
 	}
 	var role string
-	err = tx.QueryRow(ctx,
-		"select role from members where space_id = $1 and user_id = $2 for share", spaceID, actorID,
-	).Scan(&role)
+	err = tx.QueryRow(ctx, memberQuery, spaceID, actorID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
@@ -98,12 +123,9 @@ func (s *Links) Create(ctx context.Context, sessionID, createdBy string, tokenHa
 		return SessionLink{}, err
 	}
 	defer tx.Rollback(ctx)
-	// Lock the room so two concurrent mints cannot both read a count one under
-	// the cap and both insert.
-	if _, err := tx.Exec(ctx, "select id from sessions where id = $1 for update", sessionID); err != nil {
-		return SessionLink{}, fmt.Errorf("locking the session: %w", err)
-	}
-	if err := authorizeLinkManager(ctx, tx, sessionID, createdBy); err != nil {
+	// The recheck locks the room so two concurrent mints cannot both read a
+	// count one under the cap and both insert.
+	if err := authorizeLinkManager(ctx, tx, sessionID, createdBy, true); err != nil {
 		return SessionLink{}, err
 	}
 	var count int
@@ -166,7 +188,7 @@ func (s *Links) Revoke(ctx context.Context, sessionID, actorID, linkID string) (
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if err := authorizeLinkManager(ctx, tx, sessionID, actorID); err != nil {
+	if err := authorizeLinkManager(ctx, tx, sessionID, actorID, false); err != nil {
 		return nil, err
 	}
 

@@ -5,6 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/lets-parley/parley/internal/principal"
+	"github.com/lets-parley/parley/internal/store"
 )
 
 func mintLink(t *testing.T, srv *httptest.Server, sessionID string, cookie *http.Cookie) (*http.Response, map[string]any) {
@@ -208,5 +212,71 @@ func TestSpaceOwnerManagesLinksWithoutFacilitating(t *testing.T) {
 	}
 	if resp, _ := mintLink(t, srv, id, owner); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("removed owner mint: got %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestMintRefusesPromptlyWhileMemberRowIsLocked pins the mint's NOWAIT: a
+// membership change holding the caller's member row turns the mint into a
+// prompt, retryable 503 that writes nothing, instead of a wait that would
+// stall the room behind the session lock.
+func TestMintRefusesPromptlyWhileMemberRowIsLocked(t *testing.T) {
+	srv := testServer(t)
+	pool := testDBPool(t)
+	fac, _, id := setupSession(t, srv, "Nowait Space")
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `select 1 from members m join sessions s on s.space_id = m.space_id
+		where s.id = $1 and m.user_id = s.facilitator_id for update of m`, id); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	resp, _ := mintLink(t, srv, id, fac)
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Errorf("mint took %v, want under 2s", elapsed)
+	}
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("mint: got %d Retry-After %q, want 503 and 1", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from session_links where session_id = $1", id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("links written: %d, want 0", n)
+	}
+}
+
+// TestLinkGuardAnswersRemovedMemberWithSessionNotFound pins that a member
+// removed between requireSessionMember and the role read gets the same 404
+// body as the in-transaction recheck, not a 403 that depends on timing.
+func TestLinkGuardAnswersRemovedMemberWithSessionNotFound(t *testing.T) {
+	srv := testServer(t)
+	pool := testDBPool(t)
+	_, _, id := setupSession(t, srv, "Removed Guard Space")
+	ctx := context.Background()
+	var sess store.Session
+	var memberID string
+	if err := pool.QueryRow(ctx, `select s.space_id, s.facilitator_id, m.user_id from sessions s
+		join members m on m.space_id = s.space_id and m.user_id <> s.facilitator_id where s.id = $1`, id,
+	).Scan(&sess.SpaceID, &sess.FacilitatorID, &memberID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "delete from members where space_id = $1 and user_id = $2", sess.SpaceID, memberID); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{spaces: &store.Spaces{Pool: pool}}
+	h := a.requireFacilitatorOrSpaceOwner(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("removed member reached the handler")
+	}))
+	rctx := principal.With(ctx, Principal{UserID: memberID})
+	rctx = context.WithValue(rctx, sessionKey{}, sess)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/", nil).WithContext(rctx))
+	if rec.Code != http.StatusNotFound || rec.Body.String() != "{\"error\":\"no such session\"}\n" {
+		t.Fatalf("got %d %q, want 404 no such session", rec.Code, rec.Body.String())
 	}
 }

@@ -103,7 +103,13 @@ func (a *app) requireFacilitatorOrSpaceOwner(next http.Handler) http.Handler {
 		}
 		if sess.FacilitatorID != p.UserID {
 			role, err := a.spaces.RoleOf(r.Context(), sess.SpaceID, p.UserID)
-			if err != nil && !errors.Is(err, store.ErrNotMember) {
+			if errors.Is(err, store.ErrNotMember) {
+				// Removed since requireSessionMember: the same 404 the
+				// in-transaction recheck gives, so timing reveals nothing.
+				http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+				return
+			}
+			if err != nil {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return
 			}

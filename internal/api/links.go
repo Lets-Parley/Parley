@@ -161,7 +161,8 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 // linkManagerRefused answers the outcomes of the in-transaction role recheck:
 // a caller who lost their membership (or a room that is gone) gets the same
 // 404 as any non-member, a demoted caller gets 403, and the rare deadlock with
-// a concurrent space deletion is a retryable 503 rather than a 500.
+// a concurrent space deletion, or a mint that finds the caller's member row
+// locked by a membership change (NOWAIT), is a retryable 503 rather than a 500.
 func linkManagerRefused(w http.ResponseWriter, err error) bool {
 	var pgErr *pgconn.PgError
 	switch {
@@ -169,7 +170,7 @@ func linkManagerRefused(w http.ResponseWriter, err error) bool {
 		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
 	case errors.Is(err, store.ErrNotLinkManager):
 		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
-	case errors.As(err, &pgErr) && pgErr.Code == "40P01":
+	case errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03"):
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, `{"error":"busy, try again"}`, http.StatusServiceUnavailable)
 	default:
