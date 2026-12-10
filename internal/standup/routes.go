@@ -26,8 +26,12 @@ func actions() map[string]session.Action {
 		// request lands on the same answer.
 		"ready": {Verb: http.MethodPut, Do: setReady},
 		// An async standup has no speaker, so these refuse there.
-		"start":   {Verb: http.MethodPost, Do: syncOnly(start), FacilitatorOnly: true},
-		"next":    {Verb: http.MethodPost, Do: syncOnly(next), FacilitatorOnly: true},
+		"start": {Verb: http.MethodPost, Do: syncOnly(start), FacilitatorOnly: true},
+		// next is not FacilitatorOnly: the current speaker may end their own
+		// turn (Done). advance checks the caller under the session row lock, so
+		// a second Done after the turn has moved on is refused, not applied to
+		// the next person. Skipping someone else stays the facilitator's.
+		"next":    {Verb: http.MethodPost, Do: syncOnly(next)},
 		"skip":    {Verb: http.MethodPost, Do: syncOnly(skip), FacilitatorOnly: true},
 		"wrap-up": {Verb: http.MethodPost, Do: syncOnly(wrapUp), FacilitatorOnly: true},
 		// Commitments are their own actions rather than three more fields on
@@ -388,8 +392,19 @@ func wrapUp(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 var errNotStarted = errors.New("standup not started")
 
 func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
-	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
+	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, markSkipped,
 		func(tx pgx.Tx, sess store.Session) error {
+			if sess.FacilitatorID != ac.UserID {
+				var speaking bool
+				if err := tx.QueryRow(r.Context(),
+					"select current_speaker_id is not distinct from $2 from sessions where id = $1",
+					sess.ID, ac.UserID).Scan(&speaking); err != nil {
+					return err
+				}
+				if !speaking {
+					return store.ErrNotFacilitator
+				}
+			}
 			if markSkipped {
 				if _, err := tx.Exec(r.Context(), `
 			update standup_entries set skipped = true

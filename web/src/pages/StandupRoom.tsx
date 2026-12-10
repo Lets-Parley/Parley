@@ -780,7 +780,10 @@ export function StandupRoom({
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
   const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
-  const barShown = !isAsync && !done && (isFacilitator || memberBar);
+  // The speaker ends their own turn; skipping or finishing anyone else's is the
+  // facilitator's, which is all the server accepts.
+  const myTurn = speaking && current?.userId === me.id;
+  const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
   useEffect(() => {
     if (!barShown) return;
     const root = document.documentElement;
@@ -1083,12 +1086,14 @@ export function StandupRoom({
               {readyButton}
             </div>
           )}
-          {speaking && current && isFacilitator && (
-            <div className="tt-su-acts" data-testid="facilitator-bar" data-sticky-bar>
-              <button type="button" className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
-                <SkipIcon />
-                {pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn"}
-              </button>
+          {speaking && current && (isFacilitator || myTurn) && (
+            <div className="tt-su-acts" data-testid={isFacilitator ? "facilitator-bar" : "speaker-bar"} data-sticky-bar>
+              {isFacilitator && (
+                <button type="button" className={buttonQuiet} aria-disabled={locked || undefined} onClick={() => turnAction("skip")}>
+                  <SkipIcon />
+                  {pickedId ? `Skip ${nameOf(current.userId)}’s turn` : "Skip turn"}
+                </button>
+              )}
               <button type="button" className={buttonPrimary} aria-disabled={locked || undefined} onClick={() => turnAction("next")}>
                 {pickedId ? `Finish ${nameOf(current.userId)}’s turn` : current.userId === me.id ? "Done" : nextUp ? "Next" : "Finish round"}
                 <ArrowRight />

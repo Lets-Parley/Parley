@@ -1424,6 +1424,41 @@ describe("StandupRoom hardening", () => {
   });
 });
 
+describe("StandupRoom turn controls per role", () => {
+  // The server takes next from the facilitator or the current speaker, and
+  // skip from the facilitator only (internal/standup/routes.go).
+  it("shows Done, and nothing else, to a speaker who does not facilitate", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    const bar = screen.getByTestId("speaker-bar");
+    expect(bar.querySelectorAll("button").length).toBe(1);
+    expect(screen.queryByRole("button", { name: "Skip turn" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(send.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/actions/"))).toEqual(["/api/sessions/sess-1/actions/next"]);
+    send.mockRestore();
+  });
+
+  it("shows no turn controls to a member while someone else speaks", () => {
+    renderApp(<StandupRoom env={envelope()} me={me} />);
+    expect(screen.queryByTestId("speaker-bar")).toBeNull();
+    expect(screen.queryByTestId("facilitator-bar")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Done|Next|Skip turn|Finish round)$/ })).toBeNull();
+  });
+
+  it("shows Done to a link guest on their own turn", () => {
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} guest />);
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip turn" })).toBeNull();
+  });
+
+  it("shows Skip and Next to the facilitator on someone else's turn", () => {
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
+    expect(screen.getByRole("button", { name: "Skip turn" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Finish round" })).toBeTruthy();
+  });
+});
+
 describe("StandupRoom clarity", () => {
   const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
 
