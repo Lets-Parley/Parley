@@ -174,6 +174,17 @@ func TestSpaceOwnerManagesLinksWithoutFacilitating(t *testing.T) {
 		t.Errorf("other space owner mint: got %d, want 404", resp.StatusCode)
 	}
 
+	// Once a plain member here, owning that other space still earns nothing.
+	if resp := joinSpace(t, srv, slug, other, code); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("other owner join: %d", resp.StatusCode)
+	}
+	if resp, _ := mintLink(t, srv, id, other); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("member owning another space mint: got %d, want 403", resp.StatusCode)
+	}
+	if resp, _ := doJSON(t, srv, "DELETE", "/api/sessions/"+id+"/links/"+ownLink["id"].(string), "", other); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("member owning another space revoke: got %d, want 403", resp.StatusCode)
+	}
+
 	// Plain-member status (a demoted owner) is 403; a removed owner, which is
 	// what an org revoke leaves behind, is not a member at all and gets 404.
 	ctx := context.Background()
