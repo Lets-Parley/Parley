@@ -111,7 +111,7 @@ func TestCustodySpaceCarriesOnlyTheAllowList(t *testing.T) {
 	}
 	allowed := map[string]bool{
 		"id": true, "slug": true, "name": true, "ownerIds": true,
-		"visibility": true, "memberCount": true, "archivedAt": true,
+		"visibility": true, "memberCount": true, "archivedAt": true, "protected": true,
 	}
 	for _, sp := range spaces {
 		for key := range sp {
@@ -1151,4 +1151,93 @@ func TestCustodyMemberChangesAreAudited(t *testing.T) {
 		t.Fatalf("restore = %d (%v)", resp.StatusCode, body)
 	}
 	wantAudit(t, pool, "member.restore", adminID, ownerID, ownerID)
+}
+
+// TestCustodyListsSayProtectedAndActivityWithoutThePasscode pins the members'
+// space count and last seen, the spaces' protected flag, and that the passcode
+// itself appears in neither response.
+func TestCustodyListsSayProtectedAndActivityWithoutThePasscode(t *testing.T) {
+	ctx := context.Background()
+	srv, pool, admin, adminID := custodyServer(t)
+	slug, owner, ownerID, passcode := privateSpace(t, srv)
+	resp, open := createSpace(t, srv, "Open "+randomSlugSuffix(t), owner)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d: %v", resp.StatusCode, open)
+	}
+	openSlug := open["slug"].(string)
+	if _, err := pool.Exec(ctx, "update spaces set passcode = '' where slug = $1", openSlug); err != nil {
+		t.Fatal(err)
+	}
+	seen := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `update members set last_seen_at = $1::timestamptz - interval '1 day'
+		where user_id = $2 and space_id = (select id from spaces where slug = $3)`, seen, ownerID, slug); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update members set last_seen_at = $1
+		where user_id = $2 and space_id = (select id from spaces where slug = $3)`, seen, ownerID, openSlug); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/spaces", "/members"} {
+		req, _ := http.NewRequest("GET", srv.URL+custodyPath+path, nil)
+		req.AddCookie(admin)
+		r, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, r.StatusCode)
+		}
+		if passcode == "" || strings.Contains(string(raw), passcode) || strings.Contains(string(raw), "passcode") {
+			t.Fatalf("GET %s carries passcode material (passcode %q): %s", path, passcode, raw)
+		}
+		var rows []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, row := range rows {
+			if path == "/spaces" {
+				var s string
+				json.Unmarshal(row["slug"], &s)
+				got[s] = string(row["protected"])
+			} else {
+				var id string
+				json.Unmarshal(row["userId"], &id)
+				var at *time.Time
+				json.Unmarshal(row["lastSeenAt"], &at)
+				last := "null"
+				if at != nil {
+					last = at.UTC().Format(time.RFC3339)
+				}
+				got[id] = string(row["spaceCount"]) + " " + last
+			}
+		}
+		if path == "/spaces" {
+			if got[slug] != "true" || got[openSlug] != "false" {
+				t.Errorf("protected: %s = %s, %s = %s; want true, false", slug, got[slug], openSlug, got[openSlug])
+			}
+		} else {
+			if want := "2 2026-03-04T05:06:07Z"; got[ownerID] != want {
+				t.Errorf("owner row = %s, want %s", got[ownerID], want)
+			}
+			if want := "0 null"; got[adminID] != want {
+				t.Errorf("admin row = %s, want %s: the admin is in no space", got[adminID], want)
+			}
+		}
+	}
+}
+
+// TestCustodyListsRefuseAPlainMember: the new fields ride the same routes, and
+// a member who is not an admin is refused both as before.
+func TestCustodyListsRefuseAPlainMember(t *testing.T) {
+	srv, _, _, _ := custodyServer(t)
+	_, owner, _, _ := privateSpace(t, srv)
+	for _, path := range []string{"/spaces", "/members"} {
+		if got, err := requestStatus(srv, "GET", custodyPath+path, "", owner); err != nil || got != http.StatusForbidden {
+			t.Errorf("a plain member on GET %s = %d (%v), want 403", path, got, err)
+		}
+	}
 }

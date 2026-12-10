@@ -7,18 +7,18 @@ import { PluginsPage } from "./PluginsPage";
 import { ToastProvider } from "../lib/ui";
 
 const members = [
-  { userId: "carrie", name: "Carrie Lane", role: "admin", revokedAt: null },
-  { userId: "kyle", name: "Kyle Ford", role: "member", revokedAt: null },
-  { userId: "yolanda", name: "Yolanda Park", role: "admin", revokedAt: null },
-  { userId: "derek", name: "Derek Hill", role: "member", revokedAt: "2026-11-02T00:00:00Z" },
-  { userId: "meghan", name: "Meghan Cole", role: "member", revokedAt: null },
-  { userId: "rafael", name: "Rafael Ortiz", role: "member", revokedAt: null },
+  { userId: "carrie", name: "Carrie Lane", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-12-09T10:00:00Z" },
+  { userId: "kyle", name: "Kyle Ford", role: "member", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-08T15:00:00Z" },
+  { userId: "yolanda", name: "Yolanda Park", role: "admin", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-07T09:00:00Z" },
+  { userId: "derek", name: "Derek Hill", role: "member", revokedAt: "2026-11-02T00:00:00Z", spaceCount: 1, lastSeenAt: "2026-11-01T09:00:00Z" },
+  { userId: "meghan", name: "Meghan Cole", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-12-02T09:00:00Z" },
+  { userId: "rafael", name: "Rafael Ortiz", role: "member", revokedAt: null, spaceCount: 0, lastSeenAt: null },
 ];
 const spaces = [
-  { id: "1", slug: "platform", name: "Platform Team", ownerIds: ["carrie"], visibility: "org", memberCount: 6, archivedAt: null },
-  { id: "2", slug: "security", name: "Security Guild", ownerIds: ["yolanda", "kyle"], visibility: "private", memberCount: 4, archivedAt: null },
-  { id: "3", slug: "support", name: "Support Rotation", ownerIds: ["meghan"], visibility: "org", memberCount: 3, archivedAt: null },
-  { id: "4", slug: "q3", name: "Q3 planning", ownerIds: ["derek"], visibility: "private", memberCount: 1, archivedAt: "2026-10-01T00:00:00Z" },
+  { id: "1", slug: "platform", name: "Platform Team", ownerIds: ["carrie"], visibility: "org", memberCount: 6, archivedAt: null, protected: true },
+  { id: "2", slug: "security", name: "Security Guild", ownerIds: ["yolanda", "kyle"], visibility: "private", memberCount: 4, archivedAt: null, protected: true },
+  { id: "3", slug: "support", name: "Support Rotation", ownerIds: ["meghan"], visibility: "org", memberCount: 3, archivedAt: null, protected: false },
+  { id: "4", slug: "q3", name: "Q3 planning", ownerIds: ["derek"], visibility: "private", memberCount: 1, archivedAt: "2026-10-01T00:00:00Z", protected: false },
 ];
 const audit = [
   { id: "a1", createdAt: "2026-12-08T11:42:00Z", actorName: "Carrie Lane", action: "plugin.install", spaceSlug: "", detail: "retro 1.2.0" },
