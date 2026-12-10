@@ -36,8 +36,8 @@ function play(el: Element | null | undefined, frames: Keyframe[], delay = 0) {
 function drop(el: Element | null | undefined, h: number, delay: number) {
   if (!el || motionReduced()) return undefined;
   const ys = fallFrames(h);
-  // The fade eases open over six frames instead of jumping to a third at once.
-  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / 6) ** 2) })), delay);
+  // The fade eases open over ten frames instead of jumping to a third at once.
+  play(el, ys.map((y, i) => ({ translate: `0 ${y.toFixed(2)}px`, opacity: Math.min(1, (i / 10) ** 2) })), delay);
   return setTimeout(() => void squash(el, { amount: 0.08 }), delay + ys.length * FRAME_MS);
 }
 
