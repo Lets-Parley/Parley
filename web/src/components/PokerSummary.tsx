@@ -60,7 +60,7 @@ export function PokerSummary({
     const el = root.current;
     if (!enter || !el || typeof el.animate !== "function") return;
     if (motionReduced()) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "linear" });
       return;
     }
     el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, i / 12) })), {
