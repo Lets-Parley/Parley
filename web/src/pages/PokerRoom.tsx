@@ -963,7 +963,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {!ended && (
               <RoomToolbar
                 kind="poker"
-                presentHref={`/session/${env.id}/present`}
+                presentHref={`/session/${env.id}/present?kind=poker`}
                 canManage={isFacilitator}
                 canExport={!guest}
                 menuLabel={roomMenuShown ? "Room" : undefined}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { SeatEmote } from "../lib/socket";
 import { EMOTE_HOLD_MS, EMOTE_REDUCED_MS, EMOTE_SINK_MS, motionReduced, simulateEmote } from "../lib/motion";
 import { Avatar } from "./Avatar";
+import type { AvatarSize } from "../lib/avatar";
 import { TableIcon } from "./TableIcon";
 
 const EMOTE_LABELS: Record<SeatEmote, string> = {
@@ -71,6 +72,7 @@ export function Seat({
   offline = false,
   emote,
   avatarStyle,
+  size = "lg",
   children,
 }: {
   name: string;
@@ -84,6 +86,8 @@ export function Seat({
   emote?: Emote | null;
   /** Style on the avatar's box, for table animations that move the face. */
   avatarStyle?: CSSProperties;
+  /** The avatar's size: the shared screen seats people at xl. */
+  size?: AvatarSize;
   /** The seat's card, usually a PlayingCard. */
   children?: ReactNode;
 }) {
@@ -99,7 +103,7 @@ export function Seat({
   return (
     <div data-seat data-me={me || undefined}>
       <span data-seat-av data-avatar className="relative" style={avatarStyle}>
-        <Avatar name={name} hue={hue} icon={icon} size="lg" dim={offline} facilitator={facilitator} decorative />
+        <Avatar name={name} hue={hue} icon={icon} size={size} dim={offline} facilitator={facilitator} decorative />
         {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
       </span>
       <span data-seat-name>

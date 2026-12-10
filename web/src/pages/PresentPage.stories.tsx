@@ -1,0 +1,100 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { MemoryRouter } from "react-router-dom";
+import { expect } from "storybook/test";
+import { PresentView } from "./PresentPage";
+import type { Envelope, Person } from "../lib/api";
+
+const people: Person[] = [
+  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false },
+  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false },
+  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false },
+  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false },
+  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false },
+  { userId: "rafael", name: "Rafael Diaz", avatarHue: 160, spectator: false },
+];
+const now = new Date().toISOString();
+const room = {
+  id: "sess-1", version: 1, facilitatorId: "carrie", facilitatorConnected: true, endedAt: null,
+  presence: people.filter((p) => p.userId !== "rafael").map((p) => p.userId), orgSlug: "acme", spaceSlug: "platform-team",
+  participants: people, serverTime: now,
+};
+
+function poker(revealed: boolean, votes: Record<string, string>, dealt = true): Envelope {
+  return {
+    ...room, kind: "poker", title: "Sprint 34 planning", phase: "voting", revealed,
+    state: {
+      deck: { name: "fibonacci", values: ["1", "2", "3", "5", "8", "13", "21", "?", "coffee"], ordinal: false },
+      autoReveal: false, openVoting: false, currentStoryId: dealt ? "s1" : null,
+      stories: [{
+        id: "s1", ref: "PLAT-412", title: "Rotate ingest credentials", notes: "", position: 1, estimate: null, status: "voting",
+        votedUserIds: Object.keys(votes), votes: revealed ? Object.entries(votes).map(([userId, value]) => ({ userId, value })) : [],
+      }],
+    },
+  } as unknown as Envelope;
+}
+
+function standup(phase: "lobby" | "speaking" | "done"): Envelope {
+  const order = ["kyle", "yolanda", "carrie", "derek", "meghan"];
+  return {
+    ...room, kind: "standup", title: "Daily standup", phase, revealed: false,
+    state: {
+      entries: order.map((userId, i) => ({ userId, position: i + 1, ready: phase !== "lobby" || i < 2, skipped: phase === "done" && i === 4, today: phase === "done" ? "x" : "" })),
+      currentSpeakerId: phase === "speaking" ? "yolanda" : null, speakerStartedAt: now, secondsPerPerson: 90,
+    },
+  } as unknown as Envelope;
+}
+
+const providers: Decorator = (Story, { globals }) => {
+  document.documentElement.setAttribute("data-theme", globals.theme === "dark" ? "dark" : "light");
+  return (
+    <MemoryRouter>
+      <Story />
+    </MemoryRouter>
+  );
+};
+
+const meta = {
+  component: PresentView,
+  decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+        projector: { name: "Projector 2560", styles: { width: "2560px", height: "1440px" }, type: "desktop" },
+      },
+    },
+  },
+  args: { env: poker(false, { carrie: "5", kyle: "5", derek: "3" }), status: "live", roomUrl: "/session/sess-1" },
+} satisfies Meta<typeof PresentView>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const split = { carrie: "5", kyle: "5", yolanda: "5", derek: "3", meghan: "8" };
+const noSidewaysScroll: Story["play"] = async () => {
+  await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
+};
+
+export const Voting: Story = {};
+export const Revealed: Story = {
+  args: { env: poker(true, split) },
+  play: async ({ canvasElement }) => {
+    const stats = [...canvasElement.querySelectorAll(".tt-p-stats dt")].map((d) => d.textContent);
+    await expect(stats).toEqual(["Most", "Median", "Mean", "Min", "Max"]);
+  },
+};
+export const Consensus: Story = { args: { env: poker(true, { carrie: "5", kyle: "5", yolanda: "5", derek: "5", meghan: "5" }) } };
+export const NothingDealt: Story = { args: { env: poker(false, {}, false) } };
+export const PokerEnded: Story = { args: { env: { ...poker(true, split), endedAt: now } } };
+export const StandupGathering: Story = { args: { env: standup("lobby") } };
+export const StandupSpeaking: Story = { args: { env: standup("speaking") } };
+export const StandupDone: Story = { args: { env: standup("done") } };
+export const ConnectionLost: Story = { args: { env: poker(true, split), status: "stale" } };
+export const CannotBeShown: Story = { args: { env: undefined } };
+export const MeetStage: Story = { args: { roomUrl: null } };
+export const RevealedDark: Story = { args: { env: poker(true, split) }, globals: { theme: "dark" } };
+export const Wide: Story = { args: { env: poker(true, split) }, globals: { viewport: { value: "wide", isRotated: false } } };
+export const Projector: Story = { args: { env: standup("speaking") }, globals: { viewport: { value: "projector", isRotated: false } } };
+export const Phone: Story = { args: { env: poker(true, split) }, globals: { viewport: { value: "phone", isRotated: false } }, play: noSidewaysScroll };
+export const PhoneStandup: Story = { args: { env: standup("speaking") }, globals: { viewport: { value: "phone", isRotated: false } }, play: noSidewaysScroll };

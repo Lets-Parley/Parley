@@ -1451,7 +1451,7 @@ describe("PokerRoom present link", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response("{}", { status: 200 })));
     renderApp(<PokerRoom env={envelope()} me={me} />);
     const link = screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" });
-    expect(link.getAttribute("href")).toBe("/session/sess-1/present");
+    expect(link.getAttribute("href")).toBe("/session/sess-1/present?kind=poker");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener");
   });
@@ -4034,7 +4034,7 @@ describe("PokerRoom Tabletop table", () => {
 
   it("opens the room tools from the shared toolbar", async () => {
     renderApp(<PokerRoom env={envelope()} me={me} />);
-    expect(screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" }).getAttribute("href")).toBe("/session/sess-1/present");
+    expect(screen.getByRole("link", { name: "Present on a shared screen (opens a new tab)" }).getAttribute("href")).toBe("/session/sess-1/present?kind=poker");
     expect(screen.queryByRole("button", { name: "Sounds" })).toBeNull();
   });
 });
