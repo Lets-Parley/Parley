@@ -85,6 +85,17 @@ describe("PokerSummary", () => {
     expect(screen.getByText("2 others voted, then left")).toBeTruthy();
   });
 
+  it("starts the entrance fully transparent", () => {
+    const frames: Keyframe[][] = [];
+    Element.prototype.animate = function (f: Keyframe[]) { frames.push(f); return {} as Animation; } as typeof Element.prototype.animate;
+    try {
+      renderApp(<PokerSummary env={env()} stories={[]} guest={false} isFacilitator enter onReopen={vi.fn()} />);
+    } finally {
+      delete (Element.prototype as Partial<Element>).animate;
+    }
+    expect(frames[0][0].opacity).toBe(0);
+  });
+
   it("says the room had no stories, with no table", () => {
     show([]);
     expect(screen.getByRole("heading", { name: "Nothing was estimated" })).toBeTruthy();

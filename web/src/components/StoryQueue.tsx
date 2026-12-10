@@ -195,13 +195,14 @@ export function StoryQueue({
   const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
   // One segment per story, in queue order (prototype .segbar).
   const segs = stories.map((s) =>
-    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.status === "voting" ? "skip" : "",
+    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
   const todo = ended ? "Not dealt" : "To go";
   const segLabel = [
     `${count("done")} estimated`,
     count("current") && "1 on the table",
+    count("review") && `${count("review")} need review`,
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
@@ -258,6 +259,7 @@ export function StoryQueue({
           <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-ink-faint">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
+            {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
             {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
             <span><i data-seg="todo" />{todo}</span>
           </div>

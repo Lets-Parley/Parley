@@ -145,9 +145,9 @@ export function PokerSummary({
           <h2 id="poker-stories" className="mb-3 font-display text-lg font-bold">Stories</h2>
           <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-rest">
             <table aria-labelledby="poker-stories" className="w-full table-fixed text-left text-[13px]">
-              <colgroup><col /><col className="w-[72px] sm:w-[160px]" />{hasVotes && <col className="w-[34%] sm:w-[38%]" />}</colgroup>
+              <colgroup><col /><col className="w-[124px] sm:w-[160px]" />{hasVotes && <col className="w-[34%] sm:w-[38%]" />}</colgroup>
               <thead className="text-xs font-semibold text-ink-soft">
-                <tr><th className="px-4 py-2.5">Story</th><th className="px-4 py-2.5">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Last round</th>}</tr>
+                <tr><th className="px-4 py-2.5">Story</th><th className="py-2.5 pr-3 pl-2 sm:px-4">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Last round</th>}</tr>
               </thead>
               <tbody>
                 {stories.map((s) => {
@@ -165,10 +165,10 @@ export function PokerSummary({
                           </span>
                         ))}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="py-3 pr-3 pl-2 sm:px-4">
                         {f === "estimated" ? <span className="font-display text-[22px] leading-none font-extrabold">{s.estimate}</span>
                           : f === "review" ? <span className="text-ink-soft">Needs review · previous {s.estimate}</span>
-                          : f === "skipped" ? <span className="inline-flex rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-soft">Unestimated</span>
+                          : f === "skipped" ? <span className="inline-flex whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-soft">Unestimated</span>
                           : <span className="text-ink-soft">Not dealt</span>}
                       </td>
                       {hasVotes && <td className="px-4 py-3">

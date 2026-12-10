@@ -443,16 +443,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     revealSettledAt(seated.length) + CELEBRATION_ALLOWANCE_MS,
   );
   const stage = useRef<HTMLDivElement>(null);
-  const slot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!exiting) return;
     const parts = [...(stage.current?.children ?? [])] as HTMLElement[];
+    const drops: Animation[] = [];
     for (const [i, el] of parts.entries()) {
       if (typeof el.animate !== "function") continue;
       // Each piece drops off the table under gravity, a beat after the one above it.
-      el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(i), {
+      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(i), {
         duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : i * LEAVE_STAGGER_MS, easing: "linear", fill: "forwards",
-      });
+      }));
     }
     const at = leaveTimes(parts.length, motionReduced());
     const a = window.setTimeout(() => setExit((x) => (x === "exiting" ? "overlap" : x)), at.overlap);
@@ -460,6 +460,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     return () => {
       clearTimeout(a);
       clearTimeout(b);
+      // The pieces the summary replaced have unmounted by now; whatever stays keeps no leftover fill.
+      drops.forEach((d) => d?.cancel?.());
     };
   }, [exiting]);
   const reflowFan = useFanReflow(stage, isMotionHeld);
@@ -1093,7 +1095,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         </header>
         )}
 
-        {fan && (
+        {fan && !ended && (
           <StoryTree
             key={fan.parent.id}
             env={env}
@@ -1167,7 +1169,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {(ended || overlap) && (
-          <div ref={slot} data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
+          <div data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
           <PokerSummary
             env={env}
             stories={planningStories}

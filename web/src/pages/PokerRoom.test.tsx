@@ -3061,6 +3061,33 @@ describe("estimating a committed split one story after another", () => {
       expect(screen.getAllByText(/Story total/).length).toBeGreaterThan(0);
     });
 
+    it("takes the open split out of the page after the handover, and brings it back clean on reopen", async () => {
+      const { env } = committed({ current: "a", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      expect(document.getElementById("story-tree-parent")).toBeTruthy();
+      const over = { ...structuredClone(env), endedAt: "2026-10-12T10:00:00Z", version: env.version + 1 };
+      view.rerender(<PokerRoom env={over} me={me} />);
+      await waitFor(() => expect(document.querySelector("[data-room-leaving]")).toBeNull());
+      expect(document.getElementById("story-tree-parent")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Payment/ })).toBeNull();
+      view.rerender(<PokerRoom env={{ ...structuredClone(env), version: env.version + 2 }} me={me} />);
+      expect(document.getElementById("story-tree-parent")).toBeTruthy();
+    });
+
+    it("hands the queue over in one render: ended, nothing current, no facilitator controls", async () => {
+      const { env } = committed({ current: "a", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const queue = screen.getByRole("complementary", { name: /Story queue/ });
+      expect(within(queue).getByRole("button", { name: "+ Add story" })).toBeTruthy();
+      view.rerender(<PokerRoom env={{ ...structuredClone(env), endedAt: "2026-10-12T10:00:00Z", version: env.version + 1 }} me={me} />);
+      // The summary lays over the stage while the room still leaves.
+      await waitFor(() => expect(document.querySelector("[data-summary][data-enter]")).toBeTruthy());
+      expect(document.querySelector("[data-room-leaving]")).toBeTruthy();
+      expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("Not dealt");
+      expect(queue.querySelector('[aria-current="true"]')).toBeNull();
+      expect(within(queue).queryByRole("button", { name: "+ Add story" })).toBeNull();
+    });
+
     it("marks no queue row as current once the session has ended", () => {
       const { env } = committed({ current: "a", revealed: false });
       env.endedAt = "2026-10-12T10:00:00Z";
