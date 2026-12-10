@@ -1774,25 +1774,22 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
   [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
 }
-/* Beside the strip, what sat out (coffee, unsure, away) heads the hero
-   column, so a short viewport keeps it in view with the story title. */
-@container (min-width: 721px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; column-gap: 24px; row-gap: 14px; align-items: end; }
+/* Beside the strip the hero heads the lane and what sat out (coffee, unsure,
+   away) follows it. An empty mirror column keeps the strip's axis under the
+   centered seats or ring; the strip's floor (8 deck columns of 46px) makes
+   the side columns give way first. */
+@container (width > 720px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) minmax(368px, 1fr) minmax(140px, 200px); column-gap: 24px; row-gap: 14px; align-items: start; }
   [data-world="tabletop"] [data-vd-people] { display: contents; }
-  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 2; }
+  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 1; }
+  /* A tie ("13 / 21") fits the narrowest side column (152px at 721px). */
+  [data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(36px, 6.5cqw, 52px); }
   [data-world="tabletop"] [data-vd-strip] { grid-column: 2; grid-row: 1 / span 2; }
-  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 1; align-self: start; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 2; }
   [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] [data-vd-extras] { justify-content: flex-start; }
 }
-@container (min-width: 1000px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
-}
-/* In the ring fallback the seat row is centered, so an empty mirror column
-   keeps the strip's axis under it, and the hero heads the lane. */
-@container (min-width: 721px) and (max-width: 999px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) minmax(140px, 200px); align-items: start; }
-  [data-world="tabletop"] [data-vd-hero-row] { grid-row: 1; }
-  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-row: 2; }
+@container (width >= 1000px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(368px, 1100px) minmax(180px, 260px); justify-content: center; }
 }
 /* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
 @container (max-width: 720px) {
