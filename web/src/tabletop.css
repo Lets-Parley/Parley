@@ -713,7 +713,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* The revealed result in the middle of the ring (prototype .center .result-row):
      the field grows to hold it, the seats keep their ellipse around it. */
   [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
-  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, 640px); margin: 0; padding: 150px 0; }
+  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(56%, 1100px); margin: 0; padding: 150px 0; }
 }
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
