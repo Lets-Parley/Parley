@@ -20,7 +20,7 @@
         "docs/screenshot-poker.png",
         "docs/screenshot-poker-dark.png"
       ],
-      "shot_at": "005644e9a08cd41dd3d190337efa48278781ffef",
+      "shot_at": "a0aada83e89d641a5e338d0107bdf03f2f8eef05",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -124,7 +124,7 @@
         "site/src/assets/standup-round-dark.png",
         "docs/screenshot-standup.png"
       ],
-      "shot_at": "005644e9a08cd41dd3d190337efa48278781ffef",
+      "shot_at": "a0aada83e89d641a5e338d0107bdf03f2f8eef05",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
