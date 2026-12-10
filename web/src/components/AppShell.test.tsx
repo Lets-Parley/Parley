@@ -8,15 +8,15 @@ import { Avatar } from "./Avatar";
 import { makePerson, pageStatus, renderApp } from "../test/render";
 import { api, type Me, type SessionSummary } from "../lib/api";
 
-const me: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 200 };
+const me: Me = { id: "carrie", name: "Carrie Whitfield", avatarHue: 200 };
 
 const roster = [
-  makePerson({ userId: "dana", name: "Dana Whitfield" }),
-  makePerson({ userId: "marcus", name: "Marcus Okonjo" }),
-  makePerson({ userId: "priya", name: "Priya Raman" }),
-  makePerson({ userId: "tomas", name: "Tomas Herrera" }),
-  makePerson({ userId: "nina", name: "Nina Kowalski" }),
-  makePerson({ userId: "ben", name: "Ben Alvarez" }),
+  makePerson({ userId: "carrie", name: "Carrie Whitfield" }),
+  makePerson({ userId: "derek", name: "Derek Okonjo" }),
+  makePerson({ userId: "yolanda", name: "Yolanda Raman" }),
+  makePerson({ userId: "rafael", name: "Rafael Herrera" }),
+  makePerson({ userId: "meghan", name: "Meghan Kowalski" }),
+  makePerson({ userId: "kyle", name: "Kyle Alvarez" }),
 ];
 
 /** Answers the auth-mode probe every shell makes on mount. */
@@ -95,11 +95,11 @@ describe("AppShell", () => {
 
   it("lights only the members the presence feed names", () => {
     stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 3), presence: ["priya"] });
+    renderShell({ members: roster.slice(0, 3), presence: ["yolanda"] });
     const opacity = (name: string) =>
       screen.getByRole("button", { name }).querySelector("span")!.style.opacity;
-    expect(opacity("Priya Raman")).toBe("1");
-    expect(opacity("Marcus Okonjo")).toBe("0.7");
+    expect(opacity("Yolanda Raman")).toBe("1");
+    expect(opacity("Derek Okonjo")).toBe("0.7");
   });
 
   it("caps the avatar stack at five and counts the rest", () => {
@@ -111,7 +111,7 @@ describe("AppShell", () => {
     expect(
       within(document.querySelector("header")!).queryByRole("button", { name: "Zed Quill" }),
     ).toBeNull();
-    expect(screen.getByRole("button", { name: "Ben Alvarez" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Kyle Alvarez" })).toBeTruthy();
   });
 
   it("shows no overflow badge when everyone fits", () => {
@@ -123,8 +123,8 @@ describe("AppShell", () => {
   it("opens a member card from the stack and closes it again", async () => {
     stubAuthMode("open");
     renderShell({ members: roster.slice(0, 2) });
-    await userEvent.click(screen.getByRole("button", { name: "Marcus Okonjo" }));
-    expect(screen.getByRole("dialog", { name: "Marcus Okonjo" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Derek Okonjo" }));
+    expect(screen.getByRole("dialog", { name: "Derek Okonjo" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -235,21 +235,21 @@ describe("what the sidebar admits it is hiding", () => {
   // twin is an impersonation the header renders for free.
   it("tells a link guest from the member whose name they took", async () => {
     stubAuthMode("open");
-    const twin = makePerson({ userId: "imposter", name: "Dana Whitfield", guest: true });
+    const twin = makePerson({ userId: "imposter", name: "Carrie Whitfield", guest: true });
     renderShell({ members: [roster[0], twin, ...roster.slice(1, 6)] });
 
     const header = within(document.querySelector("header")!);
     // You are the chip, not the stack; only the imposter is in it.
-    expect(header.queryByRole("button", { name: "Dana Whitfield" })).toBeNull();
-    expect(header.getByRole("button", { name: "Dana Whitfield \u00b7 guest" })).toBeTruthy();
+    expect(header.queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
+    expect(header.getByRole("button", { name: "Carrie Whitfield \u00b7 guest" })).toBeTruthy();
 
     const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
-    expect(within(list).getAllByRole("button", { name: /Dana Whitfield/ }).length).toBe(2);
-    expect(within(list).getAllByRole("button", { name: /Dana Whitfield.*guest/i }).length).toBe(1);
+    expect(within(list).getAllByRole("button", { name: /Carrie Whitfield/ }).length).toBe(2);
+    expect(within(list).getAllByRole("button", { name: /Carrie Whitfield.*guest/i }).length).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Show all 7 members" }));
     const modal = within(screen.getByRole("dialog", { name: "Members" }));
-    expect(modal.getAllByText(/Dana Whitfield/).length).toBe(2);
+    expect(modal.getAllByText(/Carrie Whitfield/).length).toBe(2);
     expect(modal.getAllByText(/guest/i).length).toBe(1);
   });
 
@@ -403,10 +403,10 @@ describe("getting to the table", () => {
 
   it("says online or offline in words, not only as a colored dot", () => {
     stubAuthMode("open");
-    renderShell({ members: roster.slice(0, 2), presence: ["dana"] });
+    renderShell({ members: roster.slice(0, 2), presence: ["carrie"] });
     const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
-    expect(within(list).getByRole("button", { name: /Dana Whitfield.*online/i })).toBeTruthy();
-    expect(within(list).getByRole("button", { name: /Marcus Okonjo.*offline/i })).toBeTruthy();
+    expect(within(list).getByRole("button", { name: /Carrie Whitfield.*online/i })).toBeTruthy();
+    expect(within(list).getByRole("button", { name: /Derek Okonjo.*offline/i })).toBeTruthy();
   });
 
   it("chips only the owners, so a plain member's name keeps the width", () => {
@@ -415,8 +415,8 @@ describe("getting to the table", () => {
     // width out of the names — which is the one thing the roster is for.
     renderShell({
       members: [
-        makePerson({ userId: "dana", name: "Dana Whitfield", role: "owner" }),
-        makePerson({ userId: "marcus", name: "Marcus Okonjo", role: "member" }),
+        makePerson({ userId: "carrie", name: "Carrie Whitfield", role: "owner" }),
+        makePerson({ userId: "derek", name: "Derek Okonjo", role: "member" }),
       ],
     });
     const list = screen.getByRole("heading", { name: /Members/ }).parentElement!;
@@ -429,7 +429,7 @@ describe("getting to the table", () => {
     renderShell({ members: roster.slice(0, 1) });
     // Where a visible label or an aria-label already names the person, the
     // avatar beside it is decoration — announcing it makes a reader stutter.
-    expect(screen.queryAllByRole("img", { name: "Dana Whitfield" }).length).toBe(0);
+    expect(screen.queryAllByRole("img", { name: "Carrie Whitfield" }).length).toBe(0);
   });
 });
 
@@ -527,6 +527,23 @@ describe("sidebar kind labels", () => {
     expect(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).toBeDefined();
   });
 
+  // Status words and section headings are UI text in the sans face; mono is
+  // kept for identifiers.
+  it("sets status words and section headings in sans, not mono caps", () => {
+    stubAuthMode("open");
+    renderShell({ sessions, members: roster, status: "live" });
+    const labels = [
+      screen.getByRole("heading", { name: "Sessions" }),
+      screen.getByRole("heading", { name: /Members/ }),
+      within(screen.getByRole("link", { name: "Poker · Sprint 11 · ended" })).getByText("ended"),
+      ...screen.getAllByText("live"),
+    ];
+    for (const el of labels) {
+      expect(el.className).not.toMatch(/font-mono|uppercase/);
+      expect(el.closest(".font-mono")).toBe(null);
+    }
+  });
+
   // The object leads the row so every one sits in the same column: placed
   // after the title it floated with the title's length and the ended marker.
   it("puts the kind's object first, before the title", () => {
@@ -556,7 +573,7 @@ describe("the chip you wear", () => {
   it("opens the profile dialog, and names you once while doing it", async () => {
     stubAuthMode("open");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
     expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
   });
@@ -565,18 +582,18 @@ describe("the chip you wear", () => {
     stubAuthMode("oidc");
     renderShell();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Dana Whitfield — account menu" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "Carrie Whitfield — account menu" })).toBeTruthy(),
     );
   });
 
   it("hides the duplicate visible name from the accessibility tree", async () => {
     stubAuthMode("open");
     renderShell();
-    const chip = screen.getByRole("button", { name: "Dana Whitfield — account menu" });
+    const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
     const nameSpan = chip.querySelector("span.truncate");
     expect(nameSpan).toBeTruthy();
     expect(nameSpan?.getAttribute("aria-hidden")).not.toBeNull();
-    expect(nameSpan?.textContent).toBe("Dana Whitfield");
+    expect(nameSpan?.textContent).toBe("Carrie Whitfield");
   });
 });
 
@@ -630,7 +647,7 @@ describe("the avatar survives a reload", () => {
     stubServer(stored);
     renderApp(<MeHost />);
     const chip = await screen.findByRole("button", {
-      name: "Dana Whitfield — account menu",
+      name: "Carrie Whitfield — account menu",
     });
     await userEvent.click(chip);
     await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
@@ -658,13 +675,13 @@ describe("the sidebar's Thank action", () => {
     const onThank = vi.fn();
     renderShell({ members: withGuest, onThank });
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    const thank = nav.getByRole("button", { name: "Thank Marcus Okonjo" });
+    const thank = nav.getByRole("button", { name: "Thank Derek Okonjo" });
     expect(thank.className).toContain(TOUCH_HIT);
     // Never yourself, never somebody seated by a link.
-    expect(nav.queryByRole("button", { name: "Thank Dana Whitfield" })).toBe(null);
+    expect(nav.queryByRole("button", { name: "Thank Carrie Whitfield" })).toBe(null);
     expect(nav.queryByRole("button", { name: /Thank Link Visitor/ })).toBe(null);
     await userEvent.click(thank);
-    expect(onThank).toHaveBeenCalledWith("marcus");
+    expect(onThank).toHaveBeenCalledWith("derek");
   });
 
   it("offers nothing where no kudos wall is listening", () => {
@@ -686,8 +703,8 @@ describe("the sidebar's Thank action", () => {
     renderShell({ members: withGuest, onThank });
     await userEvent.click(screen.getByRole("button", { name: /^(hide|show) sidebar$/i }));
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    await userEvent.click(nav.getByRole("button", { name: "Thank Marcus Okonjo" }));
-    expect(onThank).toHaveBeenCalledWith("marcus");
+    await userEvent.click(nav.getByRole("button", { name: "Thank Derek Okonjo" }));
+    expect(onThank).toHaveBeenCalledWith("derek");
     expect(screen.queryByRole("navigation", { name: "Space" })).toBe(null);
   });
 });
@@ -760,7 +777,7 @@ describe("audit polish (#882)", () => {
     stubAuthMode("open");
     const { unmount } = renderShell({ members: [roster[0]] });
     const header = document.querySelector("header")!;
-    expect(within(header).queryByRole("button", { name: "Dana Whitfield" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
     unmount();
     renderShell({ members: roster.slice(0, 3) });
     const stack = within(document.querySelector("header")!).getByRole("group", { name: "In this room" });
@@ -772,17 +789,53 @@ describe("audit polish (#882)", () => {
   it("says which session a member is sitting in", () => {
     stubAuthMode("open");
     renderShell({
-      members: [makePerson({ userId: "marcus", name: "Marcus Okonjo", at: { sessionId: "s1" } as never })],
+      members: [makePerson({ userId: "derek", name: "Derek Okonjo", at: { sessionId: "s1" } as never })],
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 42 planning", createdAt: "", endedAt: null }] as never,
       activeSessionId: "s9",
     });
     expect(screen.getByText("in Sprint 42 planning")).toBeTruthy();
   });
 
+  it("keeps an owner's name visible and puts where they are and Owner on a line of their own", () => {
+    stubAuthMode("open");
+    renderShell({
+      tabletop: true,
+      members: [makePerson({ userId: "carrie", name: "Carrie Whitfield", role: "owner", at: { sessionId: "s1" } as never })],
+      sessions: [{ id: "s1", kind: "poker", title: "Sprint 34 planning", createdAt: "", endedAt: null }] as never,
+      activeSessionId: "s9",
+    });
+    const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
+    expect(within(row as HTMLElement).getByText("Carrie Whitfield")).toBeTruthy();
+    const name = row.querySelector("[data-nav-name]")!;
+    expect(name.textContent).toBe("Carrie Whitfield");
+    const tells = row.querySelector("[data-nav-tells]")!;
+    expect(name.contains(tells)).toBe(false);
+    expect(within(tells as HTMLElement).getByText("in Sprint 34 planning")).toBeTruthy();
+    expect(within(tells as HTMLElement).getByText("Owner")).toBeTruthy();
+  });
+
+  it("says presence in words and keeps the guest label apart from the name", () => {
+    stubAuthMode("open");
+    renderShell({
+      tabletop: true,
+      members: [
+        makePerson({ userId: "kyle", name: "Kyle Bennett", guest: true }),
+        makePerson({ userId: "levi", name: "Levi Turner" }),
+      ],
+      presence: ["kyle"],
+    });
+    const rows = document.querySelectorAll("[data-nav-person] [data-nav-row]");
+    expect(rows[0].querySelector(".sr-only")?.textContent).toBe(", online");
+    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(", offline");
+    expect(rows[0].querySelector("[data-nav-name]")?.textContent).toBe("Kyle Bennett");
+    expect(rows[0].querySelector("[data-nav-guest]")?.textContent).toBe("\u00b7 guest");
+    expect(rows[1].querySelector("[data-nav-where]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("opens the profile from an account menu", async () => {
     stubAuthMode("open");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
     expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
   });
@@ -790,7 +843,7 @@ describe("audit polish (#882)", () => {
   it("offers org admins a way to Plugins and Catalog, and nobody else", async () => {
     stubOrgs("admin");
     const { unmount } = renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     expect((await screen.findByRole("link", { name: "Plugins" })).getAttribute("href")).toBe(
       "/o/acme/admin/plugins",
     );
@@ -800,7 +853,7 @@ describe("audit polish (#882)", () => {
     vi.restoreAllMocks();
     stubOrgs("member");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     await screen.findByRole("button", { name: "Your profile" });
     expect(screen.queryByRole("link", { name: "Plugins" })).toBeNull();
   });
@@ -808,7 +861,7 @@ describe("audit polish (#882)", () => {
   it("never puts a sign-out in the open-mode account menu", async () => {
     stubAuthMode("open");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     expect(screen.queryByRole("button", { name: /sign out/i })).toBeNull();
   });
 
@@ -816,14 +869,14 @@ describe("audit polish (#882)", () => {
     stubAuthMode("open");
     renderShell({ members: roster.slice(0, 3) });
     const stack = within(document.querySelector("header")!).getByRole("group", { name: "In this room" });
-    expect(within(stack).queryByRole("button", { name: "Dana Whitfield" })).toBeNull();
-    expect(within(stack).getByRole("button", { name: "Marcus Okonjo" })).toBeTruthy();
+    expect(within(stack).queryByRole("button", { name: "Carrie Whitfield" })).toBeNull();
+    expect(within(stack).getByRole("button", { name: "Derek Okonjo" })).toBeTruthy();
   });
 
   it("closes the account panel on Escape and refocuses the chip", async () => {
     stubAuthMode("open");
     renderShell();
-    const chip = screen.getByRole("button", { name: "Dana Whitfield — account menu" });
+    const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
     await userEvent.click(chip);
     expect(screen.getByRole("region", { name: "Account" })).toBeTruthy();
     screen.getByRole("button", { name: "Your profile" }).focus();
@@ -835,7 +888,7 @@ describe("audit polish (#882)", () => {
   it("closes the account panel on a press outside it", async () => {
     stubAuthMode("open");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     await userEvent.click(screen.getByText("table"));
     expect(screen.queryByRole("region", { name: "Account" })).toBeNull();
   });
@@ -843,7 +896,7 @@ describe("audit polish (#882)", () => {
   it("closes the account panel when focus leaves it", async () => {
     stubAuthMode("open");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Dana Whitfield — account menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     screen.getByRole("button", { name: "Your profile" }).focus();
     await userEvent.tab();
     await userEvent.tab();
@@ -853,7 +906,7 @@ describe("audit polish (#882)", () => {
   it("returns focus to the chip after the profile dialog closes", async () => {
     stubAuthMode("open");
     renderShell();
-    const chip = screen.getByRole("button", { name: "Dana Whitfield — account menu" });
+    const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
     await userEvent.click(chip);
     await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
     await userEvent.click(await within(await screen.findByRole("dialog", { name: "Your profile" })).findByRole("button", { name: "Close" }));

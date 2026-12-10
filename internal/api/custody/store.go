@@ -61,7 +61,7 @@ type purgeHooks struct {
 // included, as metadata only.
 func (s *Store) SpacesInOrg(ctx context.Context, orgID string) ([]CustodySpace, error) {
 	rows, err := s.Pool.Query(ctx, `
-		select sp.id, sp.slug, sp.name, sp.visibility, sp.archived_at,
+		select sp.id, sp.slug, sp.name, sp.visibility, sp.archived_at, sp.passcode <> '',
 		       count(m.user_id),
 		       coalesce(array_agg(m.user_id::text) filter (where m.role = 'owner'), '{}')
 		from spaces sp
@@ -76,7 +76,7 @@ func (s *Store) SpacesInOrg(ctx context.Context, orgID string) ([]CustodySpace, 
 	spaces := []CustodySpace{}
 	for rows.Next() {
 		var sp CustodySpace
-		if err := rows.Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Visibility, &sp.ArchivedAt, &sp.MemberCount, &sp.OwnerIDs); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Visibility, &sp.ArchivedAt, &sp.Protected, &sp.MemberCount, &sp.OwnerIDs); err != nil {
 			return nil, fmt.Errorf("listing the org's spaces: %w", err)
 		}
 		spaces = append(spaces, sp)
@@ -259,9 +259,13 @@ func (s *Store) ClaimSpace(ctx context.Context, scope Scope, sp SpaceRef) error 
 // cannot un-revoke somebody they cannot see.
 func (s *Store) OrgMembers(ctx context.Context, orgID string) ([]OrgMember, error) {
 	rows, err := s.Pool.Query(ctx, `
-		select m.user_id, u.name, m.role, m.revoked_at
+		select m.user_id, u.name, m.role, m.revoked_at,
+		       count(sp.id), max(sm.last_seen_at) filter (where sp.id is not null)
 		from org_members m join users u on u.id = m.user_id
+		left join members sm on sm.user_id = m.user_id
+		left join spaces sp on sp.id = sm.space_id and sp.org_id = m.org_id
 		where m.org_id = $1
+		group by m.user_id, u.name, m.role, m.revoked_at
 		order by u.name`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("listing org members: %w", err)
@@ -270,7 +274,7 @@ func (s *Store) OrgMembers(ctx context.Context, orgID string) ([]OrgMember, erro
 	members := []OrgMember{}
 	for rows.Next() {
 		var m OrgMember
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.RevokedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.RevokedAt, &m.SpaceCount, &m.LastSeenAt); err != nil {
 			return nil, fmt.Errorf("listing org members: %w", err)
 		}
 		members = append(members, m)
