@@ -338,7 +338,7 @@ export function StoryQueue({
                 className={"block font-mono text-[11px] text-ink-faint" + (s.ref ? "" : " italic")}
               >
                 {s.ref || "ad hoc"}
-                {s.id === currentStoryId && <span className="text-accent"> · current</span>}
+                {s.id === currentStoryId && <span className="font-sans text-accent"> · current</span>}
               </span>
               {s.title && (
                 <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
