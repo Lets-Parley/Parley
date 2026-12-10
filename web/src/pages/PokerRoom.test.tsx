@@ -815,7 +815,7 @@ describe("PokerRoom saved estimate", () => {
     expect(chip.className).toContain("text-go");
     expect(chip.className).not.toContain("settled");
     const next = screen.getByRole("button", { name: /^Next story/ });
-    expect(next.className).toContain("truncate");
+    expect(next.querySelector("span")?.className).toContain("truncate");
     expect(next.getAttribute("title")).toBe("PLAT-413 · Rotate the passcodes");
   });
 

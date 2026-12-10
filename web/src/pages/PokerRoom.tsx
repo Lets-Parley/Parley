@@ -722,12 +722,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
-      className={buttonPrimary + " block max-w-full truncate text-left lg:max-w-[18rem]"}
+      className={buttonPrimary + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
     >
-      Next story: {nextStoryLabel}
+      <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
   );
   const roundVerdict = isFacilitator && !ended && current && (
