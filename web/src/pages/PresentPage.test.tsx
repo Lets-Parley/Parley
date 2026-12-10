@@ -139,10 +139,10 @@ describe("PresentPage", () => {
     split.state.stories[0].votedUserIds = ["dana", "marcus"];
     split.state.stories[0].votes = [{ userId: "dana", value: "3" }, { userId: "marcus", value: "8" }];
     const { unmount } = show(split);
-    expect(screen.getByText("Tie")).toBeTruthy();
+    expect(screen.getByText("Spread")).toBeTruthy();
     const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
-    expect(stats).toEqual({ Most: "3 / 8 (1 each)", Median: "5.5", Mean: "5.5", Min: "3", Max: "8" });
-    // A tie shows every tied card, not the first of them.
+    expect(stats).toEqual({ Most: "No repeats", Median: "5.5", Mean: "5.5", Min: "3", Max: "8" });
+    // Every top card shows, not the first of them.
     expect(screen.getByText("3 / 8", { selector: "[data-present-answer]" }).hasAttribute("data-tie")).toBe(true);
     expect(screen.getByRole("img", { name: "Votes on the deck: 1 on 3 (Dana Whitfield); 1 on 8 (Marcus Okonjo)" })).toBeTruthy();
     unmount();
