@@ -633,6 +633,9 @@ describe.each([
     expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
     expect(document.querySelector("[data-rail], [data-tabbar], #space-nav")).toBeNull();
+    // The redacted envelope has no space name, so the crumb is the room alone.
+    expect(document.querySelector("[data-crumb-sep]")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Daily");
   });
 
   it("offers a guest no invite of any kind", async () => {

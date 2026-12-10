@@ -635,6 +635,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @keyframes tt-conn-pulse { from { opacity: 1; } to { opacity: .35; } }
 [data-world="tabletop"] [data-build] { display: block; margin-top: var(--tt-s3); padding: 0 var(--tt-s2); font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-soft); text-decoration: none; }
 [data-world="tabletop"] [data-build]:hover { color: var(--tt-ink); }
+[data-world="tabletop"] [data-guest-banner] { flex-wrap: wrap; row-gap: 2px; }
+[data-world="tabletop"] [data-guest-banner] :is(strong, button) { white-space: nowrap; }
+[data-world="tabletop"] [data-guest-banner] button { margin-left: auto; }
 [data-world="tabletop"] [data-guest-banner] button { border: 0; padding: 0; background: none; color: var(--tt-ink); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: underline; text-underline-offset: 2px; }
 /* The poker hand is fixed below lg: keep it off the rail and an open nav. */
 @media (min-width: 761px) {

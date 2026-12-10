@@ -408,7 +408,8 @@ export function AppShell({
           items={[
             title ? { label: spaceName, to: spacePath(orgSlug, spaceSlug) } : { label: spaceName },
             ...(title ? [{ label: title }] : []),
-          ]}
+            // A link guest's envelope names no space: no empty crumb for it.
+          ].filter((c) => c.label)}
         />
         {status && <ConnectionDot status={status} ended={ended} />}
         <span className="flex-1" />
