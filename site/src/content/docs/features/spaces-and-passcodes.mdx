@@ -105,12 +105,16 @@ into **Have a join code?** on the landing page. The code finds its space and is
 spent at that space's door exactly as an invite link would be, so it never
 reaches the URL. Members who already know the address use the passcode at the
 door as before. Guests do not use join codes; they come in through a
-[guest link](/features/guest-links/) to one room. The code box only ever finds
-protected spaces: an open space has no code to look up. Because one guess there
-is a guess against every protected space at once, the box has its own budget of
-20 lookups per hour per client, refunded when a code matches.
+[guest link](/features/guest-links/) to one room. The box only resolves
+8-character codes; anything else is a miss, so a shorter passcode still works at
+its space's door but cannot be looked up here. An open space has no code, so
+there is nothing to find. Because one guess there is a guess against every
+protected space at once, the box has its own budget of 20 lookups per hour per
+client. Every lookup is charged before anything is read, and the charge is
+refunded when a code matches.
 
-`/o/<org>/s/<slug>` shows the passcode and invite controls above the session list.
+The space page itself shows no code. The code and the invite controls live under
+**Access** on [the settings page](#space-settings).
 Send the link or share the passcode with someone who already has the address.
 Minting a new passcode immediately retires the old one and drops everyone still holding
 it back to the gate. To mint a new passcode or open the space, use **Access**
@@ -209,7 +213,7 @@ keeps the record, and can be reopened.
 <Screenshot
   light={settingsLight}
   dark={settingsDark}
-  alt="The space settings page for Platform Team: a Back to Platform Team link, a Members panel listing all six with Make owner and Remove beside each and an Owner chip on Carrie Whitfield, an Access panel showing K7QM4P with Copy invite link, Copy room code, New room code and Make open, a Who can find it panel reading Unlisted, a Space panel for renaming, a Decks panel holding Platform sizing and an ordinal Bug triage with Edit and Delete beside each and a New deck button, a Standup schedule panel with weekday checkboxes, an opening time, a time zone and a window, and a red-bordered Danger Zone holding a Delete Platform Team button."
+  alt="The space settings page for Platform Team, with a section list on the left. General comes first, with the space name, Rename and the fixed address. Access shows the join code K7QM4P with Copy invite link, Copy code, New code… and Remove join code…, and a Listed or Unlisted switch set to Unlisted. Members lists all six with an Owner chip on Carrie Whitfield and a ⋯ menu on each row. Guest links has a room picker, Create link and two Sprint 34 planning links at 0 of 25 and 3 of 25 with Revoke. Decks shows the four built in, then this space's Platform sizing and ordinal Bug triage, each with a ⋯ menu, and New deck. Standup schedule has weekday buttons, an opening time, a time zone and a window. The Danger zone at the bottom holds a red Delete Platform Team… button."
   caption="Everything that changes the space, on one owner-only route — the space's own decks included, and the irreversible thing fenced off at the bottom."
 />
 
@@ -224,8 +228,8 @@ so it reflects an actual open connection.
 <Screenshot
   light={spaceLight}
   dark={spaceDark}
-  alt="A space page for Platform Team: a sidebar listing its sessions and its six members with presence dots and an Owner chip beside Carrie Whitfield, and in the middle the list of recent sessions. No search box or filters are shown, because the space has six sessions."
-  caption="The table first: the passcode to read out, then what has been run. Nothing on this page changes the door."
+  alt="A space page for Platform Team: a sidebar listing its rooms and its six members with presence dots and an Owner chip beside Carrie Whitfield; in the middle a Find a room box and New room, two live rooms with the people sitting at them, the Daily standup, and the Logbook of ended rooms; and on the right Standup rhythm and Kudos, both still empty."
+  caption="Who is at which table, then what has been run. No code is shown here, and nothing on this page changes the door."
 />
 
 ## Members and owners
