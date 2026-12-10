@@ -1787,6 +1787,13 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 @container (min-width: 1000px) {
   [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
 }
+/* In the ring fallback the seat row is centered, so an empty mirror column
+   keeps the strip's axis under it, and the hero heads the lane. */
+@container (min-width: 721px) and (max-width: 999px) {
+  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) minmax(140px, 200px); align-items: start; }
+  [data-world="tabletop"] [data-vd-hero-row] { grid-row: 1; }
+  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-row: 2; }
+}
 /* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
 @container (max-width: 720px) {
   [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }
