@@ -6,6 +6,7 @@ const names: TtIconName[] = [
   "panel", "sun", "moon", "user", "mark", "k-poker", "k-standup", "k-retro",
   "door", "lock", "monitor", "shuffle", "volume", "signout", "arrow-r",
   "download", "upload", "refresh", "sort", "search", "x", "info",
+  "unlock", "copy", "eye", "eye-off", "trash", "users", "calendar", "key", "alert", "pencil", "coffee",
 ];
 
 const tabletop: Decorator = (Story) => (

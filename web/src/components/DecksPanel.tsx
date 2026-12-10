@@ -1,23 +1,47 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorText, type Deck } from "../lib/api";
-import { buttonDanger, buttonQuiet, inputClass, labelClass } from "./Modal";
+import { Modal } from "./Modal";
+import { ConfirmDialog, Impact } from "./ConfirmDialog";
+import { ActionMenu, MenuDivider, menuItem } from "./ActionMenu";
+import { TtIcon } from "./TtIcon";
 import { decksApi } from "../lib/paths";
 import { useToast } from "../lib/ui";
-import { SettingsPanelHeading } from "./SettingsPanelHeading";
+
+/** The server's built-in decks (internal/poker/deck.go), shown for reference. */
+const BUILT_IN: Array<{ name: string; cards: string[]; ordinal?: boolean }> = [
+  { name: "Fibonacci", cards: ["1", "2", "3", "5", "8", "13", "21", "34"] },
+  { name: "Modified Fibonacci", cards: ["0", "½", "1", "2", "3", "5", "8", "13", "20", "40", "100"] },
+  { name: "T-shirt", cards: ["XS", "S", "M", "L", "XL"], ordinal: true },
+  { name: "Powers of 2", cards: ["1", "2", "4", "8", "16", "32"] },
+];
+
+function Cards({ cards }: { cards: string[] }) {
+  return (
+    <span data-cards="">
+      {cards.map((c, i) => <span key={i} data-dc="">{c}</span>)}
+      <span data-dc="" data-coffee="" role="img" aria-label="coffee"><TtIcon name="coffee" size={16} /></span>
+    </span>
+  );
+}
+
+function DeckRow({ name, cards, ordinal, menu }: { name: string; cards: string[]; ordinal?: boolean; menu?: ReactNode }) {
+  return (
+    <li data-deck="">
+      <div>
+        <b>{name}{ordinal && <span className="tt-badge">Ordinal</span>}</b>
+        <Cards cards={cards} />
+      </div>
+      {menu}
+    </li>
+  );
+}
 
 /**
- * A space's saved decks: the card sets its facilitators can start a session
- * from, on top of the four built-ins.
- *
- * A deck is a template, never a reference. A session copies the cards it was
- * created with into its own config, so renaming, rewriting or deleting a row
- * here cannot change what a room already dealing those cards offers — which is
- * what makes editing safe enough to put on the settings page at all, and what
- * the delete copy says out loud.
- *
- * Members see the list and owners see the controls. Hiding a button is a
- * courtesy: the server answers 403 to a member who reaches the route anyway.
+ * A space's saved decks beside the four built-ins. A deck is a template: a
+ * session copies its cards, so editing or deleting one never changes a room
+ * already dealing them. Members see the list; only owners get the controls,
+ * and the server answers 403 to a member anyway.
  */
 export function DecksPanel({
   org,
@@ -32,9 +56,9 @@ export function DecksPanel({
 }) {
   const qc = useQueryClient();
   const say = useToast();
-  /** The row being edited, "" for the new-deck form, null for neither. */
+  /** The deck being edited, "" for a new one, null for no form. */
   const [editing, setEditing] = useState<Deck | "" | null>(null);
-  const [confirming, setConfirming] = useState("");
+  const [deleting, setDeleting] = useState<Deck | null>(null);
   const [busy, setBusy] = useState(false);
 
   const decks = useQuery({
@@ -49,7 +73,7 @@ export function DecksPanel({
       await work();
       await qc.invalidateQueries({ queryKey: ["decks", org, slug] });
       setEditing(null);
-      setConfirming("");
+      setDeleting(null);
       say(done);
     } catch (e) {
       onError(errorText(e));
@@ -61,130 +85,96 @@ export function DecksPanel({
   const rows = decks.data ?? [];
 
   return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading title="Decks" description="Card sets this space can start a session with, alongside the four built-in decks." />
-
-      {decks.isLoading ? (
-        <p role="status" className="mt-3 text-[13px] text-ink-faint">Counting the cards…</p>
-      ) : decks.isSuccess && rows.length === 0 ? (
-        <p className="mt-3 text-[13px] text-ink-faint">
-          No decks of your own yet — the built-in four are always on offer.
-        </p>
-      ) : (
-        <ul className="mt-2 flex flex-col divide-y divide-line">
-          {rows.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-semibold">{d.name}</span>
-                <span className="mt-1 flex flex-wrap gap-1">
-                  {d.cards.map((c) => (
-                    <span
-                      key={c}
-                      className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-line bg-surface-hi px-1 font-mono text-[0.65rem]"
-                    >
-                      {c}
-                    </span>
-                  ))}
-                </span>
-              </span>
-              {d.ordinal && (
-                <span className="shrink-0 rounded-chip bg-felt-deep px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-faint">
-                  Ordinal
-                </span>
-              )}
-              {canManage && (
-                <>
-                  <button
-                    className={buttonQuiet}
-                    disabled={busy}
-                    aria-label={`Edit: ${d.name}`}
-                    onClick={() => {
-                      setConfirming("");
-                      setEditing(d);
-                    }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className={buttonQuiet}
-                    disabled={busy}
-                    aria-label={`Delete: ${d.name}`}
-                    onClick={() => {
-                      setEditing(null);
-                      setConfirming(d.id);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </>
-              )}
-              {confirming === d.id && (
-                <div className="w-full">
-                  <p className="text-[13px] text-ink-soft text-pretty">
-                    Delete {d.name}? Sessions already created keep their cards —
-                    only this template goes.
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-3">
-                    <button
-                      className={buttonDanger + " disabled:opacity-50"}
-                      disabled={busy}
-                      onClick={() =>
-                        void run(
-                          () => api("DELETE", `${decksApi(org, slug)}/${d.id}`),
-                          `${d.name} is no longer on offer`,
-                        )
-                      }
-                    >
-                      Delete deck
-                    </button>
-                    <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming("")}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
+    <section id="decks" aria-labelledby="h-decks" data-settings-sec="">
+      <h2 id="h-decks">Decks</h2>
+      <div className="tt-card tt-tcard">
+        <div data-deck-label="">Built in</div>
+        <ul data-decks="" aria-label="Built-in decks">
+          {BUILT_IN.map((d) => <DeckRow key={d.name} {...d} />)}
         </ul>
-      )}
-      {decks.error && (
-        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-stop">
-          <span>{errorText(decks.error)}</span>
-          <button type="button" className={buttonQuiet} disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
-        </div>
-      )}
-
-      {canManage &&
-        (editing !== null ? (
-          <DeckForm
-            key={editing ? editing.id : "new"}
-            deck={editing || null}
-            busy={busy}
-            onCancel={() => setEditing(null)}
-            onSave={(name, cards, ordinal) =>
-              run(
-                () =>
-                  editing
-                    ? api("PATCH", `${decksApi(org, slug)}/${editing.id}`, { name, cards, ordinal })
-                    : api("POST", decksApi(org, slug), { name, cards, ordinal }),
-                editing ? `${name} updated` : `${name} is ready to deal`,
-              )
-            }
-          />
+        <div data-deck-label="">This space</div>
+        {decks.isLoading ? (
+          <p role="status" data-empty-line="">Counting the cards…</p>
+        ) : decks.error ? (
+          <div role="alert" data-empty-line="">
+            <span className="tt-alert">{errorText(decks.error)}</span>
+            <button type="button" className="tt-btn tt-btn-quiet" disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
+          </div>
+        ) : rows.length === 0 ? (
+          <p data-empty-line="">
+            <b>No decks of your own yet</b>
+            <span>The built-in four are always on offer. Add one for your team’s scale.</span>
+          </p>
         ) : (
-          <button className={buttonQuiet + " mt-3"} onClick={() => setEditing("")}>
-            New deck
-          </button>
-        ))}
+          <ul data-decks="" aria-label="This space’s decks">
+            {rows.map((d) => (
+              <DeckRow
+                key={d.id}
+                name={d.name}
+                cards={d.cards}
+                ordinal={d.ordinal}
+                menu={canManage && (
+                  <ActionMenu label={`Actions for ${d.name}`} triggerTip="Actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
+                    {(close) => (
+                      <>
+                        <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setEditing(d))}>
+                          <TtIcon name="pencil" size={16} />Edit…
+                        </button>
+                        <MenuDivider />
+                        <button type="button" role="menuitem" className={menuItem} disabled={busy} onClick={() => (close(), setDeleting(d))}>
+                          <TtIcon name="trash" size={16} />Delete…
+                        </button>
+                      </>
+                    )}
+                  </ActionMenu>
+                )}
+              />
+            ))}
+          </ul>
+        )}
+        <div className="tt-foot-row">
+          {canManage && (
+            <button type="button" className="tt-btn tt-btn-quiet" onClick={() => setEditing("")}>
+              <TtIcon name="plus" size={16} />New deck
+            </button>
+          )}
+          <span>A coffee card and ? are always dealt.</span>
+        </div>
+      </div>
+      {canManage && editing !== null && (
+        <DeckForm
+          key={editing ? editing.id : "new"}
+          deck={editing || null}
+          busy={busy}
+          onCancel={() => setEditing(null)}
+          onSave={(name, cards, ordinal) =>
+            void run(
+              () =>
+                editing
+                  ? api("PATCH", `${decksApi(org, slug)}/${editing.id}`, { name, cards, ordinal })
+                  : api("POST", decksApi(org, slug), { name, cards, ordinal }),
+              editing ? `${name} updated` : `${name} is ready to deal`,
+            )
+          }
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${deleting.name}?`}
+          action="Delete deck"
+          onConfirm={() => void run(() => api("DELETE", `${decksApi(org, slug)}/${deleting.id}`), `${deleting.name} is no longer on offer`)}
+          onCancel={() => setDeleting(null)}
+        >
+          <Impact rows={[{ icon: "info", text: "Sessions already created keep their cards. Only this template goes." }]} />
+        </ConfirmDialog>
+      )}
     </section>
   );
 }
 
 /**
- * One deck being written. Cards are typed as a list because that is how people
- * say a deck out loud; the server owns every rule about what is legal in it, so
- * this splits and trims and then lets the answer speak for itself rather than
- * keeping a second copy of the rules that could drift from the first.
+ * One deck being written. Cards are typed as a list; the server owns the
+ * rules about what is legal, so this only splits and trims.
  */
 function DeckForm({
   deck,
@@ -202,11 +192,7 @@ function DeckForm({
   const [name, setName] = useState(deck?.name ?? "");
   const [cards, setCards] = useState((deck?.cards ?? []).join(", "));
   const [ordinal, setOrdinal] = useState(deck?.ordinal ?? false);
-
-  const list = cards
-    .split(",")
-    .map((c) => c.trim())
-    .filter(Boolean);
+  const list = cards.split(",").map((c) => c.trim()).filter(Boolean);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -214,54 +200,30 @@ function DeckForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 rounded-card border border-line bg-surface-hi px-4 py-3">
-      <label className={labelClass + " mt-0"} htmlFor={nameId}>
-        Deck name
-      </label>
-      <input
-        id={nameId}
-        className={inputClass}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        maxLength={64}
-        autoFocus
-      />
-      <label className={labelClass} htmlFor={cardsId}>
-        Cards, separated by commas
-      </label>
-      <input
-        id={cardsId}
-        className={inputClass}
-        value={cards}
-        onChange={(e) => setCards(e.target.value)}
-        placeholder="1, 2, 3, 5, 8"
-      />
-      <p className="mt-2 text-[12px] text-ink-faint text-pretty">
-        ? and coffee are always dealt — leave them out.
-      </p>
-      <label className="mt-3 flex items-start gap-3 text-sm text-ink-soft">
-        <input
-          type="checkbox"
-          className="mt-0.5"
-          checked={ordinal}
-          onChange={(e) => setOrdinal(e.target.checked)}
-        />
-        <span>
-          <span className="block font-semibold text-ink">These cards are an order, not numbers</span>
-          <span className="mt-0.5 block text-[13px] text-ink-faint">
-            Like T-shirt sizes. A round on an ordinal deck reports the mode and
-            the range instead of an average.
+    <Modal title={deck ? `Edit ${deck.name}` : "New deck"} onClose={onCancel}>
+      <form onSubmit={submit} data-deck-form="">
+        <label className="tt-field" htmlFor={nameId}>
+          Deck name
+          <input id={nameId} className="tt-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" data-autofocus />
+        </label>
+        <label className="tt-field" htmlFor={cardsId}>
+          Cards, separated by commas
+          <input id={cardsId} className="tt-input" value={cards} onChange={(e) => setCards(e.target.value)} placeholder="1, 2, 3, 5, 8" autoComplete="off" />
+        </label>
+        <p className="tt-hint">? and coffee are always dealt, so leave them out.</p>
+        {list.length > 0 && <Cards cards={list} />}
+        <label data-check="">
+          <input type="checkbox" checked={ordinal} onChange={(e) => setOrdinal(e.target.checked)} />
+          <span>
+            <b>These cards are an order, not numbers</b>
+            <span>Like T-shirt sizes. A round reports the mode and the range instead of an average.</span>
           </span>
-        </span>
-      </label>
-      <div className="mt-3 flex flex-wrap gap-3">
-        <button type="submit" className={buttonQuiet} disabled={busy || !name.trim() || list.length === 0}>
-          Save deck
-        </button>
-        <button type="button" className={buttonQuiet} disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+        </label>
+        <div data-dialog-foot="">
+          <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="submit" className="tt-btn tt-btn-piece" disabled={busy || !name.trim() || list.length === 0}>Save deck</button>
+        </div>
+      </form>
+    </Modal>
   );
 }

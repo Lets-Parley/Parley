@@ -1,43 +1,109 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Person, type SpaceRole, type SpaceView } from "../lib/api";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Person, type SessionSummary, type SpaceView } from "../lib/api";
 import { useMe } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
-import {
-  buttonDanger,
-  buttonQuiet,
-  inputClass,
-  labelClass,
-} from "../components/Modal";
+import { Avatar } from "../components/Avatar";
+import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
+import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
+import { TtIcon, type TtIconName } from "../components/TtIcon";
 import { DecksPanel } from "../components/DecksPanel";
 import { StandupSchedulePanel } from "../components/StandupSchedulePanel";
 import { useCopy, useToast } from "../lib/ui";
 import { inviteLink } from "../lib/invite";
+import { LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
 import { spaceApi, spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { DeadEnd } from "../components/DeadEnd";
 import { Pending } from "../components/Pending";
-import { SettingsPanelHeading } from "../components/SettingsPanelHeading";
+
+const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
+  ["general", "General", "sliders"],
+  ["access", "Access", "lock"],
+  ["members", "Members", "users"],
+  ["guests", "Guest links", "key"],
+  ["decks", "Decks", "shuffle"],
+  ["standup", "Standup schedule", "calendar"],
+  ["danger", "Danger zone", "alert"],
+];
+
+/** The server lists at most this many rooms per space (store ListBySpace). */
+const ROOM_LIST_LIMIT = 50;
+
+const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
- * Everything that changes a space, on its own page.
- *
- * It is a route rather than a panel on the space page because the two have
- * different audiences and different lifetimes: the table is what the team opens
- * daily, and this is housekeeping an owner does rarely. Keeping them on one
- * scroll put `Delete this space` beside the session list and pushed the
- * passcode about a viewport and a half down.
- *
- * The query key is the space page's, so arriving here serves from cache.
+ * The section index, in the shell's nav slot: the phone drawer for free, and
+ * the current section marked as you scroll.
+ */
+function SectionNav({ sections }: { sections: typeof SECTIONS }) {
+  const [current, setCurrent] = useState(sections[0]?.[0] ?? "");
+  // A clicked entry holds until the reader scrolls by hand, so the smooth
+  // scroll it starts cannot mark a neighbor on the way.
+  const held = useRef(false);
+  useEffect(() => {
+    const LINE = 160;
+    const spy = (e: Event) => {
+      if (held.current) return;
+      const els = sections
+        .map(([id]) => document.getElementById(id))
+        .filter((el): el is HTMLElement => !!el)
+        .sort((x, y) => (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      if (!els.length) return;
+      const box = e.target instanceof HTMLElement ? e.target : document.scrollingElement;
+      if (box && box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) {
+        setCurrent(els[els.length - 1].id);
+        return;
+      }
+      // The first section, in reading order, that spans the line; with two
+      // columns this is the left one, not whichever column is lower.
+      const spanning = els.find((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top <= LINE && r.bottom > LINE;
+      });
+      const passed = els.filter((el) => el.getBoundingClientRect().top <= LINE);
+      setCurrent((spanning ?? passed[passed.length - 1] ?? els[0]).id);
+    };
+    const release = () => { held.current = false; };
+    document.addEventListener("scroll", spy, { capture: true, passive: true });
+    for (const t of ["wheel", "touchmove", "keydown"]) document.addEventListener(t, release, { passive: true });
+    return () => {
+      document.removeEventListener("scroll", spy, { capture: true });
+      for (const t of ["wheel", "touchmove", "keydown"]) document.removeEventListener(t, release);
+    };
+  }, [sections]);
+  return (
+    <>
+      <div data-nav-head="">Settings</div>
+      {sections.map(([id, label, icon]) => (
+        <a
+          key={id}
+          href={`#${id}`}
+          data-nav-row=""
+          data-bad={id === "danger" ? "" : undefined}
+          aria-current={current === id ? "true" : undefined}
+          onClick={() => { held.current = true; setCurrent(id); }}
+        >
+          <TtIcon name={icon} />
+          <span>{label}</span>
+        </a>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Everything that changes a space, on its own page, built from
+ * space-settings.html. The query key is the space page's, so arriving here
+ * serves from cache.
  */
 export function SpaceSettingsPage() {
   const { org = "", slug = "" } = useParams();
   const qc = useQueryClient();
   const me = useMe();
   const say = useToast();
-  // Route changes do not move focus on their own, so a keyboard or screen
-  // reader user would still be parked wherever the Settings link was.
+  // Route changes do not move focus on their own.
   const column = useRef<HTMLDivElement>(null);
 
   const space = useQuery({
@@ -51,28 +117,24 @@ export function SpaceSettingsPage() {
     if (ready) column.current?.focus();
   }, [ready]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["space", org, slug] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["space", org, slug] });
 
-  if (space.isLoading || me.isLoading) {
-    return <Pending>Finding the table…</Pending>;
-  }
+  if (space.isLoading || me.isLoading) return <Pending>Finding the table…</Pending>;
   if (!space.data) {
-    return (
-      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
-    );
+    return <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />;
   }
 
   const sp = space.data;
-  // Settings is not a way in. Somebody who has not joined belongs at the gate,
-  // which is what the space page renders for them.
+  // Settings is not a way in: somebody who has not joined belongs at the gate.
   if (sp.members === undefined) return <Navigate to={spacePath(org, slug)} replace />;
 
-  // Hiding a control is a courtesy; the server enforces the same rule and
-  // answers 403 to a member who reaches the route another way.
+  // Hiding a control is a courtesy; the server answers 403 to a member anyway.
   const canManage = sp.members.find((m) => m.userId === me.data?.id)?.role === "owner";
+  const sections = canManage ? SECTIONS : SECTIONS.filter(([id]) => id === "decks" || id === "standup");
 
   return (
     <AppShell
+      tabletop
       orgSlug={org}
       spaceSlug={sp.slug}
       spaceName={sp.name}
@@ -82,601 +144,590 @@ export function SpaceSettingsPage() {
       presence={sp.members.filter((m) => m.at).map((m) => m.userId)}
       sessions={sp.sessions ?? []}
       canManage={canManage}
+      navContent={<SectionNav sections={sections} />}
     >
-      {/* Full width by design: below 768px the sidebar is a sheet, so this is
-          the whole column, and above it the rail is already beside us. */}
-      <div
-        ref={column}
-        tabIndex={-1}
-        className="focus-target mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] outline-none sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))]"
-      >
-        {!canManage ? (
-          <p className="mt-6 rounded-card border border-line bg-surface px-5 py-4 text-sm text-ink-soft text-pretty">
-            Only an owner can manage this space. Ask one of them — the roster in
-            the sidebar says who they are.
-          </p>
+      <div ref={column} tabIndex={-1} data-settings="" className="focus-target outline-none">
+        {canManage ? (
+          <>
+            <div data-settings-col="">
+              <GeneralSection org={org} slug={sp.slug} name={sp.name} onChanged={refresh} onError={say} />
+              <AccessSection
+                org={org}
+                slug={sp.slug}
+                passcode={sp.passcode ?? ""}
+                visibility={sp.visibility ?? "private"}
+                onChanged={refresh}
+                onError={say}
+              />
+              <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
+            </div>
+            <div data-settings-col="">
+              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
+              <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
+              <StandupSchedulePanel org={org} slug={sp.slug} canManage />
+            </div>
+            <DangerSection
+              org={org}
+              slug={sp.slug}
+              name={sp.name}
+              rooms={sp.sessions?.length ?? 0}
+              members={sp.members.length}
+              onError={say}
+            />
+          </>
         ) : (
           <>
-            <AccessPanel
-              org={org}
-              slug={sp.slug}
-              passcode={sp.passcode ?? ""}
-              onChanged={refresh}
-              onError={say}
-            />
-            <MembersPanel
-              org={org}
-              slug={sp.slug}
-              members={sp.members}
-              meId={me.data?.id ?? ""}
-              onChanged={refresh}
-              onError={say}
-            />
-            <VisibilityPanel
-              org={org}
-              slug={sp.slug}
-              visibility={sp.visibility ?? "private"}
-              onChanged={refresh}
-              onError={say}
-            />
-            <SpaceNamePanel org={org} slug={sp.slug} name={sp.name} onChanged={refresh} onError={say} />
+            <p className="tt-note" data-wide="">
+              Only an owner can manage this space. Ask one of them; the roster on the space page says who they are.
+            </p>
+            {/* A member picks a deck and sees when the standup opens. */}
+            <div data-settings-col="">
+              <DecksPanel org={org} slug={sp.slug} canManage={false} onError={say} />
+            </div>
+            <div data-settings-col="">
+              <StandupSchedulePanel org={org} slug={sp.slug} canManage={false} />
+            </div>
           </>
         )}
-        {/* Outside the owner branch on purpose: the decks are what a member
-            picks from when they start a session, so seeing which ones the
-            space keeps is reference, not administration. Only the controls
-            are an owner's. */}
-        <DecksPanel org={org} slug={sp.slug} canManage={canManage} onError={say} />
-        {/* The same split as the decks: a member sees when the standup
-            opens, and only an owner is given the form to move it. */}
-        <StandupSchedulePanel org={org} slug={sp.slug} canManage={canManage} />
-        {canManage && <DangerZone org={org} slug={sp.slug} name={sp.name} onError={say} />}
       </div>
     </AppShell>
   );
 }
 
-/**
- * Who is in the space and who runs it.
- *
- * Every rule here is enforced by the server as well — hiding a button is a
- * courtesy, not the guard.
- */
-function MembersPanel({
-  org,
-  slug,
-  members,
-  meId,
-  onChanged,
-  onError,
-}: {
-  org: string;
-  slug: string;
-  members: Person[];
-  meId: string;
-  onChanged: () => void;
-  onError: (msg: string) => void;
-}) {
-  const say = useToast();
-  const [busy, setBusy] = useState("");
-  const [managing, setManaging] = useState("");
-  const [confirmingRemoval, setConfirmingRemoval] = useState("");
-  const owners = members.filter((m) => m.role === "owner").length;
+type Common = { org: string; slug: string; onChanged: () => void; onError: (msg: string) => void };
 
-  async function run(userId: string, work: () => Promise<unknown>, done: string) {
-    setBusy(userId);
-    try {
-      await work();
-      setConfirmingRemoval("");
-      onChanged();
-      say(done);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Could not update that member.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function setRole(m: Person, role: SpaceRole) {
-    run(
-      m.userId,
-      () => api("POST", `${spaceApi(org, slug)}/members/${m.userId}/role`, { role }),
-      role === "owner" ? `${safeDisplayName(m.name)} can now manage this space` : `${safeDisplayName(m.name)} is a member again`,
-    );
-  }
-
-  function remove(m: Person) {
-    run(
-      m.userId,
-      () => api("DELETE", `${spaceApi(org, slug)}/members/${m.userId}`),
-      `${safeDisplayName(m.name)} no longer has a seat here`,
-    );
-  }
-
-  if (members.length === 0) return null;
-
-  return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading title="Members" description="Owners can manage membership and space settings." />
-      {members.length === 1 && (
-        <p className="mt-2 text-sm text-ink-soft text-pretty">
-          Only you, for now
-          <span className="block text-[13px]">
-            Use Copy invite link under Access to bring the team in.
-          </span>
-        </p>
-      )}
-      {members.length > 1 && owners === 1 && (
-        <p className="mt-2 text-sm text-ink-soft">
-          Promote another member before removing or demoting the last owner.
-        </p>
-      )}
-      <ul className="mt-2 flex flex-col divide-y divide-line">
-        {members.map((m) => {
-          const alone = members.length === 1;
-          const isOwner = m.role === "owner";
-          // The server refuses to strand a space without an owner; the UI says
-          // so up front instead of offering a button that always 409s.
-          const lastOwner = isOwner && owners < 2;
-          return (
-            <li key={m.userId} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">
-                {safeDisplayName(m.name)}
-                {m.userId === meId && <span className="ml-1.5 text-ink-faint">(you)</span>}
-              </span>
-              <span
-                className={
-                  "shrink-0 rounded-chip px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] " +
-                  (isOwner ? "bg-accent-soft text-ink" : "bg-felt-deep text-ink-faint")
-                }
-              >
-                {isOwner ? "Owner" : "Member"}
-              </span>
-              {!alone && (
-                <button
-                  type="button"
-                  className={buttonQuiet}
-                  aria-label={`Manage ${safeDisplayName(m.name)}`}
-                  aria-expanded={managing === m.userId}
-                  onClick={() => {
-                    setManaging(managing === m.userId ? "" : m.userId);
-                    setConfirmingRemoval("");
-                  }}
-                >
-                  Manage
-                </button>
-              )}
-              {managing === m.userId && (
-                <div className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
-                  <button
-                    className={buttonQuiet}
-                    disabled={!!busy || lastOwner}
-                    title={lastOwner ? "Promote someone else first — a space needs an owner" : undefined}
-                    aria-label={(isOwner ? "Make member: " : "Make owner: ") + safeDisplayName(m.name)}
-                    onClick={() => setRole(m, isOwner ? "member" : "owner")}
-                  >
-                    {isOwner ? "Make member" : "Make owner"}
-                  </button>
-                  <button
-                    className={buttonQuiet}
-                    disabled={!!busy || lastOwner}
-                    title={lastOwner ? "Promote someone else first — a space needs an owner" : undefined}
-                    aria-label={"Remove: " + safeDisplayName(m.name)}
-                    onClick={() => setConfirmingRemoval(m.userId)}
-                  >
-                    Remove
-                  </button>
-                  {confirmingRemoval === m.userId && (
-                    <div className="w-full space-y-2 text-sm">
-                      <p>{safeDisplayName(m.name)} will lose their seat in this space.</p>
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" className={buttonDanger} disabled={!!busy} onClick={() => remove(m)}>
-                          {busy === m.userId ? "Removing…" : `Remove ${safeDisplayName(m.name)} from space`}
-                        </button>
-                        <button type="button" className={buttonQuiet} disabled={!!busy} onClick={() => setConfirmingRemoval("")}>Cancel</button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * The door: the passcode, and the two ways to change it.
- *
- * Rotating locks out everyone still holding the old code, which is why these
- * controls live here rather than on the page the team opens daily.
- */
-function AccessPanel({
-  org,
-  slug,
-  passcode,
-  onChanged,
-  onError,
-}: {
-  org: string;
-  slug: string;
-  passcode: string;
-  onChanged: () => void;
-  onError: (msg: string) => void;
-}) {
-  const say = useToast();
-  const copyText = useCopy();
-  const [busy, setBusy] = useState(false);
-  const [confirmingOpen, setConfirmingOpen] = useState(false);
-  // Where focus goes when the confirmation closes: back to "Make open" on
-  // Cancel, to the door button once the space is open. Opening it focuses
-  // Cancel, the safe action. Without this the focused button unmounts and
-  // focus drops to the body.
-  const [returnTo, setReturnTo] = useState<"make" | "door" | null>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const makeOpenRef = useRef<HTMLButtonElement>(null);
-  const doorRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (confirmingOpen) cancelRef.current?.focus();
-    else if (returnTo === "make") makeOpenRef.current?.focus();
-    else if (returnTo === "door") doorRef.current?.focus();
-  }, [confirmingOpen, returnTo]);
-
-  // The same copy affordance the guest-link panel uses, denial path included.
-  const copy = (text: string, done: string) => copyText(text, done, onError);
-  const [copiedInvite, setCopiedInvite] = useState(false);
-  async function copyInvite() {
-    if (!(await copy(inviteLink(org, slug, passcode), "Invite link copied — it seats them in one click"))) return;
-    setCopiedInvite(true);
-    setTimeout(() => setCopiedInvite(false), 1500);
-  }
-
-  async function set(open: boolean) {
-    setBusy(true);
-    try {
-      await api("POST", `${spaceApi(org, slug)}/passcode`, { open });
-      onChanged();
-      setReturnTo("door");
-      setConfirmingOpen(false);
-      say(open ? "Space opened — the link is now the only thing needed" : "New room code — the old one stops working");
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Could not update the room code.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading
-        title="Access"
-        description={passcode ? "New members need the passcode to join." : "Open — anyone with the link can take a seat."}
-      />
-      {passcode && (
-        /* Never break the code itself — it is the one string on this page that
-           gets read out loud. The button row wraps instead. */
-        <p className="mt-1 whitespace-nowrap font-mono text-lg font-semibold tracking-[0.16em]">
-          {passcode}
-        </p>
-      )}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            className={buttonQuiet}
-            onClick={() => void copyInvite()}
-          >
-            <span aria-live="polite">{copiedInvite ? "Copied" : "Copy invite link"}</span>
-          </button>
-          {passcode && (
-            <button className={buttonQuiet} onClick={() => copy(passcode, "Room code copied")}>
-              Copy room code
-            </button>
-          )}
-        </div>
-        {/* Sharing first; changing the door — which retires the code
-            everybody holds — is its own group, ruled off only where the
-            two sit on one line. */}
-        <div className="flex flex-wrap items-center gap-3 sm:border-l sm:border-line sm:pl-3">
-          <button ref={doorRef} className={buttonQuiet} disabled={busy} onClick={() => set(false)}>
-            {passcode ? "New room code" : "Protect space"}
-          </button>
-          {passcode && !confirmingOpen && (
-            <button
-              ref={makeOpenRef}
-              className={buttonQuiet}
-              disabled={busy}
-              onClick={() => {
-                setReturnTo(null);
-                setConfirmingOpen(true);
-              }}
-            >
-              Make open
-            </button>
-          )}
-        </div>
-      </div>
-      {passcode && confirmingOpen ? (
-        /* In line rather than a modal: opening is reversible, and this is how
-           Delete confirms. */
-        <div
-          role="group"
-          aria-label="Confirm opening the space"
-          className="mt-3 rounded-card border border-line px-4 py-3"
-        >
-          <p className="text-[13px] text-ink-soft text-pretty">
-            Anyone with the link can join without a room code, including people
-            who already have it. You can protect the space again at any time.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button className={buttonDanger + " disabled:opacity-50"} disabled={busy} onClick={() => void set(true)}>
-              {busy ? "Opening…" : "Open the space"}
-            </button>
-            <button
-              ref={cancelRef}
-              className={buttonQuiet}
-              disabled={busy}
-              onClick={() => {
-                setReturnTo("make");
-                setConfirmingOpen(false);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <p className="mt-2 text-[12px] text-ink-faint text-pretty">
-          A new room code retires the old one immediately — anyone still holding it
-          drops back to the gate.
-        </p>
-      )}
-    </section>
-  );
-}
-
-/**
- * Whether the org can find this space at all.
- *
- * Deliberately its own panel, and not a control inside Access: the two answer
- * different questions and conflating them is exactly the mistake this feature
- * has to avoid. Visibility decides who can *find* the space; the passcode
- * decides who gets *in*. Neither route writes the other, so "listed in the
- * directory but still behind its passcode" is a real state — and the copy below
- * says so, because a row in a directory reads as an open door if nothing
- * contradicts it.
- *
- * An instance with no sign-in configured refuses org visibility outright, since
- * every visitor there is handed an identity and enrolled in the only org. That
- * refusal is the server's; this shows whatever it says rather than guessing.
- */
-function VisibilityPanel({
-  org,
-  slug,
-  visibility,
-  onChanged,
-  onError,
-}: {
-  org: string;
-  slug: string;
-  visibility: "private" | "org";
-  onChanged: () => void;
-  onError: (msg: string) => void;
-}) {
-  const say = useToast();
-  const [busy, setBusy] = useState(false);
-  const listed = visibility === "org";
-
-  async function set(next: "private" | "org") {
-    setBusy(true);
-    try {
-      await api("PATCH", `${spaceApi(org, slug)}/visibility`, { visibility: next });
-      onChanged();
-      say(
-        next === "org"
-          ? "Listed — anyone in your org can find this space"
-          : "Unlisted — only a link or an invite finds this space now",
-      );
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Could not change who can find this space.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading
-        title="Who can find it"
-        description={listed
-          ? "Listed — everyone in your org sees this space in the directory."
-          : "Unlisted — only a link or an invite finds this space."}
-      />
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          className={buttonQuiet}
-          disabled={busy}
-          onClick={() => set(listed ? "private" : "org")}
-        >
-          {listed ? "Unlist from the org" : "List in the org"}
-        </button>
-      </div>
-      <p className="mt-2 text-[12px] text-ink-soft text-pretty">
-        Being listed is not the same as being open. A space with a room code
-        still asks for it, whoever finds it.
-      </p>
-      <details className="mt-2 text-[12px] text-ink-soft">
-        <summary className="min-h-6 cursor-pointer py-0.5 font-semibold">Who else can see this space</summary>
-        <p className="mt-1 text-pretty">
-          Unlisted means hidden from your colleagues, not from whoever runs this
-          instance: an org admin can see that this space exists, its name and how
-          many members it has, though never what is said in it.
-        </p>
-      </details>
-    </section>
-  );
-}
-
-/** Renaming the space. The slug deliberately stays put. */
-function SpaceNamePanel({
-  org,
-  slug,
-  name,
-  onChanged,
-  onError,
-}: {
-  org: string;
-  slug: string;
-  name: string;
-  onChanged: () => void;
-  onError: (msg: string) => void;
-}) {
+/** The name, and the address that deliberately never changes with it. */
+function GeneralSection({ org, slug, name, onChanged, onError }: Common & { name: string }) {
   const say = useToast();
   const [draft, setDraft] = useState(name);
   const [busy, setBusy] = useState(false);
-  const nameFieldId = useId();
-  const nameHintId = useId();
-
+  const fieldId = useId();
+  const hintId = useId();
   const trimmed = draft.trim();
-  const nameHint = !trimmed ? "Enter a space name."
-    : trimmed === name ? "Enter a different name to rename this space." : "";
+  const hint = !trimmed ? "Enter a space name." : trimmed === name ? "Enter a different name to rename this space." : "";
 
   async function rename(e: FormEvent) {
     e.preventDefault();
-    if (busy || nameHint) return;
+    if (busy || hint) return;
     setBusy(true);
     try {
       await api("PATCH", spaceApi(org, slug), { name: trimmed });
       onChanged();
-      // The slug is in every invite already handed out, so it deliberately
-      // stays put — say so rather than leaving people hunting for a new link.
+      // The slug is in every invite already handed out, so it stays put.
       say(`Renamed — the link ${spacePath(org, slug)} still works`);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not rename this space.");
+      onError(errText(err, "Could not rename this space."));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="mt-6 rounded-card border border-line bg-surface px-5 py-4">
-      <SettingsPanelHeading
-        title="Space"
-        description={`The address stays ${spacePath(org, slug)}, so invites already sent keep working.`}
-      />
-      <form onSubmit={rename} className="mt-3 flex flex-wrap items-end gap-3">
-        <div className="min-w-[200px] flex-1">
-          <label htmlFor={nameFieldId} className={labelClass + " mt-0"}>
+    <section id="general" aria-labelledby="h-general" data-settings-sec="">
+      <h2 id="h-general">General</h2>
+      <div className="tt-card" data-block="">
+        <form onSubmit={(e) => void rename(e)} data-rowline="">
+          <label htmlFor={fieldId} className="tt-field">
             Space name
+            <input
+              id={fieldId}
+              className="tt-input"
+              aria-describedby={hint ? hintId : undefined}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={64}
+            />
           </label>
-          <input
-            id={nameFieldId}
-            aria-describedby={nameHint ? nameHintId : undefined}
-            className={inputClass}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            maxLength={64}
-          />
+          <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || !!hint} aria-describedby={hint ? hintId : undefined}>
+            {busy ? "Renaming…" : "Rename"}
+          </button>
+        </form>
+        {hint && <p id={hintId} className="tt-hint">{hint}</p>}
+        <div className="tt-field">
+          Address
+          <span data-slug=""><TtIcon name="link" size={16} /><span className="tt-mono">{spacePath(org, slug)}</span></span>
+          <span className="tt-hint">Fixed, so invites already sent keep working.</span>
         </div>
-        <button
-          type="submit"
-          className={buttonQuiet}
-          disabled={busy || Boolean(nameHint)}
-          aria-describedby={nameHint ? nameHintId : undefined}
-        >
-          {busy ? "Renaming…" : "Rename"}
-        </button>
-      </form>
-      {nameHint && <p id={nameHintId} className="mt-2 text-[13px] text-ink-soft">{nameHint}</p>}
+      </div>
     </section>
   );
 }
 
 /**
- * Deleting the space, fenced off from everything above it.
- *
- * Deleting asks for the name to be typed back. The confirmation is not
- * ceremony — nothing here is recoverable, and every session, story and vote in
- * the space goes with it.
+ * Two separate controls on purpose. The join code decides who gets in; the
+ * listing decides who can find the space. Neither write touches the other, so
+ * "listed but still behind its code" is a real state, and the copy says so.
  */
-function DangerZone({
+function AccessSection({
   org,
   slug,
-  name,
+  passcode,
+  visibility,
+  onChanged,
   onError,
-}: {
-  org: string;
-  slug: string;
-  name: string;
-  onError: (msg: string) => void;
-}) {
-  const navigate = useNavigate();
+}: Common & { passcode: string; visibility: "private" | "org" }) {
   const say = useToast();
+  const copyText = useCopy();
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [asking, setAsking] = useState<"rotate" | "remove" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const listed = visibility === "org";
 
-  async function destroy() {
+  async function copyInvite() {
+    if (!(await copyText(inviteLink(org, slug, passcode), "Invite link copied", onError))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  async function door(open: boolean, done: string) {
+    setAsking(null);
     setBusy(true);
     try {
-      await api("DELETE", spaceApi(org, slug));
-      say(`${name} is gone`);
-      navigate("/");
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete this space.");
+      await api("POST", `${spaceApi(org, slug)}/passcode`, { open });
+      onChanged();
+      say(done);
+    } catch (e) {
+      onError(errText(e, "Could not update the join code."));
+    } finally {
       setBusy(false);
-      setConfirming(false);
+    }
+  }
+
+  async function list(next: "private" | "org") {
+    if (next === visibility) return;
+    setBusy(true);
+    try {
+      await api("PATCH", `${spaceApi(org, slug)}/visibility`, { visibility: next });
+      onChanged();
+      say(next === "org" ? "Listed. Everyone in your org can find this space" : "Unlisted. Only a link or an invite finds this space");
+    } catch (e) {
+      onError(errText(e, "Could not change who can find this space."));
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    /* The fence is the point: a red border and its own heading, so nothing in
-       here can be mistaken for the housekeeping above it. */
-    <section className="mt-8 rounded-card border-2 border-stop bg-surface px-5 py-4">
-      <SettingsPanelHeading
-        title="Danger zone"
-        description="Deleting this space permanently removes its rooms and results for everyone."
-        danger
-      />
-      {confirming ? (
-        <div className="mt-3">
-          <p className="text-[13px] text-ink-soft text-pretty">
-            This deletes {name} and every session, story and vote in it, for
-            everyone. It cannot be undone. Type <strong>{name}</strong> to
-            confirm.
+    <section id="access" aria-labelledby="h-access" data-settings-sec="">
+      <h2 id="h-access">Access</h2>
+      <div className="tt-card" data-block="" aria-labelledby="h-join" role="group">
+        <h3 id="h-join">Who can join</h3>
+        <p data-status="">
+          <TtIcon name={passcode ? "lock" : "unlock"} />
+          {passcode ? "Protected: new members need the join code" : "No join code: anyone with the link can join"}
+        </p>
+        {passcode && (
+          /* One row, never broken: it is the string people read aloud. */
+          <p data-code-show="">
+            <span className="sr-only">Join code {passcode}</span>
+            {passcode.split("").map((c, i) => <span key={i} aria-hidden="true">{c}</span>)}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <input
-              className={inputClass + " min-w-[200px] max-w-[280px] flex-1"}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              aria-label={`Type ${name} to confirm`}
-              autoFocus
-            />
-            <button
-              className={buttonDanger + " disabled:opacity-50"}
-              disabled={busy || typed.trim() !== name}
-              onClick={() => void destroy()}
-            >
-              {busy ? "Deleting…" : `Delete ${name}`}
+        )}
+        <div data-acts="">
+          <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyInvite()}>
+            <TtIcon name="link" size={16} />
+            <span aria-live="polite">{copied ? "Copied" : "Copy invite link"}</span>
+          </button>
+          {passcode ? (
+            <>
+              <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyText(passcode, "Join code copied", onError)}>
+                <TtIcon name="copy" size={16} />
+                Copy code
+              </button>
+              <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => setAsking("rotate")}>
+                <TtIcon name="refresh" size={16} />
+                New code…
+              </button>
+              <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => setAsking("remove")}>
+                <TtIcon name="unlock" size={16} />
+                Remove join code…
+              </button>
+            </>
+          ) : (
+            <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => void door(false, "Join code added. New members need it")}>
+              <TtIcon name="lock" size={16} />
+              Add a join code
             </button>
-            <button
-              className={buttonQuiet}
-              disabled={busy}
-              onClick={() => {
-                setConfirming(false);
-                setTyped("");
-              }}
-            >
-              Cancel
-            </button>
-          </div>
+          )}
         </div>
-      ) : (
-        <button className={buttonQuiet + " mt-3"} onClick={() => setConfirming(true)}>
-          Delete {name}
+      </div>
+      <div className="tt-card" data-block="" aria-labelledby="h-find" role="group">
+        <h3 id="h-find">Who can find it</h3>
+        <div data-btn-group="" role="group" aria-label="Listing">
+          <button type="button" className="tt-btn" aria-pressed={listed} disabled={busy} onClick={() => void list("org")}>
+            <TtIcon name="eye" size={16} />Listed
+          </button>
+          <button type="button" className="tt-btn" aria-pressed={!listed} disabled={busy} onClick={() => void list("private")}>
+            <TtIcon name="eye-off" size={16} />Unlisted
+          </button>
+        </div>
+        <p>
+          {listed
+            ? "Everyone in your org sees this space in the directory."
+            : "Only a link or an invite finds this space. Org admins can still see that it exists."}
+        </p>
+        <p className="tt-hint">Being listed does not open the door. A space with a join code still asks for it.</p>
+      </div>
+      {asking === "rotate" && (
+        <ConfirmDialog
+          title="Make a new join code?"
+          action="New join code"
+          danger={false}
+          onConfirm={() => void door(false, "New join code, the old one stops working")}
+          onCancel={() => setAsking(null)}
+        >
+          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old code stops working at once. People who already joined keep their seat; anyone still holding the old code is locked out." }]} />
+        </ConfirmDialog>
+      )}
+      {asking === "remove" && (
+        <ConfirmDialog
+          title="Remove the join code?"
+          action="Remove join code"
+          onConfirm={() => void door(true, "Join code removed")}
+          onCancel={() => setAsking(null)}
+        >
+          <Impact rows={[{ icon: "unlock", tone: "warn", text: "Anyone with the link can join without a code. You can add one again any time." }]} />
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+/** Who is in the space and who runs it. The server enforces every rule here too. */
+function MembersSection({
+  org,
+  slug,
+  name,
+  members,
+  meId,
+  onChanged,
+  onError,
+}: Common & { name: string; members: Person[]; meId: string }) {
+  const say = useToast();
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const owners = members.filter((m) => m.role === "owner").length;
+
+  async function run(work: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    try {
+      await work();
+      onChanged();
+      say(done);
+    } catch (e) {
+      onError(errText(e, "Could not update that member."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section id="members" aria-labelledby="h-members" data-settings-sec="">
+      <h2 id="h-members">Members</h2>
+      {members.length > 1 && owners === 1 && (
+        <p className="tt-hint">Promote another member before removing or demoting the last owner.</p>
+      )}
+      <div className="tt-card tt-tcard">
+        <table className="tt-table">
+          <caption className="sr-only">Members of {name}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Member</th>
+              <th scope="col">Role</th>
+              <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((m) => {
+              const shown = safeDisplayName(m.name);
+              const isOwner = m.role === "owner";
+              // The server refuses to strand a space without an owner.
+              const last = isOwner && owners < 2;
+              return (
+                <tr key={m.userId}>
+                  <td>
+                    <div className="tt-who">
+                      <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
+                      <div className="tt-nm">
+                        {shown}
+                        {m.userId === meId && <span className="tt-sub"> (you)</span>}
+                      </div>
+                    </div>
+                  </td>
+                  <td><span className="tt-badge">{isOwner ? "Owner" : "Member"}</span></td>
+                  <td className="tt-act">
+                    {members.length > 1 && (
+                      <ActionMenu label={`Actions for ${shown}`} triggerTip="Actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
+                        {(close) => (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={menuItem}
+                              disabled={busy || last}
+                              onClick={() => {
+                                close();
+                                const role = isOwner ? "member" : "owner";
+                                void run(
+                                  () => api("POST", `${spaceApi(org, slug)}/members/${m.userId}/role`, { role }),
+                                  role === "owner" ? `${shown} can now manage this space` : `${shown} is a member again`,
+                                );
+                              }}
+                            >
+                              {isOwner ? "Make member" : "Make owner"}
+                            </button>
+                            <MenuDivider />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={menuItem}
+                              disabled={busy || last}
+                              onClick={() => (close(), setRemoving(m))}
+                            >
+                              Remove from space…
+                            </button>
+                          </>
+                        )}
+                      </ActionMenu>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {members.length === 1 && (
+          <p className="tt-foot-row">Only you, for now. Copy the invite link under Access to bring the team in.</p>
+        )}
+      </div>
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${safeDisplayName(removing.name)}?`}
+          action={`Remove ${safeDisplayName(removing.name)}`}
+          onConfirm={() => {
+            const m = removing;
+            setRemoving(null);
+            void run(() => api("DELETE", `${spaceApi(org, slug)}/members/${m.userId}`), `${safeDisplayName(m.name)} no longer has a seat here`);
+          }}
+          onCancel={() => setRemoving(null)}
+        >
+          <Impact rows={[{ icon: "door", tone: "warn", text: `${safeDisplayName(removing.name)} loses their seat in this space and any live room.` }]} />
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+/** When a link dies, in the reader's own locale. */
+const expiry = (iso: string) => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "soon" : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+};
+
+/**
+ * Guest links, one room each, through the per-session links API. Minting and
+ * revoking are the room facilitator's (requireFacilitator, internal/api/
+ * authz.go): an owner who is not facilitating gets the server's 403 message.
+ */
+function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; onError: (msg: string) => void }) {
+  const qc = useQueryClient();
+  const say = useToast();
+  const copyText = useCopy();
+  const rooms = sessions.filter((s) => !s.endedAt);
+  const [room, setRoom] = useState(rooms[0]?.id ?? "");
+  const [minted, setMinted] = useState<{ id: string; url: string; title: string } | null>(null);
+  const [revoking, setRevoking] = useState<{ link: SessionLink; title: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const roomId = useId();
+  const urlId = useId();
+  const chosen = rooms.find((r) => r.id === room) ?? rooms[0];
+
+  const lists = useQueries({
+    queries: rooms.map((r) => ({
+      queryKey: ["links", r.id],
+      queryFn: () => api<{ links: SessionLink[] }>("GET", `/api/sessions/${r.id}/links`),
+      retry: false,
+    })),
+  });
+  const [now, setNow] = useState(() => Date.now());
+  // Expiry is judged against a clock that moves, not the moment of mount.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const live = rooms.flatMap((r, i) =>
+    (lists[i]?.data?.links ?? [])
+      .filter((l) => !l.revokedAt && new Date(l.expiresAt).getTime() > now)
+      .map((link) => ({ link, title: r.title })),
+  );
+
+  async function create() {
+    if (!chosen) return;
+    setBusy(true);
+    try {
+      const link = await api<MintedLink>("POST", `/api/sessions/${chosen.id}/links`);
+      setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
+      await qc.invalidateQueries({ queryKey: ["links", chosen.id] });
+    } catch (e) {
+      onError(errText(e, "Could not create a guest link."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(link: SessionLink) {
+    setRevoking(null);
+    try {
+      await api("DELETE", `/api/sessions/${link.sessionId}/links/${link.id}`);
+      if (minted?.id === link.id) setMinted(null);
+      await qc.invalidateQueries({ queryKey: ["links", link.sessionId] });
+      say("Link revoked");
+    } catch (e) {
+      onError(errText(e, "Could not revoke that link."));
+    }
+  }
+
+  return (
+    <section id="guests" aria-labelledby="h-guests" data-settings-sec="">
+      <h2 id="h-guests">Guest links</h2>
+      <div className="tt-card" data-block="">
+        <div data-rowline="">
+          <label className="tt-field" htmlFor={roomId}>
+            Room
+            <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
+              {rooms.length === 0 && <option value="">No open rooms</option>}
+              {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+            </select>
+          </label>
+          <button type="button" className="tt-btn tt-btn-piece" disabled={busy || !chosen} onClick={() => void create()}>
+            <TtIcon name="plus" size={16} />Create link
+          </button>
+        </div>
+        <p className="tt-hint">
+          Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins. Only the room’s facilitator can create or revoke one.
+        </p>
+        {minted && (
+          <div data-link-new="">
+            <label className="tt-field" htmlFor={urlId}>Guest link for {minted.title}</label>
+            <div data-rowline="">
+              <input id={urlId} className="tt-input" readOnly value={minted.url} onFocus={(e) => e.target.select()} />
+              <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
+                <TtIcon name="copy" size={16} />Copy link
+              </button>
+            </div>
+            <span className="tt-hint">Shown once: it goes when you copy it, change rooms or leave.</span>
+          </div>
+        )}
+      </div>
+      <div className="tt-card tt-tcard">
+        {live.length === 0 ? (
+          <p data-empty-line="">
+            <b>No guest links yet</b>
+            <span>Create one above for a single room.</span>
+          </p>
+        ) : (
+          <table className="tt-table">
+            <caption className="sr-only">Live guest links</caption>
+            <thead>
+              <tr>
+                <th scope="col">Room</th>
+                <th scope="col" className="tt-hide-sm">Used</th>
+                <th scope="col" className="tt-hide-sm">Expires</th>
+                <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {live.map(({ link, title }) => (
+                <tr key={link.id}>
+                  <td>
+                    <div className="tt-nm">{title}</div>
+                    <div className="tt-sub tt-only-sm">{link.redemptions} of {LINK_REDEMPTION_CAP} used · expires {expiry(link.expiresAt)}</div>
+                  </td>
+                  <td className="tt-hide-sm">{link.redemptions} of {LINK_REDEMPTION_CAP}</td>
+                  <td className="tt-hide-sm">{expiry(link.expiresAt)}</td>
+                  <td className="tt-act">
+                    <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Revoke the ${title} link`} onClick={() => setRevoking({ link, title })}>
+                      <TtIcon name="x" size={16} />Revoke
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {revoking && (
+        <ConfirmDialog
+          title={`Revoke the ${revoking.title} link?`}
+          action="Revoke link"
+          onConfirm={() => void revoke(revoking.link)}
+          onCancel={() => setRevoking(null)}
+        >
+          <Impact
+            rows={[{
+              icon: "key",
+              tone: "warn",
+              text: revoking.link.redemptions
+                ? `It stops working now. ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "guest" : "guests"} already inside stay seated until they leave.`
+                : "It stops working now. Nobody has used it yet.",
+            }]}
+          />
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+/** What deleting removes, said with the counts the page actually has. */
+function deleteImpact(rooms: number, members: number): string {
+  const people = `${members} ${members === 1 ? "member" : "members"}`;
+  if (rooms === 0) return `Removes it for ${people}. It has no rooms or results yet. This cannot be undone.`;
+  if (rooms >= ROOM_LIST_LIMIT) return `Removes at least ${ROOM_LIST_LIMIT} rooms and every result, for ${people}. This cannot be undone.`;
+  return `Removes its ${rooms} ${rooms === 1 ? "room" : "rooms"} and every result, for ${people}. This cannot be undone.`;
+}
+
+/** Deleting the space. Nothing here is recoverable, so the name is typed back. */
+function DangerSection({
+  org,
+  slug,
+  name,
+  rooms,
+  members,
+  onError,
+}: Omit<Common, "onChanged"> & { name: string; rooms: number; members: number }) {
+  const navigate = useNavigate();
+  const say = useToast();
+  const [asking, setAsking] = useState(false);
+  const impact = deleteImpact(rooms, members);
+
+  async function destroy() {
+    setAsking(false);
+    try {
+      await api("DELETE", spaceApi(org, slug));
+      say(`${name} is gone`);
+      void navigate("/");
+    } catch (err) {
+      onError(errText(err, "Could not delete this space."));
+    }
+  }
+
+  return (
+    <section id="danger" aria-labelledby="h-danger" data-settings-sec="" data-wide="">
+      <h2 id="h-danger">Danger zone</h2>
+      <div className="tt-card" data-danger-block="">
+        <div>
+          <h3>Delete this space</h3>
+          <p>{impact}</p>
+        </div>
+        <button type="button" className="tt-btn tt-btn-danger" onClick={() => setAsking(true)}>
+          <TtIcon name="trash" size={16} />
+          Delete space…
         </button>
+      </div>
+      {asking && (
+        <ConfirmDialog title={`Delete ${name}?`} action="Delete space" word={name} onConfirm={() => void destroy()} onCancel={() => setAsking(false)}>
+          <Impact rows={[{ icon: "alert", tone: "warn", text: impact }]} />
+        </ConfirmDialog>
       )}
     </section>
   );
