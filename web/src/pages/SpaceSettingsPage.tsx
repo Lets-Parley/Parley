@@ -722,7 +722,7 @@ function DangerSection({
         </div>
         <button type="button" className="tt-btn tt-btn-danger" onClick={() => setAsking(true)}>
           <TtIcon name="trash" size={16} />
-          Delete space…
+          Delete {name}…
         </button>
       </div>
       {asking && (
