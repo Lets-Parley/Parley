@@ -206,12 +206,13 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
       </div>
       <div className="tt-field">
         <span id={`${id}-days`}>Days</span>
-        <div data-days="" role="group" aria-labelledby={`${id}-days`}>
+        <div data-days="" data-off={enabled ? undefined : ""} role="group" aria-labelledby={`${id}-days`}>
           {DAYS.map((d) => (
             <button
               key={d.n}
               type="button"
-              disabled={busy}
+              // Off, the days are a record of what was chosen, not a control.
+              disabled={busy || !enabled}
               aria-pressed={days.includes(d.n)}
               onClick={() => edit("days", days.includes(d.n) ? days.filter((x) => x !== d.n) : [...days, d.n])}
             >

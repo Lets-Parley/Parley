@@ -33,6 +33,7 @@ let refuseLinks = false;
 let authMode: "open" | "oidc" = "oidc";
 let myOrgs: unknown[] = [];
 let refuseRename = "";
+let refusePasscode = "";
 // The space's standup schedule as the server holds it; null is "none yet".
 let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
@@ -73,6 +74,10 @@ vi.mock("../lib/api", async () => {
         return undefined;
       }
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (method === "POST" && path.endsWith("/passcode") && refusePasscode) {
+        calls.push([method, path, body]);
+        throw new actual.ApiError(403, refusePasscode);
+      }
       if (method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team" && refuseRename) {
         calls.push([method, path, body]);
         throw new actual.ApiError(409, refuseRename);
@@ -104,6 +109,7 @@ beforeEach(() => {
   authMode = "oidc";
   myOrgs = [];
   refuseRename = "";
+  refusePasscode = "";
   schedule = null;
   refuseSchedule = "";
 });
@@ -708,12 +714,15 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(false);
     expect(save.disabled).toBe(true);
 
-    await userEvent.click(checkbox(p, "Tue"));
+    // Paused, the days are parked; the zone is still a local edit to keep.
+    const zone = p.getByLabelText("Time zone") as HTMLInputElement;
+    await userEvent.clear(zone);
+    await userEvent.type(zone, "Asia/Tokyo");
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false, windowMinutes: 180 } });
     await waitFor(() => expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("180"));
-    expect(on(checkbox(p, "Tue"))).toBe(true);
+    expect(zone.value).toBe("Asia/Tokyo");
     await userEvent.click(save);
-    expect(puts()[0][2]).toMatchObject({ weekdays: [1, 2, 3, 5], windowMinutes: 180, enabled: false });
+    expect(puts()[0][2]).toMatchObject({ weekdays: [1, 3, 5], timezone: "Asia/Tokyo", windowMinutes: 180, enabled: false });
   });
 
   it("round-trips every field for an owner", async () => {
@@ -1066,5 +1075,54 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("a space by that name already exists");
     expect(await screen.findAllByText("a space by that name already exists")).toHaveLength(2);
     expect((screen.getByRole("textbox", { name: "Space name" }) as HTMLInputElement).value).toBe("Platform Guild");
+  });
+});
+
+describe("SpaceSettingsPage round 2", () => {
+  const person = (userId: string, name: string, role: string) => ({ userId, name, avatarHue: 1, spectator: false, role });
+
+  it("tells an open-auth owner that every visitor can walk into a legacy listed open space", async () => {
+    authMode = "open";
+    view = { ...base, passcode: undefined, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await screen.findByRole("group", { name: "Anyone who visits can walk in" });
+    expect(door.querySelector("p")?.textContent).toBe(
+      "This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
+    );
+    expect(screen.queryByText(/Anyone in/)).toBeNull();
+  });
+
+  it("lists owners first, then members in their own order", async () => {
+    view = { ...base, members: [person("ada", "Ada", "owner"), person("bob", "Bob", "member"), person("cy", "Cy", "owner"), person("di", "Di", "member")] } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const table = await screen.findByRole("table", { name: "Members of Platform Team" });
+    expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector(".tt-nm")?.firstChild?.textContent)).toEqual(["Ada", "Cy", "Bob", "Di"]);
+  });
+
+  it("names two owners and counts the third", async () => {
+    view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
+      "Only an owner can manage this space. Ask Bob, Cy and 1 more. You can see the decks and the standup schedule here.",
+    );
+  });
+
+  it("shows a refused join-code change inline beside the door, and as a toast", async () => {
+    refusePasscode = "only an owner can change the join code";
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await screen.findByRole("group", { name: "Behind a join code, and unlisted" });
+    await userEvent.click(within(door).getByRole("button", { name: "Remove join code…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove join code" }));
+    expect((await within(door).findByRole("alert")).textContent).toBe("only an owner can change the join code");
+    expect(await screen.findAllByText("only an owner can change the join code")).toHaveLength(2);
+  });
+
+  it("parks the weekday chips while the schedule is off", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const days = await screen.findByRole("group", { name: "Days" });
+    const mon = within(days).getByRole("button", { name: "Mon" }) as HTMLButtonElement;
+    expect(mon.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("switch", { name: "Start an async standup on schedule" }));
+    expect(mon.disabled).toBe(false);
   });
 });

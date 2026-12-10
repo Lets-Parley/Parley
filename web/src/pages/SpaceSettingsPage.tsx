@@ -354,10 +354,13 @@ function useLiveLinks(rooms: SessionSummary[]) {
 }
 
 /** The door in one sentence: the join code crossed with the listing. */
-function doorCopy(code: boolean, listed: boolean, org: string, links: number) {
+function doorCopy(code: boolean, listed: boolean, org: string, links: number, noSignin = false) {
   const g = links ? ` ${links === 1 ? "One guest link is" : `${links} guest links are`} live, each for a single room.` : "";
-  if (code && listed) return { title: "Behind a join code, and listed", line: `Everyone in ${org} can find it, but joining takes the code.${g}`, bad: false };
+  // Without sign-in every visitor counts as the org, so "the org" is everyone.
+  const everyone = noSignin ? "Every visitor to this instance" : `Everyone in ${org}`;
+  if (code && listed) return { title: "Behind a join code, and listed", line: `${everyone} can find it, but joining takes the code.${g}`, bad: false };
   if (code) return { title: "Behind a join code, and unlisted", line: `Only an invite link finds it, and joining takes the code. Org admins can still see that it exists.${g}`, bad: false };
+  if (listed && noSignin) return { title: "Anyone who visits can walk in", line: `This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.${g}`, bad: true };
   if (listed) return { title: `Anyone in ${org} can walk in`, line: `Everyone in ${org} can find it and join, with no code asked. Add a join code to change that.${g}`, bad: true };
   return { title: "Open, and unlisted", line: `Nobody finds it by browsing, but anyone holding the invite link can join.${g}`, bad: true };
 }
@@ -387,7 +390,7 @@ function AccessBand({
   const listed = visibility === "org";
   const rooms = sessions.filter((s) => !s.endedAt);
   const live = useLiveLinks(rooms);
-  const door = doorCopy(!!passcode, listed, orgName, live.length);
+  const door = doorCopy(!!passcode, listed, orgName, live.length, noSignin);
 
   const fail = (msg: string) => (setError(msg), onError(msg));
 
@@ -573,7 +576,7 @@ function MembersSection({
             </tr>
           </thead>
           <tbody>
-            {members.map((m) => {
+            {[...members].sort((x, y) => Number(y.role === "owner") - Number(x.role === "owner")).map((m) => {
               const shown = safeDisplayName(m.name);
               const isOwner = m.role === "owner";
               // The server refuses to strand a space without an owner.
