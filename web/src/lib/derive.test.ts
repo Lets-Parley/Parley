@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GRACE_SECONDS, claimState, deckLabel, voteTally } from "./derive";
-import type { Envelope, Person } from "./api";
+import { GRACE_SECONDS, claimState, deckLabel, voteTally, sessionTally } from "./derive";
+import type { Envelope, Person, Story } from "./api";
 
 const person = (userId: string, over: Partial<Person> = {}): Person => ({
   userId,
@@ -160,5 +160,12 @@ describe("voteTally away", () => {
     const t = voteTally(seated, new Set(["a"]), ["c"], new Map());
     expect(t.away).toBe(1);
     expect(t.canVote).toBe(2);
+  });
+});
+
+describe("sessionTally points", () => {
+  it("counts a half estimate as 0.5", () => {
+    const story = (id: string, estimate: string) => ({ id, estimate }) as unknown as Story;
+    expect(sessionTally([story("a", "½"), story("b", "3")]).points).toBe(3.5);
   });
 });

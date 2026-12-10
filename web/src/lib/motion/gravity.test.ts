@@ -86,3 +86,11 @@ describe("stepSink", () => {
     expect(light.t).toBeLessThan(settle(14, 1).t);
   });
 });
+
+describe("sinkDepth with a half card", () => {
+  const deck = ["0", "½", "1", "2"];
+  it("ranks ½ below 1", () => {
+    expect(sinkDepth("½", deck, 860)).toBeCloseTo(14 / 3, 10);
+    expect(sinkDepth("1", deck, 860)).toBeCloseTo(28 / 3, 10);
+  });
+});
