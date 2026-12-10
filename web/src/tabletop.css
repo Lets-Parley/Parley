@@ -1846,3 +1846,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-present] .tt-p-foot { flex-direction: column; align-items: stretch; gap: 0.75em; }
   [data-world="tabletop"][data-present] .tt-p-where { margin-left: 0; font-size: 0.875em; flex-wrap: wrap; }
 }
+/* Under reduced motion a card shows its face in the result's frame. The clamp
+   above gives every property (transition-property defaults to all) a 1ms
+   transition, which paints the back's colors under the new face for a frame. */
+@media (prefers-reduced-motion: reduce) { [data-world="tabletop"][data-present] [data-pcard] { transition: none !important; } }
+html.reduce [data-world="tabletop"][data-present] [data-pcard] { transition: none !important; }
