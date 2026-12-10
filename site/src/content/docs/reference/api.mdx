@@ -325,9 +325,9 @@ existence is never disclosed.
   { method: "POST", path: "/api/sessions/{id}/reopen", auth: "facilitator", purpose: "Reopen a closed session." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}. A property of a member, not of a kind, so it is a core route rather than an action." },
   { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "Show a seat emote with {emote}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {userId, emote}}</code>. One per person per room per second, counted per replica; faster is 429. Open to link guests and embedded sessions; refused once the room is closed." },
-  { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator", purpose: "Mint a signed link for this room. Refused once the room is closed. The reply carries the plain token exactly once — nothing can read it again." },
+  { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator or space owner", purpose: "Mint a signed link for this room. Refused with 409 once the room is closed, including a close that commits while the mint waits. A 503 with `Retry-After: 1` means the room, its space or your membership was locked by another write in flight, or a lock wait passed 2 seconds; retry. The reply carries the plain token exactly once — nothing can read it again." },
   { method: "GET", path: "/api/sessions/{id}/links", auth: "member", purpose: "List this room's links: ids, expiry, revocation and redemption counts. Never tokens." },
-  { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately." },
+  { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator or space owner", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately. A 503 with `Retry-After: 1` means the same as on mint; retry." },
 ]} />
 
 ## Redeeming a signed link
