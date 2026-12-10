@@ -795,7 +795,8 @@ function SplitFanStage({
   const coverage = coverageStanding(fan);
   const committedLeftover = fan.planning.find((story) => story.isRemainder);
   const hasRows = fan.children.length > 0 || isGhostCardShown;
-  const slipCount = fan.children.length + (isGhostCardShown ? 1 : 0);
+  const isGhostWritten = isGhostCardShown && ghostTitle.trim().length > 0;
+  const slipCount = fan.children.length + (isGhostWritten ? 1 : 0);
   const isStacked = slipCount > ROW_CAPACITY;
 
   return (
@@ -884,6 +885,7 @@ function SplitFanStage({
             data-fan-item={`ghost:${storyCount}`}
             data-fan-ghost=""
             data-fan-enter="deal"
+            hidden={!isGhostWritten}
             role="presentation"
             aria-hidden="true"
           >

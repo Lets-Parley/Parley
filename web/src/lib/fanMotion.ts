@@ -144,13 +144,13 @@ export function inheritedBox(
   claimedKeys: Set<string>,
 ): LayoutBox | undefined {
   const heirOf = element.dataset.fanHeir;
-  if (heirOf && before.has(heirOf) && !presentKeys.has(heirOf) && !claimedKeys.has(heirOf)) {
+  if (heirOf && (before.get(heirOf)?.width ?? 0) > 0 && !presentKeys.has(heirOf) && !claimedKeys.has(heirOf)) {
     claimedKeys.add(heirOf);
     return before.get(heirOf);
   }
   if (element.dataset.fanGhost === undefined) return undefined;
   for (const [key, box] of before) {
-    if (key.startsWith(GHOST_PREFIX) && !presentKeys.has(key) && !claimedKeys.has(key)) return box;
+    if (key.startsWith(GHOST_PREFIX) && box.width > 0 && !presentKeys.has(key) && !claimedKeys.has(key)) return box;
   }
   return undefined;
 }

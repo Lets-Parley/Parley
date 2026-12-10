@@ -2056,6 +2056,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   list-style: none; margin: 0; padding: 0; display: grid; gap: var(--tt-s3); align-items: start;
   grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
 }
+[data-world="tabletop"] :is([data-split-row], [data-split-slip])[hidden] { display: none; }
 [data-world="tabletop"] [data-split-row][data-stack] { max-width: 680px; margin-left: var(--tt-s4); }
 @container split (max-width: 560px) { [data-world="tabletop"] [data-split-row] { grid-template-columns: minmax(0, 1fr); } }
 
