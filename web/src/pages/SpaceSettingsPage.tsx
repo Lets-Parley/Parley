@@ -21,8 +21,8 @@ import { Pending } from "../components/Pending";
 const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
   ["general", "General", "sliders"],
   ["access", "Access", "lock"],
-  ["guests", "Guest links", "key"],
   ["members", "Members", "users"],
+  ["guests", "Guest links", "key"],
   ["decks", "Decks", "shuffle"],
   ["standup", "Standup schedule", "calendar"],
   ["danger", "Danger zone", "alert"],
@@ -39,17 +39,39 @@ const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
  */
 function SectionNav({ sections }: { sections: typeof SECTIONS }) {
   const [current, setCurrent] = useState(sections[0]?.[0] ?? "");
+  // A clicked entry holds until the reader scrolls by hand, so the smooth
+  // scroll it starts cannot mark a neighbor on the way.
+  const held = useRef(false);
   useEffect(() => {
-    const spy = () => {
-      let cur = sections[0]?.[0] ?? "";
-      for (const [id] of sections) {
-        const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top < 160) cur = id;
+    const LINE = 160;
+    const spy = (e: Event) => {
+      if (held.current) return;
+      const els = sections
+        .map(([id]) => document.getElementById(id))
+        .filter((el): el is HTMLElement => !!el)
+        .sort((x, y) => (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      if (!els.length) return;
+      const box = e.target instanceof HTMLElement ? e.target : document.scrollingElement;
+      if (box && box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) {
+        setCurrent(els[els.length - 1].id);
+        return;
       }
-      setCurrent(cur);
+      // The first section, in reading order, that spans the line; with two
+      // columns this is the left one, not whichever column is lower.
+      const spanning = els.find((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top <= LINE && r.bottom > LINE;
+      });
+      const passed = els.filter((el) => el.getBoundingClientRect().top <= LINE);
+      setCurrent((spanning ?? passed[passed.length - 1] ?? els[0]).id);
     };
+    const release = () => { held.current = false; };
     document.addEventListener("scroll", spy, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", spy, { capture: true });
+    for (const t of ["wheel", "touchmove", "keydown"]) document.addEventListener(t, release, { passive: true });
+    return () => {
+      document.removeEventListener("scroll", spy, { capture: true });
+      for (const t of ["wheel", "touchmove", "keydown"]) document.removeEventListener(t, release);
+    };
   }, [sections]);
   return (
     <>
@@ -61,7 +83,7 @@ function SectionNav({ sections }: { sections: typeof SECTIONS }) {
           data-nav-row=""
           data-bad={id === "danger" ? "" : undefined}
           aria-current={current === id ? "true" : undefined}
-          onClick={() => setCurrent(id)}
+          onClick={() => { held.current = true; setCurrent(id); }}
         >
           <TtIcon name={icon} />
           <span>{label}</span>
@@ -137,10 +159,10 @@ export function SpaceSettingsPage() {
                 onChanged={refresh}
                 onError={say}
               />
-              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
+              <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
             </div>
             <div data-settings-col="">
-              <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
+              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
               <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
               <StandupSchedulePanel org={org} slug={sp.slug} canManage />
             </div>

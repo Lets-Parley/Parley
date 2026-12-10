@@ -254,18 +254,18 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#general", "#access", "#guests", "#members", "#decks", "#standup", "#danger",
+      "#general", "#access", "#members", "#guests", "#decks", "#standup", "#danger",
     ]);
     // The index replaces the rooms list rather than sitting under an empty "Rooms",
     // and drops the footer link to the page you are already on.
     expect(nav.queryByText("Rooms")).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["general", "access", "guests", "members", "decks", "standup", "danger"]) {
+    for (const id of ["general", "access", "members", "guests", "decks", "standup", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "General", "Access", "Guest links", "Members", "Decks", "Standup schedule", "Danger zone",
+      "General", "Access", "Members", "Guest links", "Decks", "Standup schedule", "Danger zone",
     ]);
   });
 
@@ -373,20 +373,60 @@ describe("SpaceSettingsPage", () => {
       unmount();
     }
   });
-  it("marks the section scrolled to as current in the index", async () => {
-    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+  // Rects are hand-set: each section gets a top and bottom against the 160px line.
+  const place = (boxes: Record<string, [number, number]>) => {
+    for (const [id, [top, bottom]] of Object.entries(boxes)) {
+      document.getElementById(id)!.getBoundingClientRect = () => ({ top, bottom } as DOMRect);
+    }
+  };
+  const scrollMain = (top: number, client: number, height: number) => {
+    const main = screen.getByRole("main");
+    Object.defineProperty(main, "scrollTop", { value: top, configurable: true });
+    Object.defineProperty(main, "clientHeight", { value: client, configurable: true });
+    Object.defineProperty(main, "scrollHeight", { value: height, configurable: true });
+    fireEvent.scroll(main);
+  };
+  const settingsNav = async () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
-    expect(nav.getByRole("link", { name: "General" }).getAttribute("aria-current")).toBe("true");
-    // Sections above 160px from the top count as passed: here General, Access
-    // and Guest links have scrolled by and Members sits at 100px.
-    const tops: Record<string, number> = { general: -900, access: -600, guests: -300, members: 100, decks: 700, standup: 1300, danger: 1900 };
-    for (const [id, top] of Object.entries(tops)) {
-      document.getElementById(id)!.getBoundingClientRect = () => ({ top } as DOMRect);
-    }
-    fireEvent.scroll(screen.getByRole("main"));
-    await waitFor(() => expect(nav.getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("true"));
-    expect(nav.getByRole("link", { name: "General" }).getAttribute("aria-current")).toBeNull();
+    return nav;
+  };
+  const current = (nav: ReturnType<typeof within>) =>
+    nav.getAllByRole("link").filter((a: HTMLElement) => a.getAttribute("aria-current") === "true").map((a: HTMLElement) => a.textContent);
+
+  it("marks the first section in reading order that spans the line", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const nav = await settingsNav();
+    expect(current(nav)).toEqual(["General"]);
+    // Two columns: Access (left) spans the line, and Guest links (right) has
+    // also passed it. Reading order wins: Access, not the lower right column.
+    place({ general: [-900, -500], access: [-400, 600], members: [700, 1200], guests: [-100, 300], decks: [400, 900], standup: [1000, 1500], danger: [1900, 2000] });
+    scrollMain(500, 800, 3000);
+    await waitFor(() => expect(current(nav)).toEqual(["Access"]));
+  });
+
+  it("marks the last section once scrolled to the bottom", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const nav = await settingsNav();
+    // Danger never reaches the line, but the page can scroll no further.
+    place({ general: [-2000, -1700], access: [-1600, -1100], members: [-1000, -500], guests: [-1800, -1300], decks: [-1200, -300], standup: [-200, 400], danger: [500, 600] });
+    scrollMain(2200, 800, 3000);
+    await waitFor(() => expect(current(nav)).toEqual(["Danger zone"]));
+  });
+
+  it("holds a clicked entry until the reader scrolls by hand", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const nav = await settingsNav();
+    await userEvent.click(nav.getByRole("link", { name: "Decks" }));
+    expect(current(nav)).toEqual(["Decks"]);
+    // The smooth scroll passes Members on the way: the click still holds.
+    place({ general: [-900, -500], access: [-400, -100], members: [0, 400], guests: [-300, 100], decks: [500, 900], standup: [1000, 1500], danger: [1900, 2000] });
+    scrollMain(400, 800, 3000);
+    expect(current(nav)).toEqual(["Decks"]);
+    // A wheel turn is the reader's own scroll: the spy takes over again.
+    fireEvent.wheel(document);
+    scrollMain(450, 800, 3000);
+    await waitFor(() => expect(current(nav)).toEqual(["Members"]));
   });
 
   it("copies the exact invite link, join code in the fragment", async () => {
