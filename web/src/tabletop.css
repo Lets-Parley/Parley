@@ -1788,7 +1788,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-present] .tt-p-head h1 { font-size: 2.75em; }
 }
 @media (max-width: 760px) {
-  [data-world="tabletop"][data-present] { font-size: 16px; padding: 1.25em 1.125em; gap: 1.125em; grid-template-rows: auto auto auto; box-shadow: inset 0 0 0 6px var(--tt-felt-deep); }
+  [data-world="tabletop"][data-present] { height: auto; min-height: 100dvh; overflow: visible; font-size: 16px; padding: 1.25em 1.125em; gap: 1.125em; grid-template-rows: auto auto auto; box-shadow: inset 0 0 0 6px var(--tt-felt-deep); }
   [data-present] .tt-p-table { justify-content: flex-start; gap: 1.25em; }
   [data-present] .tt-p-head { gap: 0.75em; }
   [data-present] .tt-p-head h1 { font-size: 1.75em; }
