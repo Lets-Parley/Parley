@@ -4245,3 +4245,13 @@ it("moves keyboard focus from Reveal to Next story when the round has nothing to
   const next = await screen.findByRole("button", { name: /^Next story: / });
   await waitFor(() => expect(document.activeElement).toBe(next));
 });
+
+it("sets the ad hoc header in sans, not the ticket mono", () => {
+  const env = envelope({ facilitatorId: me.id });
+  env.state.stories = [
+    { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
+  ] as unknown as Envelope["state"]["stories"];
+  env.state.currentStoryId = "q";
+  renderApp(<PokerRoom env={env} me={me} />);
+  expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
+});

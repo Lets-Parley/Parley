@@ -185,6 +185,23 @@ describe("StoryQueue", () => {
     expect(screen.getByRole("button", { name: "Deal PAR-142" })).toBeTruthy();
   });
 
+  it("sets the ad hoc label in sans, keeping mono for real ticket refs", () => {
+    renderApp(
+      <StoryQueue
+        sessionId="sess-1"
+        stories={[{ id: "s8", title: "Quick one", ref: "", position: 1, estimate: null }, ...stories] as unknown as Story[]}
+        currentStoryId={null}
+        isFacilitator
+        onQuickRound={vi.fn()}
+        fail={null}
+        onFail={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("ad hoc").className).not.toMatch(/font-mono/);
+    expect(screen.getByText("P-1").className).toMatch(/font-mono/);
+  });
+
   it("enables the composer submit when only the ticket ref is filled in", async () => {
     renderQueue();
     await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
