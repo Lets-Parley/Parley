@@ -10,7 +10,7 @@ workflow="$repo_root/.github/workflows/ci.yml"
 compose="$repo_root/docker-compose.yml"
 
 job_block() {
-  job=$1
+  local job=$1
   awk -v job="$job" '
     $0 == "  " job ":" { in_job = 1; print; next }
     in_job && /^  [a-zA-Z_-]+:/ { exit }
@@ -84,5 +84,113 @@ if printf '%s\n' "$active_overlay" | grep -Eq 'cap_drop:'; then
   echo "docker-compose.ci.yml must not replace app cap_drop" >&2
   exit 1
 fi
+
+queue_fixtures=$(mktemp -d)
+trap 'rm -rf "$queue_fixtures"' EXIT
+export CI_QUEUE_FIXTURES="$queue_fixtures"
+cat > "$queue_fixtures/curl" <<'MOCK'
+#!/usr/bin/env bash
+if [[ -n "${CI_QUEUE_TEST_CURL_STATUS:-}" ]]; then
+  exit "$CI_QUEUE_TEST_CURL_STATUS"
+fi
+case ${!#} in
+  */actions/workflows/ci.yml/runs\?event=merge_group\&head_sha="$GITHUB_SHA"\&per_page=100)
+    cat "$CI_QUEUE_FIXTURES/runs.json" ;;
+  */actions/runs/42/attempts/2/jobs\?per_page=100)
+    cat "$CI_QUEUE_FIXTURES/jobs.json" ;;
+  *) exit 22 ;;
+esac
+MOCK
+chmod +x "$queue_fixtures/curl"
+export GITHUB_API_URL=https://api.github.com GITHUB_REPOSITORY=example/Parley GITHUB_REPOSITORY_ID=123
+export GITHUB_SHA=b54b01afdc8e8ee667edbe24599ed921387ca297 CI_QUEUE_TOKEN=fixture
+runs=$(jq -n --arg sha "$GITHUB_SHA" '{
+  total_count: 1, workflow_runs: [{
+    id: 42, run_attempt: 2, event: "merge_group", head_sha: $sha,
+    created_at: "2026-12-10T17:21:42Z", head_branch: "gh-readonly-queue/main/pr-1116-base",
+    repository: {id: 123}, head_repository: {id: 123},
+    status: "completed", conclusion: "success"
+  }]
+}')
+jobs=$(jq -n --arg sha "$GITHUB_SHA" '{
+  total_count: 1, jobs: [{
+    name: "required / gate", run_id: 42, run_attempt: 2, head_sha: $sha,
+    status: "completed", conclusion: "success"
+  }]
+}')
+check_lookup() {
+  actual=$(PATH="$queue_fixtures:$PATH" bash "$repo_root/scripts/check-ci-queue-coverage.sh" 2>"$queue_fixtures/log")
+  if [[ "$actual" != "$1" ]]; then
+    cat "$queue_fixtures/log" >&2
+    echo "expected queue run ID '$1', got '$actual'" >&2
+    exit 1
+  fi
+}
+printf '%s\n' "$runs" > "$queue_fixtures/runs.json"
+printf '%s\n' "$jobs" > "$queue_fixtures/jobs.json"
+check_lookup 42
+for bad_run in '.workflow_runs[0].head_sha = "wrong"' \
+  '.workflow_runs[0].head_branch = "gh-readonly-queue/main-staging/pr-1"' \
+  '.workflow_runs[0].repository.id = 456' '.workflow_runs[0].head_repository.id = 456' \
+  '.workflow_runs[0].event = "pull_request"' '.total_count = 2' \
+  '.total_count = 0 | .workflow_runs = []' \
+  '.workflow_runs += [(.workflow_runs[0] | .id = 43 | .status = "in_progress")] | .total_count = 2'; do
+  jq "$bad_run" <<< "$runs" > "$queue_fixtures/runs.json"
+  check_lookup ''
+done
+printf '%s\n' "$runs" > "$queue_fixtures/runs.json"
+for bad_gate in '.jobs[0].run_attempt = 1' '.jobs[0].run_id = 41' \
+  '.jobs[0].head_sha = "wrong"' '.jobs[0].conclusion = "skipped"' \
+  '.jobs[0].name = "other"' '.jobs += .jobs | .total_count = 2'; do
+  jq "$bad_gate" <<< "$jobs" > "$queue_fixtures/jobs.json"
+  check_lookup ''
+done
+printf '{\n' > "$queue_fixtures/jobs.json"
+check_lookup ''
+CI_QUEUE_TEST_CURL_STATUS=22 check_lookup ''
+CI_QUEUE_TEST_CURL_STATUS=28 check_lookup ''
+
+gate=$(job_block gate)
+lookup=$(job_block queue-coverage)
+proof=$(sed -n 's/^          REUSE_QUEUE: ${{ \(.*\) }}$/\1/p' <<< "$gate")
+test -n "$proof"
+grep -Fxq "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'" <<< "$lookup"
+test "$(grep -Fc "if: github.run_attempt == '1'" <<< "$lookup")" -eq 2
+test "$(grep -Fc 'continue-on-error: true' <<< "$lookup")" -eq 2
+grep -Fq "steps.checkout.outcome == 'success'" <<< "$lookup"
+grep -Fq "steps.lookup.outcome == 'success'" <<< "$lookup"
+grep -Fxq '    if: always()' <<< "$gate"
+gate_jobs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$gate" | tr -d ' ' | tr ',' '\n')
+test "$(wc -l <<< "$gate_jobs")" -eq 16
+grep -Fxq queue-coverage <<< "$gate_jobs"
+for job in $gate_jobs; do
+  case "$job" in queue-coverage|docker|container-scan) continue ;; esac
+  block=$(job_block "$job")
+  grep -Fxq '    needs: queue-coverage' <<< "$block"
+  expected_if="    if: \${{ !cancelled() && !($proof) }}"
+  grep -Fxq "$expected_if" <<< "$block"
+done
+
+gate_script=$(sed -n '/^        run: |$/,$ { /^        run: |$/d; s/^          //p; }' <<< "$gate")
+all_success=$(jq -Rn '[inputs | {key: ., value: {result: "success"}}] | from_entries' <<< "$gate_jobs")
+reused=$(jq 'with_entries(if .key == "docker" or .key == "container-scan" or .key == "queue-coverage"
+  then . else .value.result = "skipped" end)' <<< "$all_success")
+
+REUSE_QUEUE=false JOB_RESULTS="$all_success" bash -e -c "$gate_script" >/dev/null
+REUSE_QUEUE=true JOB_RESULTS="$reused" bash -e -c "$gate_script" >/dev/null
+
+expect_gate_failure() {
+  if REUSE_QUEUE="$1" JOB_RESULTS="$2" bash -e -c "$gate_script" >/dev/null 2>&1; then
+    echo 'CI gate accepted an unexpected job result' >&2
+    exit 1
+  fi
+}
+expect_gate_failure false "$reused"
+expect_gate_failure true "$all_success"
+expect_gate_failure false "$(jq '."container-scan".result = "failure"' <<< "$all_success")"
+expect_gate_failure true "$(jq '."container-scan".result = "failure"' <<< "$reused")"
+expect_gate_failure false "$(jq 'del(."container-scan")' <<< "$all_success")"
+expect_gate_failure true "$(jq 'del(."guard-mutation")' <<< "$reused")"
+expect_gate_failure true "$(jq '.future_job.result = "skipped"' <<< "$reused")"
 
 echo "ci workflow checks passed"

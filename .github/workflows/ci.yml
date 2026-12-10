@@ -14,8 +14,40 @@ permissions:
   contents: read
 
 jobs:
+  queue-coverage:
+    name: check merge-queue coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_id: ${{ steps.lookup.outcome == 'success' && steps.lookup.outputs.run_id || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.run_attempt == '1'
+        id: checkout
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - name: Find the successful queue gate for this commit
+        if: github.run_attempt == '1' && steps.checkout.outcome == 'success'
+        id: lookup
+        continue-on-error: true
+        env:
+          CI_QUEUE_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(bash scripts/check-ci-queue-coverage.sh)
+          if [[ -n "$run_id" ]]; then
+            printf 'Reusing CI from [merge-queue run %s](%s/%s/actions/runs/%s).\n' \
+              "$run_id" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+            printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
+          fi
+
   go:
     name: go
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -99,6 +131,8 @@ jobs:
   # CMVP certificate #5247; v1.26.0 is in-process and is not this pin.
   go-fips:
     name: go fips140
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -149,6 +183,8 @@ jobs:
 
   guard-mutation:
     name: plugin guard mutation
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -191,6 +227,8 @@ jobs:
 
   web:
     name: web
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -232,6 +270,8 @@ jobs:
 
   site:
     name: site
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -267,6 +307,8 @@ jobs:
 
   dependency-review:
     name: dependency review
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -285,6 +327,8 @@ jobs:
 
   dco:
     name: dco
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -348,6 +392,8 @@ jobs:
   # once is not a guarantee.
   core-untouched:
     name: core untouched by plugins
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -369,6 +415,8 @@ jobs:
   # against without them.
   release-pins:
     name: release pins
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -386,6 +434,8 @@ jobs:
 
   plugin-ceremonies:
     name: plugin ceremonies
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -454,6 +504,8 @@ jobs:
 
   docker-fips:
     name: docker fips build and smoke
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -492,6 +544,8 @@ jobs:
 
   buildx-arg-passthrough:
     name: build-push-action arg passthrough
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -552,6 +606,8 @@ jobs:
 
   chart:
     name: helm chart
+    needs: queue-coverage
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1350,29 +1406,26 @@ jobs:
             scripts/check-screenshot-freshness.sh || echo "the freshness checker did not run"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # main's ruleset requires exactly one check from this workflow. Adding a job
-  # above means adding it to `needs` here, and nothing else.
-
+  # Only the listed jobs can reuse an earlier queue result.
   gate:
     name: required / gate
     if: always()
-    needs: [go, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
+    needs: [queue-coverage, go, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every check
+        env:
+          REUSE_QUEUE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue-coverage.result == 'success' && needs.queue-coverage.outputs.run_id != '' }}
+          JOB_RESULTS: ${{ toJSON(needs) }}
         run: |
-          test "${{ needs.go.result }}" = success
-          test "${{ needs.go-fips.result }}" = success
-          test "${{ needs.web.result }}" = success
-          test "${{ needs.site.result }}" = success
-          test "${{ needs.dependency-review.result }}" = success
-          test "${{ needs.dco.result }}" = success
-          test "${{ needs.docker.result }}" = success
-          test "${{ needs.docker-fips.result }}" = success
-          test "${{ needs.container-scan.result }}" = success
-          test "${{ needs.buildx-arg-passthrough.result }}" = success
-          test "${{ needs.chart.result }}" = success
-          test "${{ needs.guard-mutation.result }}" = success
-          test "${{ needs.core-untouched.result }}" = success
-          test "${{ needs.plugin-ceremonies.result }}" = success
-          test "${{ needs.release-pins.result }}" = success
+          jq -e --argjson reuse "$REUSE_QUEUE" '
+            ["go", "go-fips", "web", "site", "dependency-review", "dco", "docker-fips", "chart", "buildx-arg-passthrough", "guard-mutation", "core-untouched", "plugin-ceremonies", "release-pins"] as $reusable
+            | . as $results
+            | ($reusable + ["docker", "container-scan"] - ($results | keys)) as $missing
+            | if ($missing | length) > 0 then error("Missing job results: " + ($missing | join(", "))) else . end
+            | del(."queue-coverage")
+            | to_entries
+            | map(.key as $job | select(.value.result !=
+                (if $reuse and ($reusable | index($job) != null) then "skipped" else "success" end)))
+            | if length == 0 then true else error("Unexpected job results: " + (map(.key + "=" + .value.result) | join(", "))) end
+          ' <<< "$JOB_RESULTS"

@@ -6,7 +6,7 @@ description: Dependency controls, CI security gates, and verifiable release prov
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", ".github/dependabot.yml"]} />
+<VerifiedStamp version="unreleased" source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", "scripts/check-ci-queue-coverage.sh", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", ".github/dependabot.yml"]} />
 
 The module minimum is Go 1.26.11, and the pinned container builder uses Go
 1.27.3. Both include the crypto/x509 certificate distrust update for
@@ -38,6 +38,12 @@ documentation-only changes. It requires:
 - dependency review and Developer Certificate of Origin sign-offs
 - a container build, empty-database smoke test, and vulnerability scan
 - a `--target fips` image build and smoke that asserts the boot line reports `fips140=on`
+
+The merge queue repeats the required checks against the proposed merge commit.
+On the first CI attempt for a push to `main`, CI can reuse a successful queue
+gate for the exact commit. The Docker build, smoke test, and container scan
+still run on `main`. If CI cannot verify the queue result, it runs the full
+push suite. Re-running all jobs also runs the full push suite.
 
 CodeQL analyzes Go and TypeScript in a separate workflow. Workflow permissions
 default to read-only. Pages publishing, security result upload, package
