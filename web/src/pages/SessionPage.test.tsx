@@ -1084,6 +1084,14 @@ describe("SessionPage phone actions", () => {
     await waitFor(() => expect(document.activeElement).toBe(invite));
   });
 
+  it("gives a room exactly one theme toggle, in the header", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByRole("button", { name: "Room options" });
+    const toggles = screen.getAllByRole("button", { name: /^Switch to (dark|light) theme$/ });
+    expect(toggles).toHaveLength(1);
+    expect(document.querySelector("[data-top]")!.contains(toggles[0])).toBe(true);
+  });
+
   it("keeps an in-flight sound preference change disabled", async () => {
     const callsBefore = vi.mocked(api).mock.calls.length;
     let save!: (value: Me) => void;

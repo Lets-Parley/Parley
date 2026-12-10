@@ -670,9 +670,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // socket said so with its own close code, and this is its own screen. It
   // replaces the room outright: everything below it belongs to a table this
   // person is no longer at.
-  if (status === "removed" || isTreeAccessRevoked) return <p role="alert" className="p-6 text-sm">Your access to this room was removed.</p>;
+  // Off the table, the header still keeps its theme and Calm.
+  const exitTools = <RoomToolbar kind="poker" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />;
+  if (status === "removed" || isTreeAccessRevoked) return <><p role="alert" className="p-6 text-sm">Your access to this room was removed.</p>{exitTools}</>;
 
-  if (status === "kicked") return <ShownTheDoor message={kickReason} env={env} guest={guest} />;
+  if (status === "kicked") return <><ShownTheDoor message={kickReason} env={env} guest={guest} />{exitTools}</>;
 
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">

@@ -1210,6 +1210,14 @@ describe("the screen a removed person lands on", () => {
     expect(screen.queryByTestId("table-field")).toBeNull();
   });
 
+  it("keeps the header's theme toggle for a removed or kicked viewer", () => {
+    for (const status of ["kicked", "removed"] as const) {
+      const seat = renderApp(<PokerRoom env={envelope()} me={me} status={status} />);
+      expect(document.querySelector("[data-room-tools]")).not.toBeNull();
+      seat.unmount();
+    }
+  });
+
   it("stands on its own when nothing was said", () => {
     renderApp(<PokerRoom env={envelope()} me={me} status="kicked" />);
     expect(screen.getByRole("heading", { name: /shown the door/i })).toBeTruthy();
@@ -4283,9 +4291,14 @@ describe("a phone poker room", () => {
       const queue = screen.getByRole("button", { name: "Queue" });
       const reveal = screen.getByRole("button", { name: "Reveal" });
       expect(reveal.closest("[data-hand]")).not.toBeNull();
+      const stage = () => document.querySelector("[data-fan-scope]") as HTMLElement;
+      const queuePane = () => screen.getByText("Story queue").closest("[hidden], .contents") as HTMLElement;
+      expect(stage().hidden).toBe(false);
+      expect(queuePane().hidden).toBe(true);
       await userEvent.click(queue);
       expect(queue.getAttribute("aria-pressed")).toBe("true");
-      expect((document.querySelector("[data-fan-scope]") as HTMLElement).hidden).toBe(true);
+      expect(stage().hidden).toBe(true);
+      expect(queuePane().hidden).toBe(false);
     } finally {
       vi.restoreAllMocks();
     }
