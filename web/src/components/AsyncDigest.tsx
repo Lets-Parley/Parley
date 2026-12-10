@@ -1,5 +1,6 @@
 import type { Person } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
+import { TtIcon } from "./TtIcon";
 import type { StandupEntry } from "../pages/StandupRoom";
 
 /** One commitment this standup moved, exactly as the session state sends it. */
@@ -167,11 +168,16 @@ export function AsyncDigest({
           <ul className="flex flex-col gap-2">
             {posted.map((e) => (
               <li key={e.userId}>
-                <details className="rounded-chip border border-line px-3 py-2">
-                  <summary className="cursor-pointer text-sm">
+                <details className="group rounded-chip border border-line px-3 py-2">
+                  <summary className="flex cursor-pointer list-none items-start gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
+                    <span className="mt-0.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none">
+                      <TtIcon name="chev" size={16} />
+                    </span>
+                    <span>
                     <span className="font-bold text-ink">{nameOf(e.userId)}</span>{" "}
                     <span className="text-ink-soft">{firstLine(e)}</span>{" "}
                     <Posted at={e.postedAt} />
+                    </span>
                   </summary>
                   <dl className="mt-2 flex flex-col gap-2">
                     {(["yesterday", "today", "blockers"] as const).map((f) => (
