@@ -54,9 +54,6 @@ const auditPage = 50;
 const quiet = `${TOUCH_HIT} ${buttonQuiet}`;
 const field44 = `${TOUCH_HIT} ${inputClass}`;
 const danger = `${TOUCH_HIT} ${buttonDanger}`;
-/* A side panel's danger zone: a stop-colored hairline around its destructive actions. */
-const dangerZone = "mt-8 rounded-(--tt-r-card) border border-(--tt-stop) p-4";
-const dangerHead = "font-bold text-(color:--tt-stop)";
 /* Panel field labels: plain sans, as in the prototype, never mono capitals. */
 const fieldLabel = "mb-2 mt-4 block text-[13px] font-semibold";
 /** A table's sideways-scroll box, reachable by keyboard and named by its caption. */
@@ -804,8 +801,8 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
           >
             {member.role === "admin" ? "Make member" : "Make admin"}
           </button>
-          <section aria-labelledby="member-danger" className={dangerZone}>
-            <h3 id="member-danger" className={dangerHead}>Danger zone</h3>
+          <section aria-labelledby="member-danger" className="tt-danger-zone">
+            <h3 id="member-danger">Danger zone</h3>
             <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm(true)}>Revoke…</button>
           </section>
           {confirm && (
@@ -966,8 +963,8 @@ function SpacePanel({
           <button type="button" className={`${quiet} mt-2`} onClick={() => setConfirm("claim")}>Claim this space…</button>
         </div>
       )}
-      <section aria-labelledby="danger-zone" className={dangerZone}>
-        <h3 id="danger-zone" className={dangerHead}>Danger zone</h3>
+      <section aria-labelledby="danger-zone" className="tt-danger-zone">
+        <h3 id="danger-zone">Danger zone</h3>
         <div className="mt-3 border-b border-(--tt-line) pb-4">
           <p className="mb-2 text-sm">
             {space.archivedAt

@@ -258,7 +258,7 @@ export function OrgDirectory() {
                   tabIndex={tab === t.id ? 0 : -1}
                   onClick={() => setPicked(t.id)}
                 >
-                  {t.label} <span data-home-count="">{t.count}</span>
+                  {t.label} <span className="tt-tab-count">{t.count}</span>
                 </button>
               ))}
             </div>

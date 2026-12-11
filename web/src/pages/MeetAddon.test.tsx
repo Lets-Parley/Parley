@@ -449,6 +449,30 @@ describe("Meet sign-in", () => {
   });
 });
 
+describe("Meet frame scope", () => {
+  // The scope is what makes every tt-* class in the add-on draw.
+  it("roots the signed-out side panel in the Tabletop world, titled in its display face", async () => {
+    const { container } = renderApp(<MeetSidePanel />);
+    const title = await screen.findByRole("heading", { name: "Sign in to Parley" });
+    expect(container.querySelector('main[data-world="tabletop"]')).toBeTruthy();
+    expect(title.className).toContain("font-(family-name:--tt-font-display)");
+  });
+
+  it("roots the signed-out main stage in the Tabletop world", async () => {
+    const { container } = renderApp(<MeetMainStage />);
+    await screen.findByRole("heading", { name: "Sign in to Parley" });
+    expect(container.querySelector('main[data-world="tabletop"]')).toBeTruthy();
+  });
+
+  it("roots the main stage's no-room line in the Tabletop world", async () => {
+    sessionStorage.setItem("parley.embed.token", "tok");
+    startingData = JSON.stringify({});
+    renderApp(<MeetMainStage />);
+    await loadSDK();
+    expect((await screen.findByText(/No room was shared/)).closest('[data-world="tabletop"]')).toBeTruthy();
+  });
+});
+
 describe("Meet main stage", () => {
   it("renders the presenter view of the room the facilitator shared", async () => {
     sessionStorage.setItem("parley.embed.token", "tok");

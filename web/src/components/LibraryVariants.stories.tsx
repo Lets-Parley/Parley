@@ -81,6 +81,10 @@ function CardLinks() {
     <Specimen name="tt-card tt-card-link">
       <a className="tt-card tt-pad tt-card-link" href="#platform">Platform Team</a>
       <a className="tt-card tt-pad tt-card-link" href="#design" aria-current="page">Design Guild (current)</a>
+      <a className="tt-card tt-pad tt-card-link tt-card-row" href="#round">
+        <span style={{ flex: 1 }}>Sprint 34 planning</span>
+        <span className="tt-badge">Poker</span>
+      </a>
     </Specimen>
   );
 }
@@ -111,10 +115,33 @@ function Tabs() {
       <div className="tt-tabs" role="tablist" aria-label="Portrait">
         {["portraits", "customize"].map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} style={{ textTransform: "capitalize" }}>
-            {t}
+            {t} <span className="tt-tab-count">{t === "portraits" ? 24 : 3}</span>
           </button>
         ))}
       </div>
+    </Specimen>
+  );
+}
+
+function Badges() {
+  return (
+    <Specimen name="tt-badge-wrap · tt-badge-lg · tt-danger-zone · tt-switch">
+      <div style={{ maxWidth: 220 }}>
+        <span className="tt-badge tt-badge-go tt-badge-wrap">Saved 5 to Rotate the passcodes on every shared staging host</span>
+        <span className="tt-badge tt-badge-go tt-badge-wrap tt-badge-lg" style={{ marginTop: 8 }}>Saved 8 to <span className="font-mono">PLAT-4127</span></span>
+      </div>
+      <div className="tt-note" style={{ flexDirection: "column", alignItems: "flex-start" }}>
+        Connection lost. Voting is paused.
+        <button type="button" className="tt-btn tt-btn-quiet">Retry now</button>
+      </div>
+      <section aria-labelledby="dz" className="tt-danger-zone" style={{ maxWidth: 360 }}>
+        <h3 id="dz">Danger zone</h3>
+        <button type="button" className="tt-btn tt-btn-quiet" style={{ marginTop: 12 }}>Revoke…</button>
+      </section>
+      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" role="switch" className="tt-switch" defaultChecked />
+        Notification sounds
+      </label>
     </Specimen>
   );
 }
@@ -148,3 +175,5 @@ export const Checkboxes: Story = { render: () => <Checks /> };
 export const CheckboxesDark: Story = { ...Checkboxes, ...dark };
 export const TabButtons: Story = { render: () => <Tabs /> };
 export const TabButtonsDark: Story = { ...TabButtons, ...dark };
+export const WrapBadgeDangerZone: Story = { render: () => <Badges /> };
+export const WrapBadgeDangerZoneDark: Story = { ...WrapBadgeDangerZone, ...dark };

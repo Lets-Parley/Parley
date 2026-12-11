@@ -159,7 +159,6 @@ function ProfileEditor({ me }: { me: Me }) {
     <button
       type="button"
       role="tab"
-      className="gap-1.5"
       id={`${ids.panel}-${id}`}
       aria-controls={ids.panel}
       aria-selected={tab === id}
@@ -306,9 +305,9 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
             <TtIcon name="sun" />
             Theme
           </span>
-          <div role="group" aria-labelledby={themeId} data-profile-seg="">
+          <div role="group" aria-labelledby={themeId} data-btn-group="">
             {THEMES.map((t) => (
-              <button key={t.id} type="button" aria-pressed={theme.theme === t.id} onClick={() => theme.set(t.id)}>
+              <button key={t.id} type="button" className="tt-btn" aria-pressed={theme.theme === t.id} onClick={() => theme.set(t.id)}>
                 <TtIcon name={t.icon} size={16} />
                 {t.label}
               </button>

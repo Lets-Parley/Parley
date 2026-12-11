@@ -479,9 +479,8 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
-                className="tt-card tt-card-link px-4 py-3"
+                className="tt-card tt-card-link tt-card-row px-4 py-3"
               >
-                <span className="flex items-center gap-4">
                 <SeatedCards here={s.here} />
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 font-bold">{s.title || kindLabel(s.kind, s.kindDisplay)}</span>
@@ -500,7 +499,6 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                     waiting on you, so it does not get the accent's weight. */}
                 <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-signal-text)" : "text-(color:--tt-ink-soft)")}>
                   {s.here > 0 ? "Join" : "Open"}
-                </span>
                 </span>
               </Link>
             </li>
