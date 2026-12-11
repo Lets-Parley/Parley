@@ -609,7 +609,7 @@ describe("StandupRoom re-reading entries", () => {
     expect(present.getAttribute("href")).toBe("/session/sess-1/present?kind=standup");
     expect(present.getAttribute("target")).toBe("_blank");
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
-    expect(screen.getByRole("menuitem", { name: "End room" }).className).toContain("text-stop");
+    expect(screen.getByRole("menuitem", { name: "End room" }).className).toContain("tt-menu-item-danger");
     expect(screen.getByRole("menuitem", { name: /hand off the room/i })).toBeTruthy();
   });
 

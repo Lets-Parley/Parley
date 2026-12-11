@@ -38,9 +38,9 @@ export function EndedBanner({
     if (announce) heading.current?.focus();
   }, [announce]);
   return (
-    <section className="rounded-panel border border-line bg-surface px-8 py-6 text-center shadow-rest">
+    <section className="rounded-(--tt-r-dialog) border border-(color:--tt-line) bg-(--tt-surface) px-8 py-6 text-center shadow-(--tt-edge-card)">
       <h2 ref={heading} tabIndex={-1} className="font-display text-2xl">This session has ended</h2>
-      <p className="mt-1.5 text-[13px] text-ink-soft">
+      <p className="mt-1.5 text-[13px] text-(color:--tt-ink-soft)">
         Ended {endedAtText(env.endedAt!)}. Its results are saved in the space.
       </p>
       {announce && <p role="status" className="sr-only">This session has ended.</p>}

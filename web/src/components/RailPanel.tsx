@@ -2,7 +2,7 @@ import { buttonQuiet } from "./Modal";
 import { TOUCH_HIT } from "../lib/breakpoints";
 
 /** The one heading voice both panels beside the sessions speak in. */
-export const railHeading = "text-[17px] font-bold tracking-tight text-ink";
+export const railHeading = "text-[17px] font-bold tracking-tight text-(color:--tt-ink)";
 
 /**
  * A panel whose read failed. Saying "nothing yet" here would be a claim the
@@ -18,7 +18,7 @@ export function RailError({
   busy: boolean;
 }) {
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-soft">
+    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-(color:--tt-ink-soft)">
       <span className="text-pretty">Could not read {what} just now.</span>
       <button
         type="button"

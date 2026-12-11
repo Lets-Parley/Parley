@@ -172,7 +172,7 @@ export function RoomToolbar({
                   <Icon d={paths.baton} />
                   Hand off the room…
                 </button>
-                <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={() => (close(), onAction("end"))}>
+                <button type="button" className={menuItem + " tt-menu-item-danger"} onClick={() => (close(), onAction("end"))}>
                   <Icon d={paths.flag} />
                   End room
                 </button>

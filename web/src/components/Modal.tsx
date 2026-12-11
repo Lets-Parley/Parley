@@ -150,7 +150,7 @@ export function Modal({
                 onClick={onClose}
                 aria-label="Close"
                 data-autofocus={focusClose || undefined}
-                className={`${TOUCH_HIT} flex shrink-0 items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
+                className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}
               >
                 <CloseIcon />
               </button>
@@ -168,7 +168,7 @@ export function Modal({
           onClick={onClose}
           aria-label="Close"
           data-autofocus={focusClose || undefined}
-          className={`${TOUCH_HIT} absolute right-2 top-2 flex items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
+          className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon absolute right-2 top-2`}
         >
           <CloseIcon />
         </button>
@@ -199,7 +199,7 @@ export const buttonGo = "tt-btn tt-btn-go touch-hit";
 export const inputClass = "tt-input tt-input-lg";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
    a flex column where the stack, not the margin, owns the rhythm. */
-export const labelText = "font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint";
+export const labelText = "font-sans text-[13px] font-semibold text-(color:--tt-ink)";
 export const labelClass = "mb-2 mt-4 block " + labelText;
 
 /** What failed, where it failed, and how to try it again. */

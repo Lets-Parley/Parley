@@ -23,7 +23,7 @@ describe("KindChip", () => {
   it("draws poker as the table's face-down card, with its pip", () => {
     const el = token(<KindChip kind="poker" />);
     const card = el.querySelector('[data-token="card"]');
-    expect(classes(card)).toContain("bg-card-back");
+    expect(classes(card)).toContain("bg-(--tt-card-back)");
     // Dealt, not squared up.
     expect(classes(card)).toContain("-rotate-6");
     const pip = card!.firstElementChild;
@@ -37,14 +37,14 @@ describe("KindChip", () => {
   it("draws standup as a round of four seats with one speaker in accent", () => {
     const el = token(<KindChip kind="standup" />);
     const round = el.querySelector('[data-token="round"]');
-    expect(classes(round)).toContain("border-ink-soft");
+    expect(classes(round)).toContain("border-(color:--tt-ink-soft)");
     expect(classes(round)).toContain("rounded-full");
     expect(round!.querySelectorAll("[data-seat]").length).toBe(4);
     // The speaker is a marker sitting on one seat, so it can step round to
     // the next without a seat going missing behind it.
     const speaking = round!.querySelectorAll("[data-speaker]");
     expect(speaking.length).toBe(1);
-    expect(classes(speaking[0])).toContain("bg-accent");
+    expect(classes(speaking[0])).toContain("bg-(--tt-action)");
     expect(el.querySelector('[data-token="card"]')).toBe(null);
   });
 
@@ -55,7 +55,7 @@ describe("KindChip", () => {
     const cls = classes(el);
     expect(cls).toContain("text-[13px]");
     expect(cls).toContain("font-semibold");
-    expect(cls).toContain("text-ink-soft");
+    expect(cls).toContain("text-(color:--tt-ink-soft)");
     expect(cls).not.toContain("font-mono");
   });
 
@@ -95,10 +95,10 @@ describe("KindChip", () => {
     expect(el.querySelector("[data-token]")).toBe(null);
     expect(el.querySelector("svg")).toBe(null);
     const cls = classes(el);
-    expect(cls).toContain("border-line");
+    expect(cls).toContain("border-(color:--tt-line)");
     expect(cls).toContain("text-[11px]");
     expect(cls).not.toContain("font-mono");
-    expect(cls).not.toContain("border-line-strong");
+    expect(cls).not.toContain("border-(color:--tt-line-strong)");
   });
 
   it("keeps an unknown kind's text even when the label is dropped", () => {

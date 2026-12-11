@@ -11,7 +11,7 @@ export function Pending({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <div className="flex flex-col items-center gap-3 p-8 text-center text-ink-soft">
+    <div className="flex flex-col items-center gap-3 p-8 text-center text-(color:--tt-ink-soft)">
       <p role="status">{slow ? "Still loading. Check your connection, then reload." : children}</p>
       {slow && (
         <button type="button" className={buttonQuiet} onClick={() => window.location.reload()}>

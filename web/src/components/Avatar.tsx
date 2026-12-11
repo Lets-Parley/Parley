@@ -74,7 +74,7 @@ export function Avatar({
         background: `hsl(${art.hue} 52% ${art.lightness}%)`,
         color: "#14171F",
         boxShadow:
-          "0 0 0 2px var(--color-surface), 0 0 0 3px var(--color-line)",
+          "0 0 0 2px var(--tt-surface, var(--color-surface)), 0 0 0 3px var(--tt-line, var(--color-line))",
         // The initials are not held to 4.5:1 — every avatar carries the name
         // as text, in aria-label and usually beside it, so the glyphs are a
         // redundant mark. 0.7 is a legibility floor, not a compliance one:
@@ -99,11 +99,11 @@ export function Avatar({
       {facilitator && (
         <span
           data-facilitator-dot
-          className="absolute -right-px -bottom-px rounded-full bg-brass"
+          className="absolute -right-px -bottom-px rounded-full bg-[var(--tt-felt,var(--color-brass))]"
           style={{
             width: Math.max(8, px * 0.26),
             height: Math.max(8, px * 0.26),
-            boxShadow: "0 0 0 2px var(--color-surface)",
+            boxShadow: "0 0 0 2px var(--tt-surface, var(--color-surface))",
           }}
           title="Facilitator"
           role="img"

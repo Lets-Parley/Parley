@@ -35,7 +35,7 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
     return (
       <span
         title={name}
-        className="inline-block max-w-full min-w-0 truncate rounded-full border border-line px-2 py-0.5 align-middle text-[11px] font-semibold text-ink-soft"
+        className="inline-block max-w-full min-w-0 truncate rounded-full border border-(color:--tt-line) px-2 py-0.5 align-middle text-[11px] font-semibold text-(color:--tt-ink-soft)"
       >
         {name}
       </span>
@@ -54,7 +54,7 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
         "inline-flex items-center " +
         // The picker's label sets its own size, weight and color (it bolds
         // the chosen kind); a row's token sets them here.
-        (size === "lg" ? "min-w-0 max-w-full flex-col gap-2 text-center" : "shrink-0 gap-2 text-[13px] font-semibold text-ink-soft")
+        (size === "lg" ? "min-w-0 max-w-full flex-col gap-2 text-center" : "shrink-0 gap-2 text-[13px] font-semibold text-(color:--tt-ink-soft)")
       }
     >
       {object}
@@ -84,7 +84,7 @@ function Card({ size }: { size: Size }) {
       data-token="card"
       aria-hidden="true"
       className={
-        "grid shrink-0 -rotate-6 place-items-center bg-card-back shadow-rest " +
+        "grid shrink-0 -rotate-6 place-items-center bg-(--tt-card-back) shadow-(--tt-edge-card) " +
         (size === "lg"
           ? `h-[46px] w-[34px] rounded-[6px] ${MOTION} group-hover:rotate-0 group-hover:-translate-y-1`
           : "h-6 w-[18px] rounded-[4px]")
@@ -122,7 +122,7 @@ function Round({ size }: { size: Size }) {
       data-token="round"
       aria-hidden="true"
       className={
-        "relative shrink-0 rounded-full border-ink-soft " +
+        "relative shrink-0 rounded-full border-(color:--tt-ink-soft) " +
         (lg ? "h-10 w-10 border-2" : "h-[22px] w-[22px] border-[1.5px]")
       }
     >
@@ -130,14 +130,14 @@ function Round({ size }: { size: Size }) {
         <span
           key={deg}
           data-seat
-          className="absolute left-1/2 top-1/2 rounded-full bg-ink-soft"
+          className="absolute left-1/2 top-1/2 rounded-full bg-(--tt-ink-soft)"
           style={{ ...at(dot), transform: `rotate(${deg}deg) translateY(-${radius}px)` }}
         />
       ))}
       <span
         data-speaker
         className={
-          `absolute left-1/2 top-1/2 rounded-full bg-accent ${SPEAKER_SEAT} ` +
+          `absolute left-1/2 top-1/2 rounded-full bg-(--tt-action) ${SPEAKER_SEAT} ` +
           (lg ? `${MOTION} group-hover:rotate-[360deg]` : "")
         }
         style={{ ...at(speaker), transform: `translateY(-${radius}px)` }}
@@ -159,7 +159,7 @@ function Piece() {
       stroke="currentColor"
       strokeWidth="1.6"
       strokeLinejoin="round"
-      className="shrink-0 text-ink-soft"
+      className="shrink-0 text-(color:--tt-ink-soft)"
     >
       <path d="M5 8h3.5a2 2 0 1 1 4 0H16v3.5a2 2 0 1 1 0 4V19H5z" />
     </svg>
