@@ -27,6 +27,7 @@ import (
 	"github.com/lets-parley/parley/internal/api/custody"
 	"github.com/lets-parley/parley/internal/auth"
 	"github.com/lets-parley/parley/internal/db"
+	"github.com/lets-parley/parley/internal/jira"
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -70,6 +71,9 @@ type config struct {
 	// PluginSecretKeyPrevious is the key PLUGIN_SECRET_KEY replaced. It only
 	// opens, so secrets sealed under it stay readable until "parley secrets reseal".
 	PluginSecretKeyPrevious string
+	// JiraClientID and JiraClientSecret are the operator's Atlassian OAuth
+	// app (JIRA_OAUTH_CLIENT_ID, JIRA_OAUTH_CLIENT_SECRET): both or neither.
+	JiraClientID, JiraClientSecret string
 	// StandupWebhookHosts is the allowlist a space's standup webhook URL
 	// must match, from STANDUP_WEBHOOK_HOSTS. Empty allows no webhook.
 	StandupWebhookHosts []string
@@ -244,6 +248,11 @@ func loadConfig() (config, error) {
 
 	cfg.PluginSecretKey = strings.TrimSpace(os.Getenv("PLUGIN_SECRET_KEY"))
 	cfg.PluginSecretKeyPrevious = strings.TrimSpace(os.Getenv("PLUGIN_SECRET_KEY_PREVIOUS"))
+	cfg.JiraClientID = strings.TrimSpace(os.Getenv("JIRA_OAUTH_CLIENT_ID"))
+	cfg.JiraClientSecret = strings.TrimSpace(os.Getenv("JIRA_OAUTH_CLIENT_SECRET"))
+	if (cfg.JiraClientID == "") != (cfg.JiraClientSecret == "") {
+		return cfg, fmt.Errorf("JIRA_OAUTH_CLIENT_ID and JIRA_OAUTH_CLIENT_SECRET must be set together or not at all")
+	}
 	if cfg.PluginSecretKeyPrevious != "" && cfg.PluginSecretKey == "" {
 		return cfg, fmt.Errorf("PLUGIN_SECRET_KEY_PREVIOUS is set but PLUGIN_SECRET_KEY is not — set the new key in PLUGIN_SECRET_KEY and keep the old one only in PLUGIN_SECRET_KEY_PREVIOUS")
 	}
@@ -461,6 +470,7 @@ func main() {
 		log.Error("FATAL: unknown command — the only command is \"secrets reseal\"", "args", flag.Args())
 		os.Exit(1)
 	}
+	logJiraConfig(cfg, log)
 	go plugins.RunRetention(ctx, cfg.PluginEventRetention, time.Hour, log)
 	// Expired session tokens on the same hourly cadence. A row stops
 	// resolving the moment it lapses, but without this nothing ever deletes
@@ -583,6 +593,7 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		// A space owner's webhook URL must match this; delivery also goes
 		// through the plugin fetch guard with it as the allowlist.
 		StandupWebhookHosts: cfg.StandupWebhookHosts,
+		JiraOAuth:           jira.Config{ClientID: cfg.JiraClientID, ClientSecret: cfg.JiraClientSecret},
 		Now:                 time.Now,
 	}
 	if cfg.BaseURLSet {
@@ -594,6 +605,17 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		opts.OIDC = auth.New(cfg.OIDC)
 	}
 	return opts
+}
+
+// logJiraConfig says why a configured Jira connection is off or paused.
+func logJiraConfig(cfg config, log *slog.Logger) {
+	switch {
+	case cfg.JiraClientID == "":
+	case cfg.AuthMode != api.ModeOIDC:
+		log.Warn("JIRA_OAUTH_CLIENT_ID is set but the Jira connection is off: it needs AUTH_MODE=oidc, because open mode identifies people by browser cookie only")
+	case cfg.PluginSecretKey == "":
+		log.Error("JIRA_OAUTH_CLIENT_ID is set but PLUGIN_SECRET_KEY is not: Jira tokens are never stored unencrypted, so the Jira routes answer 503 until it is set")
+	}
 }
 
 // bootFields is the boot line an operator reads to confirm what this process

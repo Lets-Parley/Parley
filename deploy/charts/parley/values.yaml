@@ -374,6 +374,10 @@ metrics:
 #   * STANDUP_WEBHOOK_HOSTS — comma-separated hosts a space's standup webhook
 #     may post to, each optionally "*." prefixed. Unset allows none. Needs
 #     PLUGIN_SECRET_KEY, which the signing secret is encrypted with.
+#   * JIRA_OAUTH_CLIENT_ID / JIRA_OAUTH_CLIENT_SECRET — your Atlassian OAuth
+#     app; set both or neither. Unset turns the Jira connection off (404).
+#     Works only with AUTH_MODE=oidc and needs PLUGIN_SECRET_KEY (503 without
+#     it). Prefer a valueFrom over a literal for the secret.
 #   * PLUGIN_EVENT_RETENTION — how long delivered plugin events are kept
 #     before they are pruned, a Go duration. Default 168h.
 #   * PLUGIN_DIR — directory of plugin bundles. Every *.parley file in it is

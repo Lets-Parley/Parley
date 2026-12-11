@@ -64,6 +64,13 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"POST /api/embed/*":         {status: http.StatusNotFound},
 	"GET /auth/login":           {status: http.StatusNotFound},
 	"GET /auth/callback":        {status: http.StatusNotFound},
+	// The Jira connection, off on this instance. Enabled, the /api routes
+	// refuse a link guest 403 and the callback 401 (TestJiraRefusesLinkGuest).
+	"GET /auth/jira/callback":                  {status: http.StatusNotFound},
+	"POST /api/orgs/{org}/jira/connect":        {status: http.StatusNotFound},
+	"GET /api/orgs/{org}/jira/connection":      {status: http.StatusNotFound},
+	"DELETE /api/orgs/{org}/jira/connection":   {status: http.StatusNotFound},
+	"PUT /api/orgs/{org}/jira/connection/site": {status: http.StatusNotFound},
 	// The socket is not an HTTP status, so it is exercised by the WebSocket
 	// tests instead: a guest connects to the bound room, and expiry and
 	// revocation both sever it.
