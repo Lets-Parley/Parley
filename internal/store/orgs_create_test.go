@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,7 @@ func TestOrgsCreateValidates(t *testing.T) {
 		{"NUL name", NewOrg{Slug: "b" + s, Name: "a\x00b", ClaimValue: "c" + s}, ErrBadOrgName},
 		{"newline name", NewOrg{Slug: "b" + s, Name: "a\nb", ClaimValue: "c" + s}, ErrBadOrgName},
 		{"zero-width name", NewOrg{Slug: "b" + s, Name: "\u200b", ClaimValue: "c" + s}, ErrBadOrgName},
+		{"zero-width pair name", NewOrg{Slug: "b" + s, Name: "\u200b\u200b", ClaimValue: "c" + s}, ErrBadOrgName},
 		{"NUL claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "c\x00" + s}, ErrBadClaimValue},
 		{"zero-width claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "c\u200b" + s}, ErrBadClaimValue},
 		{"default lookalike claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "default\u200b"}, ErrBadClaimValue},
@@ -67,6 +69,11 @@ func TestOrgsCreateValidates(t *testing.T) {
 	org, err := createOrg(t, o, NewOrg{Slug: "b" + s, Name: "  Platform  ", ClaimValue: strings.Repeat("c", 250) + s[:6]})
 	if err != nil || org.ID == "" || org.Name != "Platform" {
 		t.Fatalf("valid create = %+v, %v", org, err)
+	}
+	for i, name := range []string{"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\U0001F468\u200d\U0001F469\u200d\U0001F467"} {
+		if _, err := createOrg(t, o, NewOrg{Slug: fmt.Sprintf("j%d%s", i, s), Name: name, ClaimValue: fmt.Sprintf("j%d%s", i, s)}); err != nil {
+			t.Errorf("name %q: %v, want accepted", name, err)
+		}
 	}
 	var members int
 	if err := o.Pool.QueryRow(context.Background(), "select count(*) from org_members where org_id = $1", org.ID).Scan(&members); err != nil || members != 0 {

@@ -300,7 +300,7 @@ var (
 	ErrOrgSlugTaken    = errors.New("an org already has this slug")
 	ErrClaimValueTaken = errors.New("an org already has this claim value")
 	ErrBadOrgSlug      = errors.New("slug must be 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit")
-	ErrBadOrgName      = errors.New("name must be 1-64 characters with no control or invisible characters")
+	ErrBadOrgName      = errors.New("name must be 1-64 characters, visible, with no control characters")
 	ErrBadClaimValue   = errors.New("claim value must be 1-256 characters with no leading or trailing whitespace or control or invisible characters, and not a reserved value")
 )
 
@@ -333,7 +333,7 @@ func (o *Orgs) Create(ctx context.Context, tx pgx.Tx, n NewOrg) (Org, error) {
 	if !orgSlugPattern.MatchString(n.Slug) {
 		return Org{}, ErrBadOrgSlug
 	}
-	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 || hasHiddenRunes(n.Name) {
+	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 || badName(n.Name) {
 		return Org{}, ErrBadOrgName
 	}
 	if n.ClaimValue == "" || n.ClaimValue != strings.TrimSpace(n.ClaimValue) ||
@@ -374,4 +374,12 @@ func hasHiddenRunes(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool {
 		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
 	})
+}
+
+// badName refuses control characters and a name with nothing visible in it.
+// Format characters are allowed inside visible text: ZWNJ and ZWJ are part of
+// Persian and Indic spelling and of emoji sequences.
+func badName(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl) ||
+		strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) == ""
 }
