@@ -67,7 +67,7 @@ const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-fl
 
 /** "Done" is the go-green answer, as the Tabletop prototype draws it. */
 const buttonGo =
-  "tt-btn tt-btn-go tt-btn-flat touch-hit";
+  "tt-btn tt-btn-go tt-btn-flat touch-hit min-h-11!";
 
 const glyph = (d: string) => () => (
   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
