@@ -158,7 +158,7 @@ function measure(id: string): (Head & { felt: DOMRect | null }) | null {
   const rail = feltEl?.querySelector<HTMLElement>("[data-throw-rail]")?.getBoundingClientRect();
   const fall = (rail ? rail.top : felt ? felt.bottom - 10 : innerHeight) - 2;
   const cap = Number(feltEl?.dataset.throwCap) || undefined;
-  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: innerWidth, fall, top: felt ? felt.top + 10 : 0, cap, felt };
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + 10 : 0, cap, xmin: felt ? felt.left + 10 : 0, xmax: felt ? felt.right - 10 : innerWidth, felt };
 }
 
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
@@ -232,7 +232,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!m) continue;
       if (was && d.mode !== "free") { d.x += m.cx - was.cx; d.y += m.cy - was.cy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
-      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap });
+      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax });
       if (m.felt) {
         const clip = `inset(${m.felt.top + 10}px ${innerWidth - m.felt.right + 10}px ${innerHeight - m.felt.bottom + 10}px ${m.felt.left + 10}px)`;
         if (front.current) front.current.style.clipPath = clip;

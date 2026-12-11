@@ -27,10 +27,11 @@ const E2 = 0.3, SLEEP_V = 1.2, TOP = 1.5;
 const RAD = 180 / Math.PI;
 
 /**
- * A head in stage space: center, radius, stage width, the y the fall is
- * clipped at, the y flight is clipped at, and how many discs its column holds.
+ * A head in stage space: center, radius, `w` (twice the x of the table's
+ * middle), the y the fall is clipped at, the y flight is clipped at, how many
+ * discs its column holds, and the side clips a resting disc's center keeps inside.
  */
-export type Head = { cx: number; cy: number; r: number; w: number; fall: number; top?: number; cap?: number };
+export type Head = { cx: number; cy: number; r: number; w: number; fall: number; top?: number; cap?: number; xmin?: number; xmax?: number };
 
 export type ThrowEvent = { id: string; from: string; to: string; emote: string };
 
@@ -102,8 +103,8 @@ function settle(b: Disc) {
 
 function startRoll(b: Disc) {
   const h = b.head, R = rollR(h), dx = b.x - h.cx;
-  // Tips toward the middle of the table, where there is room.
-  const dir = Math.abs(dx) > 1 ? Math.sign(dx) : h.cx < h.w / 2 ? 1 : -1;
+  // Tips toward the middle of the table, where there is room: never out past the side rail.
+  const dir = h.cx < h.w / 2 ? 1 : -1;
   b.th = Math.asin(Math.max(-0.98, Math.min(0.98, dx / R)));
   // A nudge of about 1px a frame: it moves at once, it is not thrown.
   b.w = (dir * 0.9) / R;
@@ -182,6 +183,11 @@ function stepDisc(world: World, b: Disc) {
     if (Math.abs(b.vy) < SLEEP_V) { b.vy = 0; b.slide = true; }
   }
   if (b.contact) settle(b);
+  // Resting on the table, the side rail stops it: it never slides out of sight.
+  if (b.landed) {
+    const lo = (h.xmin ?? -Infinity) + DISC / 2, hi = (h.xmax ?? Infinity) - DISC / 2;
+    if (b.x < lo || b.x > hi) { b.x = Math.max(lo, Math.min(hi, b.x)); b.vx = 0; }
+  }
 }
 
 /** One 60Hz frame for every disc; the dead are dropped. */

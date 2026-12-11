@@ -157,6 +157,23 @@ describe("throw engine", () => {
     expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
   });
 
+  it("at the table's edge: it rests inside the side rail and tips toward the middle", () => {
+    const world = createWorld();
+    // Meghan's seat 30px from the felt's right clip (390), the middle at 200.
+    const edge: Head = { cx: 360, cy: 200, r: 24, w: 400, fall: 330, xmin: 10, xmax: 390 };
+    const from: Head = { ...kyle, cx: 60, w: 400, xmin: 10, xmax: 390 };
+    const rnd = mulberry(1142);
+    for (const i of [0, 1, 2]) addDisc(world, ev(`e${i}`, "kyle", "meghan"), edge, from, "fly", rnd);
+    const { rows } = run(world, 400);
+    // Center at most 390 - 19 = 371 while it rests; every disc leaves moving left.
+    for (const r of rows) if (r.mode === "air") expect(r.x).toBeLessThanOrEqual(371);
+    for (const id of ["e0", "e1", "e2"]) {
+      const fall = rows.filter((r) => r.id === id && r.mode === "free");
+      expect(fall.length).toBeGreaterThan(1);
+      expect(fall[1].x).toBeLessThan(fall[0].x);
+    }
+  });
+
   it("Calm or past the flight cap: placed asleep in its slot, held, rolled off, never faded", () => {
     const world = createWorld();
     const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
