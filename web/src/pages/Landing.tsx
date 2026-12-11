@@ -37,7 +37,7 @@ import { VoteDistribution } from "../components/VoteDistribution";
 import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
-import { buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
+import { buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
@@ -512,7 +512,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
         </p>
       )}
 
-      <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonPrimary) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
+      <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonLead) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
         Go to {space.name}
       </Link>
     </section>

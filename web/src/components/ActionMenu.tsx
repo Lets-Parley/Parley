@@ -92,6 +92,7 @@ export function ActionMenu({
   useLayoutEffect(() => {
     if (!menu || !pop.current) return;
     pop.current.querySelectorAll("a[href], button").forEach((item) => {
+      if (item.closest(SLOT)) return;
       // A checkbox or radio item keeps its role.
       if (!["menuitemcheckbox", "menuitemradio"].includes(item.getAttribute("role") ?? "")) item.setAttribute("role", "menuitem");
       item.setAttribute("tabindex", "-1");
@@ -210,13 +211,17 @@ export function ActionMenu({
   );
 }
 
+// The heading and footer slots are notes, not items: a link there keeps its
+// own role and tab stop and stays out of arrow-key roving.
+const SLOT = ".tt-menu-head, .tt-menu-foot";
+
 function enabledItems(root: HTMLElement) {
   // Items a breakpoint hides (display: none) cannot take focus; skip them.
-  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")].filter((el) => getComputedStyle(el).display !== "none");
+  return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")].filter((el) => !el.closest(SLOT) && getComputedStyle(el).display !== "none");
 }
 
 export const menuItem = "tt-menu-item";
 
 export function MenuDivider() {
-  return <hr role="separator" className="my-1 border-line" />;
+  return <hr role="separator" className="my-1 border-(color:--tt-line)" />;
 }

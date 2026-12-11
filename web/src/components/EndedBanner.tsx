@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope } from "../lib/api";
 import { spacePath } from "../lib/paths";
-import { buttonPrimary, buttonQuiet } from "./Modal";
+import { buttonLead, buttonQuiet } from "./Modal";
 
 /** "Oct 29, 5:07 PM" — the date matters, an ended room is revisited later. */
 export function endedAtText(endedAt: string): string {
@@ -47,7 +47,7 @@ export function EndedBanner({
       {children}
       {!guest && (
         <div className="mt-5 flex justify-center gap-2.5">
-          <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonPrimary + " inline-flex items-center justify-center"}>
+          <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonLead + " inline-flex items-center justify-center"}>
             Back to the space
           </Link>
           {isFacilitator && (

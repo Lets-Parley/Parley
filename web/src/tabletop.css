@@ -2532,6 +2532,8 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   font: 600 var(--tt-t-ui) var(--tt-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 [data-world="tabletop"] .tt-menu-item:is(:hover, :focus-visible) { background: var(--tt-sunken); }
+/* A row its caller asked to be 44px tall (touch-hit, min-h-[44px]) keeps that at every width. */
+[data-world="tabletop"] [data-menu] .tt-menu-item:is(.touch-hit, [class*="min-h-[44px]"]) { min-height: 44px; }
 [data-world="tabletop"] .tt-menu-item:is(:disabled, [aria-disabled="true"]) { background: transparent; color: var(--tt-ink-mute); cursor: not-allowed; }
 [data-world="tabletop"] .tt-menu-item.tt-menu-item-danger { color: var(--tt-stop); }
 [data-world="tabletop"] .tt-menu-head { margin: 0; padding: 8px 12px 4px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
@@ -2543,6 +2545,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   text-decoration: underline; text-decoration-color: var(--tt-line-strong); text-underline-offset: 3px;
 }
 [data-world="tabletop"] .tt-link:hover { text-decoration-color: currentColor; }
+/* The piece edge is for the one primary of a view (buttonLead); every other
+   filled button is flat. The focus ring still draws. */
+[data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
 /* A compact button for dense rows; phones keep the tap height. */
 [data-world="tabletop"] .tt-btn.tt-btn-sm { height: 32px; padding: 0 10px; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
 /* A full-width, left-aligned row: an avatar and a name, a queue entry. */
@@ -2554,7 +2559,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-card-link[aria-current]:not([aria-current="false"]) { box-shadow: inset 0 0 0 2px var(--tt-ink); }
 [data-world="tabletop"] .tt-card-link[aria-current]:not([aria-current="false"]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 /* Checkboxes and radios: the native control, sized and tinted. */
-[data-world="tabletop"] .tt-check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--tt-felt); cursor: pointer; }
+[data-world="tabletop"] .tt-check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--tt-ink); cursor: pointer; }
 /* Tabs as role="tab" buttons (a tablist), not only as links. */
 [data-world="tabletop"] .tt-tabs [role="tab"] {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;

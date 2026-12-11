@@ -20,6 +20,7 @@ import { GrantList } from "../components/GrantList";
 import {
   Modal,
   buttonDanger,
+  buttonLead,
   buttonPrimary,
   buttonQuiet,
 } from "../components/Modal";
@@ -157,7 +158,7 @@ export function PluginsPage() {
               <>
                 <h2>Nothing is installed</h2>
                 <p>Add a room kind or another plugin from the catalog.</p>
-                <Link to={catalogPath} className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                <Link to={catalogPath} className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="catalog" size={16} />
                   Browse catalog
                 </Link>

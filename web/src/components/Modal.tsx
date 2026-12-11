@@ -192,10 +192,12 @@ export function CloseIcon() {
 /* Bridge constants: every call site that imports these draws the Tabletop
    control (tabletop.css, inside the data-world scope). touch-hit keeps the
    44px tap floor on phones. */
-export const buttonPrimary = "tt-btn tt-btn-piece touch-hit";
+export const buttonPrimary = "tt-btn tt-btn-piece tt-btn-flat touch-hit";
 export const buttonQuiet = "tt-btn tt-btn-quiet touch-hit";
-export const buttonDanger = "tt-btn tt-btn-danger touch-hit";
-export const buttonGo = "tt-btn tt-btn-go touch-hit";
+export const buttonDanger = "tt-btn tt-btn-danger tt-btn-flat touch-hit";
+export const buttonGo = "tt-btn tt-btn-go tt-btn-flat touch-hit";
+/* The one primary of a view: the only button that wears the piece edge. */
+export const buttonLead = "tt-btn tt-btn-piece touch-hit";
 export const inputClass = "tt-input tt-input-lg";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
    a flex column where the stack, not the margin, owns the rhythm. */

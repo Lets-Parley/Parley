@@ -2,7 +2,7 @@ import { buttonQuiet } from "./Modal";
 import { TOUCH_HIT } from "../lib/breakpoints";
 
 /** The one heading voice both panels beside the sessions speak in. */
-export const railHeading = "text-[17px] font-bold tracking-tight text-(color:--tt-ink)";
+export const railHeading = "font-(family-name:--tt-font-display) text-[17px] font-bold tracking-tight text-(color:--tt-ink)";
 
 /**
  * A panel whose read failed. Saying "nothing yet" here would be a claim the

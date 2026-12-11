@@ -14,4 +14,10 @@ describe("Pending", () => {
     expect(screen.getByText(/still loading/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
   });
+
+  // It is the Suspense fallback above every page, so it brings the scope its tt classes need.
+  it("renders inside its own Tabletop scope", () => {
+    render(<Pending>Finding the table…</Pending>);
+    expect(screen.getByRole("status").closest('[data-world="tabletop"]')).not.toBe(null);
+  });
 });
