@@ -536,6 +536,60 @@ describe("SessionPage wiring", () => {
       await waitFor(() => expect(vi.mocked(api)).toHaveBeenCalledWith("DELETE", "/api/sessions/sess-1"));
     });
 
+    it("tells the facilitator the room closed, and clears an earlier failure once a retry lands", async () => {
+      mockData = pluginRoom("marcus");
+      const ordinary = vi.mocked(api).getMockImplementation()!;
+      let fail = true;
+      vi.mocked(api).mockImplementation(async (method, path, body) => {
+        if (method !== "DELETE") return ordinary(method, path, body);
+        if (fail) throw new ApiError(500, "boom");
+      });
+      renderApp(<SessionPage />);
+      const end = async () => {
+        await openOptions();
+        fireEvent.click(screen.getByRole("menuitem", { name: "End room" }));
+        fireEvent.click(await screen.findByRole("button", { name: "End room" }));
+      };
+      await end();
+      expect(await screen.findByText("Could not end the room. Try again.")).toBeTruthy();
+      fail = false;
+      await end();
+      expect(await screen.findByText(/Session closed — members can still open the results/)).toBeTruthy();
+      expect(screen.queryByText("Could not end the room. Try again.")).toBeNull();
+    });
+
+    it("hands the chair over through the facilitator endpoint", async () => {
+      mockData = pluginRoom("marcus");
+      const ordinary = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (method, path, body) =>
+        method === "POST" && path.endsWith("/facilitator") ? undefined : ordinary(method, path, body),
+      );
+      renderApp(<SessionPage />);
+      await openOptions();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Hand off the room…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Hand the room to someone else" });
+      fireEvent.click(within(dialog).getByRole("button", { name: /Dana Whitfield/ }));
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/sessions/sess-1/facilitator", { userId: "dana" }),
+      );
+    });
+
+    it("offers the facilitator Reopen on an ended room, and a participant none", async () => {
+      const ordinary = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (method, path, body) =>
+        method === "POST" && path.endsWith("/reopen") ? undefined : ordinary(method, path, body),
+      );
+      mockData = pluginRoom("dana", { endedAt: "2026-08-18T11:00:00.000Z" });
+      const { unmount } = renderApp(<SessionPage />);
+      expect(await screen.findByText("This session has ended")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Reopen it" })).toBeNull();
+      unmount();
+      mockData = pluginRoom("marcus", { endedAt: "2026-08-18T11:00:00.000Z" });
+      renderApp(<SessionPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen it" }));
+      await waitFor(() => expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/sessions/sess-1/reopen"));
+    });
+
     it("offers a participant no End room", async () => {
       mockData = pluginRoom("dana");
       renderApp(<SessionPage />);

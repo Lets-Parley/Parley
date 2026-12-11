@@ -22,7 +22,8 @@ import { spaceApi } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
 import { inviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
-import { useCopy } from "../lib/ui";
+import { useCopy, useToast } from "../lib/ui";
+import { EndedBanner } from "../components/EndedBanner";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
@@ -92,6 +93,7 @@ function SessionRoom({ id }: { id: string }) {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
+  const toast = useToast();
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
@@ -237,7 +239,15 @@ function SessionRoom({ id }: { id: string }) {
   // A plugin room has no room component to carry End and Hand off, so this
   // toolbar does. The server refuses both to anyone but the facilitator and
   // to every link principal; this only decides who is offered them.
-  const canManage = !guest && env.facilitatorId === identity.id && env.endedAt === null;
+  const canManage = isFacilitator && env.endedAt === null;
+  // Each chair action clears a failure left by an earlier one.
+  const chair = (fn: () => Promise<unknown>, failed: string) => {
+    setEndError(null);
+    return fn().then(
+      () => true,
+      () => (setEndError(failed), false),
+    );
+  };
   const bareToolbar = (
     <RoomToolbar
       kind="retro"
@@ -376,6 +386,17 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             })()}
           </Felt>
           <TouchHint />
+          {env.endedAt !== null && (
+            <div className="mx-auto w-full max-w-2xl p-4">
+              <EndedBanner
+                env={env}
+                guest={!!guest}
+                isFacilitator={isFacilitator}
+                announce={false}
+                onReopen={() => void chair(() => api("POST", `/api/sessions/${env.id}/reopen`), "Could not reopen the room. Try again.")}
+              />
+            </div>
+          )}
           <PluginPanel
             slot="room"
             name={pluginUI.name}
@@ -413,10 +434,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             open={handoffOpen}
             onOpenChange={setHandoffOpen}
             onTransfer={(p) =>
-              api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }).then(
-                () => true,
-                () => (setEndError("Could not hand off the room. Try again."), false),
-              )
+              chair(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }), "Could not hand off the room. Try again.")
             }
           />
         )}
@@ -428,8 +446,9 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             onCancel={() => setConfirmEnd(false)}
             onConfirm={() => {
               setConfirmEnd(false);
-              setEndError(null);
-              api("DELETE", `/api/sessions/${env.id}`).catch(() => setEndError("Could not end the room. Try again."));
+              void chair(() => api("DELETE", `/api/sessions/${env.id}`), "Could not end the room. Try again.").then(
+                (ok) => ok && toast("Session closed — members can still open the results"),
+              );
             }}
           >
             This ends the room for everyone in it right now. What was said stays in
