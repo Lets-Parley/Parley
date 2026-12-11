@@ -63,6 +63,7 @@ const meta = {
     viewport: {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        laptop: { name: "Laptop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
         projector: { name: "Projector 2560", styles: { width: "2560px", height: "1440px" }, type: "desktop" },
       },
@@ -114,3 +115,25 @@ function After({ first, then, ms = 1500 }: { first: Envelope; then: Envelope; ms
 }
 export const RevealPlays: Story = { render: () => <After first={poker(false, split)} then={poker(true, split)} /> };
 export const TurnPlays: Story = { render: () => <After first={standup("speaking", "kyle")} then={{ ...standup("speaking", "yolanda"), state: { ...standup("speaking", "yolanda").state, speakerStartedAt: new Date(Date.now() + 1500).toISOString() } } as Envelope} /> };
+
+/** Every seat on the arc ends above the hero and the deck strip, at its viewport, however its name wraps. */
+const seatsClear = (width: number): Story["play"] => async ({ canvasElement }) => {
+  await expect(window.innerWidth).toBe(width);
+  await document.fonts.ready;
+  const center = canvasElement.querySelector(".tt-p-center")!.getBoundingClientRect();
+  const seats = [...canvasElement.querySelectorAll(".tt-p-arc .tt-p-seat")];
+  await expect(seats.length).toBe(5);
+  for (const s of seats) await expect(s.getBoundingClientRect().bottom).toBeLessThanOrEqual(center.top);
+};
+const longNames = people.map((p) => ({ ...p, name: { carrie: "Carrie Lane-Montgomery", yolanda: "Yolanda Pierce-Whitaker", meghan: "Meghan Fischer-Abernathy" }[p.userId] ?? p.name }));
+const cast = (names: Person[]): Envelope => {
+  const env = poker(true, split);
+  return { ...env, participants: names.filter((p) => p.userId !== "rafael" && p.userId !== "levi") };
+};
+const clear = (names: Person[], value: string, w: number): Story => ({ args: { env: cast(names) }, globals: { viewport: { value, isRotated: false } }, play: seatsClear(w) });
+export const LongNames1440 = clear(longNames, "laptop", 1440);
+export const LongNames1920 = clear(longNames, "wide", 1920);
+export const LongNames2560 = clear(longNames, "projector", 2560);
+export const ShortNames1440 = clear(people, "laptop", 1440);
+export const ShortNames1920 = clear(people, "wide", 1920);
+export const ShortNames2560 = clear(people, "projector", 2560);

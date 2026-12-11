@@ -1993,8 +1993,9 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-table { position: relative; display: flex; flex-direction: column; justify-content: safe center; gap: 0.75em; min-height: 0; }
 [data-world="tabletop"][data-present] .tt-p-fan { color: var(--tt-ink); }
 /* Faces in an arc: the middle of the table sits farther away, so the middle seats rise. */
-[data-world="tabletop"][data-present] .tt-p-arc { position: relative; height: 18em; flex: none; margin: 0; padding: 0; list-style: none; }
-[data-world="tabletop"][data-present] .tt-p-seat { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 0.0625em); translate: -50% 0; width: min(9.4em, calc(82% / max(var(--n, 2) - 1, 1))); }
+/* Every seat shares one grid cell, so the arc is as tall as its tallest seat and a wrapped name pushes the hero down instead of overlapping it. */
+[data-world="tabletop"][data-present] .tt-p-arc { position: relative; display: grid; align-items: start; justify-items: start; min-height: 18em; flex: none; margin: 0; padding: 0; list-style: none; }
+[data-world="tabletop"][data-present] .tt-p-seat { position: relative; grid-area: 1 / 1; left: calc(var(--x) * 1%); margin-top: calc(var(--y) * 0.0625em); translate: -50% 0; width: min(9.4em, calc(82% / max(var(--n, 2) - 1, 1))); }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat] { width: 100%; gap: 0.5em; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { transform-origin: 50% 85%; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { display: block; width: min(6em, 86%); aspect-ratio: 1; position: relative; }
@@ -2091,8 +2092,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"][data-present] .tt-p-head { gap: 0.75em; }
   [data-world="tabletop"][data-present] .tt-p-head h1 { font-size: 1.75em; }
   [data-world="tabletop"][data-present] .tt-p-sub { font-size: 1em; }
-  [data-world="tabletop"][data-present] .tt-p-arc { height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.875em; }
-  [data-world="tabletop"][data-present] .tt-p-seat { position: static; translate: none; width: auto; }
+  [data-world="tabletop"][data-present] .tt-p-arc { height: auto; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.875em; }
+  [data-world="tabletop"][data-present] .tt-p-seat { position: static; grid-area: auto; margin-top: 0; translate: none; width: auto; }
   /* On the phone grid the marker sits over its seat: its row, and the middle of its column of three. */
   [data-world="tabletop"][data-present] .tt-p-marker { grid-row: var(--row); left: calc((var(--col) - 0.5) * 100% / 3); top: -0.5em; }
   [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { width: 3.25em; height: 3.25em; }
