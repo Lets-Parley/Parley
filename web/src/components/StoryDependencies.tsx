@@ -49,7 +49,7 @@ export function BlockedByMenu({
   return (
     <CardMenu heading={`${storyName(story)} is blocked by`} onClose={onClose} footer={DEPENDENCY_NOTICE}>
       {siblings.length === 0 && unavailable.length === 0 && (
-        <p data-m-foot="">Add another story first.</p>
+        <p className="tt-menu-foot">Add another story first.</p>
       )}
       {siblings.map((sibling) => {
         const isSavedLink = isLinked(fan, story.id, sibling.id);

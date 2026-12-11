@@ -488,7 +488,7 @@ export function StoryCard({
         <BlockedByMenu fan={fan} story={story} error={linkError} onToggle={onToggleLink} onClose={closeMenu} />
       )}
       {canSetEstimate && openMenu === "estimate" && (
-        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Recorded as Facilitator-set, not a Poker result">
+        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Facilitator-set, not a Poker result">
           <div data-deck="">
             {estimateCards?.map((card) => (
               <button
@@ -520,7 +520,7 @@ export function StoryCard({
           )}
           {whyNotRemovable ? (
             <>
-              <p data-m-foot="">{whyNotRemovable}</p>
+              <p className="tt-menu-foot">{whyNotRemovable}</p>
               {onUndoSplit && (
                 <button
                   type="button"

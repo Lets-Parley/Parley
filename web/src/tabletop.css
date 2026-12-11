@@ -2431,17 +2431,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-split-field] textarea.tt-input { height: auto; min-height: 88px; padding-top: 8px; }
 
 [data-world="tabletop"] [data-slip-menu] {
-  position: absolute; z-index: var(--tt-z-menu); top: calc(100% - 10px); left: 8px; right: 8px; max-width: 340px; padding: 8px;
-  display: grid; gap: 2px; border-radius: var(--tt-r-card); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); outline: 0;
+  position: absolute; z-index: var(--tt-z-menu); top: calc(100% - 10px); left: 8px; right: 8px; max-width: 340px;
+  display: grid; gap: 2px; outline: 0;
   animation: tt-menu-in var(--tt-dur-quick) var(--tt-ease-out);
 }
 @keyframes tt-menu-in { from { transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { [data-world="tabletop"] [data-slip-menu] { animation: none; } }
-[data-world="tabletop"] [data-slip-menu] [data-m-head] { padding: 6px 10px 2px; font: 700 var(--tt-t-ui) var(--tt-font-display); }
-[data-world="tabletop"] [data-slip-menu] [data-m-foot] { margin: 6px 10px 2px; font: 500 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
-[data-world="tabletop"] [data-slip-menu] [data-m-act] { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--tt-r-menu-row); background: transparent; font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); text-align: left; }
-[data-world="tabletop"] [data-slip-menu] [data-m-act]:is(:hover, :focus-visible) { background: var(--tt-sunken); outline: 0; }
-[data-world="tabletop"] [data-slip-menu] [data-m-act][data-danger] { color: var(--tt-stop); }
 [data-world="tabletop"] [data-m-choice] { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 8px 10px; border-radius: var(--tt-r-menu-row); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
 [data-world="tabletop"] [data-m-choice]:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-m-choice] input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--tt-ink); flex: none; }
