@@ -67,7 +67,7 @@ const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-fl
 
 /** "Done" is the go-green answer, as the Tabletop prototype draws it. */
 const buttonGo =
-  "touch-hit inline-flex items-center gap-1.5 rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink transition hover:brightness-110 disabled:opacity-50";
+  "tt-btn tt-btn-go tt-btn-flat touch-hit min-h-11!";
 
 const glyph = (d: string) => () => (
   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -85,14 +85,14 @@ const DotsGlyph = () => (
 );
 
 const buttonBare =
-  "touch-hit inline-flex items-center justify-center whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold text-ink-faint transition hover:bg-felt-deep hover:text-ink disabled:opacity-50";
+  "tt-btn tt-btn-ghost tt-btn-sm touch-hit whitespace-nowrap";
 
 /**
  * Both lists are peers under "Before your turn" (h2), so they take the same
  * level and the same weight. One constant rather than two hand-rolled strings,
  * so the two headings cannot drift apart.
  */
-const sectionHeading = "text-[15px] font-bold text-ink";
+const sectionHeading = "text-[15px] font-bold text-[var(--tt-ink)]";
 
 /**
  * Your open commitments, in two lists, because they are owed two different
@@ -202,11 +202,11 @@ export function Commitments({
         {/* Only true once there was a last time. On a space's first standup the
             line asserted a history the empty state below immediately denied. */}
         {rows.length > 0 && (
-          <p className="text-sm text-ink-faint">What you took on last time. Did that land?</p>
+          <p className="text-sm text-[var(--tt-ink-mute)]">What you took on last time. Did that land?</p>
         )}
       </div>
       {rows.length === 0 ? (
-        <p data-testid="carrying-over-empty" className="text-sm text-ink-faint">
+        <p data-testid="carrying-over-empty" className="text-sm text-[var(--tt-ink-mute)]">
           Nothing carrying over. Anything you take on here will be waiting for you next time.
         </p>
       ) : (
@@ -235,7 +235,7 @@ export function Commitments({
         <div data-testid="taking-on-now" className="flex flex-col gap-3">
           <div>
             <h3 className={sectionHeading}>Taking on now</h3>
-            <p className="text-sm text-ink-faint">
+            <p className="text-sm text-[var(--tt-ink-mute)]">
               What you are picking up this standup. Nothing to answer yet — it will be here next
               time.
             </p>
@@ -304,7 +304,7 @@ export function Commitments({
             say how much room is left — but only once it is close enough to
             matter, and with the numeral as data. */}
         {left <= 50 && (
-          <span id={countId} className="w-full text-[13px] text-ink-faint">
+          <span id={countId} className="w-full text-[13px] text-[var(--tt-ink-mute)]">
             <span className="tabular-nums">{left}</span> characters left
           </span>
         )}
@@ -466,7 +466,7 @@ function CommitmentRow({
          it reads as a well without the inset that would justify one. Stacked
          below sm, where 216px of content cannot hold text and controls on one
          line without orphaning the controls onto their own row. */
-      className={`flex flex-col gap-2 rounded-card border border-line px-3 py-2.5 ${
+      className={`flex flex-col gap-2 rounded-[var(--tt-r-card)] border border-[var(--tt-line)] px-3 py-2.5 ${
         leaving && !retained?.receipt ? LEAVING : ""
       }`}
     >
@@ -491,7 +491,7 @@ function CommitmentRow({
         {c.stuck && (
           <span
             data-testid="stuck-badge"
-            className="mt-0.5 block text-[13px] leading-snug text-ink-soft"
+            className="mt-0.5 block text-[13px] leading-snug text-[var(--tt-ink-soft)]"
           >
             Carried over <span className="tabular-nums">{c.carried}</span> times — this
             one looks stuck.
@@ -547,7 +547,7 @@ function CommitmentRow({
               </>
             ) : (
               <span className={`flex items-center gap-1 ${SETTLE}`}>
-                <span className="text-sm font-semibold text-ink-soft">
+                <span className="text-sm font-semibold text-[var(--tt-ink-soft)]">
                   {shownAnswer === "carried"
                     ? "Not yet — it carries over."
                     : shownAnswer === "dropped"
