@@ -1,3 +1,4 @@
+import { TouchHint } from "../components/Throws";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
@@ -1277,7 +1278,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {isTableAreaShown && (
         <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
-          <Felt>{roomTable(true)}</Felt>
+          <><Felt>{roomTable(true)}</Felt><TouchHint /></>
         ) : isEmptyTableShown ? (
           <>
             {(seated.length > 0 || spectators.length > 0) && <Felt>{roomTable(false)}</Felt>}

@@ -23,6 +23,7 @@ export function TableIcon({ name, className }: { name: TableIconName; className?
     <svg
       viewBox="0 0 20 20"
       aria-hidden
+      data-icon={name}
       className={className}
       fill="none"
       stroke="currentColor"

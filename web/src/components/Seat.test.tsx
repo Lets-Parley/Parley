@@ -169,13 +169,15 @@ describe("reaction stage", () => {
     expect(discs()).toHaveLength(0);
   });
 
-  it("Calm places a throw not involving you at rest, with no flight; yours still fly", () => {
+  it("Calm places a throw not involving you at rest, with no flight and no fade; yours still fly", () => {
     pref.calm = true;
     const { rerender } = render(<Room reactions={[]} />);
     rerender(<Room reactions={[r("a", "kyle", "rafael"), r("b", "kyle", "carrie")]} />);
     const [others, mine] = discs();
-    expect(others.hasAttribute("data-still")).toBe(true);
-    expect(mine.hasAttribute("data-still")).toBe(false);
+    expect(others.hasAttribute("data-placed")).toBe(true);
+    expect(others.hasAttribute("data-still")).toBe(false);
+    expect((others as HTMLElement).style.opacity).toBe("1");
+    expect(mine.hasAttribute("data-placed")).toBe(false);
   });
 
   it("reduced motion places every disc at rest and shows who threw it", () => {

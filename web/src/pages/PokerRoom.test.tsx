@@ -4159,6 +4159,17 @@ describe("PokerRoom seats", () => {
     expect(seats.length).toBe(env.participants.filter((p) => !p.spectator).length);
     for (const b of seats) expect(b.getAttribute("aria-haspopup")).toBe("menu");
   });
+
+  it("your seat says you once: \"Carrie Nakamura, you\"", () => {
+    const env = envelope();
+    env.participants.find((p) => p.userId === me.id)!.name = "Carrie Nakamura";
+    renderApp(
+      <ThrowsProvider sessionId={env.id} meId={me.id} people={env.participants} reactions={[]} live>
+        <PokerRoom env={env} me={{ ...me, name: "Carrie Nakamura" }} />
+      </ThrowsProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Carrie Nakamura, you" })).toBeTruthy();
+  });
 });
 
 describe("PokerRoom leave timing", () => {

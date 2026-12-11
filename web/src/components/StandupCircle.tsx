@@ -1,3 +1,4 @@
+import { TouchHint } from "./Throws";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { FRAME_MS, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
 import { Felt } from "./Felt";
@@ -148,6 +149,7 @@ export function StandupCircle({
   }, [holder]);
 
   return (
+    <>
     <Felt variant="table" className="tt-su-circle" role="region" aria-label={label}>
       <div className="tt-su-ring" ref={ring}>
         <div className="tt-su-orbit" aria-hidden="true" />
@@ -184,5 +186,7 @@ export function StandupCircle({
       <div className="tt-su-center">{children}</div>
       {footer && <div className="tt-su-upnext">{footer}</div>}
     </Felt>
+    <TouchHint />
+    </>
   );
 }

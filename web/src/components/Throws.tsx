@@ -121,16 +121,15 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
     <ThrowsContext.Provider value={value}>
       {children}
       <ReactionStage present={present} />
-      {value.interactive && <TouchHint />}
     </ThrowsContext.Provider>
   );
 }
 
-/** Touch has no hover: one dismissible line says how to throw, once per device. */
-function TouchHint() {
+/** Touch has no hover: one dismissible line under the table says how to throw, once per device. */
+export function TouchHint() {
   const touch = useMediaQuery("(hover: none)");
   const [seen, setSeen] = useState(() => read(HINT_KEY) === "1");
-  if (!touch || seen) return null;
+  if (!useThrows()?.interactive || !touch || seen) return null;
   return (
     <p data-throw-hint="">
       Tap a face to throw something at them. Tap yourself to react.
@@ -146,7 +145,10 @@ const anchorOf = (id: string) => {
   return null;
 };
 
-/** A head in viewport space. The fall is clipped at the felt's rail: its inner bottom edge. */
+/**
+ * A head in viewport space. Flight is clipped 10px inside the felt's top and
+ * the fall at its rail (the inner bottom edge); a felt may cap its columns.
+ */
 function measure(id: string): (Head & { felt: DOMRect | null }) | null {
   const el = anchorOf(id);
   if (!el) return null;
@@ -155,7 +157,8 @@ function measure(id: string): (Head & { felt: DOMRect | null }) | null {
   const felt = feltEl ? feltEl.getBoundingClientRect() : null;
   const rail = feltEl?.querySelector<HTMLElement>("[data-throw-rail]")?.getBoundingClientRect();
   const fall = (rail ? rail.top : felt ? felt.bottom - 10 : innerHeight) - 2;
-  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: innerWidth, fall, felt };
+  const cap = Number(feltEl?.dataset.throwCap) || undefined;
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: innerWidth, fall, top: felt ? felt.top + 10 : 0, cap, felt };
 }
 
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
@@ -229,7 +232,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!m) continue;
       if (was && d.mode !== "free") { d.x += m.cx - was.cx; d.y += m.cy - was.cy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
-      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall });
+      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap });
       if (m.felt) {
         const clip = `inset(${m.felt.top + 10}px ${innerWidth - m.felt.right + 10}px ${innerHeight - m.felt.bottom + 10}px ${m.felt.left + 10}px)`;
         if (front.current) front.current.style.clipPath = clip;
@@ -300,10 +303,11 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!head || !from) continue;
       const involvesMe = mine || r.to === cur.meId;
       const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
-      const still = reduced || motionReduced() || (calm && !involvesMe) || flights >= MAX_FLIGHTS;
-      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, still);
+      // Reduced motion fades in place; Calm (not you) and overflow land asleep and roll off like the rest.
+      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS ? "place" : "fly";
+      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
       heads.current.set(disc, { cx: head.cx, cy: head.cy });
-      if (!still && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
+      if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
       added.push({ disc, emote: r.emote, chip: (reduced || motionReduced()) && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
     }
     if (!added.length) return;
@@ -318,6 +322,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       key={s.disc.id}
       data-reaction={s.disc.id}
       data-still={s.disc.mode === "still" || undefined}
+      data-placed={(s.disc.landed && !s.disc.hit) || undefined}
       aria-hidden="true"
       ref={(el) => { if (el) els.current.set(s.disc.id, el); else els.current.delete(s.disc.id); }}
       style={{ transform: `translate(${s.disc.x - DISC / 2}px, ${s.disc.y - DISC / 2}px) scale(${s.disc.sc})`, opacity: s.disc.op }}
@@ -328,10 +333,9 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   );
   return (
     <>
-      <div data-reaction-stage="" aria-hidden="true">
-        <div ref={back} data-reaction-layer="back">{shown.filter((s) => s.back).map(disc)}</div>
-        <div ref={front} data-reaction-layer="front">{shown.filter((s) => !s.back).map(disc)}</div>
-      </div>
+      {/* Falling discs pass behind seats, labels and cards; arcs and rests paint in front. */}
+      <div ref={back} data-reaction-stage="back" aria-hidden="true">{shown.filter((s) => s.back).map(disc)}</div>
+      <div ref={front} data-reaction-stage="front" aria-hidden="true">{shown.filter((s) => !s.back).map(disc)}</div>
       {!present && <div className="sr-only" role="status" aria-live="polite" data-testid="throw-announcer">{announce}</div>}
     </>
   );

@@ -206,3 +206,51 @@ func TestThrowsAtOnePersonHitTheTargetBucket(t *testing.T) {
 		t.Fatalf("third throw at one person = %d %s Retry-After %q, want 429 pair, 5", code, b, h.Get("Retry-After"))
 	}
 }
+
+func TestAThrowAtAPresentSpectatorIsTheSame404(t *testing.T) {
+	srv := testServer(t)
+	fac, member, id := setupSession(t, srv, "Throw Spectator Space")
+	facID := userID(t, srv, fac)
+	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	consumePresenceFrames(t, ws)
+	if resp, _ := doJSON(t, srv, "POST", "/api/sessions/"+id+"/spectator", `{"on":true}`, fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("spectator toggle: %d", resp.StatusCode)
+	}
+	path := "/api/sessions/" + id + "/emote"
+	code, h, body := throwReq(t, srv, "POST", path, `{"emote":"heart","to":"`+facID+`"}`, member)
+	_, wantH, want := throwReq(t, srv, "POST", path, `{"emote":"heart","to":"00000000-0000-0000-0000-000000000000"}`, member)
+	if code != http.StatusNotFound || body != want || len(h) != len(wantH) {
+		t.Fatalf("throw at a present spectator = %d %q %v, want %q %v", code, body, h, want, wantH)
+	}
+	for k := range wantH {
+		if h.Get(k) != wantH.Get(k) {
+			t.Fatalf("404 header %s differs: %q vs %q", k, h.Get(k), wantH.Get(k))
+		}
+	}
+}
+
+func TestAThrowAtYourselfIsASelfEmote(t *testing.T) {
+	srv := testServer(t)
+	fac, _, id := setupSession(t, srv, "Throw Self To Space")
+	facID := userID(t, srv, fac)
+	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	consumePresenceFrames(t, ws)
+	if code, _, body := throwReq(t, srv, "PUT", "/api/sessions/"+id+"/throw-pref", `{"acceptsThrows":false}`, fac); code != http.StatusNoContent {
+		t.Fatalf("throw-pref = %d %s", code, body)
+	}
+	// Opted out, and three in a row: a throw would be refused (403) or hit the
+	// pair bucket (2) by the third; a self emote passes both.
+	for i := 0; i < 3; i++ {
+		if code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party","to":"`+facID+`"}`, fac); code != http.StatusNoContent {
+			t.Fatalf("self emote %d with to = own id: %d %s, want 204", i, code, body)
+		}
+	}
+}

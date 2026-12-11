@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ThrowsProvider } from "../components/Throws";
+import { ThrowsProvider, TouchHint } from "../components/Throws";
+import { safeDisplayName } from "../lib/displayName";
 import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { action, api, type Me, type SpaceView } from "../lib/api";
+import { action, api, type Me, type Person, type SpaceView } from "../lib/api";
 import { forgetLinkGuest, linkGuestFor } from "../lib/links";
 import { useSession } from "../lib/useSession";
 import { useMe, NameGate } from "../components/NameGate";
@@ -343,11 +344,17 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
         ) : pluginUI ? (
           <>
           {/* Host presence: the plugin frame never sees throws, so they land here, over it. */}
-          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
-            {env.participants.filter((p) => env.presence.includes(p.userId)).map((p) => (
-              <Seat key={p.userId} userId={p.userId} name={p.name.split(/\s+/)[0]} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} size="md" />
-            ))}
+          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room" data-throw-cap="2">
+            {(() => {
+              const here = env.participants.filter((p) => env.presence.includes(p.userId));
+              const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
+              // A shared first name shows in full, so two Carries are two people.
+              return here.map((p) => (
+                <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
+              ));
+            })()}
           </Felt>
+          <TouchHint />
           <PluginPanel
             slot="room"
             name={pluginUI.name}

@@ -49,9 +49,11 @@ export function Seat({
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const noteId = useId();
-  const optedOut = !me && !!userId && throws?.people.get(userId)?.acceptsThrows === false;
+  const optedOut = !!userId && (me ? !!throws?.optedOut : throws?.people.get(userId)?.acceptsThrows === false);
   const full = userId ? fullName(throws, userId, name) : name;
-  const status = me ? `you${shownState ? `, ${shownState.toLowerCase()}` : ""}` : shownState ?? "here";
+  // The table's state for you may already say "you": say it once.
+  const rest = shownState?.split(" · ").filter((x) => x !== "you").join(", ");
+  const status = me ? `you${rest ? `, ${rest.toLowerCase()}` : ""}` : shownState ?? "here";
   const face = <Avatar name={name} hue={hue} icon={icon} size={size} dim={offline} facilitator={facilitator} decorative />;
   return (
     <div data-seat data-me={me || undefined} data-open={open || undefined}>

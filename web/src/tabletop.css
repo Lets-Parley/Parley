@@ -390,8 +390,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 /* The reaction stage: fixed over the room, clipped to the felt by the stage
    itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
-[data-reaction-stage] { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
-[data-reaction-layer] { position: absolute; inset: 0; }
+[data-world="tabletop"] [data-reaction-stage] { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+/* The fall layer sits on the felt and under the seats: seats (labels, cards)
+   are lifted over it, and an open seat lifts its menu over the other seats. */
+[data-world="tabletop"] [data-reaction-stage="back"] { z-index: 0; }
+[data-world="tabletop"] [data-felt] [data-seat] { position: relative; z-index: 1; }
+[data-world="tabletop"] [data-felt] [data-seat][data-open] { z-index: 31; }
 [data-world="tabletop"] [data-reaction] {
   position: absolute; left: 0; top: 0; width: 38px; height: 38px; border-radius: 50%; will-change: transform;
   display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink);
@@ -2134,8 +2138,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   content: ""; position: absolute; left: var(--caret, 50%); bottom: -5px; width: 10px; height: 10px; translate: -50% 0; rotate: 45deg; background: var(--tt-raised);
 }
 [data-world="tabletop"] [data-seat-menu][data-below]::after { bottom: auto; top: -5px; }
+[data-world="tabletop"] [data-seat-menu] { --tt-focus: var(--tt-ink); --tt-focus-halo: var(--tt-raised); }
 [data-world="tabletop"] [data-seat-menu-items] { display: grid; gap: 2px; }
 [data-world="tabletop"] [data-seat-menu-row] { display: flex; gap: 2px; }
+[data-world="tabletop"] [data-seat-menu-row] + [data-seat-menu-item] { margin-top: 2px; box-shadow: 0 -2px 0 -1px var(--tt-line); border-radius: 0 0 7px 7px; }
+[data-world="tabletop"] svg[data-icon="heart"] path { fill: var(--tt-stop-solid); stroke: var(--tt-stop-solid); }
+[data-world="tabletop"] svg[data-icon="party"] path:first-child { fill: var(--tt-felt); }
 [data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-sans); }
 [data-world="tabletop"] [data-seat-menu] button:is(:hover, :focus-visible) { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-seat-menu-row] button { width: 44px; height: 44px; display: grid; place-items: center; }
@@ -2146,7 +2154,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-throw-hint] button { border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
-[data-world="tabletop"] .tt-throw-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 56px 16px 12px; margin-bottom: 12px; }
+[data-world="tabletop"] .tt-throw-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 96px 16px 12px; margin-bottom: 12px; }
+/* No state line in the strip unless someone is a guest. */
+[data-world="tabletop"] .tt-throw-strip [data-seat-state]:empty { display: none; }
 
 /* Ended summary (prototype .played/.pl): a card per story, sized up with the
    screen. From 1440 the felt is a grid, headline left and the cards filling

@@ -25,7 +25,7 @@ function run(world: World, frames: number, at: Record<number, () => void> = {}) 
   for (let f = 0; f < frames; f++) {
     at[f]?.();
     stepWorld(world);
-    const landed = world.discs.filter((d) => d.landed && d.mode !== "free");
+    const landed = world.discs.filter((d) => (d.landed || d.mode === "still") && d.mode !== "free");
     for (let i = 0; i < landed.length; i++) for (let j = i + 1; j < landed.length; j++) {
       if (landed[i].to === landed[j].to) minPair = Math.min(minPair, Math.hypot(landed[i].x - landed[j].x, landed[i].y - landed[j].y));
     }
@@ -62,7 +62,7 @@ function flags(rows: Row[]) {
 describe("throw engine", () => {
   it("lands where it hits and rests centered on the head, without sliding off", () => {
     const world = createWorld();
-    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, false, mulberry(1142));
+    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "fly", mulberry(1142));
     const { rows } = run(world, 60);
     expect(d.landed).toBe(true);
     expect(d.asleep).toBe(true);
@@ -74,8 +74,9 @@ describe("throw engine", () => {
   it("stacks a column of three centered on the head", () => {
     const world = createWorld();
     const rnd = mulberry(7);
-    const [a, b, c] = [0, 1, 2].map((i) => addDisc(world, ev(`s${i}`, "kyle", "meghan"), meghan, kyle, false, rnd));
-    run(world, 55);
+    const [a, b, c] = [0, 1, 2].map((i) => addDisc(world, ev(`s${i}`, "kyle", "meghan"), meghan, kyle, "fly", rnd));
+    // Thrown in the same frame: each lands on the one below, even one still in the air.
+    expect(run(world, 80).minPair).toBeGreaterThanOrEqual(21);
     expect(columnOf(world, "meghan").map((d) => d.id)).toEqual(["s0", "s1", "s2"]);
     for (const [d, y] of [[a, 155], [b, 133], [c, 111]] as const) {
       expect(Math.abs(d.x - 300)).toBeLessThan(3);
@@ -86,7 +87,7 @@ describe("throw engine", () => {
   it("a fourth arrival makes the oldest tip off; the others ride down and never overlap", () => {
     const world = createWorld();
     const rnd = mulberry(1142);
-    const throwAt = (i: number) => () => { addDisc(world, ev(`d${i}`, i === 1 ? "meghan" : "kyle", "meghan"), meghan, i === 1 ? meghan : kyle, false, rnd); };
+    const throwAt = (i: number) => () => { addDisc(world, ev(`d${i}`, i === 1 ? "meghan" : "kyle", "meghan"), meghan, i === 1 ? meghan : kyle, "fly", rnd); };
     // One every 500ms (30 frames), as the mock's "four reach Meghan".
     const { rows, minPair } = run(world, 420, { 0: throwAt(0), 30: throwAt(1), 60: throwAt(2), 90: throwAt(3) });
     // The designed spacing is 22px; the mock's verified trace measured 22.0.
@@ -104,7 +105,7 @@ describe("throw engine", () => {
 
   it("the tip nudge moves about 0.9px on its first roll frame", () => {
     const world = createWorld();
-    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, false, mulberry(3));
+    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "fly", mulberry(3));
     for (let f = 0; f < 300 && d.mode !== "roll"; f++) stepWorld(world);
     expect(d.mode).toBe("roll");
     const before = { x: d.x, y: d.y };
@@ -116,7 +117,7 @@ describe("throw engine", () => {
 
   it("falls behind the rail and is removed only once wholly past the clip", () => {
     const world = createWorld();
-    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, false, mulberry(5));
+    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "fly", mulberry(5));
     let lastY = 0;
     for (let f = 0; f < 600 && !d.dead; f++) { lastY = d.y; stepWorld(world); }
     expect(d.dead).toBe(true);
@@ -128,7 +129,7 @@ describe("throw engine", () => {
 
   it("reduced motion: placed in its slot, no travel, fades in 140ms and out 90ms after 1.8s", () => {
     const world = createWorld();
-    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, true, () => 0.5);
+    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "still", () => 0.5);
     expect(d.x).toBe(300);
     expect(d.y).toBe(155);
     expect(d.op).toBe(0);
@@ -143,10 +144,68 @@ describe("throw engine", () => {
     expect(d.dead).toBe(true);
   });
 
+  it("three thrown in one frame at a narrow head stack, none beside another", () => {
+    const world = createWorld();
+    const rnd = mulberry(1159);
+    // The retro strip's shape: a small head, a two-disc cap, flight clipped close above.
+    const small: Head = { cx: 780, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
+    const from: Head = { cx: 520, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
+    for (const i of [0, 1, 2]) addDisc(world, ev(`n${i}`, "kyle", "meghan"), small, from, "fly", rnd);
+    run(world, 120);
+    // They may touch on arrival; once settled, every pair is a column apart.
+    const [p, q] = world.discs.filter((d) => d.landed && d.mode === "air");
+    expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
+  });
+
+  it("Calm or past the flight cap: placed asleep in its slot, held, rolled off, never faded", () => {
+    const world = createWorld();
+    const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    expect([d.x, d.y, d.op]).toEqual([300, 155, 1]);
+    const rows: Disc["mode"][] = [];
+    for (let f = 0; f < 600 && !d.dead; f++) {
+      stepWorld(world);
+      expect(d.op).toBe(1);
+      rows.push(d.mode);
+    }
+    // Rnd 0.5 holds exactly 1100ms: it tips on its 66th frame (index 65).
+    expect(rows.indexOf("roll")).toBe(65);
+    expect(rows).toContain("free");
+    expect(d.dead).toBe(true);
+  });
+
+  it("a mixed column of flown and placed discs keeps 21px between centers", () => {
+    const world = createWorld();
+    const rnd = mulberry(29);
+    const at = (i: number, how: "fly" | "place") => () => { addDisc(world, ev(`m${i}`, "kyle", "meghan"), meghan, kyle, how, rnd); };
+    const { rows, minPair } = run(world, 420, { 0: at(0, "fly"), 20: at(1, "place"), 40: at(2, "fly"), 60: at(3, "place") });
+    expect(minPair).toBeGreaterThanOrEqual(21);
+    expect(rows.every((r) => r.op === 1)).toBe(true);
+    expect(flags(rows)).toEqual([]);
+  });
+
+  it("the hold is 1100ms give or take 15%", () => {
+    const world = createWorld();
+    expect(addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0).hold).toBeCloseTo(935, 6);
+    expect(addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "place", () => 1).hold).toBeCloseTo(1265, 6);
+  });
+
+  it("keeps the arc's apex under the flight clip", () => {
+    const apex = (top?: number) => {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "kyle", "meghan"), { ...meghan, top }, { ...kyle, top }, "fly", mulberry(1142));
+      let min = d.y;
+      while (!d.landed) { stepWorld(world); min = Math.min(min, d.y); }
+      return min;
+    };
+    // A clip at y 100: the center stays 19 + 6 below it, at 125 or lower.
+    expect(apex()).toBeLessThan(125);
+    expect(apex(100)).toBeGreaterThanOrEqual(125);
+  });
+
   it("reduced motion takes the slot above a resting disc", () => {
     const world = createWorld();
-    addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, true, () => 0.5);
-    const b = addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, true, () => 0.5);
+    addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "still", () => 0.5);
+    const b = addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "still", () => 0.5);
     expect(b.y).toBe(133);
   });
 });
