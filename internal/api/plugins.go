@@ -693,9 +693,10 @@ func versionLess(a, b string) bool {
 }
 
 // pluginError keeps a refusal the plugin package already worded — an
-// unenforceable allowlist entry, secrets with no key, a session kind the host
-// will not accept, a kind name already taken — as a 400 the operator can act
-// on, rather than flattening it into "something went wrong".
+// unenforceable allowlist entry, secrets with no key, an events grant that
+// names no event, a session kind the host will not accept, a kind name
+// already taken, a settings schema outside the accepted subset — as a 400 the
+// operator can act on, rather than flattening it into "something went wrong".
 func (a *app) pluginError(w http.ResponseWriter, err error, fallback string) {
 	if errors.Is(err, plugin.ErrNoSecretKey) || errors.Is(err, plugin.ErrAllowPattern) || errors.Is(err, plugin.ErrEventsScope) || errors.Is(err, plugin.ErrBadKindDef) || errors.Is(err, plugin.ErrKindTaken) || errors.Is(err, plugin.ErrBadSettingsSchema) {
 		http.Error(w, `{"error":`+jsonString(err.Error())+`}`, http.StatusBadRequest)
