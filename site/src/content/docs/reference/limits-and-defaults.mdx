@@ -20,7 +20,7 @@ integers and are validated at boot.
   { name: "Space slug", value: "1–64", note: "Lowercase, URL-safe pattern, unique" },
   { name: "Org name", value: "1–64", note: "Characters, trimmed" },
   { name: "Org slug", value: "1–64", note: "Same pattern as a space slug, unique across the instance" },
-  { name: "Org claim value", value: "1–256", note: "Characters; no leading or trailing whitespace; not 'default'; unique" },
+  { name: "Org claim value", value: "1–256", note: "Characters; no leading or trailing whitespace, control or invisible characters; not 'default'; unique" },
   { name: "Join code", value: "8", note: "Column allows 12; the generator makes 8; older 6-character codes still open their door" },
   { name: "Session title", value: "1–200", note: "Characters, not bytes" },
   { name: "Story title", value: "1–200", note: "" },

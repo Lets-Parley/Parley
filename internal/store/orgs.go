@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -299,8 +300,8 @@ var (
 	ErrOrgSlugTaken    = errors.New("an org already has this slug")
 	ErrClaimValueTaken = errors.New("an org already has this claim value")
 	ErrBadOrgSlug      = errors.New("slug must be 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit")
-	ErrBadOrgName      = errors.New("name must be 1-64 characters")
-	ErrBadClaimValue   = errors.New("claim value must be 1-256 characters with no leading or trailing whitespace, and not a reserved value")
+	ErrBadOrgName      = errors.New("name must be 1-64 characters with no control or invisible characters")
+	ErrBadClaimValue   = errors.New("claim value must be 1-256 characters with no leading or trailing whitespace or control or invisible characters, and not a reserved value")
 )
 
 // MaxClaimValueLen caps an org's claim value. It is matched exactly against
@@ -332,11 +333,12 @@ func (o *Orgs) Create(ctx context.Context, tx pgx.Tx, n NewOrg) (Org, error) {
 	if !orgSlugPattern.MatchString(n.Slug) {
 		return Org{}, ErrBadOrgSlug
 	}
-	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 {
+	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 || hasHiddenRunes(n.Name) {
 		return Org{}, ErrBadOrgName
 	}
 	if n.ClaimValue == "" || n.ClaimValue != strings.TrimSpace(n.ClaimValue) ||
-		utf8.RuneCountInString(n.ClaimValue) > MaxClaimValueLen || n.ClaimValue == DefaultOrgSlug {
+		utf8.RuneCountInString(n.ClaimValue) > MaxClaimValueLen || n.ClaimValue == DefaultOrgSlug ||
+		hasHiddenRunes(n.ClaimValue) {
 		return Org{}, ErrBadClaimValue
 	}
 	org := Org{Slug: n.Slug, Name: n.Name}
@@ -363,4 +365,13 @@ func (o *Orgs) Create(ctx context.Context, tx pgx.Tx, n NewOrg) (Org, error) {
 		}
 	}
 	return org, nil
+}
+
+// hasHiddenRunes reports control characters (NUL and newlines included) and
+// invisible format characters such as U+200B: a value carrying one looks like
+// another value, which on a claim is a lookalike of a group someone trusts.
+func hasHiddenRunes(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
 }

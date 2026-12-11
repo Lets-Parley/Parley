@@ -50,6 +50,14 @@ func TestOrgsCreateValidates(t *testing.T) {
 		{"empty claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: ""}, ErrBadClaimValue},
 		{"padded claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: " c" + s}, ErrBadClaimValue},
 		{"long claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: strings.Repeat("c", 257)}, ErrBadClaimValue},
+		{"empty slug", NewOrg{Slug: "", Name: "N", ClaimValue: "c" + s}, ErrBadOrgSlug},
+		{"leading hyphen slug", NewOrg{Slug: "-b" + s, Name: "N", ClaimValue: "c" + s}, ErrBadOrgSlug},
+		{"NUL name", NewOrg{Slug: "b" + s, Name: "a\x00b", ClaimValue: "c" + s}, ErrBadOrgName},
+		{"newline name", NewOrg{Slug: "b" + s, Name: "a\nb", ClaimValue: "c" + s}, ErrBadOrgName},
+		{"zero-width name", NewOrg{Slug: "b" + s, Name: "\u200b", ClaimValue: "c" + s}, ErrBadOrgName},
+		{"NUL claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "c\x00" + s}, ErrBadClaimValue},
+		{"zero-width claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "c\u200b" + s}, ErrBadClaimValue},
+		{"default lookalike claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "default\u200b"}, ErrBadClaimValue},
 		{"reserved claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: "default"}, ErrBadClaimValue},
 	} {
 		if _, err := createOrg(t, o, c.n); !errors.Is(err, c.want) {

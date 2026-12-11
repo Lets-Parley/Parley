@@ -150,6 +150,9 @@ func TestCreateOrgConflictsAndInvalidInputNameTheField(t *testing.T) {
 		{"b" + s, "B", " padded", http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", strings.Repeat("c", 257), http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", "default", http.StatusBadRequest, "claimValue"},
+		{"b" + s, "a\x00b", "c" + s, http.StatusBadRequest, "name"},
+		{"b" + s, "B", "c\x00" + s, http.StatusBadRequest, "claimValue"},
+		{"b" + s, "B", "default\u200b", http.StatusBadRequest, "claimValue"},
 	} {
 		code, out := createOrgReq(t, srv, op, c.slug, c.name, c.claim)
 		if code != c.code || out["field"] != c.field {
@@ -237,5 +240,48 @@ func TestCreateOrgInheritsTheAPIRequestGuards(t *testing.T) {
 	}
 	if orgCount(t, pool, "g"+s) != 0 {
 		t.Fatal("a guarded request wrote an org")
+	}
+}
+
+func TestCreateOrgRejectsUnknownFieldsAndTrailingData(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
+	op, _ := operatorSignIn(t, srv, pool, idp, "op-"+s)
+	valid := `{"slug":"u` + s + `","name":"U","claimValue":"u` + s + `"}`
+	for name, body := range map[string]string{
+		"unknown field": `{"slug":"u` + s + `","name":"U","claimValue":"u` + s + `","admin":"x"}`,
+		"trailing data": valid + `{}`,
+	} {
+		if resp, out := doJSON(t, srv, http.MethodPost, "/api/orgs", body, op); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: got %d %v, want 400", name, resp.StatusCode, out)
+		}
+	}
+	if orgCount(t, pool, "u"+s) != 0 {
+		t.Fatal("a malformed body wrote an org")
+	}
+}
+
+// The route tables refuse embedded sessions and link guests before this gate
+// runs, so the gate's own refusal is tested directly: both carry the user id
+// of a real default-org admin, who is an operator on their own.
+func TestInstanceOperatorRefusesEmbeddedAndLinkGuestPrincipals(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: "http://example.test"})
+	_, id := signupWithID(t, srv, "Operator")
+	makeOrgAdmin(t, pool, id)
+	a := &app{orgs: &store.Orgs{Pool: pool}}
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		p    Principal
+		want bool
+	}{
+		"admin":      {Principal{UserID: id}, true},
+		"embedded":   {Principal{UserID: id, Embedded: true}, false},
+		"link guest": {Principal{UserID: id, LinkSessionID: "00000000-0000-0000-0000-000000000001"}, false},
+	} {
+		if _, got, err := a.instanceOperator(ctx, c.p); err != nil || got != c.want {
+			t.Errorf("%s: instanceOperator = %v, %v; want %v, nil", name, got, err, c.want)
+		}
 	}
 }

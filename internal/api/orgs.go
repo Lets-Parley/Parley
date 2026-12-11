@@ -52,7 +52,9 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		Slug       string `json:"slug"`
 		ClaimValue string `json:"claimValue"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || dec.More() {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
@@ -67,7 +69,7 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		return a.auditPluginTx(r.Context(), tx, r, "org.create",
-			fmt.Sprintf("created org %s (%s) for claim value %q", org.Slug, org.Name, body.ClaimValue))
+			fmt.Sprintf("created org %s (%q) for claim value %q", org.Slug, org.Name, body.ClaimValue))
 	})
 	switch {
 	case errors.Is(err, store.ErrOrgSlugTaken):

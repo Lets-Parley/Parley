@@ -60,7 +60,7 @@ func (a *app) requireInstanceOperator(next http.Handler) http.Handler {
 			return
 		}
 		if !operator {
-			http.Error(w, `{"error":"only an admin of the default org can manage the plugin catalog"}`, http.StatusForbidden)
+			http.Error(w, `{"error":"only an admin of the default org can do that"}`, http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), orgKey{}, org)))
