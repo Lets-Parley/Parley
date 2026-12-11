@@ -942,7 +942,7 @@ export function KudoMessageField({
     slide moves one piece of paper, never one that changes shape on arrival.
     The pip edge is decorative: "Waiting for you" and "thanked you" say in
     words what it marks. */
-const letterRow = "-mx-2 border-l-2 border-[var(--tt-signal-text)] pl-1.5 pr-2";
+const letterRow = "-mx-2 border-l-2 border-[var(--tt-signal)] pl-1.5 pr-2";
 
 /**
  * An unread kudo to you, waiting above the wall as a letter — the only thing

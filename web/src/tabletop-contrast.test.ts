@@ -117,15 +117,12 @@ const pairs: [string, string, number, string][] = [
   ["go", "surface", UI, "checked switch track"],
   ["go", "raised", UI, "checked switch track"],
   ["go-ink", "go", UI, "checked switch thumb"],
-  ["signal-text", "surface", UI, "letter edge on a kudos row"],
 ];
 
-// The pairs above only hold if the rules draw with those tokens.
-it("checked switch track is --tt-go, and the letter edge is --tt-signal-text", () => {
+// The pair above only holds if the rule draws with those tokens.
+it("checked switch track is --tt-go", () => {
   expect(decl('[data-world="tabletop"] .tt-switch:checked', "background")).toBe("var(--tt-go)");
   expect(decl('[data-world="tabletop"] .tt-switch:checked::after', "background")).toBe("var(--tt-go-ink)");
-  const kudos = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "components/Kudos.tsx"), "utf8");
-  expect(kudos).toContain("border-[var(--tt-signal-text)]");
 });
 
 describe.each(Object.entries(themes))("%s theme", (_, t) => {

@@ -831,6 +831,7 @@ describe("PokerRoom saved estimate", () => {
     const chip = screen.getByText((_, el) => el?.classList.contains("tt-badge") === true && el.textContent === "Saved 5 to PLAT-412");
     expect(chip.className).toContain("tt-badge-go");
     expect(chip.className).toContain("tt-badge-wrap");
+    expect(chip.className).toContain("tt-badge-lg");
     expect(chip.className).not.toContain("settled");
     expect(chip.className).not.toContain("font-mono");
     expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");

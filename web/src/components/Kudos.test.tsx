@@ -764,7 +764,7 @@ describe("Kudos letter", () => {
     expect(row.className).not.toMatch(/tt-signal/);
     const edge = screen.getByTestId("kudo-letter").parentElement!;
     // One card, one rule: the note has its own surface, so the edge adds no wash.
-    expect(edge.className).toMatch(/border-\[var\(--tt-signal-text\)\]/);
+    expect(edge.className).toMatch(/border-\[var\(--tt-signal\)\]/);
     expect(edge.className).not.toMatch(/tt-signal-wash/);
   });
 

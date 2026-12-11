@@ -125,9 +125,14 @@ function Tabs() {
 
 function Badges() {
   return (
-    <Specimen name="tt-badge-wrap · tt-danger-zone · tt-switch">
+    <Specimen name="tt-badge-wrap · tt-badge-lg · tt-danger-zone · tt-switch">
       <div style={{ maxWidth: 220 }}>
         <span className="tt-badge tt-badge-go tt-badge-wrap">Saved 5 to Rotate the passcodes on every shared staging host</span>
+        <span className="tt-badge tt-badge-go tt-badge-wrap tt-badge-lg" style={{ marginTop: 8 }}>Saved 8 to <span className="font-mono">PLAT-4127</span></span>
+      </div>
+      <div className="tt-note" style={{ flexDirection: "column", alignItems: "flex-start" }}>
+        Connection lost. Voting is paused.
+        <button type="button" className="tt-btn tt-btn-quiet">Retry now</button>
       </div>
       <section aria-labelledby="dz" className="tt-danger-zone" style={{ maxWidth: 360 }}>
         <h3 id="dz">Danger zone</h3>

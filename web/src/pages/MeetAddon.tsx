@@ -27,11 +27,12 @@ import { PresentPage } from "./PresentPage";
 import { buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import type { ConnectionStatus } from "../lib/socket";
 // Each Meet frame root carries the Tabletop scope, so the library classes draw.
-const world = "flex min-h-dvh flex-col bg-(--tt-ground) text-(color:--tt-ink)";
+const world = "flex min-h-dvh flex-col bg-(--tt-ground)";
+const ink = "text-(color:--tt-ink)";
 const button = buttonPrimary;
 const row = "tt-btn tt-btn-quiet tt-btn-row touch-hit";
 const soft = "text-(color:--tt-ink-soft)";
-const title = "font-display text-xl font-bold";
+const title = "font-(family-name:--tt-font-display) text-xl font-bold";
 
 /**
  * The embedded token for this frame, read once from sessionStorage and pushed
@@ -197,7 +198,7 @@ export function MeetSidePanel() {
     connectMeet("sidepanel").then(setClient, () => setClient(null));
   }, []);
   return (
-    <main data-world="tabletop" className={world + " gap-4 p-4"}>
+    <main data-world="tabletop" className={world + " gap-4 p-4 " + ink}>
       {token ? <Rooms client={client} onSignedOut={() => setToken("")} /> : <MeetSignIn onToken={setToken} />}
     </main>
   );
@@ -425,7 +426,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
       {env.revealed ? (
         <p>Votes are revealed{story.estimate ? ` — estimate ${story.estimate}` : ""}.</p>
       ) : (
-        <div role="group" aria-label="Your vote" data-pane-seg="" className="grid grid-cols-4 gap-2">
+        <div role="group" aria-label="Your vote" data-vote-pad="" className="grid grid-cols-4 gap-2">
           {st.deck.values.map((v) => (
             <button
               key={v}
@@ -433,7 +434,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
               disabled={pending || status !== "live"}
               aria-pressed={mine === v}
               aria-label={v === "coffee" ? "Coffee break" : v === "?" ? "Unsure" : undefined}
-              className="tt-btn tt-btn-quiet touch-hit font-mono"
+              className="tt-btn tt-btn-quiet touch-hit"
               onClick={() => void vote(v)}
             >
               {v}
@@ -462,7 +463,7 @@ export function MeetMainStage() {
   }, []);
   if (!token)
     return (
-      <main data-world="tabletop" className={world + " items-center justify-center p-8"}>
+      <main data-world="tabletop" className={world + " items-center justify-center p-8 " + ink}>
         <MeetSignIn onToken={setToken} />
       </main>
     );
