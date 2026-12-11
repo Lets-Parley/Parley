@@ -464,6 +464,7 @@ it("shows a resting split to the room with nothing to press or type", () => {
   env.state.currentStoryId = null;
   show(env);
   expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
+  expect(document.querySelector(".tt-p-sub")?.textContent).toBe("Split from PLAT-412 Original ticket");
   expect(screen.getByText("API slice")).toBeTruthy();
   expect(screen.queryAllByRole("button")).toEqual([]);
   expect(screen.queryByRole("textbox")).toBeNull();

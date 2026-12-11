@@ -768,14 +768,16 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
   /* A split round spends about 200px on its strip and rail, and a lost facilitator 80px on the claim:
      the ring takes what is left above the hand, so every seat clears the dock. */
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"] { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
   /* With the claim strip up, the rail gives back its second lines so the ring keeps its height. */
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) { gap: 12px; }
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"] { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-sub] { display: none; }
   /* Beside a split the lost-facilitator notice is one 44px strip: who, and the claim. */
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] { padding-block: 4px; }
+  /* A fifth story would wrap the rail to a second row under a fixed-height ring: keep one row and scroll it. */
+  [data-world="tabletop"] [data-fan-scope] [data-split-rail]:has(> :nth-child(5)) { grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; }
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
 /* Below the ring layout the result sits on the same felt, under the seats. */
@@ -2297,6 +2299,11 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-split-rail] [data-rail-sub] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-rail-foot] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--tt-s2); min-height: 36px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-rail-foot] .tt-btn { margin-left: auto; }
+[data-world="tabletop"] [data-story-details] { grid-column: 1 / -1; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-story-details] > summary { cursor: pointer; width: max-content; font-weight: 700; color: var(--tt-ink); }
+[data-world="tabletop"] [data-story-details] > p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Undo split stays red but flat beside Reveal; its confirmation carries the edge. */
+[data-world="tabletop"] [data-undo-trigger].tt-btn-danger { box-shadow: none; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard] { --w: 26px; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard="face"] { font-size: 13px; }
 [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { font-size: 13px; white-space: nowrap; }

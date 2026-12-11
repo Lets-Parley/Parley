@@ -2807,6 +2807,18 @@ describe("estimating a committed split one story after another", () => {
     }
     const nextRoom = (env: Envelope, state: Partial<Envelope["state"]>): Envelope => ({ ...env, version: env.version + 1, state: { ...env.state, ...state } });
 
+    it.each([false, true])("opens the full story on the table from its slip for a voter who cannot deal (guest %s)", async (guest) => {
+      const { env } = committed({ revealed: false });
+      const current = env.state.currentStoryId;
+      const stories = env.state.stories.map((row) => (row.id === current ? { ...row, notes: "Rotate the vault keys first." } : row));
+      renderApp(<PokerRoom env={{ ...env, facilitatorId: "someone-else", state: { ...env.state, stories } }} me={me} guest={guest} />);
+      const slip = within(rail()).getAllByRole("listitem").find((item) => item.getAttribute("aria-current") === "true")!;
+      await userEvent.click(within(slip).getByText("Story details"));
+      expect(slip.querySelector("details")?.open).toBe(true);
+      expect(within(slip).getByText("Rotate the vault keys first.")).toBeTruthy();
+      expect(within(rail()).getAllByText("Story details").length).toBe(1);
+    });
+
     it("carries the one table marker from the story on the table to the story dealt next, on the marker spring", async () => {
       const calls = recordMotion();
       const { env } = committed({ revealed: false });

@@ -71,6 +71,14 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
                 </button>
               )}
             </div>
+            {isOnTable && (
+              <details data-story-details="">
+                <summary>Story details</summary>
+                <p data-detail-title="">{[story.ref, story.title].filter(Boolean).join(" ") || name}</p>
+                {story.notes && <p>{story.notes}</p>}
+                {waitsOn && <p>{waitsOn[0].toUpperCase() + waitsOn.slice(1)}</p>}
+              </details>
+            )}
           </li>
         );
       })}

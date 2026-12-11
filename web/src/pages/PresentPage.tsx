@@ -319,7 +319,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
   const isParentOnTable = Boolean(fan && !fan.isAdopted && story?.id === fan.parent.id);
   const splitIndex = fan?.isAdopted && story ? fan.planning.findIndex((child) => child.id === story.id) : -1;
   const parentName = fan ? [fan.parent.ref, storyName(fan.parent)].filter((part, i, parts) => part && parts.indexOf(part) === i).join(" ") : "";
-  const splitPlace = fan && story && story.id !== fan.parent.id && (
+  const splitPlace = fan && story?.id !== fan.parent.id && (
     <>
       {splitIndex >= 0 && (
         <b>
