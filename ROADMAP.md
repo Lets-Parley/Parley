@@ -139,6 +139,18 @@ a signed webhook, not email.
 - Status: Backlog
 - Tracking: [#388](https://github.com/lets-parley/parley/issues/388)
 
+### Space automations
+
+A space owner writes the team's estimation conventions down once: "votes two
+cards apart, talk and re-vote", "13 or more, consider splitting". Every room in
+the space shows the matching hint after a reveal. The first version only
+suggests. A rule never saves an estimate, resets a round, or reads a vote
+before the reveal, and no condition can name a person. Rules that act, run on
+a schedule, or reach outside Parley each come later as a separate step.
+
+- Status: Backlog
+- Tracking: [#1197](https://github.com/lets-parley/parley/issues/1197)
+
 
 ## Later
 
