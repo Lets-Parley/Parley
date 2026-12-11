@@ -625,8 +625,10 @@ describe("org admin hub", () => {
       await userEvent.click(d.getByRole("button", { name: "Revoke" }));
       await d.findByRole("alert");
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
-      // Retrying the same revoke cannot help until something changes.
-      expect((d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
+      // Retrying the same revoke cannot help until something changes, and the confirm says why.
+      const blocked = d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement;
+      expect(blocked.disabled).toBe(true);
+      expect(document.getElementById(blocked.getAttribute("aria-describedby")!)!.textContent).toMatch(/only owner of Retro/);
       await userEvent.click(d.getByRole("button", { name: "Cancel" }));
       expect(d.queryByRole("alert")).toBeNull();
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));

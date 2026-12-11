@@ -813,6 +813,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               title={`Revoke ${member.name}?`}
               action="Revoke"
               blocked={busy || !!stranded?.length}
+              describedBy={stranded?.length ? "revoke-stranded" : undefined}
               onConfirm={() => act.mutate({ method: "DELETE", done: `${member.name} revoked` })}
               onCancel={() => {
                 setConfirm(false);
@@ -820,6 +821,12 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               }}
             >
               Revoking removes {member.name} from every space in this org and closes their live sessions.
+              {!!stranded?.length && (
+                <p id="revoke-stranded" className="tt-alert mt-2">
+                  {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}
+                  {stranded.length === 1 ? "it" : "them"} on the Spaces tab, or wait until somebody joins.
+                </p>
+              )}
             </ConfirmDialog>
           )}
         </>
@@ -975,7 +982,7 @@ function SpacePanel({
           Deleting removes every session in this space and its history too. This cannot be undone.
         </p>
         <label className={fieldLabel} htmlFor="space-delete">
-          Type <span className="select-all whitespace-pre-wrap font-mono normal-case tracking-normal text-(color:--tt-ink)">{space.name}</span> to confirm
+          Type <span className="select-all whitespace-pre-wrap font-sans font-bold normal-case tracking-normal text-(color:--tt-ink)">{space.name}</span> to confirm
         </label>
         <input
           id="space-delete"
