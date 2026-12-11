@@ -294,12 +294,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const fan = focusedFan && focusedFan.parent.id !== undoneParentId ? focusedFan : null;
   useEffect(() => {
     if (!env.revealed || !verdictFocus.current) return;
-    verdictFocus.current = false;
     // A split's table region takes focus itself, never a control that commits.
-    if (fan) return;
-    document.querySelector<HTMLElement>("[data-after-reveal]")?.focus({ preventScroll: true });
+    if (fan) {
+      verdictFocus.current = false;
+      return;
+    }
+    // On a phone the verdict rides in the departing hand, which is inert:
+    // wait for the settled dock to mount it again.
+    const target = document.querySelector<HTMLElement>("[data-after-reveal]");
+    if (!target || target.closest("[inert]")) return;
+    verdictFocus.current = false;
+    target.focus({ preventScroll: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [env.revealed]);
+  }, [env.revealed, handGone]);
   const parkedDraftCount = fan ? 0 : parkedDraftsOf(st, current).length;
   const canWriteSplit = isFacilitator && !ended && status === "live" && !room.isRefreshing;
   const canSplitCurrent = canWriteSplit && !fan && canBeSplit(current);
@@ -909,6 +916,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canParkDrafts = canWriteSplit && isDraftingOnTable && Boolean(fan?.drafted.length);
   const canGoBackToTable = isPeeking || canParkDrafts;
   // An ended room keeps the header tools: Invite and the export stay useful.
+  const claim = (
+    <FacilitatorClaim
+      env={env}
+      isFacilitator={isFacilitator}
+      guest={guest}
+      compact={phone && Boolean(current) && !ended}
+      onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`))}
+    />
+  );
   const toolbar = (
     <RoomToolbar
       kind="poker"
@@ -1242,12 +1258,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </div>
         )}
 
-        <FacilitatorClaim
-          env={env}
-          isFacilitator={isFacilitator}
-          guest={guest}
-          onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`))}
-        />
+        {/* A phone docks the claim in the hand, so your seat stays above it. */}
+        {!(phone && current && !ended) && claim}
 
         {fan && current && !ended && !isDraftingOnTable && (
           <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" className="fan-now">
@@ -1330,6 +1342,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
           <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed && handGone ? "" : " lg:sticky lg:bottom-0")}>
+            {phone && claim}
             {env.revealed && handGone ? (
               <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />

@@ -113,6 +113,22 @@ describe("PokerRoom facilitator claim", () => {
     expect(btn.disabled).toBe(false);
   });
 
+  it("docks the claim in the hand on a phone, below your seat, during the countdown and after", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    for (const serverTime of [undefined, "2026-08-18T10:01:00.000Z"]) {
+      const seat = renderApp(<PokerRoom env={envelope(serverTime ? { serverTime } : {})} me={me} />);
+      expect(claimButton().closest("[data-poker-hand]")).not.toBeNull();
+      expect(document.querySelectorAll("[data-claim]")).toHaveLength(1);
+      // Your seat stays on the felt, first in the ranks, above the dock.
+      const mine = document.querySelector(`[data-seat-user="${me.id}"]`)!;
+      expect(mine.closest("[data-poker-hand]")).toBeNull();
+      expect(mine.className).toContain("max-[760px]:order-first");
+      seat.unmount();
+    }
+  });
+
   it("keeps the button inert while the grace period is still draining", () => {
     renderApp(<PokerRoom env={envelope()} me={me} />);
     const btn = claimButton();
@@ -1214,6 +1230,10 @@ describe("the screen a removed person lands on", () => {
     for (const status of ["kicked", "removed"] as const) {
       const seat = renderApp(<PokerRoom env={envelope()} me={me} status={status} />);
       expect(document.querySelector("[data-room-tools]")).not.toBeNull();
+      // Off the table: nothing to invite to, export or put on a screen.
+      expect(screen.queryByRole("button", { name: /invite/i })).toBeNull();
+      expect(screen.queryByText("Export CSV")).toBeNull();
+      expect(screen.queryByRole("link", { name: /present/i })).toBeNull();
       seat.unmount();
     }
   });
@@ -4216,6 +4236,34 @@ it("moves keyboard focus from Reveal to Save once the votes are up", async () =>
   view.rerender(<PokerRoom env={revealed} me={me} />);
   const save = await screen.findByRole("button", { name: "Save 5 to story" });
   await waitFor(() => expect(document.activeElement).toBe(save));
+});
+
+it("hands keyboard focus to Save in the settled dock on a phone", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  try {
+    const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+    env.state.stories[0].votedUserIds = ["dana", "marcus"];
+    const view = renderApp(<PokerRoom env={env} me={me} />);
+    screen.getByRole("button", { name: "Reveal" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const revealed = structuredClone(env);
+    revealed.revealed = true;
+    Object.assign(revealed.state.stories[0], {
+      votes: [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }],
+      results: { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true },
+    });
+    view.rerender(<PokerRoom env={revealed} me={me} />);
+    await waitFor(() => {
+      const el = document.activeElement as HTMLElement;
+      expect(el.textContent).toMatch(/Save 5 to story/);
+      expect(el.closest("[data-dock-act]")).not.toBeNull();
+    }, { timeout: 3000 });
+  } finally {
+    vi.restoreAllMocks();
+  }
 });
 
 it("gives the strip the deck's ordinal flag, so it shows only what the screen reader hears", () => {

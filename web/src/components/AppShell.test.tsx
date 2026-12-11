@@ -424,7 +424,7 @@ describe("audit polish (#882)", () => {
   it("keeps an owner's name visible and puts where they are and Owner on a line of their own", () => {
     stubAuthMode("open");
     renderShell({
-      
+
       members: [makePerson({ userId: "carrie", name: "Carrie Whitfield", role: "owner", at: { sessionId: "s1" } as never })],
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34 planning", createdAt: "", endedAt: null }] as never,
       activeSessionId: "s9",
@@ -442,7 +442,7 @@ describe("audit polish (#882)", () => {
   it("says presence in words and keeps the guest label apart from the name", () => {
     stubAuthMode("open");
     renderShell({
-      
+
       members: [
         makePerson({ userId: "kyle", name: "Kyle Bennett", guest: true }),
         makePerson({ userId: "levi", name: "Levi Turner" }),
@@ -519,7 +519,7 @@ describe("AppShell Tabletop frame", () => {
     const desktop = window.matchMedia;
     vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ ...desktop(q), matches: false }));
     renderShell({
-      
+
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
     });
     const nav = screen.getByRole("navigation", { name: "Space", hidden: true });
@@ -642,7 +642,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     stubAuthMode("open");
     controlWidth(false);
     const { container } = renderShell({
-      
+
       sessions: [{ id: "s1", kind: "poker", title: "Sprint 34" } as SessionSummary],
     });
     await userEvent.click(screen.getByRole("button", { name: "Rooms and people" }));
