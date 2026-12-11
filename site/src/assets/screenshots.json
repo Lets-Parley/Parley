@@ -73,7 +73,7 @@
         "site/src/assets/hidden-votes-light.png",
         "site/src/assets/hidden-votes-dark.png"
       ],
-      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
+      "shot_at": "4590ee7bf70567089fbd7376d0f06b79dfbad636",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/Table.tsx",
@@ -141,7 +141,7 @@
         "site/src/assets/blockers-roundup-light.png",
         "site/src/assets/blockers-roundup-dark.png"
       ],
-      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
+      "shot_at": "4590ee7bf70567089fbd7376d0f06b79dfbad636",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
