@@ -2317,7 +2317,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-story-details] > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-world="tabletop"] [data-story-details] > p + p { margin-top: 4px; }
 [data-world="tabletop"] [data-story-details] > [data-detail-title] { font-weight: 700; color: var(--tt-ink); }
-[data-world="tabletop"] [data-rail-foot] [data-details-trigger] { min-height: 24px; }
+[data-world="tabletop"] [data-rail-foot] [data-details-trigger] { min-height: 24px; white-space: nowrap; }
 /* Undo split stays red but flat beside Reveal; its confirmation carries the edge. */
 [data-world="tabletop"] [data-undo-trigger].tt-btn-danger:not(:focus-visible) { box-shadow: none; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard] { --w: 26px; }
