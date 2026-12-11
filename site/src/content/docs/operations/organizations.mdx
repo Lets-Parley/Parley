@@ -112,8 +112,11 @@ Unset both once your orgs carry their own claim values.
 
 ## Creating an org
 
-**There is no route and no screen for this yet.** A second org is created with
-SQL, against the same database Parley uses:
+**There is no screen for this yet.** On an instance with sign-in configured,
+an [instance operator](/security/authorization/#instance-operator) — an admin
+of the default org — can call [`POST /api/orgs`](/reference/api/) and becomes
+the new org's first admin. Otherwise a second org is created with SQL, against
+the same database Parley uses:
 
 ```sql
 insert into orgs (slug, name, claim_value)

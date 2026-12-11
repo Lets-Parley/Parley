@@ -39,24 +39,27 @@ func isBundleUpload(r *http.Request) bool {
 		r.Header.Get("Content-Type") == bundleContentType
 }
 
-// requireInstanceCurator admits a default-org admin and nobody else. It runs
-// behind RequireUser and reads no URL parameter: the org is always the default
-// one, so an admin of any other org is refused 403 here. The membership is
-// re-read on every request, so a revocation takes effect at once. It puts the
-// default org in the context, so the audit row names it.
-func (a *app) requireInstanceCurator(next http.Handler) http.Handler {
+// requireInstanceOperator admits the instance operator: a non-revoked admin
+// of the default org, and nobody else. It gates the instance-wide acts — the
+// plugin catalog and creating an org. It runs behind RequireUser and reads no
+// URL parameter: the org is always the default one, so an admin of any other
+// org is refused 403 here. An embedded session or a link guest is never an
+// operator, whoever holds it. The membership is re-read on every request, so a
+// revocation takes effect at once. It puts the default org in the context, so
+// the audit row names it.
+func (a *app) requireInstanceOperator(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := PrincipalFrom(r.Context())
 		if !ok {
 			http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
 			return
 		}
-		org, curator, err := a.curator(r.Context(), p)
+		org, operator, err := a.instanceOperator(r.Context(), p)
 		if err != nil {
 			http.Error(w, `{"error":"could not load org"}`, http.StatusInternalServerError)
 			return
 		}
-		if !curator {
+		if !operator {
 			http.Error(w, `{"error":"only an admin of the default org can manage the plugin catalog"}`, http.StatusForbidden)
 			return
 		}
@@ -64,10 +67,10 @@ func (a *app) requireInstanceCurator(next http.Handler) http.Handler {
 	})
 }
 
-// curator reports whether p is a non-revoked admin of the default org. An
-// embedded session is never one, whoever holds it.
-func (a *app) curator(ctx context.Context, p Principal) (store.Org, bool, error) {
-	if p.Embedded || p.UserID == "" {
+// instanceOperator reports whether p is a non-revoked admin of the default
+// org. An embedded session or a link guest is never one, whoever holds it.
+func (a *app) instanceOperator(ctx context.Context, p Principal) (store.Org, bool, error) {
+	if p.Embedded || p.IsLinkGuest() || p.UserID == "" {
 		return store.Org{}, false, nil
 	}
 	org, err := a.org(ctx)
@@ -134,7 +137,7 @@ func (a *app) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"the catalog is open to members of an org"}`, http.StatusForbidden)
 		return
 	}
-	_, curator, err := a.curator(r.Context(), p)
+	_, curator, err := a.instanceOperator(r.Context(), p)
 	if err != nil {
 		http.Error(w, `{"error":"could not load the catalog"}`, http.StatusInternalServerError)
 		return
@@ -198,7 +201,7 @@ func (a *app) handleUploadBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// limitAPIRequestBody passes this body through unread, so this is its
-	// only cap, and it runs only behind requireInstanceCurator.
+	// only cap, and it runs only behind requireInstanceOperator.
 	archive, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bundle.MaxUpload))
 	if err != nil {
 		http.Error(w, `{"error":"the bundle is too large"}`, http.StatusRequestEntityTooLarge)

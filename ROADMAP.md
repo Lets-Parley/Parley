@@ -139,6 +139,8 @@ a signed webhook, not email.
 - Status: Backlog
 - Tracking: [#388](https://github.com/lets-parley/parley/issues/388)
 
+- **Org creation** — operators create an org from the app; members still join through their identity-provider group. ([#1174](https://github.com/Lets-Parley/Parley/issues/1174))
+
 
 ## Later
 

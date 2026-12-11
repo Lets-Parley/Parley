@@ -301,7 +301,9 @@ var routeScoping = map[string]string{
 
 	// Cross-org by definition: they answer which orgs and spaces a cookie
 	// reaches, so they cannot name an org first.
-	"GET /api/orgs":    "non-slug",
+	"GET /api/orgs": "non-slug",
+	// Instance-wide: creating an org names no existing one.
+	"POST /api/orgs":   "non-slug",
 	"GET /api/spaces":  "non-slug",
 	"POST /api/spaces": "non-slug",
 	// Instance-wide: the catalog belongs to no one org.

@@ -6,8 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -273,6 +277,13 @@ func (o *Orgs) SetClaimValue(ctx context.Context, slug, claimValue string) error
 		return errors.New("an org's claim value may not be empty: it would match every token that lacks the claim")
 	}
 	tag, err := o.Pool.Exec(ctx, "update orgs set claim_value = $2 where slug = $1", slug, claimValue)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		// Name the holder, so the operator knows which org to re-point.
+		var holder string
+		_ = o.Pool.QueryRow(ctx, "select slug from orgs where claim_value = $1", claimValue).Scan(&holder)
+		return fmt.Errorf("claim value %q already belongs to org %q: %w", claimValue, holder, ErrClaimValueTaken)
+	}
 	if err != nil {
 		return fmt.Errorf("setting an org claim value: %w", err)
 	}
@@ -280,4 +291,76 @@ func (o *Orgs) SetClaimValue(ctx context.Context, slug, claimValue string) error
 		return ErrNoOrg
 	}
 	return nil
+}
+
+// Errors Create reports. The two conflicts are told apart so the caller can
+// name the field; the rest are input the caller can fix.
+var (
+	ErrOrgSlugTaken    = errors.New("an org already has this slug")
+	ErrClaimValueTaken = errors.New("an org already has this claim value")
+	ErrBadOrgSlug      = errors.New("slug must be 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit")
+	ErrBadOrgName      = errors.New("name must be 1-64 characters")
+	ErrBadClaimValue   = errors.New("claim value must be 1-256 characters with no leading or trailing whitespace, and not a reserved value")
+)
+
+// MaxClaimValueLen caps an org's claim value. It is matched exactly against
+// what the identity provider sends, so anything longer is a mistake.
+const MaxClaimValueLen = 256
+
+// orgSlugPattern is the orgs.slug CHECK constraint in 0021_orgs.sql.
+var orgSlugPattern = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,62}[a-z0-9]|[a-z0-9])$`)
+
+// NewOrg is what Create inserts.
+type NewOrg struct {
+	Slug       string
+	Name       string
+	ClaimValue string
+	// Admin, when set, is enrolled as the org's first admin in the same
+	// transaction.
+	Admin string
+}
+
+// Create inserts an org inside the caller's transaction, so the caller can
+// audit it in the same commit. It writes one membership, the first admin's,
+// and only when n.Admin is set. A slug or claim value already in use is reported by the
+// unique constraint rather than checked first, so two concurrent creates
+// cannot both pass. "default" is refused as a claim value: it is the default
+// org's placeholder, and a configured PARLEY_DEFAULT_ORG_CLAIM is the default
+// org's claim value, so the unique constraint refuses that one.
+func (o *Orgs) Create(ctx context.Context, tx pgx.Tx, n NewOrg) (Org, error) {
+	n.Name = strings.TrimSpace(n.Name)
+	if !orgSlugPattern.MatchString(n.Slug) {
+		return Org{}, ErrBadOrgSlug
+	}
+	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 {
+		return Org{}, ErrBadOrgName
+	}
+	if n.ClaimValue == "" || n.ClaimValue != strings.TrimSpace(n.ClaimValue) ||
+		utf8.RuneCountInString(n.ClaimValue) > MaxClaimValueLen || n.ClaimValue == DefaultOrgSlug {
+		return Org{}, ErrBadClaimValue
+	}
+	org := Org{Slug: n.Slug, Name: n.Name}
+	err := tx.QueryRow(ctx,
+		"insert into orgs (slug, name, claim_value) values ($1, $2, $3) returning id",
+		n.Slug, n.Name, n.ClaimValue).Scan(&org.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		switch pgErr.ConstraintName {
+		case "orgs_slug_key":
+			return Org{}, ErrOrgSlugTaken
+		case "orgs_claim_value_key":
+			return Org{}, ErrClaimValueTaken
+		}
+	}
+	if err != nil {
+		return Org{}, fmt.Errorf("creating an org: %w", err)
+	}
+	if n.Admin != "" {
+		if _, err := tx.Exec(ctx,
+			"insert into org_members (org_id, user_id, role) values ($1, $2, $3)",
+			org.ID, n.Admin, OrgRoleAdmin); err != nil {
+			return Org{}, fmt.Errorf("enrolling an org's first admin: %w", err)
+		}
+	}
+	return org, nil
 }

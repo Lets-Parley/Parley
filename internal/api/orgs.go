@@ -1,7 +1,15 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lets-parley/parley/internal/store"
 )
 
 // handleListMyOrgs lists the orgs the caller belongs to. It is what fills the
@@ -19,4 +27,65 @@ func (a *app) handleListMyOrgs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, orgs)
+}
+
+// refuseOpenMode answers 403 before anything reads the store. Open mode has
+// one org and no operator: every identity there is self-minted, so even an
+// admin promoted by hand is not trusted to create an org.
+func (a *app) refuseOpenMode(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.authMode != ModeOIDC {
+			http.Error(w, `{"error":"open mode has one org — orgs map to identity-provider groups; creating one needs AUTH_MODE=oidc"}`, http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// handleCreateOrg creates an org, makes the operator its first admin, and
+// writes the org.create audit row in the default org's log, all in one
+// transaction: an org that cannot be audited is not created. Everyone else
+// joins at their next sign-in, through the claim value.
+func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name       string `json:"name"`
+		Slug       string `json:"slug"`
+		ClaimValue string `json:"claimValue"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	var org store.Org
+	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var err error
+		org, err = a.orgs.Create(r.Context(), tx, store.NewOrg{
+			Slug: body.Slug, Name: body.Name, ClaimValue: body.ClaimValue, Admin: p.UserID,
+		})
+		if err != nil {
+			return err
+		}
+		return a.auditPluginTx(r.Context(), tx, r, "org.create",
+			fmt.Sprintf("created org %s (%s) for claim value %q", org.Slug, org.Name, body.ClaimValue))
+	})
+	switch {
+	case errors.Is(err, store.ErrOrgSlugTaken):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "field": "slug"})
+	case errors.Is(err, store.ErrClaimValueTaken):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "field": "claimValue"})
+	case errors.Is(err, store.ErrBadOrgSlug):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "slug"})
+	case errors.Is(err, store.ErrBadOrgName):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "name"})
+	case errors.Is(err, store.ErrBadClaimValue):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "claimValue"})
+	case err != nil:
+		slog.Error("creating an org", "error", err)
+		http.Error(w, `{"error":"could not create the org"}`, http.StatusInternalServerError)
+	default:
+		writeJSON(w, http.StatusCreated, map[string]string{
+			"slug": org.Slug, "name": org.Name, "claimValue": body.ClaimValue,
+		})
+	}
 }
