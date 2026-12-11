@@ -173,7 +173,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
     // aria-hidden decoration — the value and count are in the label below —
     // but decoration you cannot see is not decoration, it is a gap.
     <section
-      className="flex flex-wrap items-center justify-center gap-8 rounded-panel border border-line px-6 py-7 shadow-rest sm:gap-10 sm:px-8"
+      className="flex flex-wrap items-center justify-center gap-8 rounded-(--tt-r-card) px-6 py-7 shadow-(--tt-edge-card) sm:gap-10 sm:px-8"
       data-results-shown={shown || undefined}
       style={{
         background: "var(--cue-day)",
@@ -183,12 +183,12 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
     >
       <div>
         {hero.label && (
-          <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+          <div className="tt-sub">
             {hero.label}
           </div>
         )}
         <div
-          className="font-mono leading-none text-ink"
+          className="font-mono leading-none text-(color:--tt-ink)"
           style={{
             fontSize: "var(--text-num-result)",
             animation: still ? undefined : `stamp-in 350ms var(--ease-settle) ${stampAt}ms both`,
@@ -201,13 +201,10 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
             {spreadText(spread)}
           </div>
         )}
-        <div className="mt-1 text-[13px] font-semibold text-ink-soft">{hero.sub}</div>
+        <div className="mt-1 text-[13px] font-semibold text-(color:--tt-ink-soft)">{hero.sub}</div>
         {results.consensus && (
-          <div
-            className="mt-2.5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-bold text-go"
-            style={{ background: "color-mix(in oklab, var(--color-go) 14%, var(--color-surface))" }}
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-go" />
+          <div className="tt-badge tt-badge-go mt-2.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-(--tt-go)" />
             Consensus — nice.
           </div>
         )}
@@ -231,7 +228,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
                 {Array.from({ length: row.count }, (_, j) => (
                   <span
                     key={j}
-                    className="flex h-[62px] w-[46px] items-center justify-center rounded-chip border font-mono text-lg text-ink shadow-rest"
+                    className="flex h-[62px] w-[46px] items-center justify-center rounded-(--tt-r-control) border font-mono text-lg text-(color:--tt-ink) shadow-rest"
                     style={{
                       marginBottom: j ? -46 : 0,
                       background: tone

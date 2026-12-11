@@ -323,7 +323,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           // there is no install to frame.
           <p
             data-testid="kind-unavailable"
-            className="p-8 text-center text-ink-soft text-pretty"
+            className="p-8 text-center text-(color:--tt-ink-soft) text-pretty"
           >
             This ceremony isn't running. The plugin that provides
             “{env.kind}” has been switched off — the room and everything in it
@@ -370,7 +370,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
         ) : (
           // Falling through to a room here would point one kind's controls at
           // another kind's state, so an unknown kind gets no room at all.
-          <p className="p-8 text-center text-ink-soft text-pretty">
+          <p className="p-8 text-center text-(color:--tt-ink-soft) text-pretty">
             This Parley doesn't know how to open a “{env.kind}” session. It may
             need a newer version.
           </p>

@@ -122,8 +122,7 @@ export function Hand({
               onClick={onToggleSpectate}
               aria-pressed={spectating}
               className={
-                `tt-btn tt-btn-quiet ${TOUCH_HIT} inline-flex gap-1.5 items-center rounded-full border border-line px-4 font-mono text-[11px] uppercase text-ink-soft ` +
-                (spectating ? "bg-accent-soft" : "hover:bg-surface")
+                `tt-btn ${TOUCH_HIT} ` + (spectating ? "tt-btn-quiet" : "tt-btn-ghost")
               }
             >
               <TableIcon name="eye" className="hidden h-4 w-4" />

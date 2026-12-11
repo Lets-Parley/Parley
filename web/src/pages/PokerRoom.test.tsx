@@ -829,7 +829,7 @@ describe("PokerRoom saved estimate", () => {
   it("wears the success color, not the settled pink, and keeps the next title to one line", () => {
     renderApp(<PokerRoom env={saved()} me={dana} />);
     const chip = screen.getByText((_, el) => el?.classList.contains("rounded-full") === true && el.textContent === "Saved 5 to PLAT-412");
-    expect(chip.className).toContain("text-go");
+    expect(chip.className).toContain("text-(color:--tt-go)");
     expect(chip.className).not.toContain("settled");
     expect(chip.className).not.toContain("font-mono");
     expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");

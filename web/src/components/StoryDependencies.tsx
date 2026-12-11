@@ -163,6 +163,7 @@ export function BlockedByMenu({
           <label key={sibling.id} data-m-choice="" data-refused={reason ? "" : undefined}>
             <input
               type="checkbox"
+              className="tt-check"
               checked={isChecked}
               aria-disabled={reason ? true : undefined}
               aria-describedby={reason ? reasonId : undefined}
@@ -180,7 +181,7 @@ export function BlockedByMenu({
       })}
       {unavailable.map((link) => (
         <label key={link.edgeId} data-m-choice="">
-          <input type="checkbox" checked={pendingChoices[link.blockerId] ?? true} onChange={() => void toggle(link.blockerId, false)} />
+          <input type="checkbox" className="tt-check" checked={pendingChoices[link.blockerId] ?? true} onChange={() => void toggle(link.blockerId, false)} />
           <span>
             {link.title}
             <small>No longer in this split · needs review. Untick to drop the link.</small>
@@ -212,7 +213,7 @@ export function DependencyChips({ links }: { links: BlockerLink[] }) {
 
 export function TicketEstimate({ story }: { story: Story }) {
   if (story.estimate == null) return <>Unestimated</>;
-  const points = <span className="font-mono font-bold text-ink">{story.estimate}</span>;
+  const points = <span className="font-mono font-bold text-(color:--tt-ink)">{story.estimate}</span>;
   if (story.estimateNeedsReview) return <>Needs review · previous {points}</>;
   return (
     <>
