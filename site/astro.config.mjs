@@ -103,6 +103,7 @@ export default defineConfig({
             "operations/plugins",
             "operations/air-gapped",
             "operations/google-meet",
+            "operations/jira",
             "operations/runbook",
           ],
         },
