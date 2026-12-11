@@ -224,23 +224,23 @@ it("aria-disabled and pressed buttons keep the focus ring, after the rules that 
 // Marigold is me/now only. The logo, the kind icons, the Join pills, Claim, the
 // offline dot and the daybreak sun are none of those (#1156, #1183).
 const srcDir = path.dirname(new URL(import.meta.url).pathname);
-const src = (f: string) => readFileSync(path.join(srcDir, f), "utf8");
+const srcFile = (f: string) => readFileSync(path.join(srcDir, f), "utf8");
 it("diamond mark is card-face on the card-back tile, with no marigold frame", () => {
-  expect(src("components/TtIcon.tsx")).toContain('const signal = { fill: "currentColor", stroke: "none" };');
-  expect(src("components/TtIcon.tsx")).toMatch(/mark: <path [^>]*style=\{face\}/);
+  expect(srcFile("components/TtIcon.tsx")).toContain('const signal = { fill: "currentColor", stroke: "none" };');
+  expect(srcFile("components/TtIcon.tsx")).toMatch(/mark: <path [^>]*style=\{face\}/);
   for (const sel of ["[data-rail] [data-logo]", '[data-world="tabletop"] [data-home-logo]']) {
     expect(decl(sel, "background")).toBe("var(--tt-card-back)");
     expect(decl(sel, "box-shadow")).not.toContain("--tt-signal");
   }
 });
 it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx", "pages/SpacePage.tsx"])("%s draws no marigold", (f) => {
-  expect(src(f)).not.toMatch(/tt-signal|tt-btn-signal/);
+  expect(srcFile(f)).not.toMatch(/tt-signal|tt-btn-signal/);
 });
 it("Landing's room Join is ink, not marigold: several can show at once", () => {
-  expect(src("pages/Landing.tsx")).not.toContain('"text-(color:--tt-signal-text)"');
+  expect(srcFile("pages/Landing.tsx")).not.toContain('"text-(color:--tt-signal-text)"');
 });
 it("the daybreak sun is not marigold", () => {
-  const su = src("pages/StandupRoom.tsx");
+  const su = srcFile("pages/StandupRoom.tsx");
   expect(su.slice(su.indexOf("function DaybreakArt"))).not.toContain("--tt-signal");
 });
 

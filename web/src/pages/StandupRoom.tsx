@@ -1152,7 +1152,7 @@ export function StandupRoom({
       type="button"
       data-testid="ready-state"
       aria-pressed={iAmReady}
-      className={(iAmReady ? buttonQuiet : readyLeads ? buttonLead : buttonPrimary) + " tt-su-ready"}
+      className={(readyLeads ? buttonLead : buttonQuiet) + " tt-su-ready"}
       onClick={() => {
         noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
         void run(() => action(env.id, "ready", { ready: !iAmReady }), { where: "gathering" });

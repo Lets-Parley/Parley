@@ -25,7 +25,7 @@ import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
-import { StoryQueue, nextDeal } from "../components/StoryQueue";
+import { StoryQueue } from "../components/StoryQueue";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
@@ -92,6 +92,7 @@ import {
   focusedParentId,
   hasParkedDrafts,
   parkedDraftsOf,
+  nextDeal,
   splitFanOf,
   splitParents,
   undoneSentence,

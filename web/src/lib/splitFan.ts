@@ -443,3 +443,27 @@ export function publicationSentence(fan: SplitFan, receipts: CreationReceipt[]):
   const tail = [failed > 0 ? `${failed} not created` : "", unknown > 0 ? `${unknown} unknown` : ""].filter(Boolean);
   return [`${created} of ${fan.planning.length} created`, ...tail].join(" · ");
 }
+
+/** The queue's rows: split parents with live children, then everything else. */
+export function queueParts(stories: Story[], allStories: Story[]) {
+  const groups = allStories.filter(s =>
+    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
+  );
+  const standalone = stories.filter(s =>
+    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
+  );
+  return { groups, standalone };
+}
+
+/**
+ * Nothing on the table: the first story the queue offers to deal, in the
+ * queue's own order. It is the view's one primary (#1183).
+ */
+export function nextDeal(stories: Story[], allStories: Story[], currentStoryId: string | null | undefined): Story | undefined {
+  if (currentStoryId != null) return undefined;
+  const { groups, standalone } = queueParts(stories, allStories);
+  return (
+    groups.find((p) => p.planningRole !== "context") ??
+    standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)
+  );
+}
