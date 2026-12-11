@@ -213,7 +213,7 @@ it("diamond mark is marigold on the card-back tile", () => {
 // A pinned selector is only worth something if the markup still uses its hooks.
 it.each([
   "data-btn-group", "data-days", "tt-su-q", "data-profile-seg", "data-nav-row", "data-logo", "data-home-logo",
-  "data-crumb-sep", "data-pcard", "tt-p-col", "hand-card", "data-felt", "data-react-btn", "data-pressed",
+  "data-crumb-sep", "data-pcard", "tt-p-col", "hand-card", "data-felt", "data-seat-av", "data-pressed",
 ])("markup still uses %s", (hook) => {
   const src = path.dirname(new URL(import.meta.url).pathname);
   const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !/\.(test|stories)\.tsx$/.test(f));

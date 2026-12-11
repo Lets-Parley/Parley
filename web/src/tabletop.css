@@ -2138,6 +2138,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seat-chip] { right: -8px; bottom: -6px; opacity: 0; }
 [data-world="tabletop"] [data-seat][data-me] [data-seat-chip],
 [data-world="tabletop"] button[data-seat-av]:is(:hover, :focus-visible, [aria-expanded="true"]) [data-seat-chip] { opacity: 1; }
+[data-world="tabletop"] button[data-seat-av]:focus-visible { outline: 0; box-shadow: var(--tt-focus-ring-felt); }
 [data-world="tabletop"] [data-seat-nothrow] { left: -8px; bottom: -6px; }
 [data-world="tabletop"] :is([data-seat-chip], [data-seat-nothrow]) svg { width: 14px; height: 14px; }
 [data-world="tabletop"] [data-seat][data-open] button[data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-felt-ink) !important; }
