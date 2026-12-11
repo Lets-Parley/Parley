@@ -1,0 +1,30 @@
+/** How far in from the field's edge the seat ellipse runs, px (x, y). tabletop.css reads these as --ring-ix/--ring-iy. */
+export const RING_INSET = { x: 72, y: 66 };
+/** Clear felt kept between the result block and any seat, px. */
+export const RING_GAP = 16;
+
+export type RingSeat = { deg: number; w: number; h: number };
+
+/** Center of a seat on the ellipse of a `w` x `h` field, as tabletop.css places it. */
+export const seatAt = (deg: number, w: number, h: number) => {
+  const r = (deg * Math.PI) / 180;
+  return { x: w / 2 + Math.cos(r) * (w / 2 - RING_INSET.x), y: h / 2 + Math.sin(r) * (h / 2 - RING_INSET.y) };
+};
+
+/**
+ * The shortest field `width` wide whose centered `box` clears every seat box
+ * on the ring. A seat that already sits beside the box costs nothing; one
+ * above or below it pushes the ellipse's y radius out until it clears.
+ */
+export function ringHeight(width: number, seats: RingSeat[], box: { w: number; h: number }): number {
+  const ax = width / 2 - RING_INSET.x;
+  let h = 0;
+  for (const s of seats) {
+    const r = (s.deg * Math.PI) / 180;
+    if (Math.abs(Math.cos(r)) * ax - s.w / 2 >= box.w / 2 + RING_GAP) continue;
+    // A seat level with a too-wide box has no clearing height; floor sin so the field stays finite.
+    const sin = Math.max(Math.abs(Math.sin(r)), 0.05);
+    h = Math.max(h, 2 * (RING_INSET.y + (box.h / 2 + s.h / 2 + RING_GAP) / sin));
+  }
+  return Math.ceil(h);
+}

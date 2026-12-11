@@ -32,23 +32,23 @@ describe("VoteDistribution", () => {
     expect(root.querySelectorAll("[data-vd-axis] small").length).toBe(0);
   });
 
-  it("pins the Median on the lane", () => {
+  it("pins the Median on the axis", () => {
     const { root } = strip({ a: "3", b: "8" });
     // Deck faces 1 2 3 5 8 13; median 5.5 is a sixth of the way from 5 (step 3) to 8 (step 4): (3 + 1/6 + 0.5) / 6 = 61.11%.
-    expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^61\.111/);
+    expect(root.querySelector<HTMLElement>("[data-vd-tick]")?.style.left).toMatch(/^61\.111/);
     expect(root.querySelector<HTMLElement>("[data-vd-dia]")?.style.left).toMatch(/^61\.111/);
   });
 
   it("places a marker by value between the faces that bracket it, past the deck too", () => {
     // Faces 1 2 3 40; median and mean 21 sit 18/37 of the way from 3 (step 2) to 40: (2.48649 + 0.5) / 4 = 74.66%.
     const { root } = strip({ a: "2", b: "40" }, ["1", "2", "3"]);
-    expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^74\.66/);
+    expect(root.querySelector<HTMLElement>("[data-vd-tick]")?.style.left).toMatch(/^74\.66/);
   });
 
   it("centers the Median on a face it equals exactly", () => {
     // Median 3 is face 3, step 2 of 6: (2 + 0.5) / 6 = 41.67%.
     const { root } = strip({ a: "3", b: "3", c: "8" });
-    expect(root.querySelector<HTMLElement>("[data-vd-pin]")?.style.left).toMatch(/^41\.66/);
+    expect(root.querySelector<HTMLElement>("[data-vd-tick]")?.style.left).toMatch(/^41\.66/);
   });
 
   it("keeps the Median and Mean values, labeled, when no marker can be drawn", () => {
@@ -96,12 +96,12 @@ describe("VoteDistribution", () => {
   it("draws no marker on a deck that does not rise, so none points at the wrong card", () => {
     // 8, 1, 5: median 5, mean 4.67. Placed from the first face, both would land over 8.
     const unsorted = strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root;
-    expect(unsorted.querySelector("[data-vd-pin]")).toBeNull();
+    expect(unsorted.querySelector("[data-vd-tick]")).toBeNull();
     expect(unsorted.querySelector("[data-vd-marks]")).toBeNull();
     expect(unsorted.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 5, mean 4.67, min 1, max 8. 8: 1 vote, 1: 1 vote, 5: 1 vote.");
     // 0 off a 1..8 deck sits last, after 8: median 2.5 has no place on that lane.
     const off = strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root;
-    expect(off.querySelector("[data-vd-pin]")).toBeNull();
+    expect(off.querySelector("[data-vd-tick]")).toBeNull();
     expect(off.querySelector("[data-vd-marks]")).toBeNull();
   });
 
@@ -133,23 +133,22 @@ describe("VoteDistribution", () => {
 
   it("draws no Median or Mean on a deck that is not numbers", () => {
     const { root, cols } = strip({ a: "M", b: "L", c: "M" }, ["S", "M", "L", "?"]);
-    expect(root.querySelector("[data-vd-pin]")).toBeNull();
+    expect(root.querySelector("[data-vd-tick]")).toBeNull();
     expect(root.querySelector("[data-vd-marks]")).toBeNull();
     expect(cols).toEqual([0, 2, 1]);
     expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most M, 2 of 3 votes. M: 2 votes, L: 1 vote.");
     // A deck with ∞ on it has no number line to place a Median on, though the votes are numbers.
     const inf = strip({ a: "1", b: "3" }, ["1", "3", "∞"]).root;
     expect(inf.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 2, mean 2, min 1, max 3. 1: 1 vote, 3: 1 vote.");
-    expect(inf.querySelector("[data-vd-pin]")).toBeNull();
+    expect(inf.querySelector("[data-vd-tick]")).toBeNull();
     expect(inf.querySelector("[data-vd-marks]")).toBeNull();
   });
 
-  it("puts a card played off the deck at the end of the axis, voter and lane included", () => {
+  it("puts a card played off the deck at the end of the axis, its voter included", () => {
     const { root, cols, axis } = strip({ a: "2", b: "40" }, ["1", "2", "3"]);
     expect(axis).toEqual(["1", "2Min", "3", "40Max"]);
     expect(cols).toEqual([0, 1, 0, 1]);
-    // Lane from step 1 to step 3 of 4: left 25%, width 3/4 of the axis.
-    expect(root.querySelector<HTMLElement>("[data-vd-lane]")?.style.width).toBe("calc(75% - 4px)");
+    expect(root.querySelectorAll("[data-vd-col]")[3]?.querySelectorAll("[data-vd-dot]").length).toBe(1);
   });
 
   it("labels Min and Max by number, as the stats do, not by place on the axis", () => {
