@@ -510,6 +510,55 @@ describe("SessionPage wiring", () => {
     expect(strip.contains(screen.getByTitle("retro plugin panel"))).toBe(false);
   });
 
+  describe("ending a plugin room", () => {
+    const pluginRoom = (facilitatorId: string, extra: Partial<Envelope> = {}) =>
+      ({
+        ...envelope,
+        kind: "acme-retro",
+        kindUnavailable: false,
+        plugin: { name: "retro", version: "1.0.0", grants: ["session:read"] },
+        state: { columns: ["went-well"] },
+        facilitatorId,
+        ...extra,
+      }) as unknown as Envelope;
+    const openOptions = async () => fireEvent.click(await screen.findByRole("button", { name: "Room options" }));
+
+    it("offers the facilitator End room, and confirming closes the session", async () => {
+      mockData = pluginRoom("marcus");
+      const ordinary = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (method, path, body) =>
+        method === "DELETE" ? undefined : ordinary(method, path, body),
+      );
+      renderApp(<SessionPage />);
+      await openOptions();
+      fireEvent.click(screen.getByRole("menuitem", { name: "End room" }));
+      fireEvent.click(await screen.findByRole("button", { name: "End room" }));
+      await waitFor(() => expect(vi.mocked(api)).toHaveBeenCalledWith("DELETE", "/api/sessions/sess-1"));
+    });
+
+    it("offers a participant no End room", async () => {
+      mockData = pluginRoom("dana");
+      renderApp(<SessionPage />);
+      await openOptions();
+      expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
+    });
+
+    it("offers no End room once the room has ended", async () => {
+      mockData = pluginRoom("marcus", { endedAt: "2026-08-18T11:00:00.000Z" });
+      renderApp(<SessionPage />);
+      await openOptions();
+      expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
+    });
+
+    it("offers a link guest no End room, even one the envelope names as facilitator", async () => {
+      apiMeResponse = { id: "guest-1", name: "Priya Raman", avatarHue: 200, linkSessionId: "sess-1", linkExpiresAt: "2099-01-01T10:00:00.000Z" };
+      mockData = redactForGuest(pluginRoom("guest-1", { presence: ["guest-1"] }), "guest-1");
+      renderApp(routed, { route: "/session/sess-1" });
+      await openOptions();
+      expect(screen.queryByRole("menuitem", { name: "End room" })).toBeNull();
+    });
+  });
+
   it("frames a plugin-provided kind in the full-room slot", async () => {
     mockKind = "acme-retro";
     mockData = {

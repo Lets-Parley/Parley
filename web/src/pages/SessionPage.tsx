@@ -13,6 +13,8 @@ import { AppShell } from "../components/AppShell";
 import { LinkPanel } from "../components/LinkPanel";
 import { Modal, buttonQuiet } from "../components/Modal";
 import { RoomToolbar } from "../components/RoomToolbar";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FacilitatorHandoff } from "../components/FacilitatorControls";
 import { TtIcon } from "../components/TtIcon";
 import { RoomHeaderContext } from "../lib/roomHeader";
 import { getKind } from "../lib/kinds";
@@ -87,6 +89,9 @@ function SessionRoom({ id }: { id: string }) {
   const slug = session.data?.spaceSlug;
   const org = session.data?.orgSlug;
   const [linksOpen, setLinksOpen] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [endError, setEndError] = useState<string | null>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
@@ -229,7 +234,23 @@ function SessionRoom({ id }: { id: string }) {
   );
   // The header keeps Invite, Calm and the theme while no room toolbar is
   // mounted: a plugin room, a switched-off ceremony, or a room still loading.
-  const bareToolbar = <RoomToolbar kind="retro" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />;
+  // A plugin room has no room component to carry End and Hand off, so this
+  // toolbar does. The server refuses both to anyone but the facilitator and
+  // to every link principal; this only decides who is offered them.
+  const canManage = !guest && env.facilitatorId === identity.id && env.endedAt === null;
+  const bareToolbar = (
+    <RoomToolbar
+      kind="retro"
+      presentHref=""
+      present={false}
+      canManage={canManage}
+      canExport={false}
+      onAction={(a) => {
+        if (a === "end") setConfirmEnd(true);
+        else if (a === "handoff") setHandoffOpen(true);
+      }}
+    />
+  );
   const closeLinks = () => {
     setLinksOpen(false);
     // Modal restores the original opener. A viewport change can replace it.
@@ -385,6 +406,36 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
         )}
         {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
         {(!Room || env.kindUnavailable) && bareToolbar}
+        {endError && <p role="alert" className="p-4 text-center text-(color:--tt-ink-soft)">{endError}</p>}
+        {canManage && (
+          <FacilitatorHandoff
+            env={env}
+            open={handoffOpen}
+            onOpenChange={setHandoffOpen}
+            onTransfer={(p) =>
+              api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }).then(
+                () => true,
+                () => (setEndError("Could not hand off the room. Try again."), false),
+              )
+            }
+          />
+        )}
+        {confirmEnd && (
+          <ConfirmDialog
+            title="End this room?"
+            action="End room"
+            cancel="Keep going"
+            onCancel={() => setConfirmEnd(false)}
+            onConfirm={() => {
+              setConfirmEnd(false);
+              setEndError(null);
+              api("DELETE", `/api/sessions/${env.id}`).catch(() => setEndError("Could not end the room. Try again."));
+            }}
+          >
+            This ends the room for everyone in it right now. What was said stays in
+            the space, and you can reopen the room afterwards.
+          </ConfirmDialog>
+        )}
       </AppShell>
       </RoomHeaderContext.Provider>
       {needsName && (
