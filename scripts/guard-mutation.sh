@@ -368,6 +368,10 @@ mutate "the writer's lock on the binding marker" \
     'TestAWriterPausedAcrossAResealLeavesNoUnopenableRow' \
     secrets.go '"lock table secret_binding in share mode"' '"select 1"'
 
+mutate "the in-transaction sealer's lock on the binding marker" \
+    'TestSealBoundInTxWaitsOnTheReseal' \
+    secrets.go '"LOCK TABLE secret_binding IN SHARE MODE"' '"select 1"'
+
 mutate "the marker committed with its check, not before" \
     'TestAResealThatFailsPartwayLeavesNoMarker' \
     secrets.go '"insert into secret_binding default values on conflict do nothing"); err != nil {' '"insert into secret_binding default values on conflict do nothing"); err != nil || tx.Commit(ctx) != nil {'

@@ -47,6 +47,8 @@ type Fetch func(ctx context.Context, req plugin.FetchRequest) (*plugin.FetchResp
 // Config is what the operator registers with Atlassian.
 type Config struct {
 	ClientID, ClientSecret string
+	// RedirectURL is {BASE_URL}/auth/jira/callback, registered with Atlassian.
+	RedirectURL string
 	// Fetch overrides the egress path; nil is the plugin fetch guard. Tests
 	// point it at a fake Atlassian.
 	Fetch Fetch
@@ -93,6 +95,9 @@ func (s *Store) seal(ctx context.Context, tx pgx.Tx, id, orgID, userID string, t
 
 // New builds a store whose callback is redirectURL.
 func New(pool *pgxpool.Pool, secrets *plugin.Store, cfg Config, redirectURL string) *Store {
+	if cfg.RedirectURL != "" {
+		redirectURL = cfg.RedirectURL
+	}
 	f := cfg.Fetch
 	if f == nil {
 		fetcher := &plugin.Fetcher{}
@@ -235,6 +240,18 @@ func (s *Store) Connect(ctx context.Context, orgID, userID, code string) error {
 	if err != nil {
 		return err
 	}
+	// Locking the membership row makes a concurrent revoke wait for this
+	// insert (and then delete it), or this insert wait for the revoke and
+	// find the membership gone.
+	var member bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from org_members m join users u on u.id = m.user_id
+		where m.org_id = $1 and m.user_id = $2 and m.revoked_at is null and u.link_id is null for share of m)`,
+		orgID, userID).Scan(&member); err != nil {
+		return err
+	}
+	if !member {
+		return ErrNotConnected
+	}
 	// The id moves with the ciphertext on a reconnect: the seal is bound to
 	// it, and a concurrent connect waits on the unique index and overwrites
 	// both together.
@@ -353,6 +370,9 @@ func (s *Store) AccessToken(ctx context.Context, orgID, userID string) (string, 
 	if cur.Access != "" && time.Until(cur.Expiry) > time.Minute {
 		return cur.Access, *cloudID, nil
 	}
+	// From here a rotated refresh token must reach the commit even if the
+	// caller goes away; the fetch timeout still bounds the upstream call.
+	ctx = context.WithoutCancel(ctx)
 	tok, err := s.OAuth.TokenSource(s.ctx(ctx), &oauth2.Token{RefreshToken: cur.Refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError

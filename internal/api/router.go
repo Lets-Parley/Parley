@@ -400,7 +400,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	}
 	a.webhookHosts = opts.StandupWebhookHosts
 	if opts.JiraOAuth.ClientID != "" && mode == ModeOIDC {
-		a.jira = jira.New(pool, opts.Plugins, opts.JiraOAuth, opts.AllowedOrigin+"/auth/jira/callback")
+		a.jira = jira.New(pool, opts.Plugins, opts.JiraOAuth, opts.AllowedOrigin+"/auth/jira/callback") // RedirectURL, when set, wins
 	}
 	if pool != nil && opts.Plugins != nil && opts.Plugins.Cipher != nil {
 		a.publications = &publication.Connections{Pool: pool, Secrets: opts.Plugins}

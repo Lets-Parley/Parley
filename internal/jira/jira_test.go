@@ -294,3 +294,33 @@ func TestConnectRefusesRevokedMembers(t *testing.T) {
 		t.Fatalf("revoked member connected: %v", err)
 	}
 }
+
+// A revoke in flight when Connect runs: Connect waits for it and stores
+// nothing, so a later restore has nothing to revive.
+func TestConnectRacingARevokeStoresNothing(t *testing.T) {
+	s, _, orgID, userID := fixture(t)
+	ctx := context.Background()
+	revoke, err := s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := revoke.Exec(ctx, "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Connect(ctx, orgID, userID, "c") }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := revoke.Exec(ctx, "delete from jira_user_connections where org_id = $1 and user_id = $2", orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := revoke.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("connect during a revoke: %v", err)
+	}
+	var n int
+	if err := s.Pool.QueryRow(ctx, "select count(*) from jira_user_connections where user_id = $1", userID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a row survived the revoke: %d %v", n, err)
+	}
+}

@@ -171,20 +171,6 @@ func JiraConnectionSecretAAD(id, scope string) []byte {
 	return []byte("jira-user-connection|" + id + "|" + scope)
 }
 
-// SealBoundInTx seals plaintext bound to aad inside the caller's transaction,
-// after the share lock on secret_binding every secret writer takes. It is for
-// tables read bound-only, which never hold the unbound form, so the binding
-// marker cannot change what it writes and is not read.
-func (s *Store) SealBoundInTx(ctx context.Context, tx pgx.Tx, aad []byte, plaintext string) (nonce, ciphertext []byte, keyID string, err error) {
-	if s.Cipher == nil {
-		return nil, nil, "", ErrNoSecretKey
-	}
-	if _, err := tx.Exec(ctx, "lock table secret_binding in share mode"); err != nil {
-		return nil, nil, "", fmt.Errorf("locking the secret binding marker: %w", err)
-	}
-	return s.Cipher.Seal(aad, plaintext)
-}
-
 func webhookSecretAAD(spaceID string) []byte {
 	return []byte("standup-webhook|" + spaceID)
 }
@@ -233,6 +219,22 @@ func (s *Store) sealAndWrite(ctx context.Context, aad []byte, plaintext string, 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// SealBoundInTx seals plaintext bound to aad inside the caller's transaction,
+// after the share lock on secret_binding every secret writer takes. It is for
+// tables read bound-only, which never hold the unbound form, so the binding
+// marker cannot change what it writes and is not read. The statement is
+// spelled in capitals so guard-mutation.sh can target it apart from
+// sealAndWrite's.
+func (s *Store) SealBoundInTx(ctx context.Context, tx pgx.Tx, aad []byte, plaintext string) (nonce, ciphertext []byte, keyID string, err error) {
+	if s.Cipher == nil {
+		return nil, nil, "", ErrNoSecretKey
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE secret_binding IN SHARE MODE"); err != nil {
+		return nil, nil, "", fmt.Errorf("locking the secret binding marker: %w", err)
+	}
+	return s.Cipher.Seal(aad, plaintext)
 }
 
 // SealWebhook seals a standup webhook's signing secret for its space and

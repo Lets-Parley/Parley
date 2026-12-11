@@ -573,6 +573,10 @@ func TestMainsOptionsWireTheJiraConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.BaseURL, _ = url.Parse("https://parley.example.test/team/")
+	if got := apiOptions(t.Context(), cfg, false, nil, nil, nil).JiraOAuth.RedirectURL; got != "https://parley.example.test/team/auth/jira/callback" {
+		t.Fatalf("jira redirect URL = %q, want BASE_URL with its path", got)
+	}
 	cipher, _ := plugin.NewCipher(base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
 	secrets := &plugin.Store{Pool: pool, Cipher: cipher}
 	status := func(cfg config) int {

@@ -93,3 +93,29 @@ func TestJiraConnectionSecretRotation(t *testing.T) {
 		t.Fatal("a jira row opened under the publication binding")
 	}
 }
+
+// SealBoundInTx waits on a reseal holding the marker, like every writer.
+func TestSealBoundInTxWaitsOnTheReseal(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	reseal, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reseal.Rollback(ctx) }()
+	if _, err := reseal.Exec(ctx, resealLockSQL); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(ctx) }()
+	if _, err := writer.Exec(ctx, "set local lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{Pool: pool, Cipher: mustCipher(t, oldSecretKey, "")}
+	if _, _, _, err := s.SealBoundInTx(ctx, writer, []byte("x"), "p"); err == nil {
+		t.Fatal("sealed while a reseal held the binding marker")
+	}
+}

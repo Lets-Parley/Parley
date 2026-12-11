@@ -593,8 +593,9 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		// A space owner's webhook URL must match this; delivery also goes
 		// through the plugin fetch guard with it as the allowlist.
 		StandupWebhookHosts: cfg.StandupWebhookHosts,
-		JiraOAuth:           jira.Config{ClientID: cfg.JiraClientID, ClientSecret: cfg.JiraClientSecret},
-		Now:                 time.Now,
+		JiraOAuth: jira.Config{ClientID: cfg.JiraClientID, ClientSecret: cfg.JiraClientSecret,
+			RedirectURL: strings.TrimSuffix(cfg.BaseURL.String(), "/") + "/auth/jira/callback"},
+		Now: time.Now,
 	}
 	if cfg.BaseURLSet {
 		opts.PublicURL = strings.TrimSuffix(cfg.BaseURL.String(), "/") + "/"

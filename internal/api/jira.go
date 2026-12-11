@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/jira"
 )
 
@@ -152,8 +153,8 @@ func (a *app) handleJiraSite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CloudID string `json:"cloudId"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
 		return
 	}
 	err := a.jira.ChooseSite(r.Context(), orgFrom(r.Context()).ID, p.UserID, body.CloudID)

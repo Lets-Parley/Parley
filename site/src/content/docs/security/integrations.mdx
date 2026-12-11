@@ -157,7 +157,10 @@ above:
   nothing (`TestDisconnectStopsUse`). Revoking the org membership deletes it in
   the same transaction, and neither restore path revives it
   (`TestJiraRevokeDeletesAndRestoreDoesNotRevive`). Revoking upstream is the
-  user's, in their Atlassian account; Parley learns of it at the next refresh.
+  user's, in their Atlassian account. Parley learns of it at the next refresh:
+  an access token already fetched stays usable until it expires, up to about
+  one hour after the user revokes the app, so upstream revocation is not
+  immediate.
 - **Operator duties.** Register your own Atlassian app with the callback
   `{BASE_URL}/auth/jira/callback`, keep its secret out of literal values, and
   keep `PLUGIN_SECRET_KEY` separate from the database backups. The live check
