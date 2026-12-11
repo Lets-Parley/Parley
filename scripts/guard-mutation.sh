@@ -14,11 +14,22 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# CI splits the catalog across parallel jobs: a run scores every
+# GUARD_SHARDS-th mutation, starting at the zero-based GUARD_SHARD. Unset,
+# one run scores them all.
+SHARDS=${GUARD_SHARDS:-1}
+SHARD=${GUARD_SHARD:-0}
+if ! [[ $SHARDS =~ ^[1-9][0-9]*$ && $SHARD =~ ^[0-9]+$ ]] || [ "$SHARD" -ge "$SHARDS" ]; then
+    echo "GUARD_SHARD=$SHARD GUARD_SHARDS=$SHARDS: need 0 <= GUARD_SHARD < GUARD_SHARDS." >&2
+    exit 2
+fi
+
 # The guards no longer all live in one package: the plugin sandbox has a
 # frontend half now, so a tree here is either a Go package or the web app, and
 # `target` switches which one the mutations below are aimed at.
 TREES=(internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
 BACKUP=$(mktemp -d)
+BINS=$(mktemp -d)
 LOG=$(mktemp)
 
 restore_all() {
@@ -31,7 +42,7 @@ restore_all() {
 cleanup() {
     local status=$?
     restore_all || status=1
-    rm -rf "$BACKUP" "$LOG"
+    rm -rf "$BACKUP" "$BINS" "$LOG"
     exit "$status"
 }
 trap cleanup EXIT
@@ -60,6 +71,7 @@ target() {
 failures=0
 harness_failures=0
 checked=0
+seen=0
 
 patch_once() {
     python3 -c 'import sys
@@ -70,7 +82,16 @@ with open(path, "w") as fh:
     fh.write(body.replace(find, replace, 1))' "$1" "$2" "$3"
 }
 
-# run_tests <spec> — runs the named test(s) in the current tree.
+# build_test_binary <out> — compiles $PKG's test binary, _test.go files
+# included, to <out>. Each `go test` invocation links a fresh binary, and on a
+# CI runner the link costs more than the test it then runs, so the harness
+# links once per tree state and runs the binary itself.
+build_test_binary() {
+    rm -f "$1"
+    go test -c -o "$1" "$PKG" >"$LOG" 2>&1 && [ -x "$1" ]
+}
+
+# run_tests <spec> [<test binary>] — runs the named test(s) in the current tree.
 #
 # For a Go tree <spec> is a -run regexp. For the web tree it is
 # "<file>::<test name>": the file so the run is cheap, and the name so the
@@ -101,9 +122,10 @@ run_tests() {
             npx vitest run "${spec%%::*}" -t "${spec#*::}") >"$LOG" 2>&1
         return $?
     fi
-    # -timeout keeps a mutation that removes a timeout from hanging the leg
-    # forever; a hung run is still a red run, which is the answer we want.
-    go test "$PKG" -run "$spec" -count=1 -timeout 120s >"$LOG" 2>&1
+    # -test.timeout keeps a mutation that removes a timeout from hanging the
+    # leg forever; a hung run is still a red run, which is the answer we want.
+    # The binary runs from its package directory, as `go test` would run it.
+    (cd "$PKG" && "$2" -test.run "$spec" -test.timeout=120s -test.paniconexit0) >"$LOG" 2>&1
 }
 
 # web_spec_ok <name> <spec> — the target of a web guard must actually exist.
@@ -138,8 +160,18 @@ web_spec_ok() {
 # pristine tree, so a failure here is a fault in the harness's own bookkeeping
 # rather than a finding about the code.
 baseline_ok() {
-    local name=$1 spec=$2
-    if ! run_tests "$spec"; then
+    local name=$1 spec=$2 bin=
+    if [ "$RUNNER" = "go" ]; then
+        # The pristine tree never changes, so one binary per package serves
+        # every baseline aimed at it.
+        bin=$BINS/pristine${PKG//[\/.]/_}
+        if [ ! -x "$bin" ] && ! build_test_binary "$bin"; then
+            echo "HARNESS FAILED: $name — $PKG does not build before the mutation."
+            sed -n '1,40p' "$LOG"
+            return 1
+        fi
+    fi
+    if ! run_tests "$spec" "$bin"; then
         echo "HARNESS FAILED: $name — '$spec' does not pass before the mutation,"
         echo "  so its going red afterwards would say nothing about the guard."
         sed -n '1,40p' "$LOG"
@@ -170,6 +202,10 @@ baseline_ok() {
 mutate() {
     local name=$1 tests=$2
     shift 2
+    seen=$((seen + 1))
+    if [ $(((seen - 1) % SHARDS)) -ne "$SHARD" ]; then
+        return
+    fi
     checked=$((checked + 1))
     if ! restore_all; then
         echo "HARNESS FAILED: $name — could not restore pristine source trees."
@@ -211,8 +247,8 @@ mutate() {
     # The gate builds the *test* binary rather than the package, because
     # `go build` does not compile _test.go files: a mutation that broke only a
     # test file built clean and was then scored "caught" for exactly the
-    # vacuous reason this gate exists to catch. `go test -run XXNONEXX` matches
-    # no test, so it compiles everything and runs nothing.
+    # vacuous reason this gate exists to catch. `go test -c` compiles the test
+    # files too, and the binary it leaves is the one the mutant run uses.
     #
     # `go vet` would type-check the test files too, and would be cheaper, but
     # it is a lint as well as a type-check: its `unreachable` analyzer fails
@@ -228,14 +264,14 @@ mutate() {
             harness_failures=$((harness_failures + 1))
             return
         fi
-    elif ! go test -run 'XXNONEXX' -count=1 "$PKG" >"$LOG" 2>&1; then
+    elif ! build_test_binary "$BINS/mutant"; then
         echo "MUTATION DID NOT COMPILE: $name — a build break is not a caught mutation."
         sed -n '1,40p' "$LOG"
         harness_failures=$((harness_failures + 1))
         return
     fi
 
-    if run_tests "$tests"; then
+    if run_tests "$tests" "$BINS/mutant"; then
         echo "SURVIVED: $name — the guard was broken and '$tests' still passed."
         sed -n '1,40p' "$LOG"
         failures=$((failures + 1))
@@ -2028,6 +2064,10 @@ mutate "main starting the audit prune" \
 restore_all
 
 echo
+if [ "$checked" -eq 0 ]; then
+    echo "shard $SHARD of $SHARDS scored none of the $seen guard mutations."
+    exit 1
+fi
 if [ "$harness_failures" -ne 0 ]; then
     echo "$harness_failures of $checked guard mutations could not be scored at all —"
     echo "  this harness's own bookkeeping is broken, not (necessarily) the guards."
@@ -2038,4 +2078,4 @@ fi
 if [ "$failures" -ne 0 ] || [ "$harness_failures" -ne 0 ]; then
     exit 1
 fi
-echo "all $checked guard mutations were caught."
+echo "all $checked guard mutations were caught (shard $SHARD of $SHARDS, $seen in the catalog)."

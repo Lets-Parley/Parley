@@ -761,11 +761,11 @@ describe("Kudos letter", () => {
     mount();
     const row = await screen.findByTestId("kudo-k2");
     expect(row.getAttribute("data-to-me")).toBe("true");
-    expect(row.className).not.toMatch(/bg-accent-soft|border-pip/);
+    expect(row.className).not.toMatch(/tt-signal/);
     const edge = screen.getByTestId("kudo-letter").parentElement!;
     // One card, one rule: the note has its own surface, so the edge adds no wash.
-    expect(edge.className).toMatch(/border-pip/);
-    expect(edge.className).not.toMatch(/bg-accent-soft/);
+    expect(edge.className).toMatch(/border-\[var\(--tt-signal\)\]/);
+    expect(edge.className).not.toMatch(/tt-signal-wash/);
   });
 
   it("does not put the next letter away on a second press that comes before it has been seen", async () => {

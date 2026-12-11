@@ -25,11 +25,13 @@ import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
   buttonDanger,
+  buttonLead,
   buttonPrimary,
   buttonQuiet,
   inputClass,
+  labelClass,
 } from "../components/Modal";
-import { useCopy, useToast } from "../lib/ui";
+import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
 import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
@@ -613,9 +615,6 @@ export function SpacePage() {
 /** Ended rooms the space page shows before "All N ended rooms". */
 const LOGBOOK_ROWS = 4;
 
-/** A form label in sentence case, not the mono caps of the old panels. */
-const plainLabel = "mb-2 mt-4 block text-sm font-semibold text-ink";
-
 /** The owner's ⋯ on an open room: the same Rename or delete the logbook has. */
 function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSummary) => void }) {
   if (!onManage) return null;
@@ -896,28 +895,31 @@ function Gate({
   const joinErrorId = useId();
   const codeFieldId = useId();
 
+  // A standalone page: no shell mounts the theme, so apply the saved one.
+  useTheme();
+
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
+    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
       <div className="flex items-center gap-2 opacity-80">
         <Logo />
-        <span className="text-base font-bold">Parley</span>
+        <span className="font-display text-base font-bold">Parley</span>
       </div>
-      <div className="w-full max-w-[420px] rounded-panel border border-line bg-surface px-10 py-9 text-center shadow-rest">
-        <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
-        <p className="mt-2 inline-block rounded-chip bg-felt-deep px-2.5 py-1 font-mono text-[11px] text-ink-faint">
+      <div className="tt-card w-full max-w-[420px] px-10 py-9 text-center">
+        <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
+        <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
         </p>
-        <div className="my-6 h-px bg-line" />
+        <div className="my-6 h-px bg-(--tt-line)" />
 
         {locked ? (
           <>
-            <p className="text-sm text-ink-soft text-pretty">
+            <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
               Enter the room code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={plainLabel + " mb-1.5 text-left"}>
+            <label htmlFor={codeFieldId} className={labelClass + " mb-1.5 text-left"}>
               Room code
             </label>
             <form
@@ -936,31 +938,27 @@ function Gate({
                 aria-describedby={error ? joinErrorId : undefined}
                 maxLength={12}
                 autoFocus
-                className="min-w-0 flex-1 rounded-chip border bg-surface-hi px-3.5 py-2.5 text-center font-mono text-sm tracking-[0.16em] uppercase"
-                style={{ borderColor: error ? "var(--color-stop)" : "var(--color-line-strong)" }}
+                className={inputClass + " tt-mono flex-1 text-center tracking-(--tt-track-code) uppercase"}
+                style={error ? { borderColor: "var(--tt-stop)" } : undefined}
               />
-              <button
-                type="submit"
-                disabled={!code.trim()}
-                className="shrink-0 rounded-chip bg-accent px-4 py-2.5 text-[13px] font-bold text-accent-ink disabled:opacity-50"
-              >
+              <button type="submit" disabled={!code.trim()} className={buttonLead + " shrink-0"}>
                 Join
               </button>
             </form>
-            {error && <p id={joinErrorId} role="alert" className="mt-2 text-left text-xs font-semibold text-stop text-pretty">{error}</p>}
+            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-2 text-left text-pretty">{error}</p>}
           </>
         ) : (
           <>
-            <p className="text-sm text-ink-soft text-pretty">
+            <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
               This space is open — the link is the invite.
               {authMode === "oidc"
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button className={buttonPrimary + " mt-5"} onClick={() => onJoin()}>
+            <button className={buttonLead + " mt-5"} onClick={() => onJoin()}>
               Take a seat
             </button>
-            {error && <p id={joinErrorId} role="alert" className="mt-3 text-sm font-bold text-stop">{error}</p>}
+            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}
           </>
         )}
       </div>
@@ -1069,7 +1067,7 @@ function RoomManageModal({
   return (
     <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
       <form onSubmit={rename} className="mt-2">
-        <label htmlFor={titleFieldId} className={plainLabel}>
+        <label htmlFor={titleFieldId} className={labelClass}>
           Room name
         </label>
         <input
@@ -1092,11 +1090,11 @@ function RoomManageModal({
         </div>
       </form>
 
-      <div className="my-4 h-px bg-line" />
+      <div className="my-4 h-px bg-(--tt-line)" />
 
       {confirming ? (
         <div>
-          <p className="text-[13px] text-ink-soft text-pretty">
+          <p className="text-[13px] text-(color:--tt-ink-soft) text-pretty">
             This deletes {room.title} and everything estimated or said in it,
             for everyone. It cannot be undone.
           </p>
@@ -1277,16 +1275,16 @@ function NewSessionModal({
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">
-          <legend className={plainLabel}>Kind</legend>
+          <legend className={labelClass}>Kind</legend>
           <div className="flex flex-wrap gap-2">
             {kinds.map((k) => (
               <label
                 key={k.id}
                 className={
-                  "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-chip px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                  "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-(--tt-r-control) px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--tt-focus) " +
                   (kind.id === k.id
-                    ? "border border-transparent bg-felt-deep font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]"
-                    : "border border-line-strong font-semibold text-ink-soft hover:bg-felt-deep")
+                    ? "border border-transparent bg-(--tt-sunken) font-bold text-(color:--tt-ink) shadow-[inset_0_0_0_2px_var(--tt-ink)]"
+                    : "border border-(--tt-line-strong) font-semibold text-(color:--tt-ink-soft) hover:bg-(--tt-sunken)")
                 }
               >
                 <input
@@ -1308,7 +1306,7 @@ function NewSessionModal({
         </fieldset>
         )}
 
-        <label className={plainLabel} htmlFor="session-title">
+        <label className={labelClass} htmlFor="session-title">
           Title
         </label>
         <input
@@ -1322,7 +1320,7 @@ function NewSessionModal({
           autoFocus
           data-autofocus
         />
-        <p id="session-title-hint" className="mb-4 mt-1 text-[13px] text-ink-faint">
+        <p id="session-title-hint" className="mb-4 mt-1 text-[13px] text-(color:--tt-ink-mute)">
           Optional. Left blank, it's called “{defaultTitle}”.
         </p>
 
@@ -1332,16 +1330,16 @@ function NewSessionModal({
             so it keeps its place in the tab order. */}
         {(kind.fields ?? []).map((f) => (
           <fieldset key={f.key} className="mt-4 border-0 p-0">
-            <legend className={plainLabel}>{f.label}</legend>
+            <legend className={labelClass}>{f.label}</legend>
             <div className="grid grid-cols-2 gap-2">
               {fieldOptions(f, decks.data ?? []).map((d) => (
                 <label
                   key={d.id}
                   className={
-                    "cursor-pointer rounded-chip px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                    "cursor-pointer rounded-(--tt-r-control) px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--tt-focus) " +
                     (isChosen(config[f.key], d)
-                      ? "border border-transparent bg-felt-deep shadow-[inset_0_0_0_2px_var(--color-ink)]"
-                      : "border border-line-strong hover:bg-felt-deep")
+                      ? "border border-transparent bg-(--tt-sunken) shadow-[inset_0_0_0_2px_var(--tt-ink)]"
+                      : "border border-(--tt-line-strong) hover:bg-(--tt-sunken)")
                   }
                 >
                   <input
@@ -1353,7 +1351,7 @@ function NewSessionModal({
                   />
                   <span className="block text-[13px] font-bold">{d.name}</span>
                   {d.caption ? (
-                    <span className="mt-1 block text-[13px] text-ink-soft">{d.caption}</span>
+                    <span className="mt-1 block text-[13px] text-(color:--tt-ink-soft)">{d.caption}</span>
                   ) : (
                   /* The chips size to their words and wrap: a custom deck may
                       hold 8-character ordinals ("smallest", "largerly"), which
@@ -1363,7 +1361,7 @@ function NewSessionModal({
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-line bg-surface px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-[0.65rem]"
                       >
                         {v}
                       </span>
@@ -1380,7 +1378,7 @@ function NewSessionModal({
           .filter((spec) => stepperShown(spec, config))
           .map((spec) => (
             <div key={spec.key}>
-              <label className={plainLabel} htmlFor={`${groupName}-${spec.key}`}>
+              <label className={labelClass} htmlFor={`${groupName}-${spec.key}`}>
                 {spec.label}
               </label>
               <input
@@ -1407,7 +1405,7 @@ function NewSessionModal({
                 }
               />
               {spec.hint && (
-                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-ink-faint text-pretty">
+                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-mute) text-pretty">
                   {spec.hint}
                 </p>
               )}
@@ -1418,7 +1416,7 @@ function NewSessionModal({
           .filter((spec) => instantShown(spec, config))
           .map((spec) => (
             <div key={spec.key}>
-              <label className={plainLabel} htmlFor={`${groupName}-${spec.key}`}>
+              <label className={labelClass} htmlFor={`${groupName}-${spec.key}`}>
                 {spec.label}
               </label>
               <input
@@ -1434,7 +1432,7 @@ function NewSessionModal({
                 aria-describedby={spec.hint ? `${groupName}-${spec.key}-hint` : undefined}
               />
               {spec.hint && (
-                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-ink-faint text-pretty">
+                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-mute) text-pretty">
                   {spec.hint}
                 </p>
               )}
@@ -1442,28 +1440,28 @@ function NewSessionModal({
           ))}
 
         {(kind.toggles ?? []).map((t) => (
-          <label key={t.key} className="mt-4 flex items-start gap-3 text-sm text-ink-soft">
+          <label key={t.key} className="mt-4 flex items-start gap-3 text-sm text-(color:--tt-ink-soft)">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="tt-check mt-0.5"
               checked={config[t.key] === true}
               onChange={(e) => setConfig({ ...config, [t.key]: e.target.checked })}
             />
             <span>
-              <span className="block font-semibold text-ink">{t.label}</span>
-              {t.hint && <span className="mt-0.5 block text-[13px] text-ink-faint">{t.hint}</span>}
+              <span className="block font-semibold text-(color:--tt-ink)">{t.label}</span>
+              {t.hint && <span className="mt-0.5 block text-[13px] text-(color:--tt-ink-mute)">{t.hint}</span>}
             </span>
           </label>
         ))}
 
         {error && (
-          <p id={`${groupName}-error`} role="alert" className="mt-4 text-sm font-bold text-stop text-pretty">
+          <p id={`${groupName}-error`} role="alert" className="tt-alert mt-4 text-pretty">
             {error}
           </p>
         )}
 
         {/* Pinned: the body scrolls under it, so Start room is always in reach. */}
-        <div data-modal-foot="" className="sticky -bottom-6 -mx-6 -mb-6 mt-6 flex justify-end gap-2.5 border-t border-line bg-surface px-6 py-4">
+        <div data-modal-foot="" className="sticky -bottom-6 -mx-6 -mb-6 mt-6 flex justify-end gap-2.5 border-t border-(--tt-line) bg-(--tt-surface) px-6 py-4">
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -581,5 +583,14 @@ describe("the org admin link", () => {
     await screen.findByText("Platform Team");
     await waitFor(() => expect(vi.mocked(api).mock.calls.map(([, p]) => p)).toContain("/api/orgs"));
     expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+});
+
+// The count sits beside the tab's name; without the gap the tab read "Your spaces15".
+describe("OrgDirectory tabs", () => {
+  it("spaces a tab's name from its count", () => {
+    const css = readFileSync(resolve(__dirname, "../tabletop.css"), "utf-8");
+    const rule = css.match(/\.tt-tabs \[role="tab"\] \{([^}]*)\}/);
+    expect(rule?.[1]).toMatch(/gap:\s*6px/);
   });
 });

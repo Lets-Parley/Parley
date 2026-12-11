@@ -766,12 +766,12 @@ describe("PokerRoom no story on the table", () => {
     expect(within(group).getAllByRole("switch")).toHaveLength(2);
   });
 
-  it("keeps Table antics beside Calm celebrations in the room menu, and toggles it", async () => {
+  it("keeps Table antics beside Full celebrations in the room menu, and toggles it", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     const rows = screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent);
-    expect(rows.indexOf("Calm celebrations") - rows.indexOf("Table antics")).toBe(1);
+    expect(rows.indexOf("Full celebrations") - rows.indexOf("Table antics")).toBe(1);
     await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
     expect(roomCalls(spy).some((c) => String(c[0]).endsWith("/actions/config") && String((c[1] as RequestInit).body) === '{"antics":true}')).toBe(true);
   });

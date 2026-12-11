@@ -34,7 +34,7 @@ describe("a row that leaves while it holds focus", () => {
   it("dresses Done in go green with a check, as the Tabletop prototype does", () => {
     renderApp(<Commitments {...props} commitments={[commitment()]} />);
     const done = screen.getByRole("button", { name: "Done" });
-    expect(done.className).toMatch(/(^|\s)bg-go(\s|$)/);
+    expect(done.className).toMatch(/(^|\s)tt-btn-go(\s|$)/);
     expect(done.querySelector("svg")).not.toBeNull();
   });
 

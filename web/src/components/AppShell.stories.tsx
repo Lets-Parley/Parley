@@ -50,7 +50,7 @@ const meta = {
     spaceSlug: "platform-team",
     spaceName: "Platform Team",
     title: "Sprint 34 planning",
-    me: { id: "carrie", name: "Carrie Whitfield", avatarHue: 200 },
+    me: { id: "carrie", name: "Carrie Whitfield", avatarHue: 200, avatarIcon: "a-5400021" },
     members,
     presence: ["carrie"],
     sessions,
@@ -73,6 +73,12 @@ export const OwnerInteraction: Story = {
     await userEvent.click(page.getByRole("button", { name: "Acme, switch organization" }));
     await expect(await body.findByRole("link", { name: "Org admin" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
+    // The rail chip is the face: its disc and ring fill the 44px hit box
+    // (a 28px face inside a 44px hairline read as a shrunken avatar).
+    const chip = canvasElement.querySelector("[data-rail-me] button")!.getBoundingClientRect();
+    const disc = canvasElement.querySelector("[data-rail-me] [data-avatar-disc]")!.getBoundingClientRect();
+    await expect(disc.width + 6).toBeGreaterThanOrEqual(chip.width);
+    await expect(canvasElement.querySelector("[data-rail-me] [data-avatar-disc] img")!.getBoundingClientRect().width).toBe(disc.width);
     // The rail's account panel opens beside the chip, inside the viewport.
     await userEvent.click(page.getByRole("button", { name: "Carrie Whitfield — account menu" }));
     const panel = (await page.findByRole("region", { name: "Account" })).getBoundingClientRect();

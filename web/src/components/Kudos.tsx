@@ -565,13 +565,13 @@ export function Kudos({
         size="sm"
         decorative
       />
-      <span data-testid="kudo-who" className="min-w-0 flex-1 break-words text-[13px] text-ink-soft">
-        <span className="font-semibold text-ink">{nameOf(k.fromUserId)}</span>{" "}
-        <span className="whitespace-nowrap">thanked <span className="font-semibold text-ink">you</span></span>
+      <span data-testid="kudo-who" className="min-w-0 flex-1 break-words text-[13px] text-[var(--tt-ink-soft)]">
+        <span className="font-semibold text-[var(--tt-ink)]">{nameOf(k.fromUserId)}</span>{" "}
+        <span className="whitespace-nowrap">thanked <span className="font-semibold text-[var(--tt-ink)]">you</span></span>
       </span>
       {/* ink-soft, not ink-faint: on the raised note in the
           dark theme ink-faint measures only 4.59:1. */}
-      <time dateTime={k.createdAt} className="shrink-0 text-[12px] text-ink-soft">
+      <time dateTime={k.createdAt} className="shrink-0 text-[12px] text-[var(--tt-ink-soft)]">
         {ago(k.createdAt)}
       </time>
     </>
@@ -638,18 +638,18 @@ export function Kudos({
       data-kudos=""
       aria-labelledby={headingId}
       // Clipped: a letter lands tilted and must not overlap the panel's border.
-      className="overflow-clip rounded-panel border border-line bg-surface px-5 py-5"
+      className="tt-card tt-pad overflow-clip"
     >
       <h2 ref={headingRef} id={headingId} tabIndex={-1} className={railHeading}>
         Kudos
       </h2>
 
       {kudos.isLoading || waiting.isLoading ? (
-        <p className="mt-3 text-[13px] text-ink-faint">Reading the wall…</p>
+        <p className="mt-3 text-[13px] text-[var(--tt-ink-mute)]">Reading the wall…</p>
       ) : kudos.isError && !kudos.data ? (
         <RailError what="the kudos" onRetry={() => void kudos.refetch()} busy={kudos.isFetching} />
       ) : all.length === 0 && !shown ? (
-        <p data-testid="kudos-empty" className="mt-3 text-[13px] text-ink-soft text-pretty">
+        <p data-testid="kudos-empty" className="mt-3 text-[13px] text-[var(--tt-ink-soft)] text-pretty">
           No kudos yet.
         </p>
       ) : (
@@ -674,7 +674,7 @@ export function Kudos({
               onPut={() => void seen()}
             />
           )}
-          <ul ref={listRef} className="mt-2 flex flex-col divide-y divide-line">
+          <ul ref={listRef} className="mt-2 flex flex-col divide-y divide-[var(--tt-line)]">
             {visible.map((k) =>
               k.toUserId === meId ? (
                 <li
@@ -718,14 +718,14 @@ export function Kudos({
                     flex child defaults to min-content width, so an unbroken word
                     would otherwise widen the row past the panel. */}
                 <span className="min-w-0 flex-1">
-                  <span data-testid="kudo-who" className="block break-words text-[13px] text-ink-soft">
-                    <span className="font-semibold text-ink">{who(k.fromUserId, "You")}</span> thanked{" "}
-                    <span className="font-semibold text-ink">{nameOf(k.toUserId)}</span>
+                  <span data-testid="kudo-who" className="block break-words text-[13px] text-[var(--tt-ink-soft)]">
+                    <span className="font-semibold text-[var(--tt-ink)]">{who(k.fromUserId, "You")}</span> thanked{" "}
+                    <span className="font-semibold text-[var(--tt-ink)]">{nameOf(k.toUserId)}</span>
                   </span>
                   <span data-testid="kudo-text" className="mt-0.5 block break-words whitespace-pre-line text-[14px]">
                     {k.text}
                   </span>
-                  <time dateTime={k.createdAt} className="mt-1 block text-[12px] text-ink-faint">
+                  <time dateTime={k.createdAt} className="mt-1 block text-[12px] text-[var(--tt-ink-mute)]">
                     {ago(k.createdAt)}
                   </time>
                   {/* After the time, so the time reads as the kudo's, not the answer's. */}
@@ -772,7 +772,7 @@ export function Kudos({
             <button
               type="button"
               aria-expanded={showAll}
-              className={`${TOUCH_HIT} -mx-2 px-2 text-[13px] font-bold text-accent hover:underline`}
+              className={`${TOUCH_HIT} tt-link text-[13px]`}
               onClick={() => setShowAll((v) => !v)}
             >
               {showAll ? "Show fewer" : "Show all"}
@@ -782,7 +782,7 @@ export function Kudos({
             <button
               type="button"
               disabled={kudos.isFetchingNextPage}
-              className={`${TOUCH_HIT} -mx-2 px-2 text-[13px] font-bold text-accent hover:underline disabled:opacity-50`}
+              className={`${TOUCH_HIT} tt-link text-[13px] disabled:opacity-50`}
               onClick={() => {
                 // Asking for older kudos is asking to see them, so the fold
                 // opens rather than swallowing the page that just arrived.
@@ -797,7 +797,7 @@ export function Kudos({
       )}
 
       {candidates.length === 0 ? (
-        <p className="mt-4 text-[13px] text-ink-faint text-pretty">
+        <p className="mt-4 text-[13px] text-[var(--tt-ink-mute)] text-pretty">
           Nobody else is in this space yet — invite someone and you will have somebody to thank.
         </p>
       ) : !formOpen ? (
@@ -815,14 +815,14 @@ export function Kudos({
         <form
           id={formId}
           aria-label="Thank someone"
-          className="mt-4 flex flex-col gap-3 border-t border-line pt-4"
+          className="mt-4 flex flex-col gap-3 border-t border-[var(--tt-line)] pt-4"
           onSubmit={give}
           onKeyDown={onFormKey}
         >
           {/* Real radios, one tab stop and arrow keys from the platform; the
               input stays focusable and its ring lands on the face. */}
           <fieldset ref={toRef} data-who-pick className="m-0 min-w-0 border-0 p-0">
-            <legend className="text-sm font-semibold text-ink">To</legend>
+            <legend className="text-sm font-semibold text-[var(--tt-ink)]">To</legend>
             <div className="mt-1 flex flex-wrap gap-2">
               {candidates.map((m) => (
                 <label key={m.userId} data-who>
@@ -841,7 +841,7 @@ export function Kudos({
             </div>
           </fieldset>
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-semibold text-ink">For what</span>
+            <span className="text-sm font-semibold text-[var(--tt-ink)]">For what</span>
             <KudoMessageField
               value={text}
               onChange={setText}
@@ -855,7 +855,7 @@ export function Kudos({
               it falls. */}
           <span id={countId} className="text-[13px] empty:hidden">
             {left <= WARN_AT && (
-              <span data-testid="kudos-left" className={left < 0 ? "text-stop" : "text-ink-faint"}>
+              <span data-testid="kudos-left" className={left < 0 ? "text-[var(--tt-stop)]" : "text-[var(--tt-ink-mute)]"}>
                 {left < 0 ? (
                   <>
                     <span className="font-mono tabular-nums">{-left}</span> over — shorten it to{" "}
@@ -942,7 +942,7 @@ export function KudoMessageField({
     slide moves one piece of paper, never one that changes shape on arrival.
     The pip edge is decorative: "Waiting for you" and "thanked you" say in
     words what it marks. */
-const letterRow = "-mx-2 border-l-2 border-pip pl-1.5 pr-2";
+const letterRow = "-mx-2 border-l-2 border-[var(--tt-signal)] pl-1.5 pr-2";
 
 /**
  * An unread kudo to you, waiting above the wall as a letter — the only thing
@@ -1039,7 +1039,7 @@ function KudoLetter({
         // at nothing.
         className={`pt-3 pb-2 ${held ? "opacity-0" : "animate-[letter-in_50ms_linear_var(--land-delay)_both]"}`}
       >
-        <p data-letter-leaves aria-hidden="true" className="text-[12px] font-bold text-ink-soft">
+        <p data-letter-leaves aria-hidden="true" className="text-[12px] font-bold text-[var(--tt-ink-soft)]">
           Waiting for you
         </p>
         <div data-letter-leaves className={`relative mt-1 flex pt-2.5 pb-3 ${letterRow}`}>
@@ -1052,7 +1052,7 @@ function KudoLetter({
               <span
                 data-testid="kudo-letter-stack"
                 aria-hidden="true"
-                className="visible absolute inset-x-1.5 top-[5px] -bottom-[5px] rotate-[0.4deg] rounded-chip bg-surface-hi shadow-rest"
+                className="visible absolute inset-x-1.5 top-[5px] -bottom-[5px] rotate-[0.4deg] rounded-[var(--tt-r-control)] bg-[var(--tt-raised)] shadow-[var(--tt-edge-card)]"
               />
             )}
             <KudoNote className="relative" unsigned from={from} text={text} words="text-[15px]" head={head} />
@@ -1118,17 +1118,17 @@ export function KudoNote({
   return (
     <span
       data-testid="kudo-note"
-      className={`block min-w-0 flex-1 rounded-chip bg-surface-hi px-3 pt-2.5 pb-[9px] shadow-rest ${className}`}
+      className={`block min-w-0 flex-1 rounded-[var(--tt-r-control)] bg-[var(--tt-raised)] px-3 pt-2.5 pb-[9px] shadow-[var(--tt-edge-card)] ${className}`}
     >
       <span className="flex items-center gap-2">{head}</span>
-      <span data-testid="kudo-text" className={`mt-2 block break-words whitespace-pre-line leading-[1.45] text-ink text-pretty ${words}`}>
+      <span data-testid="kudo-text" className={`mt-2 block break-words whitespace-pre-line leading-[1.45] text-[var(--tt-ink)] text-pretty ${words}`}>
         {text}
       </span>
       {!unsigned && (
         <span
           data-testid="kudo-sign"
           aria-hidden="true"
-          className="mt-1.5 block break-words text-right text-[13px] font-semibold text-ink-soft"
+          className="mt-1.5 block break-words text-right text-[13px] font-semibold text-[var(--tt-ink-soft)]"
         >
           — {from}
         </span>
@@ -1397,7 +1397,7 @@ export function KudoAnswer({
           ref={noteRef}
           tabIndex={-1}
           data-testid="answer-unsent"
-          className="mt-1 block break-words text-[12px] leading-[1.45] text-ink-soft"
+          className="mt-1 block break-words text-[12px] leading-[1.45] text-[var(--tt-ink-soft)]"
         >
           You already answered this, so these words were not sent: “{unsent}”
         </span>
@@ -1421,15 +1421,15 @@ export function KudoAnswer({
             the control that would take it straight back. */}
         {/* The ring lives on this wrapper so it can be rounded; the bar inside
             is flat, since a border follows any radius and would curve. */}
-        <span className="block rounded-chip has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+        <span className="block rounded-[var(--tt-r-control)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--tt-focus)]">
         <span
           ref={lineRef}
           tabIndex={-1}
           data-testid="kudo-answer"
-          className="block min-w-0 break-words border-l-2 border-line-strong pl-2 text-[13px] leading-[1.45] text-ink-soft focus-target"
+          className="block min-w-0 break-words border-l-2 border-[var(--tt-line-strong)] pl-2 text-[13px] leading-[1.45] text-[var(--tt-ink-soft)] focus-target"
         >
           <span className="sr-only">{by} replied: </span>
-          <span aria-hidden="true" className="font-semibold text-ink">
+          <span aria-hidden="true" className="font-semibold text-[var(--tt-ink)]">
             {by}:
           </span>{" "}
           {shown}
@@ -1439,7 +1439,7 @@ export function KudoAnswer({
           (confirming ? (
             // Esc answers "Keep it", as it would in any other dialog.
             <span
-              className="-mb-2 -ml-2 flex flex-wrap items-center"
+              className="-mb-2 flex flex-wrap items-center"
               onKeyDown={(e) => {
                 if (e.key !== "Escape") return;
                 e.preventDefault();
@@ -1447,7 +1447,7 @@ export function KudoAnswer({
                 keep();
               }}
             >
-              <span id={promptId} aria-live="polite" className="w-full px-2 pt-1 text-[13px] text-ink-soft">
+              <span id={promptId} aria-live="polite" className="w-full px-2 pt-1 text-[13px] text-[var(--tt-ink-soft)]">
                 {busy ? "Withdrawing…" : "Withdraw your answer?"}
               </span>
               <button
@@ -1478,7 +1478,7 @@ export function KudoAnswer({
             <button
               ref={withdrawRef}
               type="button"
-              className={`${quietAction} -mb-2 -ml-2`}
+              className={`${quietAction} -mb-2`}
               aria-label={`Withdraw answer to ${thanker}: ${opening}`}
               onKeyDown={noRepeat}
               onClick={() => {
@@ -1500,7 +1500,7 @@ export function KudoAnswer({
       <button
         ref={answerRef}
         type="button"
-        className={`${quietAction} -mb-2 -ml-2 mt-0.5`}
+        className={`${quietAction} -mb-2 mt-0.5`}
         aria-label={`Answer ${thanker}: ${opening}`}
         onKeyDown={noRepeat}
         onClick={() => {
@@ -1514,7 +1514,7 @@ export function KudoAnswer({
   }
   return own(
     <span className="mt-2 block">
-      <label htmlFor={fieldId} className="mb-1 block text-[12px] font-semibold text-ink-soft">
+      <label htmlFor={fieldId} className="mb-1 block text-[12px] font-semibold text-[var(--tt-ink-soft)]">
         Your answer
       </label>
       <input
@@ -1551,13 +1551,13 @@ export function KudoAnswer({
           }
         }}
       />
-      <span className="flex items-center justify-between gap-2 text-[12px] text-ink-soft">
-        <span data-testid="answer-hint" aria-live="polite" className={nudge && !busy ? "text-stop" : ""}>
+      <span className="flex items-center justify-between gap-2 text-[12px] text-[var(--tt-ink-soft)]">
+        <span data-testid="answer-hint" aria-live="polite" className={nudge && !busy ? "text-[var(--tt-stop)]" : ""}>
           {busy ? "Sending…" : nudge || "Enter to send"}
         </span>
         <span className="flex items-center gap-2">
           {left <= 20 && (
-            <span id={counterId} data-testid="answer-left" className={left < 0 ? "text-stop" : ""}>
+            <span id={counterId} data-testid="answer-left" className={left < 0 ? "text-[var(--tt-stop)]" : ""}>
               {left < 0 ? (
                 <>
                   <span className="font-mono tabular-nums">{-left}</span> over
@@ -1580,7 +1580,7 @@ export function KudoAnswer({
           </button>
           <button
             type="button"
-            className={`${quietAction} -mr-2 text-[12px] font-bold text-ink`}
+            className={`${quietAction} text-[12px]`}
             aria-disabled={busy || undefined}
             onClick={(e) => void send(e.currentTarget)}
           >
@@ -1596,9 +1596,9 @@ export function KudoAnswer({
  * The answer's controls: quiet text rather than a pill, so an unanswered note
  * never reads as an item on a list to clear. The hit area is still 44px.
  */
-const quietAction = `${TOUCH_HIT} inline-flex items-center px-2 text-[13px] text-ink-soft underline-offset-2 hover:text-ink hover:underline aria-disabled:opacity-60`;
+const quietAction = `${TOUCH_HIT} tt-link inline-flex items-center text-[13px] aria-disabled:opacity-60`;
 
 /** A small pill inside a full-size hit area: the target is 44px, the face is not. */
 const smallPill = `${TOUCH_HIT} pill-hit inline-flex items-center justify-center px-2 disabled:opacity-50`;
 const smallPillFace =
-  "pill-face rounded-full border border-line-strong px-3 py-1 text-[12px] font-bold text-ink-soft hover:bg-felt-deep";
+  "pill-face tt-btn tt-btn-quiet tt-btn-sm";

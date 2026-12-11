@@ -54,6 +54,9 @@ const auditPage = 50;
 const quiet = `${TOUCH_HIT} ${buttonQuiet}`;
 const field44 = `${TOUCH_HIT} ${inputClass}`;
 const danger = `${TOUCH_HIT} ${buttonDanger}`;
+/* A side panel's danger zone: a stop-colored hairline around its destructive actions. */
+const dangerZone = "mt-8 rounded-(--tt-r-card) border border-(--tt-stop) p-4";
+const dangerHead = "font-bold text-(color:--tt-stop)";
 /* Panel field labels: plain sans, as in the prototype, never mono capitals. */
 const fieldLabel = "mb-2 mt-4 block text-[13px] font-semibold";
 /** A table's sideways-scroll box, reachable by keyboard and named by its caption. */
@@ -271,7 +274,7 @@ export function OrgAdminPage() {
         <p role="status" className="tt-note">
           <span>
             You are not an administrator of {org}, so this page is not available to you. Ask an administrator of {org}, or{" "}
-            <Link to={orgPath(org)} className="font-bold underline underline-offset-2">go back to {org}</Link>.
+            <Link to={orgPath(org)} className="tt-link">go back to {org}</Link>.
           </span>
         </p>
       ) : (
@@ -704,8 +707,9 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const act = useMutation({
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
       api(method, url + path, body),
+    // The confirm closes either way: a refusal reads in the panel behind it.
+    onSettled: () => setConfirm(false),
     onSuccess: (_, v) => {
-      setConfirm(false);
       setSaid(v.done);
       void qc.invalidateQueries({ queryKey: ["admin", org, "members"] });
       // A revoke can promote a replacement owner in any space it touched.
@@ -714,11 +718,6 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
     },
   });
   const busy = act.isPending;
-  const cancel = useRef<HTMLButtonElement>(null);
-  // data-autofocus only acts when the panel mounts; the confirm opens later.
-  useEffect(() => {
-    if (confirm) cancel.current?.focus();
-  }, [confirm]);
   // Until we know who is signed in, every row is treated as their own.
   const self = !me || member.userId === me.id;
   const stranded =
@@ -735,13 +734,13 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const role = (r: OrgMember["role"]) => (r === "admin" ? "an admin" : "a member");
   return (
     <Modal title={member.name} onClose={onClose} anchor="side" width="24rem" passThrough>
-      <p className="text-sm text-ink-soft">
+      <p className="text-sm text-(color:--tt-ink-soft)">
         {member.role === "admin" ? "Admin" : "Member"} ·{" "}
         {member.revokedAt ? `Revoked ${dayWhen(member.revokedAt)}` : "Active"}
       </p>
       <p role="status" className="mt-2 text-sm font-bold">{said}</p>
       {act.error && (
-        <div role="alert" className="mt-3 text-sm font-bold text-stop">
+        <div role="alert" className="tt-alert mt-3">
           {stranded?.length ? (
             <>
               <p>
@@ -754,7 +753,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
                     <span>{spaceName(slug)}</span>
                     <button
                       type="button"
-                      className="font-bold text-accent underline hover:no-underline"
+                      className="tt-link"
                       aria-label={`Open ${spaceName(slug)} on the Spaces tab`}
                       onClick={() => void navigate(adminPath(org, "spaces"), { state: { open: slug } })}
                     >
@@ -805,39 +804,31 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
           >
             {member.role === "admin" ? "Make member" : "Make admin"}
           </button>
-          <section aria-labelledby="member-danger" className="mt-8 rounded-card border border-stop p-4">
-            <h3 id="member-danger" className="font-bold text-stop">Danger zone</h3>
-            {confirm ? (
-              <>
-                <p className="mt-3 text-sm">
-                  Revoking removes {member.name} from every space in this org and closes their live sessions.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={`${danger} disabled:opacity-50`}
-                    disabled={busy || !!stranded?.length}
-                    onClick={() => act.mutate({ method: "DELETE", done: `${member.name} revoked` })}
-                  >
-                    Revoke
-                  </button>
-                  <button
-                    type="button"
-                    ref={cancel}
-                    className={quiet}
-                    onClick={() => {
-                      setConfirm(false);
-                      act.reset();
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm(true)}>Revoke…</button>
-            )}
+          <section aria-labelledby="member-danger" className={dangerZone}>
+            <h3 id="member-danger" className={dangerHead}>Danger zone</h3>
+            <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm(true)}>Revoke…</button>
           </section>
+          {confirm && (
+            <ConfirmDialog
+              title={`Revoke ${member.name}?`}
+              action="Revoke"
+              blocked={busy || !!stranded?.length}
+              describedBy={stranded?.length ? "revoke-stranded" : undefined}
+              onConfirm={() => act.mutate({ method: "DELETE", done: `${member.name} revoked` })}
+              onCancel={() => {
+                setConfirm(false);
+                act.reset();
+              }}
+            >
+              Revoking removes {member.name} from every space in this org and closes their live sessions.
+              {!!stranded?.length && (
+                <p id="revoke-stranded" className="tt-alert mt-2">
+                  {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}
+                  {stranded.length === 1 ? "it" : "them"} on the Spaces tab, or wait until somebody joins.
+                </p>
+              )}
+            </ConfirmDialog>
+          )}
         </>
       )}
     </Modal>
@@ -875,8 +866,8 @@ function SpacePanel({
   const act = useMutation({
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
       api(method, url + path, body),
+    onSettled: () => setConfirm(null),
     onSuccess: (_, v) => {
-      setConfirm(null);
       if (v.path === "/owners") setOwner("");
       void qc.invalidateQueries({ queryKey: ["admin", org, "spaces"] });
       void qc.invalidateQueries({ queryKey: ["admin", org, "audit"] });
@@ -896,11 +887,11 @@ function SpacePanel({
   const ownerFailed = act.error && act.variables?.path === "/owners";
   return (
     <Modal title={space.name} onClose={onClose} anchor="side" width="24rem" passThrough focusClose>
-      <p className="font-mono text-[13px] text-ink-faint">{space.slug}</p>
-      <p className="mt-1 text-sm text-ink-soft">{space.visibility === "org" ? "Listed to the org" : "Unlisted"}</p>
+      <p className="tt-mono text-(color:--tt-ink-mute)">{space.slug}</p>
+      <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{space.visibility === "org" ? "Listed to the org" : "Unlisted"}</p>
       <p role="status" className="mt-2 text-sm font-bold">{said}</p>
       {act.error && !ownerFailed && (
-        <p role="alert" className="mt-3 text-sm font-bold text-stop">{failText(act.error)}</p>
+        <p role="alert" className="tt-alert mt-3">{failText(act.error)}</p>
       )}
       <form
         onSubmit={(e) => {
@@ -917,22 +908,7 @@ function SpacePanel({
       {/* Custody may only narrow visibility; private to org is the owner's alone. */}
       {space.visibility === "org" && (
         <div className="mt-4">
-          {confirm === "private" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm">Only its members will see it listed. Only a space owner can list it again.</span>
-              <button
-                type="button"
-                className={quiet}
-                disabled={busy}
-                onClick={() => act.mutate({ method: "PATCH", body: { visibility: "private" }, done: `${space.name} is now unlisted` })}
-              >
-                Make unlisted
-              </button>
-              <button type="button" className={quiet} data-autofocus onClick={() => setConfirm(null)}>Cancel</button>
-            </div>
-          ) : (
-            <button type="button" className={quiet} onClick={() => setConfirm("private")}>Make unlisted…</button>
-          )}
+          <button type="button" className={quiet} onClick={() => setConfirm("private")}>Make unlisted…</button>
         </div>
       )}
       {space.memberCount - space.ownerIds.length <= 0 || candidates.length === 0 ? (
@@ -954,7 +930,7 @@ function SpacePanel({
           <div className="flex flex-col gap-2 sm:flex-row">
             <select
               id="space-owner"
-              className={field44}
+              className={`${TOUCH_HIT} tt-select tt-input-lg`}
               value={owner}
               aria-describedby="space-owner-help"
               onChange={(e) => {
@@ -970,14 +946,14 @@ function SpacePanel({
             <button type="submit" className={`${quiet} whitespace-nowrap`} disabled={busy || !owner}>Add owner</button>
           </div>
           {ownerFailed ? (
-            <p id="space-owner-help" role="alert" className="mt-1 text-[13px] font-bold text-stop">
+            <p id="space-owner-help" role="alert" className="tt-alert mt-1">
               {/* The /owners call answers 403 only for somebody outside the space. */}
               {act.error instanceof ApiError && act.error.status === 403
                 ? "They need to be a member of this space first."
                 : failText(act.error)}
             </p>
           ) : (
-            <p id="space-owner-help" className="mt-1 text-[13px] text-ink-faint">They must already be a member of this space.</p>
+            <p id="space-owner-help" className="mt-1 text-[13px] text-(color:--tt-ink-mute)">They must already be a member of this space.</p>
           )}
         </form>
       )}
@@ -987,60 +963,26 @@ function SpacePanel({
             Nobody is left in this space. Claiming it makes you its owner, with full access to its sessions and
             their history.
           </p>
-          {confirm === "claim" ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={quiet}
-                disabled={busy}
-                onClick={() => act.mutate({ method: "POST", path: "/claim", done: `You now own ${space.name}` })}
-              >
-                Claim this space
-              </button>
-              <button type="button" className={quiet} data-autofocus onClick={() => setConfirm(null)}>Cancel</button>
-            </div>
-          ) : (
-            <button type="button" className={`${quiet} mt-2`} onClick={() => setConfirm("claim")}>Claim this space…</button>
-          )}
+          <button type="button" className={`${quiet} mt-2`} onClick={() => setConfirm("claim")}>Claim this space…</button>
         </div>
       )}
-      <section aria-labelledby="danger-zone" className="mt-8 rounded-card border border-stop p-4">
-        <h3 id="danger-zone" className="font-bold text-stop">Danger zone</h3>
-        <div className="mt-3 border-b border-line pb-4">
+      <section aria-labelledby="danger-zone" className={dangerZone}>
+        <h3 id="danger-zone" className={dangerHead}>Danger zone</h3>
+        <div className="mt-3 border-b border-(--tt-line) pb-4">
           <p className="mb-2 text-sm">
             {space.archivedAt
               ? "Moves it back to Active."
               : "Hides it from the org's list; you can unarchive it here."}
           </p>
-          {confirm === "archive" ? (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={quiet}
-                disabled={busy}
-                onClick={() =>
-                  act.mutate({
-                    method: "PATCH",
-                    body: { archived: !space.archivedAt },
-                    done: `${space.name} ${space.archivedAt ? "unarchived" : "archived"}`,
-                  })
-                }
-              >
-                {space.archivedAt ? "Unarchive" : "Archive"}
-              </button>
-              <button type="button" className={quiet} data-autofocus onClick={() => setConfirm(null)}>Cancel</button>
-            </div>
-          ) : (
-            <button type="button" className={quiet} onClick={() => setConfirm("archive")}>
-              {space.archivedAt ? "Unarchive…" : "Archive…"}
-            </button>
-          )}
+          <button type="button" className={quiet} onClick={() => setConfirm("archive")}>
+            {space.archivedAt ? "Unarchive…" : "Archive…"}
+          </button>
         </div>
         <p className="mt-4 text-sm">
           Deleting removes every session in this space and its history too. This cannot be undone.
         </p>
         <label className={fieldLabel} htmlFor="space-delete">
-          Type <span className="select-all whitespace-pre-wrap font-mono normal-case tracking-normal text-ink">{space.name}</span> to confirm
+          Type <span className="select-all whitespace-pre-wrap font-sans font-bold normal-case tracking-normal text-(color:--tt-ink)">{space.name}</span> to confirm
         </label>
         <input
           id="space-delete"
@@ -1050,7 +992,7 @@ function SpacePanel({
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
         />
-        <p id="space-delete-hint" aria-live="polite" className="mt-1 text-[13px] text-ink-faint">
+        <p id="space-delete-hint" aria-live="polite" className="mt-1 text-[13px] text-(color:--tt-ink-mute)">
           {typed && typed !== space.name ? "Doesn't match yet" : ""}
         </p>
         <button
@@ -1062,6 +1004,48 @@ function SpacePanel({
           Delete this space
         </button>
       </section>
+      {confirm === "private" && (
+        <ConfirmDialog
+          title={`Make ${space.name} unlisted?`}
+          action="Make unlisted"
+          danger={false}
+          blocked={busy}
+          onConfirm={() => act.mutate({ method: "PATCH", body: { visibility: "private" }, done: `${space.name} is now unlisted` })}
+          onCancel={() => setConfirm(null)}
+        >
+          Only its members will see it listed. Only a space owner can list it again.
+        </ConfirmDialog>
+      )}
+      {confirm === "claim" && (
+        <ConfirmDialog
+          title={`Claim ${space.name}?`}
+          action="Claim this space"
+          danger={false}
+          blocked={busy}
+          onConfirm={() => act.mutate({ method: "POST", path: "/claim", done: `You now own ${space.name}` })}
+          onCancel={() => setConfirm(null)}
+        >
+          Claiming it makes you its owner, with full access to its sessions and their history.
+        </ConfirmDialog>
+      )}
+      {confirm === "archive" && (
+        <ConfirmDialog
+          title={`${space.archivedAt ? "Unarchive" : "Archive"} ${space.name}?`}
+          action={space.archivedAt ? "Unarchive" : "Archive"}
+          danger={false}
+          blocked={busy}
+          onConfirm={() =>
+            act.mutate({
+              method: "PATCH",
+              body: { archived: !space.archivedAt },
+              done: `${space.name} ${space.archivedAt ? "unarchived" : "archived"}`,
+            })
+          }
+          onCancel={() => setConfirm(null)}
+        >
+          {space.archivedAt ? "Moves it back to Active." : "Hides it from the org's list; you can unarchive it here."}
+        </ConfirmDialog>
+      )}
     </Modal>
   );
 }

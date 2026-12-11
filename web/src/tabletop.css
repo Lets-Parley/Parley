@@ -567,7 +567,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-rail] > a[aria-current="page"] [data-ic] { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-rail] > a[aria-current="page"]::before { content: ""; position: absolute; left: -4px; top: 10px; height: 24px; width: 3px; border-radius: 3px; background: var(--tt-ink); }
 [data-world="tabletop"] [data-rail] [data-rail-me] { margin-top: auto; }
-[data-world="tabletop"] [data-rail] [data-rail-me] > span > button { border: 0; background: none; padding: 4px; }
+/* The face fills the 44px hit box; the disc's own ring is the chip's edge, as on a seat. */
+[data-world="tabletop"] [data-rail] [data-rail-me] > span > button { border: 0; background: none; padding: 0; justify-content: center; }
 [data-world="tabletop"] [data-rail] [data-rail-me] [role="region"] {
   border: 0; border-radius: var(--tt-r-card); background: var(--tt-raised); color: var(--tt-ink); padding: 6px;
   box-shadow: var(--tt-shadow-float), var(--tt-edge-card);
@@ -812,13 +813,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-home] > [data-top] > [data-home-logo] { display: none; }
 [data-world="tabletop"] [data-home-head] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-home-head] h1 { margin-right: auto; }
-[data-world="tabletop"] [data-home-tabs] { display: flex; gap: var(--tt-s5); box-shadow: inset 0 -1px 0 var(--tt-line); }
-[data-world="tabletop"] [data-home-tabs] > button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; border: 0; border-bottom: 2px solid transparent;
-  background: none; color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer;
-}
-[data-world="tabletop"] [data-home-tabs] > button:hover { color: var(--tt-ink); }
-[data-world="tabletop"] [data-home-tabs] > button[aria-selected="true"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
 [data-world="tabletop"] [data-home-count] { font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
 [data-world="tabletop"] [data-home-now] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
@@ -864,11 +858,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] :is([data-home-lede], [data-home-quiet]) { margin: 0; font: 400 var(--tt-t-body) var(--tt-font-sans); color: var(--tt-ink-soft); text-wrap: pretty; }
 [data-world="tabletop"] [data-home-lede] { max-width: 60ch; }
 [data-world="tabletop"] [data-home-error] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-stop); }
-[data-world="tabletop"] [data-home-filter] {
-  width: min(100%, 320px); height: 36px; padding: 0 12px; border: 1px solid var(--tt-line-strong); border-radius: var(--tt-r-control);
-  background: var(--tt-surface); color: var(--tt-ink); font: 500 var(--tt-t-ui) var(--tt-font-sans);
-}
-[data-world="tabletop"] [data-home-filter]::placeholder { color: var(--tt-ink-mute); }
 /* Rows: a hairline card, no shadow. */
 [data-world="tabletop"] [data-home-rows] { margin: 0; padding: 0; list-style: none; overflow: hidden; border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
 [data-world="tabletop"] [data-home-rows] > li + li { border-top: 1px solid var(--tt-line); }
@@ -906,7 +895,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-home-row] { grid-template-columns: 40px minmax(0, 1fr) auto; gap: var(--tt-s3); padding: var(--tt-s3); }
   [data-world="tabletop"] [data-home-tile] { width: 40px; height: 40px; }
   [data-world="tabletop"] [data-home-name] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-  [data-world="tabletop"] [data-home-filter] { width: 100%; height: var(--tt-tap); }
 }
 
 /* /profile: "You" and "Preferences", hairline cards. */
@@ -2591,10 +2579,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-menu-foot { margin-top: 6px; padding: 10px 12px 4px; box-shadow: inset 0 1px 0 var(--tt-line); font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 /* An inline text link, or a button that reads as one. */
 [data-world="tabletop"] .tt-link {
-  padding: 0; border: 0; background: none; color: var(--tt-ink); font: inherit; font-weight: 600; cursor: pointer;
+  position: relative; padding: 0; border: 0; background: none; color: var(--tt-ink); font: inherit; font-weight: 600; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--tt-line-strong); text-underline-offset: 3px;
 }
 [data-world="tabletop"] .tt-link:hover { text-decoration-color: currentColor; }
+/* A 24px hit area (WCAG 2.5.8) that takes no room, so a link in running text keeps the line. */
+[data-world="tabletop"] .tt-link::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
 /* The piece edge is for the one primary of a view (buttonLead); every other
    filled button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
@@ -2612,15 +2602,14 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--tt-ink); cursor: pointer; }
 /* Tabs as role="tab" buttons (a tablist), not only as links. */
 [data-world="tabletop"] .tt-tabs [role="tab"] {
-  display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
   background: none; color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer;
 }
 [data-world="tabletop"] .tt-tabs [role="tab"]:hover { color: var(--tt-ink); }
 [data-world="tabletop"] .tt-tabs [role="tab"][aria-selected="true"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
 /* The toast is ink: its icon button hovers a tint of the toast's own text. */
 [data-toast][data-world="tabletop"] .tt-btn-ghost:hover { background: color-mix(in oklab, var(--tt-ground) 18%, transparent); }
-/* The account chip keeps its hairline, in the rail and on the home bar. */
-[data-world="tabletop"] [data-rail] [data-rail-me] > span > button,
+/* The account chip keeps its hairline on the home bar. */
 [data-world="tabletop"] [data-home-me] > span > button { border: 1px solid var(--tt-line); }
 /* The theme switch on the landing and link pages, as in the shell's top bar. */
 [data-world="tabletop"] [data-lp-top] > [data-theme-toggle][data-tip]::after { left: auto; right: 0; transform: none; }

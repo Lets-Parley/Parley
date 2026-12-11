@@ -39,7 +39,7 @@ export function StandupSummaryPage({ id }: { id: string }) {
     return <DeadEnd title="Summary unavailable" why="Check that you have access to this standup and try again." home={false} />;
   }
   const back = (
-    <Link to={`/session/${encodedId}`} className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+    <Link to={`/session/${encodedId}`} className="tt-link inline-flex min-h-11 items-center">
       Back to the room
     </Link>
   );

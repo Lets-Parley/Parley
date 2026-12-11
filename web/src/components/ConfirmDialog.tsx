@@ -16,6 +16,7 @@ export function ConfirmDialog({
   danger = true,
   word,
   blocked = false,
+  describedBy,
   onConfirm,
   onCancel,
 }: {
@@ -26,6 +27,8 @@ export function ConfirmDialog({
   danger?: boolean;
   word?: string;
   blocked?: boolean;
+  /** Id of the text saying why the action is blocked. */
+  describedBy?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -57,7 +60,7 @@ export function ConfirmDialog({
         <button className={buttonQuiet} data-autofocus={word ? undefined : true} onClick={onCancel}>
           {cancel}
         </button>
-        <button className={danger ? buttonDanger : buttonPrimary} disabled={!ready} onClick={onConfirm}>
+        <button className={danger ? buttonDanger : buttonPrimary} disabled={!ready} aria-describedby={describedBy} onClick={onConfirm}>
           {action}
         </button>
       </div>
