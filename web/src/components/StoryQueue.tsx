@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObjec
 import { action, errorText, type Story } from "../lib/api";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
 import { cardNumber } from "../lib/tally";
@@ -130,6 +130,30 @@ function nameOf(s: Story) {
   return s.title || s.ref || "ad hoc round";
 }
 
+/** The queue's rows: split parents with live children, then everything else. */
+function queueParts(stories: Story[], allStories: Story[]) {
+  const groups = allStories.filter(s =>
+    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
+  );
+  const standalone = stories.filter(s =>
+    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
+  );
+  return { groups, standalone };
+}
+
+/**
+ * Nothing on the table: the first story the queue offers to deal, in the
+ * queue's own order. It is the view's one primary (#1183).
+ */
+export function nextDeal(stories: Story[], allStories: Story[], currentStoryId: string | null | undefined): Story | undefined {
+  if (currentStoryId != null) return undefined;
+  const { groups, standalone } = queueParts(stories, allStories);
+  return (
+    groups.find((p) => p.planningRole !== "context") ??
+    standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)
+  );
+}
+
 export function StoryQueue({
   sessionId,
   stories,
@@ -172,9 +196,7 @@ export function StoryQueue({
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
-  const groups = allStories.filter(s =>
-    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
-  );
+  const { groups, standalone } = queueParts(stories, allStories);
   const removedCountOf = (story: Story) =>
     groups.some(parent => parent.id === story.id)
       ? 0
@@ -183,9 +205,6 @@ export function StoryQueue({
     hasParkedDrafts(story) && story.id !== currentStoryId
       ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
       : 0;
-  const standalone = stories.filter(s =>
-    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
-  );
 
   // Points only when every estimate is a number: a sum over T-shirt sizes
   // would be a lie, and a partial one worse.
@@ -206,10 +225,7 @@ export function StoryQueue({
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
-  // Nothing on the table: the next story to deal is the view's one primary (#1183).
-  const leadDeal = isFacilitator && currentStoryId == null
-    ? standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)?.id
-    : undefined;
+  const leadDeal = isFacilitator ? nextDeal(stories, allStories, currentStoryId)?.id : undefined;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -307,8 +323,8 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">
-                {parent.ref || "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
+              <span className="block text-[11px] text-(color:--tt-ink-mute)">
+                {parent.ref ? <span className="font-mono">{parent.ref}</span> : "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
             </button>
@@ -319,7 +335,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={buttonQuiet + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}

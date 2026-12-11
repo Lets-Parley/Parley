@@ -5,14 +5,15 @@ import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, ty
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
-import { useMediaQuery, useToast } from "../lib/ui";
+import { useCountdown, useMediaQuery, useToast } from "../lib/ui";
+import { claimState } from "../lib/derive";
 import { Avatar } from "../components/Avatar";
 import {
   FacilitatorClaim,
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
@@ -487,6 +488,8 @@ export function StandupRoom({
     .sort((a, b) => a.name.localeCompare(b.name));
   const asked = new Set(mentions.data?.asked ?? []);
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
+  const claim = claimState(env, isFacilitator || guest);
+  const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
   // Ending never moves the phase, so a room ended mid-round would keep its
   // turn controls and clock while the server refuses every one of them.
   const ended = Boolean(env.endedAt);
@@ -1136,13 +1139,20 @@ export function StandupRoom({
         ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
         : "";
 
+  // One edged primary per gathering view (#1151): a claimable chair, else your
+  // own I'm ready, else Start round for a facilitator with nothing to ready.
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const claimLeads = claimable;
+  const hasReadyAction = gatheringPhase && !spectating;
+  const readyLeads = !claimLeads && hasReadyAction && !iAmReady;
+  const startLeads = !claimLeads && isFacilitator && (hasReadyAction ? iAmReady : true);
   const readyButton = (
     <button
       ref={readyBtn}
       type="button"
       data-testid="ready-state"
       aria-pressed={iAmReady}
-      className={(iAmReady ? buttonQuiet : buttonPrimary) + " tt-su-ready"}
+      className={(iAmReady ? buttonQuiet : readyLeads ? buttonLead : buttonPrimary) + " tt-su-ready"}
       onClick={() => {
         noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
         void run(() => action(env.id, "ready", { ready: !iAmReady }), { where: "gathering" });
@@ -1180,7 +1190,7 @@ export function StandupRoom({
           </div>
           {gatheringPhase && isFacilitator && (
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
-              <button type="button" className={readyCount > 0 && (iAmReady || !showComposer) ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+              <button type="button" className={startLeads ? buttonLead : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
                 {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>

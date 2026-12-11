@@ -497,7 +497,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                 </span>
                 {/* An empty round is a door, not an invitation: nobody is
                     waiting on you, so it does not get the accent's weight. */}
-                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-signal-text)" : "text-(color:--tt-ink-soft)")}>
+                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-ink)" : "text-(color:--tt-ink-soft)")}>
                   {s.here > 0 ? "Join" : "Open"}
                 </span>
               </Link>

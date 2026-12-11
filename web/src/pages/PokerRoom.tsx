@@ -13,7 +13,7 @@ import {
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
-import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
+import { ErrorRow, Modal, buttonDanger, buttonGo, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
@@ -25,7 +25,7 @@ import { EmptyTable } from "../components/EmptyTable";
 import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
-import { StoryQueue } from "../components/StoryQueue";
+import { StoryQueue, nextDeal } from "../components/StoryQueue";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
@@ -477,6 +477,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // A phone shows the table or the queue, one at a time, so the felt and your
   // seat fit above the hand; the room's primary moves down into the hand dock.
   const phone = useMediaQuery("(max-width: 760px)");
+  const dealNext = isFacilitator && !ended && !overlap && status === "live" ? nextDeal(planningStories, st.stories, st.currentStoryId) : undefined;
   const [pane, setPane] = useState<"table" | "queue">("table");
   const measureHand = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -1333,6 +1334,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 isFacilitator && !ended && st.stories.length === 0 ? (
                   <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
                     Add a story
+                  </button>
+                ) : phone && dealNext ? (
+                  // A phone shows the table pane, not the queue: the queue's
+                  // lead Deal comes here so the view still has its primary.
+                  <button className={buttonLead} onClick={() => requestDeal(dealNext)}>
+                    Deal {dealNext.title || dealNext.ref || "the next story"}
                   </button>
                 ) : undefined
               }

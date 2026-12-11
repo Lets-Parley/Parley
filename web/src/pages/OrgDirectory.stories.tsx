@@ -71,10 +71,17 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
 export const Empty: Story = { parameters: { spaces: [] } };
-export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
-export const WideEmpty: Story = { ...Wide, parameters: { spaces: [] } };
+// One rendered piece edge on Home, Start a space, at every width (#1183).
+const oneEdge: Story["play"] = async ({ canvasElement }) => {
+  const c = within(canvasElement);
+  await c.findAllByText("Join");
+  const edged = [...canvasElement.querySelectorAll<HTMLElement>("button, a, .tt-btn")].filter((b) => / 0px 2px 0px 0px/.test(getComputedStyle(b).boxShadow));
+  await expect(edged.map((b) => b.textContent?.trim())).toEqual(["Start a space"]);
+};
+export const Default: Story = { play: oneEdge };
+export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } }, play: oneEdge };
+export const WideEmpty: Story = { ...Wide, play: undefined, parameters: { spaces: [] } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
 /** At 390 a long name clamps to two lines, the status wraps under it, and nothing scrolls sideways. */

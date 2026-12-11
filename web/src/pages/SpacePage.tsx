@@ -660,7 +660,7 @@ function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person
             {more > 0 && <span data-live-more="">{`+${more}`}</span>}
           </span>
           {who && <span className="sr-only">{who}</span>}
-          <span className="tt-btn tt-btn-signal" data-live-join="">
+          <span className="tt-btn tt-btn-quiet" data-live-join="">
             Join
             <TtIcon name="arrow-r" size={16} />
           </span>

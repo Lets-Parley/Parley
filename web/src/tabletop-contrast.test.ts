@@ -233,8 +233,11 @@ it("diamond mark is card-face on the card-back tile, with no marigold frame", ()
     expect(decl(sel, "box-shadow")).not.toContain("--tt-signal");
   }
 });
-it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx"])("%s draws no marigold", (f) => {
+it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx", "pages/SpacePage.tsx"])("%s draws no marigold", (f) => {
   expect(src(f)).not.toMatch(/tt-signal|tt-btn-signal/);
+});
+it("Landing's room Join is ink, not marigold: several can show at once", () => {
+  expect(src("pages/Landing.tsx")).not.toContain('"text-(color:--tt-signal-text)"');
 });
 it("the daybreak sun is not marigold", () => {
   const su = src("pages/StandupRoom.tsx");

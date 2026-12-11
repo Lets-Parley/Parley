@@ -13,6 +13,9 @@ export type Crumb = { label: string; to?: string };
  * A guest holds one room and nothing above it, so every crumb is plain text
  * and there is no way back. `heading={false}` is for a page that draws its own h1. `lead` (the org switcher) sits before the trail.
  */
+// A phone wraps the page name onto a second line rather than clipping it (#1183).
+const wrapPage = "truncate max-[760px]:line-clamp-none max-[760px]:whitespace-normal max-[760px]:[overflow-wrap:anywhere] max-[760px]:leading-[1.15]";
+
 export function BackCrumb({ items, lead, guest = false, heading = true }: { items: Crumb[]; lead?: ReactNode; guest?: boolean; heading?: boolean }) {
   const { pathname } = useLocation();
   const last = items.length - 1;
@@ -33,9 +36,9 @@ export function BackCrumb({ items, lead, guest = false, heading = true }: { item
             {(i > 0 || (lead && !guest)) && <span aria-hidden data-crumb-sep="">/</span>}
             {i === last ? (
               heading ? (
-                <h1 aria-current="page" title={c.label} className="truncate">{c.label}</h1>
+                <h1 aria-current="page" title={c.label} className={wrapPage}>{c.label}</h1>
               ) : (
-                <span aria-current="page" title={c.label} data-crumb-page="" className="truncate">{c.label}</span>
+                <span aria-current="page" title={c.label} data-crumb-page="" className={wrapPage}>{c.label}</span>
               )
             ) : linked(c) ? (
               <Link to={c.to!} aria-label={i === back ? `Back to ${c.label}` : undefined}>

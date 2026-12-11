@@ -22,10 +22,10 @@ const updates: [string, string, string][] = [
 ];
 const now = new Date().toISOString();
 
-function env(phase: "lobby" | "speaking" | "done", n = people.length): Envelope {
+function env(phase: "lobby" | "speaking" | "done", n = people.length, ready = (i: number) => i < 3): Envelope {
   const entries: StandupEntry[] = people.slice(0, n).map((p, i) => ({
     userId: p.userId, yesterday: updates[i][0], today: updates[i][1], blockers: updates[i][2],
-    position: i + 1, skipped: i === 4, ready: phase !== "lobby" || i < 3, postedAt: now,
+    position: i + 1, skipped: i === 4, ready: phase !== "lobby" || ready(i), postedAt: now,
   }));
   return {
     id: "sess-1", kind: "standup", title: "Daily standup", phase, revealed: false, version: 1,
@@ -115,7 +115,18 @@ const endedChart: Story["play"] = async (ctx) => {
   range.selectNodeContents(date);
   await expect(range.getBoundingClientRect().right).toBeLessThanOrEqual(chart.right);
 };
-export const Gathering: Story = { args: { env: env("lobby") }, play: noSidewaysScroll };
+// The rendered piece edge (a 2px hard underside), read off the computed style:
+// exactly one control per view wears it (#1151).
+const oneEdge = (label: RegExp): Story["play"] => async ({ canvasElement }) => {
+  await waitFor(() => {
+    const edged = [...canvasElement.querySelectorAll<HTMLElement>("button, a")].filter((b) => / 0px 2px 0px 0px/.test(getComputedStyle(b).boxShadow));
+    expect(edged.map((b) => b.textContent)).toHaveLength(1);
+    expect(edged[0].textContent).toMatch(label);
+  });
+};
+export const Gathering: Story = { args: { env: env("lobby") }, play: async (ctx) => { await noSidewaysScroll!(ctx); await oneEdge(/^Start round/)!(ctx); } };
+export const GatheringNobodyReady: Story = { args: { env: env("lobby", people.length, () => false) }, play: oneEdge(/I'm ready/) };
+export const GatheringOthersReady: Story = { args: { env: env("lobby", people.length, (i) => i === 1 || i === 2) }, play: oneEdge(/I'm ready/) };
 export const Ended: Story = { args: { env: env("done") }, play: endedChart };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };

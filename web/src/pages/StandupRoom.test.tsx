@@ -3578,20 +3578,38 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(startButton().className).toMatch(/tt-btn-piece/);
   });
 
-  it("keeps exactly one primary edge in every gathering state for a facilitator who speaks", () => {
-    // A disabled button drops the edge (tabletop.css), so only enabled pieces count.
-    const pieces = () => document.querySelectorAll(".tt-btn-piece:not(:disabled)");
-    const states = [
-      [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }],
-      [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }],
-      [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }],
-    ];
-    const expected = ["I'm ready", "I'm ready", "Start round · 2 of 2 ready"];
-    states.forEach((entries, i) => {
-      const { unmount } = renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" }, entries)} me={me} />);
-      expect([i, ...Array.from(pieces(), (b) => b.textContent)]).toEqual([i, expected[i]]);
-      unmount();
-    });
+  // The edge rides on an enabled piece or signal that is not flattened
+  // (tt-btn-flat drops the resting shadow; a disabled button drops it too).
+  const edged = () =>
+    Array.from(document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)"), (b) => b.textContent);
+  const people = (spectator: boolean) => [
+    makePerson({ userId: "dana", name: "Dana Whitfield" }),
+    makePerson({ userId: "marcus", name: "Marcus Okonjo", spectator }),
+    makePerson({ userId: "priya", name: "Priya Raman" }),
+  ];
+  it.each([
+    ["speaking facilitator, nobody ready", false, [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }], ["I'm ready"]],
+    ["speaking facilitator, others ready", false, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }], ["I'm ready"]],
+    ["speaking facilitator, self ready", false, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }], ["Start round · 2 of 2 ready"]],
+    ["spectating facilitator, a speaker ready", true, [{ userId: "dana", position: 1, ready: true }, { userId: "priya", position: 2 }], ["Start round · 1 of 2 ready"]],
+    ["spectating facilitator with a stale ready row", true, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }, { userId: "priya", position: 3 }], ["Start round · 1 of 2 ready"]],
+    ["spectating facilitator, nobody ready", true, [{ userId: "dana", position: 1 }, { userId: "priya", position: 2 }], ["Start round · 0 of 2 ready"]],
+  ])("gathering keeps exactly one edged primary: %s", (_, spectator, entries, want) => {
+    renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus", participants: people(spectator) }, entries)} me={me} />);
+    expect(edged()).toEqual(want);
+  });
+
+  it("gathering lets a claimable chair lead over I'm ready when the facilitator dropped", () => {
+    renderApp(
+      <StandupRoom
+        env={gathering({ facilitatorId: "dana", facilitatorConnected: false, facilitatorOfflineSince: "2026-08-18T09:50:00.000Z" }, [
+          { userId: "dana", position: 1 },
+          { userId: "marcus", position: 2 },
+        ])}
+        me={me}
+      />,
+    );
+    expect(edged()).toEqual(["Claim facilitator"]);
   });
 
   it("D-041: a ready person sees the state as a state and a quiet Undo", async () => {
