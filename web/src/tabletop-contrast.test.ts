@@ -188,7 +188,7 @@ it.each([
 
 // A restated focus ring keeps the control's state layer under it.
 it.each([
-  [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring)"],
+  [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent), var(--tt-focus-ring)"],
   ['.tt-su-q[aria-pressed="true"]:focus-visible', "inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)"],
   ['[data-nav-row][aria-current="true"]:focus-visible', "inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring)"],
 ])("%s keeps its state layer", (sel, shadow) => {
@@ -221,13 +221,32 @@ it("aria-disabled and pressed buttons keep the focus ring, after the rules that 
   expect(at).toBeGreaterThan(css.indexOf(".tt-btn[data-pressed] {"));
 });
 
-// The diamond mark is marigold, and every place the app draws it sits on the navy tile.
-it("diamond mark is marigold on the card-back tile", () => {
-  const icon = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "components/TtIcon.tsx"), "utf8");
-  expect(icon).toContain('const signal = { fill: "var(--tt-signal)", stroke: "none" };');
-  expect(icon).toMatch(/mark: <path [^>]*style=\{signal\}/);
-  expect(decl("[data-rail] [data-logo]", "background")).toBe("var(--tt-card-back)");
-  expect(decl('[data-world="tabletop"] [data-home-logo]', "background")).toBe("var(--tt-card-back)");
+// Marigold is me/now only. The logo, the kind icons, the Join pills, Claim, the
+// offline dot and the daybreak sun are none of those (#1156, #1183).
+const srcDir = path.dirname(new URL(import.meta.url).pathname);
+const src = (f: string) => readFileSync(path.join(srcDir, f), "utf8");
+it("diamond mark is card-face on the card-back tile, with no marigold frame", () => {
+  expect(src("components/TtIcon.tsx")).toContain('const signal = { fill: "currentColor", stroke: "none" };');
+  expect(src("components/TtIcon.tsx")).toMatch(/mark: <path [^>]*style=\{face\}/);
+  for (const sel of ["[data-rail] [data-logo]", '[data-world="tabletop"] [data-home-logo]']) {
+    expect(decl(sel, "background")).toBe("var(--tt-card-back)");
+    expect(decl(sel, "box-shadow")).not.toContain("--tt-signal");
+  }
+});
+it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx"])("%s draws no marigold", (f) => {
+  expect(src(f)).not.toMatch(/tt-signal|tt-btn-signal/);
+});
+it("the daybreak sun is not marigold", () => {
+  const su = src("pages/StandupRoom.tsx");
+  expect(su.slice(su.indexOf("function DaybreakArt"))).not.toContain("--tt-signal");
+});
+
+// The rail is sticky and one viewport tall, so the frame paints the rail's column
+// itself: a page taller than the viewport keeps the rail to the bottom (#1156).
+it("the home frame paints the rail column the full height of the page", () => {
+  expect(decl('[data-world="tabletop"][data-home]', "background")).toBe(
+    "linear-gradient(to right, var(--tt-surface) calc(var(--tt-rail-w) - 1px), var(--tt-line) 0 var(--tt-rail-w), var(--tt-ground) 0)",
+  );
 });
 
 // The seat avatar sits on the felt, so its focus ring is the felt ring.

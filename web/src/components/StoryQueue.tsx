@@ -206,6 +206,10 @@ export function StoryQueue({
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
+  // Nothing on the table: the next story to deal is the view's one primary (#1183).
+  const leadDeal = isFacilitator && currentStoryId == null
+    ? standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)?.id
+    : undefined;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -391,7 +395,7 @@ export function StoryQueue({
                 <button
                   data-queue-deal
                   aria-label={`Deal ${nameOf(s)}`}
-                  className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm shrink-0`}
+                  className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
                 >
                   Deal

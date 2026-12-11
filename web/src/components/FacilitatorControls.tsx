@@ -140,7 +140,7 @@ export function FacilitatorClaim({
       onClick={onClaim}
       className={
         "tt-btn touch-hit " +
-        (claimable ? "tt-btn-signal" : "tt-btn-quiet cursor-default")
+        (claimable ? "tt-btn-piece" : "tt-btn-quiet cursor-default")
       }
     >
       {claimable ? "Claim facilitator" : `Claim in 0:${String(claimLeft ?? 0).padStart(2, "0")}`}
@@ -166,7 +166,7 @@ export function FacilitatorClaim({
           icon={facilitator.avatarIcon}
           size="md"
         />
-        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-(--tt-signal) ring-2 ring-(--tt-surface)" />
+        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-(--tt-ink-mute) ring-2 ring-(--tt-surface)" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-bold">

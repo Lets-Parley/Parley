@@ -3578,6 +3578,22 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(startButton().className).toMatch(/tt-btn-piece/);
   });
 
+  it("keeps exactly one primary edge in every gathering state for a facilitator who speaks", () => {
+    // A disabled button drops the edge (tabletop.css), so only enabled pieces count.
+    const pieces = () => document.querySelectorAll(".tt-btn-piece:not(:disabled)");
+    const states = [
+      [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }],
+      [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }],
+      [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }],
+    ];
+    const expected = ["I'm ready", "I'm ready", "Start round · 2 of 2 ready"];
+    states.forEach((entries, i) => {
+      const { unmount } = renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" }, entries)} me={me} />);
+      expect([i, ...Array.from(pieces(), (b) => b.textContent)]).toEqual([i, expected[i]]);
+      unmount();
+    });
+  });
+
   it("D-041: a ready person sees the state as a state and a quiet Undo", async () => {
     const f = mockFetch();
     renderApp(<StandupRoom env={gathering({}, [{ userId: "marcus", position: 1, ready: true }])} me={me} />);

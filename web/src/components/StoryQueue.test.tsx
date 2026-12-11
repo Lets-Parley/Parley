@@ -68,6 +68,25 @@ describe("StoryQueue add flow", () => {
   });
 });
 
+describe("StoryQueue deal primary", () => {
+  it("leads with the next story to deal when nothing is on the table", () => {
+    renderQueue();
+    const deals = [...document.querySelectorAll("[data-queue-deal]")];
+    expect(deals.map((b) => [b.getAttribute("aria-label"), b.classList.contains("tt-btn-piece")])).toEqual([
+      ["Deal Set up CI", true],
+      ["Deal Ship the deck", false],
+    ]);
+  });
+
+  it("leaves every Deal quiet while a story is on the table", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId="s1" isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelectorAll("[data-queue-deal].tt-btn-piece")).toHaveLength(0);
+  });
+});
+
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();

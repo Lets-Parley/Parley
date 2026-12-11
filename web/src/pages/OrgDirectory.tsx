@@ -292,32 +292,36 @@ export function OrgDirectory() {
                   </div>
                 </>
               )}
-              {tab === "yours" && live.length > 0 && (
-                <>
-                  <h2 data-home-section="">Live now</h2>
-                  <ul aria-label="Live now" data-home-rows="">
-                    {live.map(({ s: room, sp }) => (
-                      <li key={room.id}>
-                        <LiveRow room={room} space={sp.name} />
-                      </li>
-                    ))}
-                  </ul>
-                  <h2 data-home-section="">Your spaces</h2>
-                </>
-              )}
-              {tab === "yours" && joined.length === 0 && (
-                <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
-              )}
-
-              {shown.length > 0 && (
-                <ul aria-label={`Spaces in ${org}`} data-home-rows="">
-                  {shown.map((sp) => (
-                    <li key={sp.slug}>
-                      <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* Live rooms and your spaces stand side by side on a wide screen. */}
+              <div data-home-cols={tab === "yours" && live.length > 0 ? "2" : "1"}>
+                {tab === "yours" && live.length > 0 && (
+                  <div data-home-col="">
+                    <h2 data-home-section="">Live now</h2>
+                    <ul aria-label="Live now" data-home-rows="">
+                      {live.map(({ s: room, sp }) => (
+                        <li key={room.id}>
+                          <LiveRow room={room} space={sp.name} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div data-home-col="">
+                  {tab === "yours" && live.length > 0 && <h2 data-home-section="">Your spaces</h2>}
+                  {tab === "yours" && joined.length === 0 && (
+                    <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
+                  )}
+                  {shown.length > 0 && (
+                    <ul aria-label={`Spaces in ${org}`} data-home-rows="">
+                      {shown.map((sp) => (
+                        <li key={sp.slug}>
+                          <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
 
               {tab === "browse" && spaces.hasNextPage && (
                 <div className="flex flex-wrap items-center gap-3">
@@ -388,7 +392,7 @@ function LiveRow({ room, space }: { room: Room; space: string }) {
           {room.here > 0 && <span>· {room.here} here</span>}
         </span>
       </span>
-      <span aria-hidden data-home-join="" className="tt-btn tt-btn-signal">
+      <span aria-hidden data-home-join="" className="tt-btn tt-btn-quiet">
         Join
         <TtIcon name="arrow-r" size={16} />
       </span>

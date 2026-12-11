@@ -274,7 +274,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    :focus-visible ring, so the ring is restated after their state layer. */
 [data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
-[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-su-q[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
@@ -555,7 +555,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 0;
   background: var(--tt-surface); box-shadow: inset -1px 0 0 var(--tt-line);
 }
-[data-world="tabletop"] [data-rail] [data-logo] { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal); }
+[data-world="tabletop"] [data-rail] [data-logo] { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent); }
 [data-world="tabletop"] [data-rail] [data-logo] svg { width: 26px; height: 26px; }
 [data-world="tabletop"] [data-rail] > a:not([data-logo]) {
   width: 56px; padding: 6px 0 5px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; text-decoration: none;
@@ -796,7 +796,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 /* Home (OrgDirectory.tsx) and the profile dialog (#1074). The home page has
    no space, so it carries its own top bar instead of the AppShell frame. */
-[data-world="tabletop"][data-home] { min-height: 100dvh; background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }
+/* The rail is sticky and one viewport tall; the frame paints its column so a
+   page taller than the viewport keeps the rail to the bottom (#1156). */
+[data-world="tabletop"][data-home] { min-height: 100dvh; background: linear-gradient(to right, var(--tt-surface) calc(var(--tt-rail-w) - 1px), var(--tt-line) 0 var(--tt-rail-w), var(--tt-ground) 0); color: var(--tt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"][data-home] > [data-top] { height: var(--tt-top-h); position: sticky; top: 0; z-index: 20; }
 [data-world="tabletop"][data-home] {
   display: grid; grid-template-columns: var(--tt-rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr;
@@ -808,6 +810,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-head] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-home-head] h1 { margin-right: auto; }
 [data-world="tabletop"] [data-home-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
+[data-world="tabletop"] :is([data-home-cols], [data-home-col]) { display: flex; flex-direction: column; gap: var(--tt-s4); min-width: 0; }
+/* Wide screens: the page grows with the window, and live rooms stand beside
+   your spaces instead of stacking above them (#1183). */
+@media (min-width: 1600px) {
+  [data-world="tabletop"]:not([data-admin]) [data-home-main] { max-width: 2400px; }
+  [data-world="tabletop"] [data-home-cols="2"] { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; gap: var(--tt-s8); }
+  [data-world="tabletop"] [data-home-cols="2"] [data-home-section] { margin-top: 0; }
+}
 [data-world="tabletop"] [data-home-now] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-tile][data-home-tile="locked"] { background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-line-strong); }
 /* Empty: the table with nobody at it, then two ways forward. */
@@ -834,9 +844,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-more] { margin-left: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-btn-signal { background: var(--tt-signal); color: var(--tt-signal-on); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] [data-home-join] { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; pointer-events: none; }
-[data-world="tabletop"] [data-home-row]:hover [data-home-join] { background: var(--tt-signal-hi); }
+[data-world="tabletop"] [data-home-row]:hover [data-home-join] { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 [data-world="tabletop"] [data-home-tile][data-home-tile="ink"] { background: var(--tt-card-back); color: var(--tt-felt-ink); box-shadow: inset 0 0 0 2px var(--tt-line-strong); }
-[data-world="tabletop"] [data-home-logo] { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-right: var(--tt-s2); border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal); }
+[data-world="tabletop"] [data-home-logo] { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-right: var(--tt-s2); border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent); }
 [data-world="tabletop"] [data-home-me] > span > button { border: 0; background: transparent; color: var(--tt-ink); }
 [data-world="tabletop"] [data-home-me] > span > button:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-home-me] [role="region"] {
@@ -875,7 +885,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-open] { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; pointer-events: none; }
 [data-world="tabletop"] [data-home-row]:hover [data-home-open] { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 @media (max-width: 760px) {
-  [data-world="tabletop"][data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+  [data-world="tabletop"][data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; background: var(--tt-ground); }
   [data-world="tabletop"][data-home] > [data-top] { height: var(--tt-top-h-phone); }
   [data-world="tabletop"][data-home] > [data-top] > [data-home-logo] { display: grid; }
   [data-world="tabletop"] :is([data-home-now], [data-home-stack]) { display: none; }

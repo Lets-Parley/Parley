@@ -1180,7 +1180,7 @@ export function StandupRoom({
           </div>
           {gatheringPhase && isFacilitator && (
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
-              <button type="button" className={readyCount > 0 ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+              <button type="button" className={readyCount > 0 && (iAmReady || !showComposer) ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
                 {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>
@@ -2030,7 +2030,7 @@ function DaybreakArt() {
           line rather than sitting on top of it. Filled, not outlined — an
           unfilled disc on a surface-colored panel is just an arc. */}
       <span className="absolute inset-x-0 top-4 bottom-10 overflow-hidden">
-        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-signal)] bg-[var(--tt-signal-wash)]" />
+        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-line-strong)] bg-[var(--tt-sunken)]" />
       </span>
       <span className="absolute inset-x-0 bottom-10 h-px bg-[var(--tt-line)]" />
       <span className="absolute inset-x-6 bottom-6 h-px bg-[var(--tt-line)] opacity-70" />
