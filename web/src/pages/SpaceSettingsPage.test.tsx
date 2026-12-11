@@ -506,7 +506,8 @@ describe("SpaceSettingsPage guest links", () => {
   const rooms = [
     { id: "s1", title: "Sprint 34 planning", endedAt: null },
     { id: "s2", title: "Daily standup", endedAt: null },
-    { id: "s3", title: "Sprint 33 planning", endedAt: "2026-12-01T10:00:00.000Z" },
+    { id: "s3", title: "Sprint 33 planning", endedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() },
+    { id: "s4", title: "Sprint 32 planning", endedAt: "2026-12-01T10:00:00.000Z" },
   ];
   const live = { id: "l1", sessionId: "s1", createdBy: "ada", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, redemptions: 3, createdAt: "2026-12-09T10:00:00.000Z" };
 
@@ -527,6 +528,14 @@ describe("SpaceSettingsPage guest links", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Revoke the Sprint 33 planning guest link" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke link" }));
     expect(writes()).toEqual([["DELETE", "/api/sessions/s3/links/l7", undefined]]);
+  });
+
+  it("skips rooms that ended longer ago than a link can live", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    links = { s3: [{ ...live, id: "l7", sessionId: "s3" }], s4: [{ ...live, id: "l8", sessionId: "s4" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByRole("button", { name: "Revoke the Sprint 33 planning guest link" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Revoke the Sprint 32 planning guest link" })).toBeNull();
   });
 
   it("creates a link for the chosen room and shows it once", async () => {
