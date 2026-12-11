@@ -324,7 +324,8 @@ existence is never disclosed.
   { method: "DELETE", path: "/api/sessions/{id}", auth: "facilitator", purpose: "Close the session — it ends, its history stays, and it can be reopened. Idempotent. To discard one, see DELETE /api/orgs/{org}/spaces/{slug}/sessions/{id}, which is owner-only." },
   { method: "POST", path: "/api/sessions/{id}/reopen", auth: "facilitator", purpose: "Reopen a closed session." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}. A property of a member, not of a kind, so it is a core route rather than an action." },
-  { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "Show a seat emote with {emote}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {userId, emote}}</code>. One per person per room per second, counted per replica; faster is 429. Open to link guests and embedded sessions; refused once the room is closed." },
+  { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "React on your own seat with {emote}, or throw it at someone with {emote, to}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {id, userId, emote, to}}</code> (<code>to</code> omitted for your own seat). A <code>to</code> who is not connected, not seated, a spectator, unknown or malformed gets one identical 404; someone who opted out gets 403. Four token buckets, counted per replica: you 3 at once then 1 per 1.5s; you at one person 2 then 1 per 5s; one person from everyone 3 then 1 per 3s; the room 30 then 10 per second. Over a limit is 429 with <code>Retry-After</code> and a <code>limit</code> field. Open to link guests and embedded sessions; refused once the room is closed." },
+  { method: "PUT", path: "/api/sessions/{id}/throw-pref", auth: "member", purpose: "Set {acceptsThrows} for yourself in this room. Writes only your own seat; 409 before you have joined the room. Shown to everyone as <code>acceptsThrows</code> on the participant. Open to link guests and embedded sessions; refused once the room is closed." },
   { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator or space owner", purpose: "Mint a signed link for this room. Refused with 409 once the room is closed, including a close that commits while the mint waits. A 503 with `Retry-After: 1` means the room, its space or your membership was locked by another write in flight, or a lock wait passed 2 seconds; retry. The reply carries the plain token exactly once — nothing can read it again." },
   { method: "GET", path: "/api/sessions/{id}/links", auth: "member", purpose: "List this room's links: ids, expiry, revocation and redemption counts. Never tokens." },
   { method: "DELETE", path: "/api/sessions/{id}/links/{linkId}", auth: "facilitator or space owner", purpose: "Revoke a link. Idempotent — a second call is another 204. The row stays, marked revoked, and everyone who joined through it loses their session immediately. A 503 with `Retry-After: 1` means the same as on mint; retry." },
@@ -750,8 +751,8 @@ as the close reason. It is a distinct code from `1008` on purpose: `1008` means
 the space is gone for them, `4001` means this meeting is, and they may rejoin.
 
 Two event frames are not envelopes and carry no version: `{kick: {userId}}`
-when someone is removed, and `{emote: {userId, emote}}` when someone shows a
-seat emote. Neither is stored.
+when someone is removed, and `{emote: {id, userId, emote, to}}` when someone
+reacts on their seat or throws at someone. Neither is stored.
 
 ## Anything else
 

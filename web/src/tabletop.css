@@ -358,10 +358,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   background-color: var(--tt-felt); background-image: var(--tt-felt-image); background-size: var(--tt-felt-size);
   background-position: var(--tt-felt-position); background-repeat: var(--tt-felt-repeat); box-shadow: var(--tt-felt-rail);
 }
-[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+[data-world="tabletop"] [data-felt] { --tt-rail: 10px; }
+[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
+[data-world="tabletop"] [data-felt="flat"] { --tt-rail: 0px; }
 [data-world="tabletop"] [data-felt="flat"] { border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+  [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
 }
 
 /* Playing cards: back (marigold frame), face, empty slot. */
@@ -386,13 +388,24 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
 [data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
+/* A falling disc passes behind the seats: the name keeps a felt backing so it stays readable over one. */
+[data-world="tabletop"] [data-felt] [data-seat-name] { background: var(--tt-felt); box-shadow: 0 0 4px 2px var(--tt-felt); border-radius: 4px; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"] [data-emote] {
-  position: absolute; left: calc(50% - 19px); top: 4px; z-index: 6; width: 38px; height: 38px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink); pointer-events: none;
+/* The reaction stage: fixed over the room, clipped to the felt by the stage
+   itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
+[data-world="tabletop"] [data-reaction-stage] { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+/* The fall layer sits on the felt and under the seats: seats (labels, cards)
+   are lifted over it, and an open seat lifts its menu over the other seats. */
+[data-world="tabletop"] [data-reaction-stage="back"] { z-index: 0; }
+[data-world="tabletop"] [data-felt] [data-seat] { position: relative; z-index: 1; }
+[data-world="tabletop"] [data-felt] [data-seat][data-open] { z-index: 31; }
+[data-world="tabletop"] [data-reaction] {
+  position: absolute; left: 0; top: 0; width: 38px; height: 38px; border-radius: 50%; will-change: transform;
+  display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink);
   box-shadow: 0 3px 0 rgb(0 0 0 / 0.2), 0 6px 14px rgb(0 0 0 / 0.18);
 }
-[data-world="tabletop"] [data-emote] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-reaction] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-reaction-from] { position: absolute; right: -8px; bottom: -6px; display: grid; }
 
 /* Your hand: a docked surface (prototype .hand-dock). At the full 58px
    spread it is an arc fan (Hand measures it, lib/handFan.ts); narrower, the
@@ -520,6 +533,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+  /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
+  [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
   [data-world="tabletop"] [data-felt] [data-seat-user] { width: auto; min-width: 0; }
   [data-world="tabletop"] [data-felt] [data-seat-user] [data-seat-name] { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; line-height: 15px; }
 }
@@ -1420,7 +1435,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; background-color: transparent; box-shadow: none; transition: background-color 220ms ease-in, box-shadow 220ms ease-in, visibility 0s 220ms; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); transition: translate 220ms cubic-bezier(0.55, 0, 1, 0.45); }
-  [data-world="tabletop"] .tt-su-circle { min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: var(--tt-s5) var(--tt-s3) var(--tt-s4); }
+  /* Headroom over the first row for a column of two discs (40 + 22px) and the rail; three would cost a third of the screen. */
+  [data-world="tabletop"] .tt-su-circle { --tt-throw-cap: 2; min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: 72px var(--tt-s3) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-ring { position: relative; inset: auto; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); row-gap: var(--tt-s3); column-gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-orbit { display: none; }
   [data-world="tabletop"] .tt-su-spot { position: relative; left: auto; top: auto; translate: none; width: auto; }
@@ -2247,21 +2263,55 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* Unestimated is hatched so it never reads as the plain, undealt well beside it. */
 [data-world="tabletop"] [data-seg="skip"] { background: repeating-linear-gradient(135deg, var(--tt-line-strong) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); }
 
-/* The react button on your own seat, and its reaction bar (prototype .react-btn/.emote-bar). */
-[data-world="tabletop"] [data-react-btn] {
-  position: absolute; left: -14px; bottom: -6px; z-index: 3; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0;
-  display: grid; place-items: center; background: var(--tt-felt-deep); color: var(--tt-felt-ink); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3);
+/* Throws. The seat's avatar is a button that opens that person's menu; the
+   smile chip shows on hover and focus (always on your own seat). No piece edge
+   on the chip: only the disc carries one. */
+[data-world="tabletop"] button[data-seat-av] { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; position: relative; color: inherit; }
+[data-world="tabletop"] button[data-seat-av]::after { content: ""; position: absolute; inset: -4px; }
+[data-world="tabletop"] [data-seat-chip], [data-world="tabletop"] [data-seat-nothrow] {
+  position: absolute; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+  background: var(--tt-felt-deep); color: var(--tt-felt-ink);
 }
-[data-world="tabletop"] [data-react-btn]::after { content: ""; position: absolute; inset: -8px; }
-[data-world="tabletop"] [data-react-btn] svg { width: 16px; height: 16px; }
-[data-world="tabletop"] [data-react-btn]:focus-visible { box-shadow: var(--tt-focus-ring-felt); }
-[data-world="tabletop"] [data-emote-bar] {
-  position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; z-index: 5; display: flex; gap: 2px; padding: 4px;
-  border-radius: 10px; background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); transform-origin: 50% 100%;
+[data-world="tabletop"] [data-seat-chip] { right: -8px; bottom: -6px; opacity: 0; }
+[data-world="tabletop"] [data-seat][data-me] [data-seat-chip],
+[data-world="tabletop"] button[data-seat-av]:is(:hover, :focus-visible, [aria-expanded="true"]) [data-seat-chip] { opacity: 1; }
+[data-world="tabletop"] button[data-seat-av]:focus-visible { outline: 0; box-shadow: var(--tt-focus-ring-felt); }
+[data-world="tabletop"] [data-seat-nothrow] { left: -8px; bottom: -6px; }
+[data-world="tabletop"] :is([data-seat-chip], [data-seat-nothrow]) svg { width: 14px; height: 14px; }
+[data-world="tabletop"] [data-seat][data-open] button[data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-felt-ink) !important; }
+[data-world="tabletop"] [data-seat][data-me][data-open] button[data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
+[data-world="tabletop"] [data-seat-menu] {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; z-index: 30; display: grid; gap: 2px; padding: 4px; width: max-content;
+  border-radius: 10px; background: var(--tt-raised); color: var(--tt-ink); box-shadow: var(--tt-shadow-float); transform-origin: 50% 100%;
 }
-[data-world="tabletop"] [data-emote-bar] button { width: 44px; height: 44px; border: 0; border-radius: 7px; background: none; color: var(--tt-ink); display: grid; place-items: center; }
-[data-world="tabletop"] [data-emote-bar] button:hover { background: var(--tt-sunken); }
-[data-world="tabletop"] [data-emote-bar] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-seat-menu][data-below] { bottom: auto; top: calc(100% + 10px); transform-origin: 50% 0; }
+[data-world="tabletop"] [data-seat-menu]::after {
+  content: ""; position: absolute; left: var(--caret, 50%); bottom: -5px; width: 10px; height: 10px; translate: -50% 0; rotate: 45deg; background: var(--tt-raised);
+}
+[data-world="tabletop"] [data-seat-menu][data-below]::after { bottom: auto; top: -5px; }
+/* The composite ring resolves at the scope root: re-declare it, not its parts. */
+[data-world="tabletop"] [data-seat-menu] { --tt-focus-ring: 0 0 0 2px var(--tt-raised), 0 0 0 4px var(--tt-ink); }
+[data-world="tabletop"] [data-seat-menu-items] { display: grid; gap: 2px; }
+[data-world="tabletop"] [data-seat-menu-row] { display: flex; gap: 2px; }
+/* The hairline is a border, so the item keeps its focus ring (a box-shadow). */
+[data-world="tabletop"] [data-seat-menu-row] { padding-bottom: 2px; border-bottom: 1px solid var(--tt-line); }
+[data-world="tabletop"] svg[data-icon="heart"] path { fill: var(--tt-stop-solid); stroke: var(--tt-stop-solid); }
+[data-world="tabletop"] svg[data-icon="party"] path:first-child { fill: var(--tt-felt); }
+[data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-display); }
+[data-world="tabletop"] [data-seat-menu] button:is(:hover, :focus-visible) { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-seat-menu-row] button { width: 44px; height: 44px; display: grid; place-items: center; }
+[data-world="tabletop"] [data-seat-menu-row] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-seat-menu-item] { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; text-align: left; }
+[data-world="tabletop"] [data-seat-menu-item] svg { width: 18px; height: 18px; flex: none; }
+[data-world="tabletop"] [data-seat-menu-tick] { margin-left: auto; color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-display); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-display); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-throw-hint] button { white-space: nowrap; flex: none; border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
+[data-world="tabletop"] .tt-throw-strip { --tt-throw-cap: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 96px 16px 12px; margin-bottom: 12px; }
+/* No state line in the strip unless someone is a guest. */
+[data-world="tabletop"] .tt-throw-strip [data-seat-state]:empty { display: none; }
+/* A long name ends in an ellipsis; the seat's accessible name and title keep it whole. */
+[data-world="tabletop"] .tt-throw-strip [data-seat-name-text] { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 
 /* Ended summary (prototype .played/.pl): a card per story, sized up with the
    screen. From 1440 the felt is a grid, headline left and the cards filling

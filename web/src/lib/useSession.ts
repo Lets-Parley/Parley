@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Envelope } from "./api";
-import { connectSession, type ConnectionStatus, type SeatEmote } from "./socket";
+import { connectSession, type ConnectionStatus, type Reaction } from "./socket";
+
+/** How long a received reaction is kept for a stage that mounts late; older ones never replay. */
+export const REACTION_TTL_MS = 3000;
+
+export type ReceivedReaction = Reaction & { at: number };
 
 export function useSession(
   id: string,
@@ -22,9 +27,18 @@ export function useSession(
   // removals of the same person — a rejoin and a second boot — are two events
   // rather than one object React sees as unchanged.
   const [kicked, setKicked] = useState<{ userId: string; seq: number } | null>(null);
-  // The latest emote per seat; the id changes per frame so a repeat shows again.
-  // Tagged with its session, so another room's emotes are never shown here.
-  const [emotes, setEmotes] = useState<{ session: string; seats: Record<string, { emote: SeatEmote; id: number }> }>({ session: id, seats: {} });
+  // Reactions keyed by the server's event id, stamped with this client's
+  // receive time, dropped once older than REACTION_TTL_MS. Tagged with its
+  // session, so another room's reactions are never shown here.
+  const [reactions, setReactions] = useState<{ session: string; list: ReceivedReaction[] }>({ session: id, list: [] });
+  useEffect(() => {
+    if (!reactions.list.length) return;
+    const t = window.setTimeout(() => {
+      const cut = Date.now() - REACTION_TTL_MS;
+      setReactions((prev) => ({ ...prev, list: prev.list.filter((r) => r.at > cut) }));
+    }, REACTION_TTL_MS);
+    return () => clearTimeout(t);
+  }, [reactions]);
   // Rebuild the socket only when one known identity replaces another. The
   // first id arriving after /api/me loads is not a change of identity.
   const [identity, setIdentity] = useState({ key: identityKey, generation: 0 });
@@ -73,10 +87,13 @@ export function useSession(
           prev && prev.version > env.version ? prev : env,
         );
       },
-      onEmote: (userId, emote) =>
-        setEmotes((prev) => {
-          const seats = prev.session === id ? prev.seats : {};
-          return { session: id, seats: { ...seats, [userId]: { emote, id: (seats[userId]?.id ?? 0) + 1 } } };
+      onEmote: (reaction) =>
+        setReactions((prev) => {
+          const list = prev.session === id ? prev.list : [];
+          // A cross-replica echo carries the same id: one reaction.
+          if (list.some((r) => r.id === reaction.id)) return prev;
+          const cut = Date.now() - REACTION_TTL_MS;
+          return { session: id, list: [...list.filter((r) => r.at > cut), { ...reaction, at: Date.now() }] };
         }),
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
       onStatus: (s, reason) => {
@@ -98,5 +115,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked, emotes: emotes.session === id ? emotes.seats : {} };
+  return { ...query, status, kickReason, kicked, reactions: reactions.session === id ? reactions.list : [] };
 }

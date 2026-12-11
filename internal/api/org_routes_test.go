@@ -413,6 +413,7 @@ var routeScoping = map[string]string{
 	"POST /api/sessions/{id}/reopen":                       "anonymous-exempt",
 	"POST /api/sessions/{id}/spectator":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/emote":                        "anonymous-exempt",
+	"PUT /api/sessions/{id}/throw-pref":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/facilitator":                  "anonymous-exempt",
 	"POST /api/sessions/{id}/participants/{userId}/remove": "anonymous-exempt",
 	"POST /api/sessions/{id}/facilitator/claim":            "anonymous-exempt",

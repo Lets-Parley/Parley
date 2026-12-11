@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -92,28 +93,132 @@ func TestSeatEmotesAreRateLimited(t *testing.T) {
 	srv := testServer(t)
 	_, member, id := setupSession(t, srv, "Emote Limit Space")
 	path := "/api/sessions/" + id + "/emote"
-	if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member); resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("first emote = %d, want 204", resp.StatusCode)
+	for i := 0; i < 3; i++ {
+		if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("emote %d = %d, want 204", i+1, resp.StatusCode)
+		}
 	}
-	if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member); resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("second emote = %d, want 429", resp.StatusCode)
+	resp, body := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member)
+	if resp.StatusCode != http.StatusTooManyRequests || body["limit"] != "sender" {
+		t.Fatalf("fourth emote = %d %v, want 429 from the sender bucket", resp.StatusCode, body)
+	}
+	if resp.Header.Get("Retry-After") != "2" {
+		t.Fatalf("Retry-After = %q, want 2 (1.5s rounded up)", resp.Header.Get("Retry-After"))
 	}
 }
 
-func TestEmoteLimiterWindow(t *testing.T) {
+// allowed is limiter shorthand for a test: true when nothing refused.
+func allowed(l *emoteLimiter, from, to string, at time.Time) bool {
+	name, _ := l.allow("s", from, to, at)
+	return name == ""
+}
+
+func TestEmoteSenderBucket(t *testing.T) {
 	var l emoteLimiter
-	now := time.Unix(1000, 0)
-	if !l.allow("s u", now) {
-		t.Fatal("first emote refused")
+	t0 := time.Unix(1000, 0)
+	for i := 0; i < 3; i++ {
+		if !allowed(&l, "u", "", t0) {
+			t.Fatalf("self emote %d of the burst refused", i+1)
+		}
 	}
-	if l.allow("s u", now.Add(emoteInterval-time.Millisecond)) {
-		t.Fatal("emote inside the interval allowed")
+	if name, wait := l.allow("s", "u", "", t0); name != "sender" || wait != 1500*time.Millisecond {
+		t.Fatalf("fourth = %q after %v, want sender after 1.5s", name, wait)
 	}
-	if !l.allow("s other", now) {
+	if !allowed(&l, "other", "", t0) {
 		t.Fatal("another user's budget was shared")
 	}
-	if !l.allow("s u", now.Add(emoteInterval)) {
-		t.Fatal("emote after the interval refused")
+	if allowed(&l, "u", "", t0.Add(1499*time.Millisecond)) {
+		t.Fatal("refilled before 1.5s")
+	}
+	if !allowed(&l, "u", "", t0.Add(1500*time.Millisecond)) {
+		t.Fatal("not refilled after 1.5s")
+	}
+}
+
+func TestEmotePairBucket(t *testing.T) {
+	var l emoteLimiter
+	t0 := time.Unix(1000, 0)
+	// Spaced past the sender bucket, so only the pair can refuse.
+	if !allowed(&l, "a", "b", t0) || !allowed(&l, "a", "b", t0.Add(1500*time.Millisecond)) {
+		t.Fatal("the pair's burst of 2 refused")
+	}
+	if name, _ := l.allow("s", "a", "b", t0.Add(3*time.Second)); name != "pair" {
+		t.Fatalf("third throw at the same person = %q, want pair", name)
+	}
+	if !allowed(&l, "a", "c", t0.Add(3*time.Second)) {
+		t.Fatal("a throw at someone else was refused by the pair bucket")
+	}
+}
+
+func TestEmoteTargetBucket(t *testing.T) {
+	var l emoteLimiter
+	t0 := time.Unix(1000, 0)
+	for i, from := range []string{"a", "b", "c"} {
+		if !allowed(&l, from, "t", t0) {
+			t.Fatalf("throw %d at t refused", i+1)
+		}
+	}
+	if name, wait := l.allow("s", "d", "t", t0); name != "target" || wait != 3*time.Second {
+		t.Fatalf("a fourth sender at t = %q after %v, want target after 3s", name, wait)
+	}
+	// A refusal spends nothing: d's own sender bucket is still full.
+	for i := 0; i < 3; i++ {
+		if !allowed(&l, "d", "", t0) {
+			t.Fatalf("d's self emote %d refused after a refused throw", i+1)
+		}
+	}
+	if !allowed(&l, "e", "t", t0.Add(3*time.Second)) {
+		t.Fatal("the target bucket did not refill after 3s")
+	}
+}
+
+func TestEmoteRoomBucket(t *testing.T) {
+	var l emoteLimiter
+	t0 := time.Unix(1000, 0)
+	for i := 0; i < 30; i++ {
+		if !allowed(&l, fmt.Sprint("u", i), "", t0) {
+			t.Fatalf("emote %d of the room's burst refused", i+1)
+		}
+	}
+	if name, wait := l.allow("s", "late", "", t0); name != "room" || wait != 100*time.Millisecond {
+		t.Fatalf("31st emote in the room = %q after %v, want room after 100ms", name, wait)
+	}
+	if name, _ := l.allow("other room", "late", "", t0); name != "" {
+		t.Fatalf("another room was refused by this room's bucket: %q", name)
+	}
+}
+
+func TestEmoteBucketCapFailsClosedToTheRoom(t *testing.T) {
+	var l emoteLimiter
+	t0 := time.Unix(1000, 0)
+	l.allow("s", "seed", "", t0) // the first call sweeps; fill after it
+	for i := len(l.maps[0]); i < emoteBucketCap; i++ {
+		l.maps[0][fmt.Sprint("x", i)] = &bucket{tokens: 3, at: t0}
+	}
+	// A new sender beyond the cap gets no bucket of its own: the room limits it.
+	for i := 0; i < 29; i++ {
+		if !allowed(&l, "new", "", t0) {
+			t.Fatalf("emote %d beyond the cap refused before the room ran out", i+1)
+		}
+	}
+	if _, ok := l.maps[0]["s new"]; ok {
+		t.Fatal("a key beyond the cap got its own bucket")
+	}
+	if name, _ := l.allow("s", "new", "", t0); name != "room" {
+		t.Fatalf("beyond the cap = %q, want room", name)
+	}
+}
+
+func TestEmoteSweepDropsIdleBuckets(t *testing.T) {
+	var l emoteLimiter
+	t0 := time.Unix(1000, 0)
+	l.allow("s", "a", "b", t0)
+	if len(l.maps[1]) != 1 {
+		t.Fatalf("pair buckets = %d, want 1", len(l.maps[1]))
+	}
+	l.allow("s2", "c", "", t0.Add(emoteSweepEvery))
+	if len(l.maps[1]) != 0 || len(l.maps[2]) != 0 {
+		t.Fatalf("idle buckets survived the timed sweep: pair %d target %d", len(l.maps[1]), len(l.maps[2]))
 	}
 }
 
@@ -153,12 +258,12 @@ func TestEmoteReceiverRevalidatesForeignNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notify("other-instance " + id + " " + mel + " skull")
-	notify("other-instance " + id + " " + mel)
-	notify("other-instance " + id + " " + mel + " party extra")
+	notify("other-instance " + id + " " + mel + " skull - abc")
+	notify("other-instance " + id + " " + mel + " party")
+	notify("other-instance " + id + " " + mel + " party - abc extra")
 	// Notifications arrive in order, and awaitEmote fails on the first emote
 	// frame that is not this one, so a relayed malformed payload is caught.
-	notify("other-instance " + id + " " + mel + " party")
+	notify("other-instance " + id + " " + mel + " party - abc")
 	awaitEmote(t, witness, mel, "party", "a valid foreign emote never arrived")
 }
 
@@ -193,10 +298,12 @@ func TestARefusedEmoteIsNotBroadcast(t *testing.T) {
 	consumePresenceFrames(t, ws)
 
 	path := "/api/sessions/" + id + "/emote"
-	if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member); resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("first emote = %d", resp.StatusCode)
+	for i := 0; i < 3; i++ {
+		if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"laugh"}`, member); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("emote %d = %d", i+1, resp.StatusCode)
+		}
+		awaitEmote(t, ws, mel, "laugh", "an allowed emote never arrived")
 	}
-	awaitEmote(t, ws, mel, "laugh", "the first emote never arrived")
 	if resp, _ := doJSON(t, srv, "POST", path, `{"emote":"heart"}`, member); resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("second emote = %d, want 429", resp.StatusCode)
 	}

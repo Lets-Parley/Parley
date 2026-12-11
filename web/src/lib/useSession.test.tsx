@@ -8,7 +8,7 @@ import { useSession } from "./useSession";
 const hub = {
   onState: (_: unknown) => {},
   onStatus: (_: ConnectionStatus) => {},
-  onEmote: (_: string, __: string) => {},
+  onEmote: (_: { id: string; from: string; to: string; emote: string }) => {},
   stopped: 0,
 };
 
@@ -20,7 +20,7 @@ vi.mock("./socket", () => ({
   }: {
     onState: (s: unknown) => void;
     onStatus: (s: ConnectionStatus) => void;
-    onEmote: (userId: string, emote: string) => void;
+    onEmote: (r: { id: string; from: string; to: string; emote: string }) => void;
   }) => {
     hub.onState = onState;
     hub.onStatus = onStatus;
@@ -233,25 +233,39 @@ describe("useSession identity", () => {
     expect(hub.stopped).toBe(before + 1);
   });
 
-  it("gives a repeated identical emote a new id, so it shows again", async () => {
+  it("keeps reactions by event id: a repeat is a second reaction, an echoed id is one", async () => {
     const { result } = mount();
     await waitFor(() => expect(result.current.data).toBeTruthy());
-    act(() => hub.onEmote("kyle", "party"));
-    expect(result.current.emotes).toEqual({ kyle: { emote: "party", id: 1 } });
-    act(() => hub.onEmote("kyle", "party"));
-    expect(result.current.emotes).toEqual({ kyle: { emote: "party", id: 2 } });
+    act(() => hub.onEmote({ id: "a1", from: "kyle", to: "kyle", emote: "party" }));
+    act(() => hub.onEmote({ id: "a2", from: "kyle", to: "kyle", emote: "party" }));
+    act(() => hub.onEmote({ id: "a2", from: "kyle", to: "kyle", emote: "party" }));
+    expect(result.current.reactions.map((r) => r.id)).toEqual(["a1", "a2"]);
   });
 
-  it("drops one room's emotes when the session changes", async () => {
+  it("drops reactions older than their lifetime, so a late mount never replays them", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const { result } = mount();
+      await vi.waitFor(() => expect(result.current.data).toBeTruthy());
+      act(() => hub.onEmote({ id: "old", from: "kyle", to: "meghan", emote: "heart" }));
+      expect(result.current.reactions).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(3001); });
+      expect(result.current.reactions).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops one room's reactions when the session changes", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () => ({ status: 200, ok: true, text: async () => JSON.stringify(envelope(1)) }) as Response,
     );
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
     const { result, rerender } = renderHook(({ id }: { id: string }) => useSession(id), { wrapper, initialProps: { id: "sess-1" } });
-    act(() => hub.onEmote("kyle", "heart"));
-    expect(result.current.emotes).toEqual({ kyle: { emote: "heart", id: 1 } });
+    act(() => hub.onEmote({ id: "h1", from: "kyle", to: "kyle", emote: "heart" }));
+    expect(result.current.reactions).toHaveLength(1);
     rerender({ id: "sess-2" });
-    expect(result.current.emotes).toEqual({});
+    expect(result.current.reactions).toEqual([]);
   });
 });

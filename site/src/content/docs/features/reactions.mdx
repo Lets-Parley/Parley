@@ -1,0 +1,63 @@
+---
+title: Reactions and throws
+description: React on your own seat, or throw an emoji at someone in the room. Rate limits, mute, and opting out.
+---
+
+import VerifiedStamp from "../../../components/VerifiedStamp.astro";
+
+<VerifiedStamp version="unreleased" source={["internal/api/emote.go", "internal/store/presence.go", "internal/db/migrations/0063_session_participants_accepts_throws.sql", "web/src/components/Seat.tsx", "web/src/components/Throws.tsx", "web/src/lib/motion/throw.ts"]} />
+
+In a live poker, standup or retrospective room, every face at the table is a
+button. Select someone's face, or press Enter on it, to open their menu, then
+pick an emoji to throw at them. Select your own face to react on your own seat.
+On a touch screen, tap the face.
+
+The emoji flies across the room in a real arc, lands on the person's head,
+rests there, then rolls off and drops out of sight. Up to three stack on one
+head; a fourth makes the oldest roll off. Nothing is stored, and nothing is
+replayed when you reconnect.
+
+In a retrospective, the faces sit in a strip above the board. The board itself
+never sees a throw.
+
+## Keyboard
+
+The menu opens on the emoji you used last, so Enter, Enter repeats it. Arrow
+keys, Home and End move through the menu; Escape closes it and returns to the
+face; Tab leaves it.
+
+## Mute and opt out
+
+- **Mute** someone from their menu (**Mute Kyle's throws**). Their throws are
+  dropped on your device before they are drawn. They are not told, and the
+  server does not know. Undo it from the same menu.
+- **Don't allow throws at me**, in your own menu, stops everyone throwing at
+  you in this room. The server enforces it, and your face shows a slash. Your
+  device remembers the choice and applies it in the next room you join. You can
+  still react on your own seat and throw at others.
+
+## Limits
+
+The server counts four limits, per replica:
+
+| Limit | At once | Then |
+| --- | --- | --- |
+| You, anywhere in the room | 3 | 1 every 1.5 seconds |
+| You, at one person | 2 | 1 every 5 seconds |
+| One person, from everyone | 3 | 1 every 3 seconds |
+| The whole room | 30 | 10 a second |
+
+A throw over a limit is refused, and the open menu says when you can try again.
+With several replicas, each one counts on its own, so the ceilings scale with
+the replica count.
+
+## Reduced motion and Calm
+
+With reduced motion, nothing flies: the emoji appears on the person's head with
+a small face of whoever threw it, stays for 1.8 seconds, and fades out. With
+**Calm** on, only throws to or from you fly; everyone else's appear at rest.
+
+## Guests and embedded rooms
+
+Link guests and meeting side panels can throw, be thrown at, mute and opt out
+like anyone else. A guest can only throw at someone it can see in the room.

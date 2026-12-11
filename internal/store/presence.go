@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -161,6 +162,27 @@ func (p *Presence) InSession(ctx context.Context, sessionID string) ([]string, e
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// ThrowTarget reports whether userID can be thrown at in a session: connected
+// on any replica, seated, and not a spectator. accepts is their own opt-out,
+// meaningful only when present is true. userID is compared as text, so a
+// malformed id costs the same query and answers "not present" like any other.
+func (p *Presence) ThrowTarget(ctx context.Context, sessionID, userID string) (present, accepts bool, err error) {
+	err = p.Pool.QueryRow(ctx, `
+		select sp.accepts_throws
+		from session_presence pr
+		join sessions s on s.id = pr.session_id
+		join session_participants sp on sp.session_id = pr.session_id and sp.user_id = pr.user_id
+		left join members m on m.user_id = pr.user_id and m.space_id = s.space_id
+		where pr.session_id = $1 and pr.user_id::text = $2
+		  and pr.seen_at > now() - $3::interval
+		  and not coalesce(m.spectator, false)
+		limit 1`, sessionID, userID, p.Window.String()).Scan(&accepts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, accepts, err
 }
 
 // InSessions answers InSession for several sessions at once, so a page that
