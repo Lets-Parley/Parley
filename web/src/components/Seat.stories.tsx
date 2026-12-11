@@ -15,6 +15,7 @@ const onFelt: Decorator = (Story) => (
 );
 
 const meta = {
+  parameters: { focusCheck: "no-controls" },
   component: Seat,
   decorators: [onFelt],
   args: { name: "Yolanda Raman", hue: 200, state: "Voted", children: <PlayingCard state="back" /> },
