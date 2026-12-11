@@ -1,7 +1,7 @@
 /** How far in from the field's edge the seat ellipse runs, px (x, y). tabletop.css reads these as --ring-ix/--ring-iy. */
 export const RING_INSET = { x: 72, y: 66 };
-/** Clear felt kept between the result block and any seat, px. */
-export const RING_GAP = 16;
+/** Clear felt kept between the result block and any seat, px: enough that the numeral never reads as a seat's card. */
+export const RING_GAP = 32;
 
 export type RingSeat = { deg: number; w: number; h: number };
 

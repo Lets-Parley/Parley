@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { cardNumber as num, resultStats, tally } from "../lib/tally";
 import { FRAME_MS, fallFrames, motionReduced, springSettle } from "../lib/motion";
+import { MK_GAP, marksRow } from "../lib/marksRow";
 import { Avatar } from "./Avatar";
 import { CardFace } from "./PlayingCard";
 
@@ -74,9 +75,9 @@ export const fitFaces = (faces: string[], counts: Record<string, number>, width:
 
 /**
  * The revealed round as a people strip: the whole deck is the axis, every vote
- * is the person who cast it stacked on their card, a recessed lane spans Min to
- * Max with a Median rule and a Mean diamond, and the most-voted card is the big
- * numeral beside it. Coffee, unsure and away sit apart. One component for the
+ * is the person who cast it stacked on their card, a Median tick and a Mean
+ * diamond sit under the axis, and the most-voted card is the big numeral
+ * centered over it. Coffee, unsure and away sit apart. One component for the
  * landing demo and the poker room.
  *
  * On mount each avatar drops onto its stack under gravity and bounces to rest,
@@ -114,12 +115,14 @@ export function VoteDistribution({
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [rootWidth, setRootWidth] = useState(0);
+  const [markW, setMarkW] = useState<number[]>([]);
   useLayoutEffect(() => {
     const el = root.current?.querySelector("[data-vd-strip]");
     if (!el || !root.current || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       setWidth(el.getBoundingClientRect().width);
       setRootWidth(root.current?.getBoundingClientRect().width ?? 0);
+      setMarkW([...(root.current?.querySelectorAll<HTMLElement>("[data-vd-mk]") ?? [])].map((m) => m.offsetWidth));
     });
     ro.observe(el);
     ro.observe(root.current);
@@ -158,8 +161,8 @@ export function VoteDistribution({
   const medianStep = median === undefined ? undefined : stepOf(faces, median, loI, hiI);
   const meanStep = mean === undefined ? undefined : stepOf(faces, mean, loI, hiI);
   const cols = `repeat(${n}, minmax(0, 1fr))`;
-  // Median and Mean labels share a row when their centers sit a label apart; only a near pair stacks.
-  const oneRow = medianStep !== undefined && meanStep !== undefined && width > 0 && (Math.abs(meanStep - medianStep) * width) / n >= 120;
+  const row = medianStep === undefined || meanStep === undefined ? undefined : marksRow(medianStep, meanStep, n, width, markW);
+  const beside = (left?: boolean) => (left ? "calc(-100% - 8px) 0" : "8px 0");
   // What the strip shows, said once, politely, when it appears: the stats and
   // how many votes each card took.
   const counts = deckFaces.filter((f) => t.counts[f]).map((f) => `${f}: ${t.counts[f]} ${t.counts[f] === 1 ? "vote" : "votes"}`);
@@ -210,11 +213,16 @@ export function VoteDistribution({
     const slide = (e: Element, to: number, stiffness: number, at: number) =>
       run(e, springSettle(170, stiffness).map((u, k) => ({ transform: `translateX(${(-u * to * w / 100).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     const marks = el.querySelectorAll<HTMLElement>("[data-vd-slide]");
-    // A label rests at its clamp (44px in from either end), so sliding with
-    // its tick from the axis start would pass it through the strip's clip:
-    // it stays clear until it is wholly inside, then fades up.
-    const hide = (e: Element, to: number, stiffness: number, at: number) => {
-      const slack = Math.min(Math.max(44, (to * w) / 100), w - 44) - 44;
+    // Sliding with its mark from the axis start would pass a label through
+    // the strip's clip: it stays clear until it is wholly inside, then fades
+    // up. Where it rests (beside its mark on one row, or centered and clamped
+    // 44px in) follows the row rule at the strip's width now.
+    const mkW = [...el.querySelectorAll<HTMLElement>("[data-vd-mk]")].map((m) => m.offsetWidth);
+    const lay = medianStep === undefined || meanStep === undefined ? undefined : marksRow(medianStep, meanStep, n, w, mkW);
+    const hide = (e: Element, to: number, stiffness: number, at: number, i: number) => {
+      const px = (to * w) / 100;
+      const left = i ? lay?.mean : lay?.med;
+      const slack = !lay ? Math.min(Math.max(44, px), w - 44) - mkW[i] / 2 : left ? px - MK_GAP - mkW[i] : px + MK_GAP;
       let inside = -1;
       const frames = springSettle(170, stiffness).map((u, k) => {
         if ((u * to * w) / 100 > slack + 0.5) inside = -1;
@@ -227,11 +235,12 @@ export function VoteDistribution({
     marks.forEach((m, i) => {
       const at = firstLand + (i ? meanLag(medianStep ?? 0, meanStep ?? 0) : 0);
       slide(m, Number(m.dataset.vdSlide), 17 + i * 3, at);
-      m.querySelectorAll("[data-vd-mk]").forEach((mk) => hide(mk, Number(m.dataset.vdSlide), 17 + i * 3, at));
+      m.querySelectorAll("[data-vd-mk]").forEach((mk) => hide(mk, Number(m.dataset.vdSlide), 17 + i * 3, at, i));
     });
     // The numeral lands last, its Most line and badge with it.
-    el.querySelectorAll("[data-vd-hero]").forEach((h) => drop(h, 28, last, 0.3));
-    el.querySelectorAll("[data-vd-hero-lab]").forEach((h) => drop(h, 16, last, 0.3));
+    // A short drop: from higher it would pass through a seat on the ring.
+    el.querySelectorAll("[data-vd-hero]").forEach((h) => drop(h, 12, last, 0.3));
+    el.querySelectorAll("[data-vd-hero-lab]").forEach((h) => drop(h, 8, last, 0.3));
     el.querySelectorAll("[data-vd-headline]").forEach((h) => drop(h, 28, delay, 0.3));
     let live = true;
     Promise.all(anims.map((a) => a.finished)).then(() => live && onSettled?.(), () => {});
@@ -249,7 +258,7 @@ export function VoteDistribution({
       .forEach((a) => a.playState !== "finished" && (paused ? a.pause() : a.play()));
   }, [paused]);
 
-  const aside = (t.coffee > 0 || t.unsure > 0 || t.missing.some((id) => id !== me)) && (
+  const aside = (t.coffee > 0 || t.unsure > 0 || t.missing.length > 0) && (
     <div data-vd-aside>
       <div data-vd-extras>
         {t.coffee > 0 && (
@@ -268,8 +277,7 @@ export function VoteDistribution({
             unsure ×{t.unsure}
           </figure>
         )}
-        {/* The viewer's own empty slot is already on their seat. */}
-        {t.missing.filter((id) => id !== me).map((id) => (
+        {t.missing.map((id) => (
           <figure key={id}>
             <span data-pcard="slot" data-vd-ghost style={{ "--w": "28px" } as CSSProperties} />
             {first(person(id).name)}
@@ -352,16 +360,16 @@ export function VoteDistribution({
                 ))}
               </div>
               {medianStep !== undefined && meanStep !== undefined && (
-                <div data-vd-marks data-vd-one-row={oneRow ? "" : undefined}>
+                <div data-vd-marks data-vd-one-row={row ? "" : undefined}>
                   <span data-vd-slide={((medianStep + 0.5) / n) * 100}>
                     <span data-vd-tick style={{ left: x(medianStep) }} />
-                    <span data-vd-mk style={{ left: label(medianStep), top: 14 }}>
+                    <span data-vd-mk style={row ? { left: x(medianStep), top: 0, translate: beside(row.med) } : { left: label(medianStep), top: 14 }}>
                       Median <b>{stat("Median")}</b>
                     </span>
                   </span>
                   <span data-vd-slide={((meanStep + 0.5) / n) * 100}>
-                    <span data-vd-dia style={{ left: x(meanStep), top: oneRow ? 2 : 38 }} />
-                    <span data-vd-mk style={{ left: label(meanStep), top: oneRow ? 14 : 52 }}>
+                    <span data-vd-dia style={{ left: x(meanStep), top: row ? 2 : 38 }} />
+                    <span data-vd-mk style={row ? { left: x(meanStep), top: 0, translate: beside(row.mean) } : { left: label(meanStep), top: 52 }}>
                       Mean <b>{stat("Mean")}</b>
                     </span>
                   </span>

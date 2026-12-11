@@ -1,11 +1,12 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { VoteDistribution, columnStarts, fitFaces, isDense, meanLag } from "./VoteDistribution";
+import { marksRow } from "../lib/marksRow";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
 const person = (id: string) => ({ name: id, hue: 0 });
 
-function strip(votes: Record<string, string>, deck = FIB, extra: { ordinal?: boolean; me?: string } = {}) {
+function strip(votes: Record<string, string | null>, deck = FIB, extra: { ordinal?: boolean; me?: string } = {}) {
   const { container } = render(
     <div data-world="tabletop">
       <VoteDistribution votes={votes} voterIds={Object.keys(votes)} deck={deck} person={person} still {...extra} />
@@ -20,6 +21,12 @@ function strip(votes: Record<string, string>, deck = FIB, extra: { ordinal?: boo
 }
 
 describe("VoteDistribution", () => {
+  it("keeps the viewer's own empty slot with the others who sat out", () => {
+    const { root } = strip({ a: "3", b: "5", carrie: null }, FIB, { me: "carrie" });
+    const ghosts = [...root.querySelectorAll("[data-vd-aside] figure")].filter((f) => f.querySelector("[data-vd-ghost]"));
+    expect(ghosts.map((f) => f.textContent)).toEqual(["carrie"]);
+  });
+
   it("hides the drawing from a screen reader, which hears the one sentence", () => {
     const { root } = strip({ a: "3", b: "5", c: "5" });
     expect(root.querySelector("[data-vd-body]")?.getAttribute("aria-hidden")).toBe("true");
@@ -216,5 +223,27 @@ describe("VoteDistribution", () => {
     } finally {
       Element.prototype.getAnimations = real;
     }
+  });
+});
+
+describe("marksRow", () => {
+  it("puts Median and Mean on one row, labels pointing away from each other", () => {
+    // 6 faces on 476px: Median at step 2 sits at 198.3px, Mean at step 2.5 at 238px.
+    // Median 70px wide to the left (120.3 to 190.3), Mean 76px to the right (246 to 322).
+    expect(marksRow(2, 2.5, 6, 476, [70, 76])).toEqual({ med: true, mean: false });
+    // Equal values: one mark over the other, labels either side.
+    expect(marksRow(2, 2, 6, 476, [70, 76])).toEqual({ med: true, mean: false });
+  });
+
+  it("flips a label inward at a strip end, and stacks once it meets the other mark", () => {
+    // Median at step 5 (436.3px) would run past 476 on the right; Mean at step 3 (277.7px) points left.
+    expect(marksRow(5, 3, 6, 476, [70, 76])).toEqual({ med: true, mean: true });
+    // Median at step 0 (39.7px) cannot point left; flipped right (47.7 to 117.7) it covers the Mean at 79.3px.
+    expect(marksRow(0, 0.5, 6, 476, [70, 76])).toBeUndefined();
+  });
+
+  it("stacks until the strip and labels are measured", () => {
+    expect(marksRow(2, 3, 6, 0, [70, 76])).toBeUndefined();
+    expect(marksRow(2, 3, 6, 476, [])).toBeUndefined();
   });
 });
