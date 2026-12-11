@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import type { ConnectionStatus } from "../lib/socket";
 import { deckLabel } from "../lib/derive";
@@ -34,6 +34,7 @@ export function Hand({
   status,
   onPick,
   onToggleSpectate,
+  action,
 }: {
   values: string[];
   deckName: string;
@@ -51,6 +52,8 @@ export function Hand({
   status: ConnectionStatus;
   onPick: (value: string) => void;
   onToggleSpectate: () => void;
+  /** The room's primary, docked in the hand's bar on a phone. */
+  action?: ReactNode;
 }) {
   const mid = (values.length - 1) / 2;
   const headingId = useId();
@@ -90,6 +93,7 @@ export function Hand({
           </span>
         </h2>
         <div className="flex flex-wrap items-center gap-3">
+          {action && <span data-dock-act="" className="flex flex-wrap items-center gap-2">{action}</span>}
           <span
             data-hand-status
             className="font-mono text-[13px]"

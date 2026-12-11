@@ -527,7 +527,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 
 /* App shell (#1066): rail, top bar with breadcrumb, space nav, phone tab bar
-   and drawer. Only AppShell's `tabletop` frame carries [data-shell]. */
+   and drawer. AppShell's frame carries [data-shell]. */
 [data-world="tabletop"][data-shell] {
   display: grid; height: 100dvh; overflow: hidden; background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans);
   grid-template-columns: var(--tt-rail-w) var(--tt-nav-w) minmax(0, 1fr); grid-template-rows: 56px auto minmax(0, 1fr);
@@ -618,8 +618,41 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   background: var(--tt-sunken); color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans);
 }
 [data-world="tabletop"] [data-guest-banner] strong { color: var(--tt-ink); font-weight: 600; }
+/* Rooms (#1136): the prototype's room frame has no space nav beside the
+   table, so a room keeps it behind the toggle at every width. The status
+   sits after the crumbs, as the prototype's Live pill. Marigold stays out:
+   reconnecting is not "me/now". */
+[data-world="tabletop"][data-shell][data-room] [data-top] > [data-nav-toggle] { display: grid; }
+[data-world="tabletop"] [data-conn] { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: 6px; white-space: nowrap; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-stop); }
+[data-world="tabletop"] [data-conn]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 22%, transparent); }
+[data-world="tabletop"] [data-conn="live"] { color: var(--tt-go); }
+[data-world="tabletop"] [data-conn="reconnecting"] { color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-conn="ended"] { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--tt-sunken); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-conn="ended"]::before { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-world="tabletop"] [data-conn="reconnecting"]::before { animation: tt-conn-pulse 1.2s var(--tt-ease-out) infinite alternate; }
+}
+@keyframes tt-conn-pulse { from { opacity: 1; } to { opacity: .35; } }
+[data-world="tabletop"] [data-build] { display: block; margin-top: var(--tt-s3); padding: 0 var(--tt-s2); font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-soft); text-decoration: none; }
+[data-world="tabletop"] [data-build]:hover { color: var(--tt-ink); }
+[data-world="tabletop"] [data-guest-banner] { flex-wrap: wrap; row-gap: 2px; }
+[data-world="tabletop"] [data-guest-banner] :is(strong, button) { white-space: nowrap; }
+[data-world="tabletop"] [data-guest-banner] button { margin-left: auto; }
+[data-world="tabletop"] [data-guest-banner] button { border: 0; padding: 0; background: none; color: var(--tt-ink); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: underline; text-underline-offset: 2px; }
+/* The poker hand is fixed below lg: keep it off the rail and an open nav. */
+@media (min-width: 761px) {
+  [data-world="tabletop"][data-shell]:not([data-guest]) [data-poker-hand] { left: var(--tt-rail-w); }
+  [data-world="tabletop"][data-shell][data-nav="open"]:not([data-guest]) [data-poker-hand] { left: calc(var(--tt-rail-w) + var(--tt-nav-w)); }
+}
 [data-world="tabletop"] [data-tabbar] { display: none; }
 @media (max-width: 760px) {
+  /* Header words that give way to the room's name; the icon stays, named. */
+  [data-world="tabletop"] [data-top] [data-wide-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* A phone header keeps the status as a dot; "Ended" keeps its word. */
+  [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) { margin-left: 2px; }
+  [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) [data-conn-word] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* ...and above the tab bar on a phone, which is 60px plus the safe area. */
+  [data-world="tabletop"][data-shell]:not([data-guest]) [data-poker-hand] { bottom: calc(60px + env(safe-area-inset-bottom)); padding-bottom: 0; }
   [data-world="tabletop"][data-shell], [data-world="tabletop"][data-shell][data-nav], [data-world="tabletop"][data-shell][data-guest] {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto minmax(0, 1fr) auto;
     grid-template-areas: "top" "banner" "main" "tabbar";
@@ -1205,7 +1238,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 @media (min-width: 1800px) {
   [data-world="tabletop"] .tt-su-center { width: min(1000px, 50%); }
-  [data-world="tabletop"] .tt-su-spot { scale: 1.2; }
+  /* A wide ring has room for a whole name. */
+  [data-world="tabletop"] .tt-su-spot { scale: 1.2; width: 152px; }
   [data-world="tabletop"] .tt-su-tally { font-size: clamp(3.5rem, 3.4vw, 5.5rem); }
   [data-world="tabletop"] .tt-su-tally small { font-size: clamp(1.375rem, 1.3vw, 2rem); }
   [data-world="tabletop"] .tt-su-stage { zoom: 1.15; }
@@ -1231,6 +1265,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] .tt-su-head { display: contents; }
   [data-world="tabletop"] .tt-su-title, [data-world="tabletop"] .tt-su-tools { order: -1; }
   [data-world="tabletop"] .tt-su-tools { align-self: flex-end; margin-top: calc(var(--tt-s3) * -1 - 36px); }
+  /* Its toolbar lives in the shell header: an empty slot must not pull the felt over the title. */
+  [data-world="tabletop"] .tt-su-tools:empty { display: none; }
   [data-world="tabletop"] .tt-su-acts[data-sticky-bar] { order: 99; position: sticky; bottom: 0; z-index: 20; margin: 0 calc(var(--tt-s3) * -1); padding: var(--tt-s2) var(--tt-s3) calc(var(--tt-s2) + env(safe-area-inset-bottom)); background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); }
   [data-world="tabletop"] .tt-su-acts > * { flex: 1; justify-content: center; }
   /* At the bottom edge the bar keeps its slot all round, so nothing jumps:
@@ -2113,4 +2149,10 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 88px !important; }
   [data-world="tabletop"] [data-sum-lower] { display: grid; grid-template-columns: 2fr 1fr; align-items: start; }
   [data-world="tabletop"] [data-sum-lower] [aria-labelledby="poker-attend"] { flex-direction: column; }
+}
+/* The phone's Table | Queue switch: the shown pane reads as pressed. */
+[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-surface); }
+@media (max-width: 760px) {
+  /* A phone room gives the header to its name: the nav toggle and tab bar are the way out. */
+  [data-world="tabletop"][data-shell][data-room] [data-crumbs] [data-back] { display: none; }
 }
