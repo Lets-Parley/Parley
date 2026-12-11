@@ -45,13 +45,13 @@ export function MemberCard({
           icon={member.avatarIcon}
           size="md"
         />
-        <p className="font-mono text-[11px] text-ink-faint">{where}</p>
+        <p className="tt-sub">{where}</p>
       </div>
 
       <div className="mt-4 flex flex-col gap-2">
         {at && !here && !isYou ? (
           <button
-            className="rounded-chip bg-accent px-3 py-2.5 text-[13px] font-bold text-accent-ink"
+            className="tt-btn tt-btn-piece touch-hit"
             onClick={() => {
               onClose();
               navigate(`/session/${at.sessionId}`);
@@ -60,11 +60,11 @@ export function MemberCard({
             Go to {at.title}
           </button>
         ) : (
-          <p className="rounded-chip bg-felt-deep px-3 py-2.5 text-center text-[13px] font-semibold text-ink-faint">
+          <p className="tt-note justify-center">
             {isYou ? "That's you" : here ? "Already at this table" : "Nothing to join yet"}
           </p>
         )}
-        <p className="text-[11px] text-ink-faint text-pretty">
+        <p className="tt-sub text-pretty">
           {member.spectator
             ? "At the rail this round — watching, no hand."
             : "You can only open sessions in spaces you're a member of."}

@@ -67,7 +67,7 @@ export function FacilitatorHandoff({
     <>
       {!isControlled && (
       <button
-        className="px-2 py-2 text-[13px] font-semibold text-ink-faint transition hover:text-accent"
+        className="tt-btn tt-btn-ghost touch-hit"
         onClick={() => setOpen(true)}
       >
         Hand off
@@ -75,12 +75,12 @@ export function FacilitatorHandoff({
       )}
       {open && (
         <Modal title="Hand the room to someone else" onClose={() => setOpen(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+          <p className="mt-2 text-sm leading-relaxed text-(color:--tt-ink-soft)">
             They take the chair straight away — no waiting, and the room is told who is
             driving.
           </p>
           {candidates.length === 0 ? (
-            <p className="mt-4 text-sm text-ink-faint">
+            <p className="mt-4 text-sm text-(color:--tt-ink-mute)">
               There is nobody else here who can take it yet.
             </p>
           ) : (
@@ -88,7 +88,7 @@ export function FacilitatorHandoff({
               {candidates.map((p) => (
                 <li key={p.userId}>
                   <button
-                    className="flex w-full items-center gap-3 rounded-chip border border-line px-3 py-2 text-left text-sm font-bold transition hover:bg-felt-deep"
+                    className="tt-btn tt-btn-quiet tt-btn-row"
                     onClick={async () => {
                       if (await onTransfer(p)) setOpen(false);
                     }}
@@ -139,8 +139,8 @@ export function FacilitatorClaim({
       disabled={claimLeft === null || claimLeft > 0}
       onClick={onClaim}
       className={
-        "rounded-full px-4 py-2.5 text-sm font-bold shadow-rest " +
-        (claimable ? "bg-brass text-accent-ink" : "cursor-default bg-felt-deep text-ink-faint")
+        "tt-btn touch-hit " +
+        (claimable ? "tt-btn-signal" : "tt-btn-quiet cursor-default")
       }
     >
       {claimable ? "Claim facilitator" : `Claim in 0:${String(claimLeft ?? 0).padStart(2, "0")}`}
@@ -156,7 +156,7 @@ export function FacilitatorClaim({
   return (
     <div
       data-claim=""
-      className="flex flex-wrap items-center gap-4 rounded-panel border border-line bg-surface px-5 py-4 shadow-lift"
+      className="tt-card flex flex-wrap items-center gap-4 px-5 py-4"
       style={{ animation: "modal-drop 300ms var(--ease-settle)" }}
     >
       <span className="relative opacity-60">
@@ -166,13 +166,13 @@ export function FacilitatorClaim({
           icon={facilitator.avatarIcon}
           size="md"
         />
-        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-brass ring-2 ring-surface" />
+        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-(--tt-signal) ring-2 ring-(--tt-surface)" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-bold">
           {safeDisplayName(facilitator.name)} — the facilitator — lost connection
         </p>
-        <p className="mt-0.5 text-[13px] text-ink-soft">
+        <p className="mt-0.5 text-[13px] text-(color:--tt-ink-soft)">
           {claimLeft && claimLeft > 0
             ? `If they aren't back in ${claimLeft}s, anyone at the table can take over.`
             : "The grace period is over — anyone can take over now."}

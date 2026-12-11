@@ -13,7 +13,7 @@ import {
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
-import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, type Fail } from "../components/Modal";
+import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
@@ -689,10 +689,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
-      {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-ink-soft">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
-      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-ink-soft">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-ink-soft">Accepted {faceOf(current.estimate)} · {provenanceText(current.estimateProvenance)}</p>}
+      {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
+      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Accepted {faceOf(current.estimate)} · {provenanceText(current.estimateProvenance)}</p>}
       {current.notes && (
-        <p className="mt-0.5 text-xs text-ink-faint">{current.notes}</p>
+        <p className="mt-0.5 text-xs text-(color:--tt-ink-mute)">{current.notes}</p>
       )}
       {fan && isCurrentInFan && (
         <div className="mt-2">
@@ -700,7 +700,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         </div>
       )}
       {parkedDraftCount > 0 && (
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-soft">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-(color:--tt-ink-soft)">
           <span>{draftStoriesText(parkedDraftCount)}</span>
           {canSplitCurrent && (
             <>
@@ -708,7 +708,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               <button
                 ref={splitEntry}
                 type="button"
-                className="inline-flex min-h-[44px] items-center rounded-chip font-semibold text-accent hover:underline"
+                className="tt-btn tt-btn-ghost tt-btn-sm touch-hit"
                 onClick={() => void setDraftsParked(current.id, false)}
               >
                 Continue splitting
@@ -722,7 +722,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ref={splitEntry}
           type="button"
           data-neutral-control=""
-          className="mt-1 inline-flex min-h-[44px] items-center gap-2 rounded-chip text-[13px] font-semibold text-accent hover:underline"
+          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit mt-1"
           onClick={() => setDraftingParentId(current.id)}
         >
           Split this story
@@ -730,7 +730,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
     </div>
   ) : ended ? null : (
-    <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
+    <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
   );
 
   // One line, the ticket first: a long title in the loudest element wrapped to two.
@@ -766,7 +766,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="max-w-full rounded-full border border-go px-4 py-2 text-sm font-bold text-go wrap-anywhere">
+            <span className="max-w-full rounded-full border border-(color:--tt-go) px-4 py-2 text-sm font-bold text-(color:--tt-go) wrap-anywhere">
               Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
             {nextStoryButton}
@@ -801,7 +801,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               // A silent gap here reads as a missing button with no
               // reason, and a screen reader gets nothing at all. Say
               // why, inside a live region so it is announced.
-              <p role="status" aria-live="polite" className="text-[13px] font-semibold text-ink-faint">
+              <p role="status" aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute)">
                 {hero.value} isn't a card in this deck — vote again to settle on one.
               </p>
             )
@@ -865,7 +865,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {/* The one thing people get wrong about this switch: it is not a
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
-      <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-ink-faint">
+      <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-(color:--tt-ink-mute)">
         Doesn't reveal anything — the round waits for everyone who has joined, even if they've stepped away.
       </span>
     </span>
@@ -1298,7 +1298,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
           <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
               <span className="contents" data-round-verdict>
                 {nextStoryButton}
               </span>
@@ -1342,7 +1342,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Deliberately not a live region: the cue line above already
           // announces "n of m voted" on every change, and a second live
           // region reciting the same round twice is noise, not detail.
-          <p className="mt-3 text-center text-[13px] text-ink-faint">
+          <p className="mt-3 text-center text-[13px] text-(color:--tt-ink-mute)">
             Waiting on{" "}
             {waitingOn.length > 5
               ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more`
@@ -1424,12 +1424,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {dealReview && (
         <Modal title={dealReview.story.votedUserIds.length > 0 ? `Start a fresh round on ${storyName(dealReview.story)}?` : "Review next child round"} onClose={() => setDealReview(null)}>
           {dealReview.story.votedUserIds.length > 0 ? (
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
               {storyName(dealReview.story)} still holds votes from an earlier round. They are cleared when it is dealt;
               every other story keeps its votes and its estimate.
             </p>
           ) : (
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
               {dealReview.story.parentId && <>Parent: {reviewParent?.title || reviewParent?.ref || "Original ticket"}. </>}
               {dealReview.story.title} will be on the table. Earlier votes stay with their story and are never transferred.{" "}
               Only this child is dealt; sibling estimates and parent history stay independent.
@@ -1446,11 +1446,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
       {estimateEditor && (
         <Modal title={`Set estimate for ${estimateEditor.title || estimateEditor.ref}`} onClose={() => setEstimateEditor(null)}>
-          <p className="mt-2 text-sm text-ink-soft">
+          <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
             This records a Facilitator-set estimate, without claiming Poker consensus.
           </p>
           {estimateEditor.id === st.currentStoryId && !env.revealed && (
-            <p className="mt-2 text-sm text-ink-soft">This round ends when you accept. Its votes are discarded.</p>
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">This round ends when you accept. Its votes are discarded.</p>
           )}
           <label className="mt-4 block text-sm">
             Estimate card
@@ -1476,7 +1476,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
       {scopeEditor && current && (
         <Modal title={`Review scope for ${scopeEditor.story.title || scopeEditor.story.ref}`} onClose={() => setScopeEditor(null)}>
-          <p className="mt-2 text-sm text-ink-soft">
+          <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
             Changing the title or notes restarts this child's voting round. A previous accepted estimate remains
             Needs review until deliberately accepted again.
           </p>
@@ -1538,11 +1538,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           title={`Remove ${safeDisplayName(confirmRemove.name)} from the room?`}
           onClose={() => setConfirmRemove(null)}
         >
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+          <p className="mt-2 text-sm leading-relaxed text-(color:--tt-ink-soft)">
             They lose their seat at this table right away. Their space membership is
             untouched — they can be invited back into the room whenever you like.
           </p>
-          <label className="mt-4 block text-[13px] font-semibold text-ink-soft" htmlFor="kick-message">
+          <label className={labelClass} htmlFor="kick-message">
             A message, if you want one (optional)
           </label>
           <textarea
@@ -1555,9 +1555,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             maxLength={80}
             rows={2}
             placeholder="Wrong room — see you in the retro"
-            className="mt-1.5 w-full resize-none rounded-chip border border-line bg-surface px-3 py-2 text-sm"
+            className="tt-input tt-textarea"
           />
-          <p className="mt-1 text-right font-mono text-[11px] text-ink-faint">
+          <p className="mt-1 text-right font-mono text-[11px] text-(color:--tt-ink-mute)">
             {removeMessage.length}/80
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
@@ -1783,14 +1783,14 @@ function RoundSwitch({
       aria-checked={isOn}
       aria-describedby={describedBy}
       onClick={onToggle}
-      className="flex min-h-10 w-full items-center gap-2 rounded-chip px-3 text-left text-sm font-semibold text-ink-soft hover:bg-felt-deep hover:text-ink"
+      className="tt-menu-item"
     >
       <span
         aria-hidden="true"
-        className={"relative inline-block h-4 w-7 shrink-0 rounded-full border transition-colors " + (isOn ? "border-go bg-go" : "border-line-strong")}
+        className={"relative inline-block h-4 w-7 shrink-0 rounded-full border transition-colors " + (isOn ? "border-(color:--tt-go) bg-(--tt-go)" : "border-(color:--tt-line-strong)")}
       >
         <span
-          className={"absolute left-px top-px h-3 w-3 rounded-full transition-transform motion-reduce:transition-none " + (isOn ? "translate-x-3 bg-accent-ink" : "translate-x-0 bg-line-strong")}
+          className={"absolute left-px top-px h-3 w-3 rounded-full transition-transform motion-reduce:transition-none " + (isOn ? "translate-x-3 bg-(--tt-go-ink)" : "translate-x-0 bg-(--tt-line-strong)")}
         />
       </span>
       {label}
@@ -1819,14 +1819,14 @@ function ShownTheDoor({
         🥾
       </span>
       <h2 className="font-display text-[1.75rem]">You've been shown the door</h2>
-      <p role="status" className="max-w-[420px] text-sm text-ink-soft text-pretty">
+      <p role="status" className="max-w-[420px] text-sm text-(color:--tt-ink-soft) text-pretty">
         The facilitator took your seat at {env.title}. You're still in the space — ask
         them for a nudge when the table has room again.
       </p>
       {message && (
         // Somebody else's words, so they are quoted rather than spoken in the
         // product's voice.
-        <blockquote className="max-w-[420px] rounded-panel border border-line bg-surface px-5 py-3 text-sm italic text-ink-soft shadow-rest">
+        <blockquote className="tt-card max-w-[420px] px-5 py-3 text-sm italic text-(color:--tt-ink-soft)">
           “{message}”
         </blockquote>
       )}

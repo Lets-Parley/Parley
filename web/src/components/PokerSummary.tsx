@@ -104,7 +104,7 @@ export function PokerSummary({
           <h1 id="poker-summary-title" ref={heading} tabIndex={-1} className="font-display text-[28px] leading-tight font-bold tracking-[-0.02em] wrap-anywhere">
             {env.title || "Planning poker"}
           </h1>
-          <p className="flex flex-nowrap items-start gap-2 text-[13px] font-medium text-ink-soft">
+          <p className="flex flex-nowrap items-start gap-2 text-[13px] font-medium text-(color:--tt-ink-soft)">
             {facilitator && <span className="mt-0.5 shrink-0"><Avatar name={facilitator.name} hue={facilitator.avatarHue} icon={facilitator.avatarIcon} size="xs" decorative /></span>}
             <span className="min-w-0">{meta}</span>
           </p>
@@ -143,10 +143,10 @@ export function PokerSummary({
       {stories.length > 0 && (
         <div className="min-w-0">
           <h2 id="poker-stories" className="mb-3 font-display text-lg font-bold">Stories</h2>
-          <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-rest">
+          <div className="tt-card overflow-hidden">
             <table aria-labelledby="poker-stories" className="w-full table-fixed text-left text-[13px]">
               <colgroup><col /><col className="w-[124px] sm:w-[160px]" />{hasVotes && <col className="w-[34%] sm:w-[38%]" />}</colgroup>
-              <thead className="text-xs font-semibold text-ink-soft">
+              <thead className="text-xs font-semibold text-(color:--tt-ink-soft)">
                 <tr><th className="px-4 py-2.5">Story</th><th className="py-2.5 pr-3 pl-2 sm:px-4">Estimate</th>{hasVotes && <th className="px-4 py-2.5">Last round</th>}</tr>
               </thead>
               <tbody>
@@ -155,31 +155,31 @@ export function PokerSummary({
                   const votes = Object.fromEntries((s.votes ?? []).map((v) => [v.userId, v.value]));
                   const r = s.votes?.length ? resultStats(tally(votes, Object.keys(votes), deck.values), personName) : null;
                   return (
-                    <tr key={s.id} className="border-t border-line align-top">
+                    <tr key={s.id} className="border-t border-(color:--tt-line) align-top">
                       <td className="px-4 py-3">
-                        {s.ref && <span className="block font-mono text-[11px] text-ink-faint">{s.ref}</span>}
+                        {s.ref && <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">{s.ref}</span>}
                         <span className="block truncate font-semibold" title={nameOf(s)}>{nameOf(s)}</span>
                         {f !== "estimated" && (env.state.dependencies ?? []).filter((d) => d.dependentId === s.id && !d.retiredAt).map((d) => (
-                          <span key={d.id} className="mt-1 block text-xs text-ink-soft">
+                          <span key={d.id} className="mt-1 block text-xs text-(color:--tt-ink-soft)">
                             Blocked by {env.state.stories.find((b) => b.id === d.blockerId)?.title || "Unavailable sibling"} · {d.reviewState === "planning" ? "Planning dependency · Completion not checked" : "Needs review · blocker unavailable or changed"}
                           </span>
                         ))}
                       </td>
                       <td className="py-3 pr-3 pl-2 sm:px-4">
                         {f === "estimated" ? <span className="font-display text-[22px] leading-none font-extrabold">{s.estimate}</span>
-                          : f === "review" ? <span className="text-ink-soft">Needs review · previous {s.estimate}</span>
-                          : f === "skipped" ? <span className="inline-flex whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-soft">Unestimated</span>
-                          : <span className="text-ink-soft">Not dealt</span>}
+                          : f === "review" ? <span className="text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
+                          : f === "skipped" ? <span className="tt-badge tt-badge-outline">Unestimated</span>
+                          : <span className="text-(color:--tt-ink-soft)">Not dealt</span>}
                       </td>
                       {hasVotes && <td className="px-4 py-3">
                         {r && (
                           <div data-last-round className="text-xs">
                             {r.headline ? <span className="font-semibold">{r.headline}</span> : (
                               <dl className="flex flex-wrap gap-x-3 gap-y-0.5">
-                                {r.stats.map((x) => <div key={x.label} className="flex gap-1"><dt className="text-ink-soft">{x.label}</dt><dd className="font-semibold tabular-nums">{x.value}</dd></div>)}
+                                {r.stats.map((x) => <div key={x.label} className="flex gap-1"><dt className="text-(color:--tt-ink-soft)">{x.label}</dt><dd className="font-semibold tabular-nums">{x.value}</dd></div>)}
                               </dl>
                             )}
-                            {r.note && <span className="block text-ink-soft">{r.note}</span>}
+                            {r.note && <span className="block text-(color:--tt-ink-soft)">{r.note}</span>}
                           </div>
                         )}
                       </td>}
@@ -204,13 +204,13 @@ export function PokerSummary({
                   <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="md" decorative />
                   <span>
                     <span className="block text-sm font-semibold">{safeDisplayName(p.name)}</span>
-                    <span className="block text-xs font-medium text-ink-soft">{roles.join(" · ")}</span>
+                    <span className="block text-xs font-medium text-(color:--tt-ink-soft)">{roles.join(" · ")}</span>
                   </span>
                 </li>
               );
             })}
           </ul>
-          {gone > 0 && <p className="mt-3 text-xs font-medium text-ink-soft">{gone === 1 ? "1 other voted, then left" : `${gone} others voted, then left`}</p>}
+          {gone > 0 && <p className="mt-3 text-xs font-medium text-(color:--tt-ink-soft)">{gone === 1 ? "1 other voted, then left" : `${gone} others voted, then left`}</p>}
         </div>
       )}
       </div>

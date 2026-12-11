@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObjec
 import { action, errorText, type Story } from "../lib/api";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, Modal, type Fail } from "./Modal";
+import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
 import { cardNumber } from "../lib/tally";
@@ -233,15 +233,15 @@ export function StoryQueue({
   }
 
   return (
-    <aside ref={flipRoot} aria-labelledby={headingId} className="flex w-full flex-col gap-2 rounded-panel border border-line bg-surface p-3.5 shadow-rest lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
+    <aside ref={flipRoot} aria-labelledby={headingId} className="tt-card flex w-full flex-col gap-2 p-3.5 lg:w-[300px] min-[1100px]:w-[340px]! lg:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 pb-1">
-        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-display text-base font-bold text-ink">
+        <h2 id={headingId} tabIndex={-1} data-queue-heading="" className="font-display text-base font-bold text-(color:--tt-ink)">
           Story queue
         </h2>
         {isFacilitator && (
           <button
             onClick={() => setComposing(true)}
-            className={`${TOUCH_HIT} inline-flex items-center px-2 text-xs font-bold text-accent hover:underline`}
+            className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}
           >
             + Add story
           </button>
@@ -249,14 +249,14 @@ export function StoryQueue({
       </div>
       {stories.length > 0 && (
         <div data-queue-meta className="flex flex-col gap-2 px-1.5">
-          <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-ink-soft">
-            <span><b className="font-bold text-ink">{estimatedStories.length} of {stories.length}</b> estimated</span>
-            {showPoints && <span><b className="font-bold text-ink">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
+          <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-(color:--tt-ink-soft)">
+            <span><b className="font-bold text-(color:--tt-ink)">{estimatedStories.length} of {stories.length}</b> estimated</span>
+            {showPoints && <span><b className="font-bold text-(color:--tt-ink)">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
           </p>
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
             {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
           </div>
-          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-ink-faint">
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-(color:--tt-ink-mute)">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
@@ -277,7 +277,7 @@ export function StoryQueue({
       {stories.length === 0 && (
         // A member has no add controls above, so "empty" alone is a dead end
         // for them — name who fills it instead.
-        <p className="px-2 py-3.5 text-center text-[13px] text-ink-faint text-pretty">
+        <p className="tt-sub px-2 py-3.5 text-center text-pretty">
           {isFacilitator
             ? "Nothing queued. Add a story to get started."
             : "Nothing queued yet — the facilitator deals the next story."}
@@ -294,28 +294,28 @@ export function StoryQueue({
           return (
           <li
             key={parent.id}
-            className={"rounded-chip px-2 py-2.5 text-[13px] " + (parent.id === shownSplitId ? "bg-felt-deep" : "")}
+            className={"rounded-(--tt-r-control) px-2 py-2.5 text-[13px] " + (parent.id === shownSplitId ? "bg-(--tt-sunken)" : "")}
           >
             <button
               type="button"
-              className="flex min-h-[44px] w-full flex-col justify-center rounded-chip text-left"
+              className="flex min-h-[44px] w-full flex-col justify-center rounded-(--tt-r-control) text-left"
               aria-label={`Show the split of ${nameOf(parent)}`}
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block font-mono text-[11px] text-ink-faint">
+              <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">
                 {parent.ref || "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
             </button>
-            <p className="break-words text-xs text-ink-soft">
+            <p className="break-words text-xs text-(color:--tt-ink-soft)">
               {isAdopted
                 ? `${estimateCountsText(estimateCounts(counted))}${drafted > 0 ? ` · ${drafted} drafted` : ""}`
                 : `${children.length} drafted · not counted until the split`}
             </p>
-            {isAdopted && parent.estimate != null && <p className="break-words text-xs text-ink-soft">Ticket: <TicketEstimate story={parent} /></p>}
-            {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-accent">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={buttonQuiet + " mt-1 min-h-[44px]"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
+            {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={buttonQuiet + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
@@ -329,16 +329,16 @@ export function StoryQueue({
             data-queue-story={s.id}
             data-flip-id={s.id}
             className={
-              "flex items-center gap-2 rounded-chip px-2 py-2.5 " +
-              (s.id === currentStoryId ? "bg-felt-deep" : "bg-surface")
+              "flex items-center gap-2 rounded-(--tt-r-control) px-2 py-2.5 " +
+              (s.id === currentStoryId ? "bg-(--tt-sunken)" : "bg-(--tt-surface)")
             }
           >
             <span className="min-w-0 flex-1">
               <span
-                className={"block text-[11px] text-ink-faint " + (s.ref ? "font-mono" : "font-sans italic")}
+                className={"block text-[11px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
-                {s.id === currentStoryId && <span className="font-sans text-accent"> · current</span>}
+                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
               </span>
               {s.title && (
                 <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
@@ -347,28 +347,28 @@ export function StoryQueue({
               )}
               {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
                 // Dealt and then left: it has had a round, so it must not read as never-dealt.
-                <span className="mt-0.5 inline-flex rounded-full border border-line-strong px-2 text-xs font-semibold text-ink-soft">Unestimated</span>
+                <span className="tt-badge tt-badge-outline mt-0.5">Unestimated</span>
               )}
-              {s.estimateNeedsReview && (<span className="block text-xs text-ink-soft">Needs review · previous {s.estimate}</span>
+              {s.estimateNeedsReview && (<span className="block text-xs text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
               )}
               {parkedDraftCount > 0 && (isFacilitator && onContinueSplit ? (
                 <button
                   type="button"
                   data-queue-drafts
                   aria-label={`Continue splitting ${nameOf(s)}, ${draftStoriesText(parkedDraftCount)}`}
-                  className="inline-flex min-h-[44px] items-center rounded-chip text-left text-xs font-semibold text-accent hover:underline"
+                  className="tt-link inline-flex min-h-[44px] items-center text-left text-xs"
                   onClick={() => onContinueSplit(s)}
                 >
                   {draftStoriesText(parkedDraftCount)}
                 </button>
               ) : (
-                <span className="block text-xs text-ink-soft">{draftStoriesText(parkedDraftCount)}</span>
+                <span className="block text-xs text-(color:--tt-ink-soft)">{draftStoriesText(parkedDraftCount)}</span>
               ))}
               {removedCount > 0 && isFacilitator && onShowSplit && (
                 <button
                   type="button"
                   aria-label={`Show the ${removedCount === 1 ? "removed story" : `${removedCount} removed stories`} of ${nameOf(s)}`}
-                  className="inline-flex min-h-[44px] items-center rounded-chip text-left text-xs font-semibold text-ink-soft hover:text-accent hover:underline"
+                  className="tt-link inline-flex min-h-[44px] items-center text-left text-xs text-(color:--tt-ink-soft)"
                   onClick={() => onShowSplit(s)}
                 >
                   {removedCount === 1 ? "1 removed story" : `${removedCount} removed stories`}
@@ -391,7 +391,7 @@ export function StoryQueue({
                 <button
                   data-queue-deal
                   aria-label={`Deal ${nameOf(s)}`}
-                  className={`${TOUCH_HIT} shrink-0 inline-flex items-center rounded-full border border-line px-3 text-xs font-bold text-ink-soft hover:bg-felt-deep`}
+                  className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
                 >
                   Deal
@@ -399,11 +399,11 @@ export function StoryQueue({
               )}
             {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
             {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
-              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} shrink-0 rounded-chip px-2 text-xs font-semibold text-ink-soft hover:bg-felt-deep`}>
+              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
                   <button aria-label={`Move ${nameOf(s)} down`} disabled={i === stories.length - 1} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, 1); close(); }}>Move down</button>
-                  <label className="flex flex-col gap-1 px-3 py-2 text-xs font-semibold text-ink-soft">
+                  <label className={"flex flex-col gap-1 px-3 py-2 " + labelText}>
                     Move to position
                     <select aria-label={`Move ${nameOf(s)} to position`} className={inputClass} defaultValue={String(i)} onChange={(event) => { moveTo(s, Number(event.target.value)); close(); }}>
                       {stories.map((target, index) => <option key={target.id} value={index}>{index + 1} · {nameOf(target)}</option>)}
@@ -468,7 +468,7 @@ function StoryComposer({
   return (
     <Modal title="Add a story" onClose={onClose}>
       <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-3 pt-3">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+        <label className={"flex flex-col gap-1 " + labelText}>
           Ticket ID (optional)
           <input
             className={inputClass}
@@ -478,7 +478,7 @@ function StoryComposer({
             maxLength={40}
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+        <label className={"flex flex-col gap-1 " + labelText}>
           Story title
           <input
             className={inputClass}
@@ -490,7 +490,7 @@ function StoryComposer({
             data-autofocus
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+        <label className={"flex flex-col gap-1 " + labelText}>
           Notes or link
           <input
             className={inputClass}
@@ -500,7 +500,7 @@ function StoryComposer({
             maxLength={500}
           />
         </label>
-        {error && <p role="alert" className="text-sm font-semibold text-stop">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
+        {error && <p role="alert" className="tt-alert">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2.5">
           <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy} onClick={onQuickRound}>
             Point something now
