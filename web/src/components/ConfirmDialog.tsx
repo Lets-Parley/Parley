@@ -53,7 +53,7 @@ export function ConfirmDialog({
           />
         </>
       )}
-      <div className="mt-5 flex flex-wrap justify-end gap-2.5 max-sm:[&>button]:flex-1 max-sm:[&>button]:min-w-0">
+      <div className="mt-5 flex flex-wrap justify-end gap-2.5 max-sm:flex-col-reverse max-sm:[&>button]:h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:whitespace-normal">
         <button className={buttonQuiet} data-autofocus={word ? undefined : true} onClick={onCancel}>
           {cancel}
         </button>

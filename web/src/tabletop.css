@@ -1642,7 +1642,6 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-settings] .tt-btn { gap: 6px; white-space: nowrap; }
 [data-world="tabletop"] [data-nav-row][data-bad] { color: var(--tt-stop); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"] { background: var(--tt-sunken); color: var(--tt-ink); font-weight: 700; box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
-[data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-nav-row][data-bad][aria-current="true"] { color: var(--tt-stop); }
 [data-world="tabletop"] [data-nav-rule] { height: 1px; margin: var(--tt-s3) var(--tt-s2); background: var(--tt-line); }
 [data-world="tabletop"] [data-settings] .tt-hint { margin: 0; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
@@ -1705,9 +1704,6 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-code-show] > span[aria-hidden] { display: grid; place-items: center; flex: 0 1 60px; min-width: 0; height: 72px; border-radius: var(--tt-r-control); background: var(--tt-surface); box-shadow: var(--tt-edge-card); color: var(--tt-ink); font: 600 32px var(--tt-font-mono); }
 [data-world="tabletop"] [data-settings] [data-btn-group] { align-self: flex-start; }
 [data-world="tabletop"] [data-settings] [data-btn-group] > .tt-btn { min-width: 112px; }
-/* The chosen listing reads at 3:1 or better, and keeps it under the focus ring. */
-[data-world="tabletop"] [data-settings] [data-btn-group] > .tt-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
-[data-world="tabletop"] [data-settings] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 /* Shared screens: the code reads across the room. */
 @container settings (min-width: 1380px) {
   [data-world="tabletop"] [data-pg] { max-width: 1360px; }
