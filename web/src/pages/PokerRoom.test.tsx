@@ -1819,7 +1819,7 @@ describe("splitting the story on the table", () => {
     expect(screen.queryByText(/only the facilitator/i)).toBeNull();
   });
 
-  it("puts the story on the table under the fan, with the round's controls beside it and not in the strip", async () => {
+  it("makes the on-table slip the ticket and puts the round's controls in the split header", async () => {
     const env = envelope({ facilitatorId: me.id });
     const parent = { ...env.state.stories[0], planningRole: "context" as const };
     env.state.stories = [
@@ -1835,8 +1835,10 @@ describe("splitting the story on the table", () => {
     expect(within(onTable).getByRole("button", { name: "Reveal votes for Shared counter" })).toBeTruthy();
     await openRoomMenu();
     expect(within(onTable).getByRole("button", { name: "Leave unestimated" })).toBeTruthy();
-    expect(within(ticket()).queryByRole("button", { name: /Reveal/ })).toBeNull();
-    expect(within(ticket()).getByRole("button", { name: "Add stories" })).toBeTruthy();
+    expect(within(ticket()).getByRole("button", { name: /Reveal/ })).toBeTruthy();
+    expect(screen.queryAllByRole("heading", { name: "Shared counter", level: 2 }).filter((h) => !h.classList.contains("sr-only"))).toHaveLength(0);
+    await userEvent.click(within(ticket()).getByRole("button", { name: "Split options" }));
+    expect(screen.getByRole("button", { name: "Add stories" })).toBeTruthy();
     expect(hand().hasAttribute("data-tucked")).toBe(false);
     expect(screen.queryByRole("button", { name: "Split this story" })).toBeNull();
   });
@@ -2761,6 +2763,109 @@ describe("estimating a committed split one story after another", () => {
     const toggle = (name: string) => screen.getByRole("button", { name });
     afterEach(() => window.sessionStorage.clear());
 
+    /** Records every WAAPI call, and lays rail items 220px apart so the marker has somewhere to travel. */
+    function recordMotion() {
+      const calls: { el: Element; frames: Keyframe[] }[] = [];
+      Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null) {
+        calls.push({ el: this, frames: (frames ?? []) as Keyframe[] });
+        return { id: "", cancel() {}, finished: Promise.resolve(), effect: null } as unknown as Animation;
+      };
+      Element.prototype.getAnimations = () => [];
+      const offsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetLeft")!;
+      Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+        configurable: true,
+        get(this: HTMLElement) {
+          const item = this.parentElement;
+          return this.hasAttribute("data-split-marker") && item ? [...item.parentElement!.children].indexOf(item) * 220 : 0;
+        },
+      });
+      const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+      // Items widen along the rail, so the marker has to stretch as it travels: 200px, 225px, 250px.
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          const item = this.parentElement;
+          return this.hasAttribute("data-split-marker") && item ? 200 + [...item.parentElement!.children].indexOf(item) * 25 : 0;
+        },
+      });
+      const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+      // And grow taller along it: 100px, 112.5px, 125px.
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          const item = this.parentElement;
+          return this.hasAttribute("data-split-marker") && item ? 100 + [...item.parentElement!.children].indexOf(item) * 12.5 : 0;
+        },
+      });
+      onTestFinished(() => {
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+        delete (Element.prototype as Partial<Element>).animate;
+        delete (Element.prototype as Partial<Element>).getAnimations;
+        Object.defineProperty(HTMLElement.prototype, "offsetLeft", offsetLeft);
+        Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidth);
+      });
+      return calls;
+    }
+    const nextRoom = (env: Envelope, state: Partial<Envelope["state"]>): Envelope => ({ ...env, version: env.version + 1, state: { ...env.state, ...state } });
+
+    it.each([false, true])("opens the full story on the table from its slip for a voter who cannot deal (guest %s)", async (guest) => {
+      const { env } = committed({ revealed: false });
+      const current = env.state.currentStoryId;
+      const stories = env.state.stories.map((row) => (row.id === current ? { ...row, notes: "Rotate the vault keys first." } : row));
+      renderApp(<PokerRoom env={{ ...env, facilitatorId: "someone-else", state: { ...env.state, stories } }} me={me} guest={guest} />);
+      const slip = within(rail()).getAllByRole("listitem").find((item) => item.getAttribute("aria-current") === "true")!;
+      const trigger = within(slip).getByRole("button", { name: "Story details" });
+      const panel = document.getElementById(trigger.getAttribute("popovertarget")!)!;
+      expect(panel.getAttribute("popover")).toBe("auto");
+      expect(within(panel).getByText("Rotate the vault keys first.")).toBeTruthy();
+      expect(within(rail()).getAllByRole("button", { name: "Story details" }).length).toBe(1);
+    });
+
+    it("carries the one table marker from the story on the table to the story dealt next, on the marker spring", async () => {
+      const calls = recordMotion();
+      const { env } = committed({ revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      expect(rail().querySelectorAll("[data-split-marker]").length).toBe(1);
+      await Promise.resolve();
+      view.rerender(<PokerRoom env={nextRoom(env, { currentStoryId: "c" })} me={me} />);
+      expect(rail().querySelectorAll("[data-split-marker]").length).toBe(1);
+      const travel = calls.filter((call) => call.el.hasAttribute("data-split-marker"));
+      expect(travel.length).toBe(1);
+      // From the first item (0px) to the third (440px); 600 ms of the 250/21 spring is 36 frames plus the start.
+      expect(travel[0].frames.length).toBe(37);
+      // Starts as wide and as tall as the first item's marker: 200 / 250 and 100 / 125.
+      expect(travel[0].frames[0].transform).toBe("translate(-440px, 0px) scale(0.8, 0.8)");
+      expect(travel[0].frames[36].transform).toBe("translate(0px, 0px) scale(1, 1)");
+    });
+
+    it("drops an estimate onto its card under gravity when it is accepted, and wipes its words in after the landing", () => {
+      const calls = recordMotion();
+      const { env } = committed({ current: "b", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const stories = env.state.stories.map((row) => (row.id === "c" ? { ...row, estimate: "5", estimateProvenance: "poker" as const } : row));
+      view.rerender(<PokerRoom env={nextRoom(env, { stories })} me={me} />);
+      const card = within(rail()).getAllByRole("listitem")[2].querySelector("[data-est]");
+      const landing = calls.filter((call) => call.el === card);
+      expect(landing.length).toBe(1);
+      expect(landing[0].frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
+      expect(landing[0].frames[10].transform).toBe("translateY(0px) rotate(0deg)");
+      const words = calls.filter((call) => call.el === card?.nextElementSibling);
+      expect(words.map((call) => call.frames[0].clipPath)).toEqual(["inset(0 100% 0 0)"]);
+    });
+
+    it("lands the estimate at once, with no motion at all, when reduced motion is asked for", () => {
+      const calls = recordMotion();
+      const media = window.matchMedia;
+      vi.stubGlobal("matchMedia", (query: string) => ({ ...media(query), matches: query.includes("min-width") || query.includes("reduce") }));
+      const { env } = committed({ current: "b", revealed: false });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const stories = env.state.stories.map((row) => (row.id === "c" ? { ...row, estimate: "5", estimateProvenance: "poker" as const } : row));
+      view.rerender(<PokerRoom env={nextRoom(env, { stories })} me={me} />);
+      const card = within(rail()).getAllByRole("listitem")[2].querySelector("[data-est]");
+      expect(card?.textContent).toBe("5");
+      expect(calls.filter((call) => call.el === card || call.el === card?.nextElementSibling)).toEqual([]);
+    });
+
     it("shows one compact item per story instead of the cards, with the story on the table marked and not pressable", () => {
       const { env } = committed({ revealed: false });
       env.state.dependencies = [{ id: "edge", parentId: "parent", blockerId: "a", dependentId: "c", reviewState: "planning", retiredAt: null }];
@@ -2774,7 +2879,8 @@ describe("estimating a committed split one story after another", () => {
         expect.stringContaining("Address"),
       ]);
       expect(items[0].getAttribute("aria-current")).toBe("true");
-      expect(within(items[0]).queryByRole("button")).toBeNull();
+      // The slip on the table is not dealable; its only control opens its details.
+      expect(within(items[0]).getAllByRole("button").map((b) => b.textContent)).toEqual(["Story details"]);
       expect(items[0].textContent).toContain("3");
       expect(items[1].textContent).toContain("Not estimated");
       expect(items[2].textContent).toContain("waits on Cart");
@@ -2801,7 +2907,7 @@ describe("estimating a committed split one story after another", () => {
       const { env, viewer } = committed({ viewer: { ...me, id: "someone-else" }, revealed: false });
       renderApp(<PokerRoom env={env} me={viewer} />);
       expect(within(rail()).getAllByRole("listitem").length).toBe(3);
-      expect(within(rail()).queryByRole("button")).toBeNull();
+      expect(within(rail()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Story details"]);
       await userEvent.click(toggle("Show the split"));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
     });
@@ -2845,27 +2951,61 @@ describe("estimating a committed split one story after another", () => {
       const adding = committed({ revealed: false });
       renderApp(<PokerRoom env={adding.env} me={me} />);
       expect(document.querySelectorAll("[data-story-id]").length).toBe(0);
+      await userEvent.click(screen.getByRole("button", { name: "Split options" }));
       await userEvent.click(screen.getByRole("button", { name: "Add stories" }));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
       expect(screen.getByRole("textbox", { name: "Name a story, then press Enter" })).toBeTruthy();
     });
 
-    it("keeps removed stories one press away at the end of the rail, by showing the split where they can be brought back", async () => {
+    it("keeps removed stories one press away in the split header, by showing the split where they can be brought back", async () => {
       const { env } = committed({ revealed: false });
       env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
       renderApp(<PokerRoom env={env} me={me} />);
       expect(screen.queryByRole("button", { name: "Undo removal of Dropped" })).toBeNull();
-      await userEvent.click(within(rail()).getByRole("button", { name: "Show the split and its 1 removed story" }));
+      await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Split options" }));
+      await userEvent.click(screen.getByRole("button", { name: "Show the split and its 1 removed story" }));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
+      expect(screen.queryByRole("button", { name: /removed stor/ })).toBeNull();
       expect(screen.getByRole("button", { name: "Undo removal of Dropped" })).toBeTruthy();
     });
 
-    it("puts focus on the control that hides the split after the removed stories are opened from the rail by keyboard", async () => {
+    it("keeps the ticket card for the split's own parent on the table, which has no slip in the rail", () => {
+      const { env } = committed({ current: "parent", revealed: false });
+      renderApp(<PokerRoom env={env} me={me} />);
+      const heading = within(screen.getByRole("region", { name: "On the table" })).getByRole("heading", { name: "Checkout" });
+      expect(heading.classList.contains("sr-only")).toBe(false);
+    });
+
+    it("lands focus on the split menu after its removed stories are opened on a phone, where Hide the split lives in that menu", async () => {
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+      const { env } = committed({ revealed: false });
+      env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
+      renderApp(<PokerRoom env={env} me={me} />);
+      await userEvent.click(screen.getByRole("button", { name: "Split options" }));
+      await userEvent.click(screen.getByRole("button", { name: "Show the split and its 1 removed story" }));
+      expect(screen.getByRole("button", { name: "Undo removal of Dropped" })).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Split options" })));
+    });
+
+    it("keeps the removed stories control from a participant, whose state still lists them", () => {
+      const { env } = committed({ revealed: false });
+      env.facilitatorId = "dana";
+      env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
+      renderApp(<PokerRoom env={env} me={me} />);
+      expect(rail()).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /removed stor/ })).toBeNull();
+      expect(within(rail()).getAllByRole("listitem")).toHaveLength(3);
+    });
+
+    it("puts focus on the control that hides the split after the removed stories are opened from the header by keyboard", async () => {
       const { env } = committed({ revealed: false });
       story(env, "a").votedUserIds = ["dana"];
       env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
       renderApp(<PokerRoom env={env} me={me} />);
-      within(rail()).getByRole("button", { name: "Show the split and its 1 removed story" }).focus();
+      await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Split options" }));
+      screen.getByRole("button", { name: "Show the split and its 1 removed story" }).focus();
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Hide the split" })));
       await new Promise((resolve) => window.setTimeout(resolve, 50));

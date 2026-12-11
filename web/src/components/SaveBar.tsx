@@ -1,0 +1,73 @@
+import { Avatar } from "./Avatar";
+import { TtIcon } from "./TtIcon";
+
+export type SaveState = "idle" | "saving" | "saved" | "error";
+
+/**
+ * The profile's one save point, shown only when it has something to say: Not
+ * saved yet (Discard, Save), Saving, Profile saved, or the error. An error has
+ * one retry point, here: Save becomes Try again. Not role=alert; the page's
+ * polite live region says the same words once.
+ */
+export function SaveBar({
+  state,
+  dirty,
+  error,
+  name,
+  face,
+  onDiscard,
+  onSave,
+}: {
+  state: SaveState;
+  dirty: boolean;
+  /** The error copy, shown when `state` is "error". */
+  error?: string;
+  name: string;
+  face: string;
+  onDiscard: () => void;
+  onSave: () => void;
+}) {
+  if (!dirty && state === "idle") return null;
+  const saving = state === "saving";
+  let msg = (
+    <>
+      <span data-dot="" />
+      <span data-tx="">{saving ? "Saving…" : "Not saved yet"}</span>
+    </>
+  );
+  let tone: string | undefined;
+  if (state === "error") {
+    tone = "bad";
+    msg = (
+      <>
+        <TtIcon name="alert" size={16} />
+        <span data-tx="">{error}</span>
+      </>
+    );
+  } else if (state === "saved" && !dirty) {
+    tone = "ok";
+    msg = (
+      <>
+        <TtIcon name="check" size={16} />
+        <span data-tx="">Profile saved</span>
+      </>
+    );
+  }
+  return (
+    <div data-savebar="" data-err={state === "error" ? "" : undefined}>
+      <span data-msg={tone ?? ""}>
+        <span data-mini="">
+          <Avatar name={name} icon={face} size="md" decorative />
+        </span>
+        {msg}
+      </span>
+      <button type="button" className="tt-btn" data-line="" disabled={!dirty || saving} onClick={onDiscard}>
+        <TtIcon name="replay" size={16} />
+        Discard
+      </button>
+      <button type="button" className="tt-btn tt-btn-piece" disabled={saving || !dirty} onClick={onSave}>
+        {saving ? "Saving…" : state === "error" ? "Try again" : "Save"}
+      </button>
+    </div>
+  );
+}

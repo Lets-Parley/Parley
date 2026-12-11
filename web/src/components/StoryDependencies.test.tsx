@@ -147,8 +147,8 @@ it("never reads an unavailable blocker as ready, and drops it only when it is un
   vi.mocked(api).mockResolvedValue({ ...splitRoom(stories, { dependencies: [edge("Docs", "UI")] }), version: 2 });
   renderApp(<FanHarness room={room} />);
   const stale = within(cardOf("UI")).getByText("waits on API · needs review");
-  expect(stale.className).toContain("is-unavailable");
-  expect(within(cardOf("UI")).getByText("waits on Docs").className).not.toContain("is-unavailable");
+  expect(stale.hasAttribute("data-unavailable")).toBe(true);
+  expect(within(cardOf("UI")).getByText("waits on Docs").hasAttribute("data-unavailable")).toBe(false);
   await user.click(screen.getByRole("button", { name: "Set what UI is blocked by" }));
   await user.click(within(menuFor("UI")).getByRole("checkbox", { name: /^API/ }));
   expect(action).toHaveBeenCalledWith(

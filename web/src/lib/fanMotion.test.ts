@@ -1,19 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   coveredHeight,
-  isBelowAnotherCard,
-  arrowLanding,
+  estimateFallFrames,
   bringRoundIntoView,
-  dependencyPath,
   inheritedBox,
+  previousBox,
   permittedScroll,
   roundScroll,
   scrollClearOfTray,
   scrollRoundBy,
   trayFreeArea,
   springSamples,
-  tetherPath,
-  threadPath,
   type LayoutBox,
 } from "./fanMotion";
 
@@ -36,42 +33,16 @@ it("samples a spring that starts at rest, overshoots when lightly damped, and al
   expect(lively.length).toBeLessThanOrEqual(86);
 });
 
-it("keeps a tether on its strip and on its card however far the thread sways", () => {
-  const swaying = tetherPath(400, 50, 120, 130, 40, -12);
-  expect(swaying.startsWith("M400,50 ")).toBe(true);
-  expect(swaying.endsWith(" 120,130")).toBe(true);
-  expect(swaying).not.toBe(tetherPath(400, 50, 120, 130));
-});
-
-it("ends a dependency thread in a straight stem so the arrowhead points the way the line travels", () => {
-  const path = threadPath({ x: 100, y: 240 }, { x: 320, y: 232 }, 18);
-  expect(path.endsWith(" 320,250 L320,232")).toBe(true);
-});
-
-it("previews a dragged link on the exact line the saved arc will take", () => {
-  const blocker = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const dependent = { centerX: 300, top: 90, bottom: 230, width: 170 };
-  const landing = arrowLanding(blocker, dependent, 1, 2);
-  expect(landing.y).toBe(232);
-  expect(threadPath({ x: 110, y: 238 }, landing, 18)).toBe(dependencyPath(blocker, dependent, 1, 2, 8));
-});
-
-it("draws a link down to a story on a lower row, landing on its top edge from a straight stem", () => {
-  const blocker = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const dependent = { centerX: 300, top: 294, bottom: 434, width: 170 };
-  const path = dependencyPath(blocker, dependent, 0, 1, 8);
-  const landingX = arrowLanding(blocker, dependent, 0, 1).x;
-  expect(path.startsWith("M110,238 ")).toBe(true);
-  expect(path.endsWith(` ${landingX},274 L${landingX},292`)).toBe(true);
-});
-
-it("draws a link up to a story on a higher row, leaving the lower card's top edge beside its tether and landing from a straight stem", () => {
-  const blocker = { centerX: 300, top: 294, bottom: 434, width: 170 };
-  const dependent = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const path = dependencyPath(blocker, dependent, 0, 1, 8);
-  const landingX = arrowLanding(blocker, dependent, 0, 1).x;
-  expect(path.startsWith(`M${300 - 170 * 0.28},286 `)).toBe(true);
-  expect(path.endsWith(` ${landingX},250 L${landingX},232`)).toBe(true);
+it("drops an estimate card 34px onto its slot under gravity, accelerating, in 10 frames at 60 fps", () => {
+  // sqrt(2 * 34 / 2600) = 0.16172 s = 9.70 frames of 16.67 ms, so 10 frames and 11 keyframes.
+  const frames = estimateFallFrames();
+  expect(frames.length).toBe(11);
+  expect(frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
+  // t = 1/60 s: 1300 * (1/60)^2 = 0.36 px down; tilt -7 * (1 - 0.016667 / 0.161722) = -6.28.
+  expect(frames[1].transform).toBe("translateY(-33.64px) rotate(-6.28deg)");
+  // t = 5/60 s: 1300 * 0.0069444 = 9.03 px; each frame falls farther than the last.
+  expect(frames[5].transform).toBe("translateY(-24.97px) rotate(-3.39deg)");
+  expect(frames[10].transform).toBe("translateY(0px) rotate(0deg)");
 });
 
 it("hands the card being written to the story it becomes, once, and deals a fresh blank after it", () => {
@@ -92,13 +63,6 @@ it("keeps the blank card where it was when a story is removed rather than dealin
   const before = new Map([["ghost:3", boxAt(600)]]);
   const blank = itemWith({ "data-fan-item": "ghost:2", "data-fan-ghost": "" });
   expect(inheritedBox(blank, before, new Set(["ghost:2"]), new Set())).toEqual(boxAt(600));
-});
-
-it("draws no strip tether to a card that sits under another card, because the line would cross it", () => {
-  const firstRow = [{ top: 100, bottom: 240 }, { top: 100, bottom: 240 }];
-  expect(isBelowAnotherCard(firstRow[0], firstRow)).toBe(false);
-  expect(isBelowAnotherCard({ top: 254 }, firstRow)).toBe(true);
-  expect(isBelowAnotherCard({ top: 100 }, [])).toBe(false);
 });
 
 it("measures how much of the round's controls the hand tray covers, and nothing when they are clear", () => {
@@ -228,4 +192,12 @@ describe("moving the page for the round", () => {
       expect(scrolled).toHaveBeenCalledWith({ top: 48 });
     });
   });
+});
+
+it("deals the blank card in fresh when it shows after being hidden, instead of flying it from the corner", () => {
+  const blank = itemWith({ "data-fan-item": "ghost:0", "data-fan-ghost": "" });
+  const hidden = new Map([["ghost:0", { left: 0, top: 0, width: 0, height: 0 }]]);
+  expect(previousBox(blank, hidden, new Set(["ghost:0"]), new Set())).toBeUndefined();
+  const shown = new Map([["ghost:0", boxAt(300)]]);
+  expect(previousBox(blank, shown, new Set(["ghost:0"]), new Set())).toEqual(boxAt(300));
 });

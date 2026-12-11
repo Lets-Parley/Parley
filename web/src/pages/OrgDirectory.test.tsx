@@ -71,30 +71,14 @@ describe("OrgDirectory", () => {
     me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     show();
     await userEvent.click(await screen.findByRole("button", { name: /Dana Whitfield.*account menu/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
-  });
-
-  it("picks a theme in the profile and the top bar follows it", async () => {
-    me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
-    show();
-    expect(await screen.findByRole("button", { name: "Switch to dark theme" })).toBeTruthy();
-    await userEvent.click(await screen.findByRole("button", { name: /Dana Whitfield.*account menu/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    const theme = within(await screen.findByRole("group", { name: "Theme" }));
-    await userEvent.click(theme.getByRole("button", { name: "Dark" }));
-    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-    expect(theme.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Switch to light theme", hidden: true })).toBeTruthy();
-    await userEvent.click(theme.getByRole("button", { name: "System" }));
-    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(screen.getByRole("link", { name: "Your profile" }).getAttribute("href")).toBe("/profile");
   });
 
   it("moves focus into the account menu when it opens", async () => {
     me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     show();
     await userEvent.click(await screen.findByRole("button", { name: /Dana Whitfield.*account menu/ }));
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Your profile" }));
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Your profile" }));
   });
 
   it("makes Start a space the main action in an empty org", async () => {

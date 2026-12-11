@@ -196,12 +196,13 @@
         "site/src/assets/avatar-picker-light.png",
         "site/src/assets/avatar-picker-dark.png"
       ],
-      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
+      "shot_at": "02b603c236ef7868d607d9d6fff25b8fe54b997f",
       "depicts": [
-        "web/src/components/ProfileDialog.tsx",
-        "web/src/components/avatarIcons.tsx",
-        "web/src/components/Modal.tsx",
-        "web/src/pages/SpacePage.tsx"
+        "web/src/pages/ProfilePage.tsx",
+        "web/src/components/FacePicker.tsx",
+        "web/src/components/SaveBar.tsx",
+        "web/src/components/Avatar.tsx",
+        "web/src/lib/face.ts"
       ]
     },
     {

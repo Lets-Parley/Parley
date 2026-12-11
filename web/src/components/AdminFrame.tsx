@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, type OrgMembership } from "../lib/api";
@@ -7,7 +7,6 @@ import { isFullAccount } from "../lib/links";
 import { AccountMenu } from "./AppShell";
 import { useMe } from "./NameGate";
 import { OrgSwitcher } from "./OrgSwitcher";
-import { ProfileDialog } from "./ProfileDialog";
 import { TtIcon } from "./TtIcon";
 import { TtThemeToggle } from "./TtThemeToggle";
 
@@ -30,14 +29,13 @@ export function AdminFrame({
   children,
 }: {
   org?: string;
-  current: "catalog" | "admin";
+  current: "catalog" | "admin" | "profile";
   crumbs: Crumb[];
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
   const me = useMe().data;
   const full = !!me?.name && isFullAccount(me);
-  const [profileOpen, setProfileOpen] = useState(false);
   const orgs = useQuery({
     queryKey: ["my-orgs"],
     queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
@@ -120,12 +118,11 @@ export function AdminFrame({
         <span className="flex-1" />
         {me && full && (
           <span data-home-me="">
-            <AccountMenu me={me} orgSlug={railOrg ?? ""} onProfile={() => setProfileOpen(true)} />
+            <AccountMenu me={me} orgSlug={railOrg ?? ""} current={current === "profile"} />
           </span>
         )}
         <TtThemeToggle />
       </header>
-      {me && full && profileOpen && <ProfileDialog me={me} onClose={() => setProfileOpen(false)} />}
       <main id="main" data-home-main="">
         {children}
       </main>

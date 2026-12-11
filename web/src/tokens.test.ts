@@ -396,3 +396,11 @@ describe("tabletop scope", () => {
     expect(declared.filter((name) => !lists.includes(`"${name}"`))).toEqual([]);
   });
 });
+
+describe("Undo split beside Reveal", () => {
+  it("drops only the resting edge, so a keyboard focus still draws its ring", () => {
+    const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+    expect(tt).toContain('[data-undo-trigger].tt-btn-danger:not(:focus-visible) { box-shadow: none; }');
+    expect(tt).not.toMatch(/\[data-undo-trigger\]\.tt-btn-danger \{/);
+  });
+});

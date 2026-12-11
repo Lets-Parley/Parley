@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Story } from "../lib/api";
 import { trayFreeArea } from "../lib/fanMotion";
+import { TtIcon } from "./TtIcon";
 import {
   blockReason,
   blockerLinks,
@@ -91,7 +92,7 @@ export function CardMenu({
       role="group"
       aria-labelledby={headingId}
       tabIndex={-1}
-      className="fan-menu"
+      data-slip-menu=""
       onKeyDown={(event) => {
         const step = MENU_STEPS[event.key];
         if (step !== undefined) {
@@ -108,11 +109,11 @@ export function CardMenu({
         onClose("escape");
       }}
     >
-      <p id={headingId} className="fan-menu-heading">
+      <p id={headingId} data-m-head="">
         {heading}
       </p>
       {children}
-      {footer && <p className="fan-menu-footer">{footer}</p>}
+      {footer && <p data-m-foot="">{footer}</p>}
     </div>
   );
 }
@@ -151,7 +152,7 @@ export function BlockedByMenu({
   return (
     <CardMenu heading={`${storyName(story)} is blocked by`} onClose={onClose} footer={DEPENDENCY_NOTICE}>
       {siblings.length === 0 && unavailable.length === 0 && (
-        <p className="fan-note">Add another story first.</p>
+        <p data-m-foot="">Add another story first.</p>
       )}
       {siblings.map((sibling) => {
         const isSavedLink = isLinked(fan, story.id, sibling.id);
@@ -159,7 +160,7 @@ export function BlockedByMenu({
         const reason = isSavedLink ? "" : blockReason(fan, story.id, sibling.id);
         const reasonId = `${reasonPrefix}-${sibling.id}`;
         return (
-          <label key={sibling.id} className={"fan-menu-choice" + (reason ? " is-refused" : "")}>
+          <label key={sibling.id} data-m-choice="" data-refused={reason ? "" : undefined}>
             <input
               type="checkbox"
               checked={isChecked}
@@ -178,7 +179,7 @@ export function BlockedByMenu({
         );
       })}
       {unavailable.map((link) => (
-        <label key={link.edgeId} className="fan-menu-choice">
+        <label key={link.edgeId} data-m-choice="">
           <input type="checkbox" checked={pendingChoices[link.blockerId] ?? true} onChange={() => void toggle(link.blockerId, false)} />
           <span>
             {link.title}
@@ -187,7 +188,7 @@ export function BlockedByMenu({
         </label>
       ))}
       {error && (
-        <p role="alert" className="fan-note text-stop">
+        <p role="alert" data-split-alert="">
           {error}
         </p>
       )}
@@ -198,9 +199,10 @@ export function BlockedByMenu({
 export function DependencyChips({ links }: { links: BlockerLink[] }) {
   if (links.length === 0) return null;
   return (
-    <ul className="fan-chips">
+    <ul data-waits="" aria-label="Waits on">
       {links.map((link) => (
-        <li key={link.edgeId} data-edge-id={link.edgeId} className={"fan-chip" + (link.isUnavailable ? " is-unavailable" : "")}>
+        <li key={link.edgeId} data-edge-id={link.edgeId} data-unavailable={link.isUnavailable ? "" : undefined}>
+          <TtIcon name="arrow-r" size={16} />
           {linkChipText(link)}
         </li>
       ))}

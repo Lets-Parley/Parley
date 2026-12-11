@@ -150,7 +150,7 @@ export default defineConfig({
         {
           label: "Project",
           collapsed: true,
-          items: ["project/roadmap", "project/releases", "project/contributing", "project/contrast"],
+          items: ["project/roadmap", "project/releases", "project/contributing", "project/contrast", "project/credits"],
         },
       ],
     }),

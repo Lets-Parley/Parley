@@ -1267,7 +1267,7 @@ function NewSessionModal({
           dialog's own alert line instead of a browser validation bubble. */}
       <form onSubmit={submit} aria-busy={busy} noValidate>
         {/* A native radio group in a fieldset, the same pattern as Mode below
-            and the avatar picker in ProfileDialog: one tab stop, arrow keys,
+            elsewhere in this form: one tab stop, arrow keys,
             the group's name and the selected state all come from the
             platform. The input is only visually hidden, so it keeps its place
             in the tab order and its focus ring lands on the chip. */}

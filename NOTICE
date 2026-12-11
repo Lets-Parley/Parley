@@ -17,7 +17,21 @@ Avatar portraits — web/src/assets/avatars/*.svg
   See web/src/assets/avatars/README.md for the tool, version and seeds.
 
   Of DiceBear's 55 styles, 14 are CC BY 4.0 and several others carry bespoke
-  terms; only CC0 1.0 styles may be committed here.
+  terms; only CC0 1.0 styles may be committed in that directory.
+
+--------------------------------------------------------------------------
+
+Avatar faces — web/src/lib/faceParts.ts
+
+  "Avataaars" (https://avataaars.com/) by "Pablo Stanley". DiceBear's
+  metadata credits it as "Free for personal and commercial use".
+
+  A trimmed set of parts taken from the "avataaars" style definition in
+  @dicebear/styles 10.5.0 (https://www.dicebear.com), whose metadata credits
+  it as: Remix of „Avataaars” (https://avataaars.com/) by „Pablo Stanley”,
+  licensed under „Free for personal and commercial use”
+  (https://avataaars.com/). DiceBear's own code is MIT; that license does not
+  cover the art. Parley recolors the skin tones and renders the parts itself.
 
 --------------------------------------------------------------------------
 

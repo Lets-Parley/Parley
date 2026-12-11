@@ -434,8 +434,9 @@ it("names the active child and parent with accepted sibling estimates without ex
   for (const story of env.state.stories) if (story.parentId) story.planningRole = "planning";
   env.state.dependencies = [{ id: "edge", parentId: "parent", blockerId: "sibling", dependentId: "blank", reviewState: "planning", retiredAt: null }];
   show(env);
-  expect(screen.getByRole("heading", { level: 2, name: "Original ticket" })).toBeTruthy();
-  expect(screen.getByText("Split into 3 stories")).toBeTruthy();
+  expect(screen.queryByText("Split into 3 stories")).toBeNull();
+  expect(document.querySelector(".tt-p-sub")?.textContent).toBe("Story 1 of 3 · split from PLAT-412 Original ticket");
+  expect(screen.getByText((_, node) => node?.tagName === "B" && node.textContent === "Story 1 of 3")).toBeTruthy();
   const rail = screen.getByRole("list", { name: "Stories in this split" });
   expect(rail.hasAttribute("data-fan-rail")).toBe(true);
   expect(document.querySelectorAll("[data-story-id]").length).toBe(0);
@@ -448,7 +449,25 @@ it("names the active child and parent with accepted sibling estimates without ex
   expect(blank.textContent).toContain("waits on API slice");
   expect(screen.queryAllByRole("button")).toEqual([]);
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getByText((_, node) => node?.textContent === "13 · Historical")).toBeTruthy();
+});
+
+it("shows a resting split to the room with nothing to press or type", () => {
+  const env = poker(false);
+  const child = env.state.stories[0];
+  child.parentId = "parent";
+  env.state.stories.push(
+    { ...child, id: "parent", parentId: null, planningRole: "context", title: "Original ticket", estimate: null, votes: [] },
+    { ...child, id: "sibling", title: "API slice", estimate: "3", votes: [] },
+  );
+  for (const story of env.state.stories) if (story.parentId) story.planningRole = "planning";
+  env.state.stories.push({ ...child, id: "gone", title: "Dropped", planningRole: "planning", removedAt: "2026-10-01T00:00:00Z", votes: [] });
+  env.state.currentStoryId = null;
+  show(env);
+  expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
+  expect(document.querySelector(".tt-p-sub")?.textContent).toBe("Split from PLAT-412 Original ticket");
+  expect(screen.getByText("API slice")).toBeTruthy();
+  expect(screen.queryAllByRole("button")).toEqual([]);
+  expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 it.each(["", "Original ticket"])("preserves parent identity for presenter title %j", title => {
@@ -457,7 +476,7 @@ it.each(["", "Original ticket"])("preserves parent identity for presenter title 
   child.parentId = "parent";
   env.state.stories.push({...child,id:"parent",parentId:null,title,ref:"PAR-142",planningRole:"context",votes:[]});
   show(env);
-  expect(screen.getByRole("heading", { level: 2, name: title || "PAR-142" })).toBeTruthy();
+  expect(document.querySelector(".tt-p-sub")?.textContent).toBe(`Story 1 of 1 · split from ${title ? `PAR-142 ${title}` : "PAR-142"}`);
 });
 
 function splittingOnTheTable(withDrafts: boolean): Envelope {
@@ -508,6 +527,7 @@ it("shows the title, the seats and the result when a committed ticket itself is 
     { ...parent, id: "b", ref: "", title: "Payment", parentId: parent.id, planningRole: "planning", estimate: "8", votedUserIds: [], votes: undefined, results: undefined },
   );
   show(env);
+  expect(document.querySelector(".tt-p-sub")).toBeNull();
   expect(screen.getByRole("heading", { level: 1, name: "PLAT-412 Rate-limit the join endpoint" })).toBeTruthy();
   expect(screen.getByText(/Dana Whitfield/)).toBeTruthy();
   expect(screen.getByText("13", { selector: "[data-present-answer]" })).toBeTruthy();
