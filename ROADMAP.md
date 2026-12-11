@@ -121,6 +121,7 @@ boring.
 
 - Status: Backlog
 - Tracking: [#391](https://github.com/lets-parley/parley/issues/391), under [#378](https://github.com/lets-parley/parley/issues/378)
+- Also proposed: **Connect your own Jira** — a facilitator connects their own Jira Cloud account and imports issues into the poker queue, so nobody retypes keys and titles. Opt-in per deployment. ([#1187](https://github.com/lets-parley/parley/issues/1187))
 
 
 ### Async standup
