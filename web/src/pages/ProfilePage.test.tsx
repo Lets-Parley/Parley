@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
 
-type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[] };
+type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void> };
 
 /** A stub server: keeps what the writes store, fails the next N writes on request. */
 function serve(srv: Server) {
@@ -14,7 +14,11 @@ function serve(srv: Server) {
     const method = init?.method ?? "GET";
     const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
     const me = () => ({ id: "carrie", name: srv.name, avatarHue: 30, avatarIcon: srv.icon, linkSessionId: srv.link });
-    if (method !== "GET") srv.calls.push(`${method} ${path}`);
+    if (method !== "GET") {
+      srv.calls.push(`${method} ${path}`);
+      (srv.bodies ??= []).push(JSON.parse(init!.body as string));
+      if (srv.hold) await srv.hold;
+    }
     if (path === "/api/auth") return json({ mode: srv.mode ?? "open" });
     if (path === "/api/orgs") return json([]);
     if (path === "/api/me/avatar") {
@@ -159,6 +163,43 @@ describe("/profile", () => {
     open({ icon: BO, name: "Carrie Whitfield", mode: "oidc", calls: [] });
     expect(await screen.findByText("Set by your organization's sign-in.")).toBeTruthy();
     expect(screen.queryByLabelText("Display name")).toBeNull();
+  });
+
+  it("sends one request when Save is pressed twice before the first returns", async () => {
+    let release!: () => void;
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", calls: [], hold: new Promise((r) => (release = r)) };
+    open(srv);
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    // One act: no re-render between the presses, so only the in-flight guard stops the second.
+    act(() => {
+      save.click();
+      save.click();
+    });
+    release();
+    await waitFor(() => expect(bar()).toBe("Profile saved"));
+    expect(srv.calls).toEqual(["PATCH /api/me/avatar"]);
+  });
+
+  it("sends the name trimmed", async () => {
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", calls: [] };
+    open(srv);
+    const field = await screen.findByLabelText("Display name");
+    await userEvent.clear(field);
+    await userEvent.type(field, "  Carrie W.  ");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bar()).toBe("Profile saved"));
+    expect(srv.bodies).toEqual([{ name: "Carrie W." }]);
+  });
+
+  it("never posts a name under an identity provider", async () => {
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", mode: "oidc", calls: [] };
+    open(srv);
+    await screen.findByText("Set by your organization's sign-in.");
+    await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bar()).toBe("Profile saved"));
+    expect(srv.calls).toEqual(["PATCH /api/me/avatar"]);
   });
 
   it("applies a theme at once, outside the save bar", async () => {

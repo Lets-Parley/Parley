@@ -23,8 +23,8 @@ Avatar portraits — web/src/assets/avatars/*.svg
 
 Avatar faces — web/src/lib/faceParts.ts
 
-  "Avataaars" (https://avataaars.com/) by "Pablo Stanley". The Avataaars site
-  states the art is "Free for personal and commercial use".
+  "Avataaars" (https://avataaars.com/) by "Pablo Stanley". DiceBear's
+  metadata credits it as "Free for personal and commercial use".
 
   A trimmed set of parts taken from the "avataaars" style definition in
   @dicebear/styles 10.5.0 (https://www.dicebear.com), whose metadata credits
