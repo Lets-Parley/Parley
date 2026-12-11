@@ -120,7 +120,7 @@ export function Modal({
       data-modal={opaque ? "opaque" : ""}
       data-anchor={anchor}
       className={
-        "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
+        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-ink shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
         (anchor === "top"
           ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] overflow-y-auto "
@@ -129,8 +129,8 @@ export function Modal({
               "mx-0 mb-0 mt-auto max-h-[90dvh] w-full max-w-full overflow-y-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:w-full md:mr-0 md:ml-auto md:my-0 md:h-dvh md:max-h-dvh md:w-(--modal-w) "
             : "m-auto ") +
         (opaque
-          ? "backdrop:bg-surface backdrop:backdrop-blur-none"
-          : "backdrop:bg-card-back/50")
+          ? "backdrop:bg-(color:--tt-ground) backdrop:backdrop-blur-none"
+          : "backdrop:bg-(color:--tt-scrim)")
       }
       style={{
         ...(anchor === "side" ? { "--modal-w": `min(92vw, ${width})` } : { width: `min(92vw, ${width})` }),
@@ -141,7 +141,7 @@ export function Modal({
         <>
           {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
               content passes under, rather than scrolling away. */}
-          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-(color:--tt-raised) px-6 pb-2 pt-4">
             <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
               {title}
             </h2>

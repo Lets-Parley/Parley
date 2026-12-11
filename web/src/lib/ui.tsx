@@ -147,7 +147,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast && (
           <div
             className={
-              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-[var(--tt-line,var(--color-line))] bg-[var(--tt-raised,var(--color-surface-hi))] px-6 py-3 text-sm font-bold shadow-lift" +
               (toast.fallback ? " flex items-center gap-2.5" : "")
             }
             style={{
@@ -164,7 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => setToast(null)}
                   aria-label="Dismiss"
-                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
+                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-[var(--tt-ink-mute,var(--color-ink-faint))] hover:text-ink"
                 >
                   <CloseIcon />
                 </button>

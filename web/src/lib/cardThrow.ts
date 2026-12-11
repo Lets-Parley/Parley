@@ -6,7 +6,7 @@ const FLIP_DELAY_MS = 120;
 /** A changed vote: the old card leaves first, the new one this much later. */
 const CHANGE_STAGGER_MS = 80;
 /** Markup of a seat's face-down card (Table's SeatCard back), so the landing hands off pixel for pixel. */
-const BACK_CLASS = "flex items-center justify-center rounded-chip bg-card-back shadow-rest";
+const BACK_CLASS = "flex items-center justify-center rounded-chip bg-(color:--tt-card-back) shadow-(--tt-shadow-card-play)";
 const BACK_HTML = '<span class="h-3 w-3 rotate-45 border-2 border-pip opacity-55"></span>';
 
 type Flight = { el: HTMLElement; value: string; out: boolean; token: number; faceClass: string; faceHTML: string };

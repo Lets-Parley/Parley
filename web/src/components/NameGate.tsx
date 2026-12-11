@@ -126,7 +126,7 @@ export function NameGate({
     <Modal title={title} onClose={onCancel} opaque>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
-        <p className="text-sm text-ink-soft text-pretty">
+        <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
           {lapsed ? (
             <>
               This browser no longer has your seat, usually because its cookie
@@ -194,7 +194,7 @@ function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: st
     <Modal title="Sign in to take a seat" onClose={onCancel} opaque>
       <div className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
-        <p className="text-sm text-ink-soft text-pretty">
+        <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
           This Parley signs you in through your
           organization. You'll come straight back here, and what you have typed
           is held while you go.

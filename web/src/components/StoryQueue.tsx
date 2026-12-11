@@ -380,7 +380,7 @@ export function StoryQueue({
               <span
                 role="img"
                 aria-label={`${s.estimateNeedsReview ? "Needs review" : s.estimateProvenance ? provenanceText(s.estimateProvenance) : "Agreed"} estimate ${faceOf(s.estimate)}`}
-                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-settled bg-surface font-mono text-[0.8rem] text-settled shadow-rest"
+                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-settled bg-(color:--tt-surface) font-mono text-[0.8rem] text-settled shadow-(--tt-edge-card)"
               >
                 {faceOf(s.estimate)}
               </span>

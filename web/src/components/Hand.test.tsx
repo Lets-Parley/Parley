@@ -89,9 +89,9 @@ describe("Hand", () => {
     renderHand({ selected: null, played: "3", disabled: true });
     const played = screen.getByRole("button", { name: "3" });
     expect(played.getAttribute("data-played")).toBe("true");
-    expect(played.className).toMatch(/border-accent/);
+    // The committed look is the tabletop.css [data-played] hook; the pick is gone.
+    expect(played.getAttribute("aria-pressed")).toBe("false");
     // Rest, not lift: lift means hovered, selected, or modal.
-    expect(played.className).toMatch(/shadow-rest/);
     expect(played.className).not.toMatch(/shadow-lift/);
     expect(screen.getByRole("button", { name: "5" }).getAttribute("data-played")).toBeNull();
   });

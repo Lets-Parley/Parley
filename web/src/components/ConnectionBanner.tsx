@@ -26,7 +26,7 @@ export function ConnectionBanner({
     <div
       role="status"
       aria-live="polite"
-      className={(floats ? "absolute inset-x-0 top-0 shadow-rest " : "") + "flex flex-wrap items-center justify-center gap-2.5 border-b border-line px-5 py-2.5 text-[13px] font-semibold"}
+      className={(floats ? "absolute inset-x-0 top-0 shadow-(--tt-shadow-float) " : "") + "flex flex-wrap items-center justify-center gap-2.5 border-b border-(color:--tt-line) px-5 py-2.5 text-[13px] font-semibold"}
       style={{
         background: stale
           ? "color-mix(in oklab, var(--color-stop) 14%, var(--color-surface))"
