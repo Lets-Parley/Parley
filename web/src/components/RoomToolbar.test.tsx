@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { setCalm } from "../lib/motionPreference";
 import { RoomToolbar } from "./RoomToolbar";
+import { RoomHeaderContext } from "../lib/roomHeader";
 
 afterEach(() => {
   act(() => setCalm(false));
@@ -106,4 +107,22 @@ it("the Theme icon shows the theme it switches to", () => {
   expect(trigger.getAttribute("data-tip")).toBe("Room options");
   expect(trigger.getAttribute("title")).toBeNull();
   expect(container.querySelector("[title]")).toBeNull();
+});
+
+it("in the room header, the theme switch cycles system, light and dark", async () => {
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  render(
+    <RoomHeaderContext.Provider value={{ slot }}>
+      <RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={vi.fn()} />
+    </RoomHeaderContext.Provider>,
+  );
+  const names = ["Theme: system. Switch to light theme", "Theme: light. Switch to dark theme", "Theme: dark. Switch to system theme"];
+  for (const name of names) await userEvent.click(screen.getByRole("button", { name }));
+  expect(screen.getByRole("button", { name: names[0] })).toBeTruthy();
+  expect(localStorage.getItem("parley:theme")).toBeNull();
+  expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  slot.remove();
 });

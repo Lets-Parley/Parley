@@ -1,7 +1,7 @@
 import { useTheme } from "../lib/ui";
 import { TtIcon } from "./TtIcon";
 
-const NEXT = { system: "light", light: "dark", dark: "system" } as const;
+const NEXT_THEME = { system: "light", light: "dark", dark: "system" } as const;
 const ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
 
 /**
@@ -11,7 +11,7 @@ const ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
  */
 export function TtThemeToggle() {
   const { theme, cycle } = useTheme();
-  const next = NEXT[theme];
+  const next = NEXT_THEME[theme];
   return (
     <button
       type="button"

@@ -42,7 +42,7 @@ export function ActionMenu({
   menu?: boolean;
   /** A line above the items (what the list is for). */
   heading?: ReactNode;
-  /** A line below the items (a note, a hint). */
+  /** A line below the items (a note, a hint). Text only: Tab dismisses the list, so a link here is unreachable by keyboard. */
   footer?: ReactNode;
   /** Place the list against this element (a card) instead of the trigger. */
   anchorRef?: RefObject<HTMLElement | null>;

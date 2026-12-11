@@ -152,7 +152,7 @@ export function AccountMenu({
         aria-expanded={open}
         /* One name, said once, by the sr-only span below: the Avatar stays
            decorative and the visible name span is not read again. */
-        className={`${TOUCH_HIT} tt-btn-ghost flex shrink-0 items-center gap-2 rounded-full border border-(color:--tt-line) py-1 pl-1 lg:pr-3`}
+        className={`${TOUCH_HIT} tt-btn-ghost flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 lg:pr-3`}
       >
         <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" decorative />
         {/* Visible only where there is room for it beside the title: from lg up. */}

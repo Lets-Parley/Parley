@@ -6,6 +6,8 @@ import { createPortal } from "react-dom";
 import { useRoomHeader } from "../lib/roomHeader";
 import { useTheme } from "../lib/ui";
 
+const NEXT_THEME = { system: "light", light: "dark", dark: "system" } as const;
+
 /** Renders into the shell's header actions when there is one. */
 function InRoomHeader({ children }: { children: ReactNode }) {
   const header = useRoomHeader();
@@ -89,9 +91,11 @@ export function RoomToolbar({
   const sound = soundOn !== undefined ? { on: soundOn, toggle: () => onAction("sound") } : header?.sound;
   // In the header the toolbar owns the app theme, so it sits before the menu.
   const theme = useTheme();
-  const dark = header?.slot ? theme.isDark : isDark;
-  const toggleTheme = header?.slot ? () => theme.set(theme.isDark ? "light" : "dark") : onToggleTheme;
-  const themeName = dark ? "Switch to light theme" : "Switch to dark theme";
+  // In the header it cycles system, light, dark like every other theme switch.
+  const nextTheme = NEXT_THEME[theme.theme];
+  const dark = header?.slot ? nextTheme !== "dark" : isDark;
+  const toggleTheme = header?.slot ? theme.cycle : onToggleTheme;
+  const themeName = header?.slot ? `Theme: ${theme.theme}. Switch to ${nextTheme} theme` : dark ? "Switch to light theme" : "Switch to dark theme";
   const canPresent = presentable && (kind === "poker" || kind === "standup");
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
@@ -149,7 +153,7 @@ export function RoomToolbar({
             {toggleTheme && (
               <button type="button" className={menuItem + " tt-phone-only"} onClick={() => (close(), toggleTheme())}>
                 <Icon d={dark ? paths.sun : paths.moon} />
-                {dark ? "Light theme" : "Dark theme"}
+                {header?.slot ? `${nextTheme[0].toUpperCase()}${nextTheme.slice(1)} theme` : dark ? "Light theme" : "Dark theme"}
               </button>
             )}
             {settings}

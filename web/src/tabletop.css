@@ -2619,6 +2619,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-tabs [role="tab"][aria-selected="true"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
 /* The toast is ink: its icon button hovers a tint of the toast's own text. */
 [data-toast][data-world="tabletop"] .tt-btn-ghost:hover { background: color-mix(in oklab, var(--tt-ground) 18%, transparent); }
+/* The account chip keeps its hairline, in the rail and on the home bar. */
+[data-world="tabletop"] [data-rail] [data-rail-me] > span > button,
+[data-world="tabletop"] [data-home-me] > span > button { border: 1px solid var(--tt-line); }
 /* The theme switch on the landing and link pages, as in the shell's top bar. */
 [data-world="tabletop"] [data-lp-top] > [data-theme-toggle][data-tip]::after { left: auto; right: 0; transform: none; }
 @media (max-width: 760px) {
