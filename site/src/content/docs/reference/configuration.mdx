@@ -594,6 +594,10 @@ Without it a fresh instance is unusable: no org matches any claim, so nobody is
 an admin, and nobody can create the first org. It grants membership; it never
 restores one an admin revoked.
 
+That admin of the default org is the instance operator: besides running the
+default org, they curate the plugin catalog and create orgs from the org
+switcher — see [Creating an org](/operations/organizations/#creating-an-org).
+
 It works whether or not they already belong to the default org: an existing
 member is promoted to admin at their next sign-in. The one case it will not act
 on is a **revoked** membership, which stays revoked and logs a warning — undo

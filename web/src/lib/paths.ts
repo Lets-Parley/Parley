@@ -101,6 +101,9 @@ export function awayApi(id = ""): string {
   return id ? `/api/me/away/${encodeURIComponent(id)}` : "/api/me/away";
 }
 
+/** POST creates an org (instance operator only); GET lists the caller's orgs. */
+export const orgsApi = "/api/orgs";
+
 /** The SPA route for the instance plugin catalog. It belongs to no org. */
 export const catalogPath = "/catalog";
 

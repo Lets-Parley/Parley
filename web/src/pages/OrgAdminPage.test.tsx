@@ -70,7 +70,8 @@ vi.mock("../lib/api", async () => {
           { id: "a1", createdAt: "2026-05-02T10:00:00Z", actorName: "Dana Whitfield", action: "space.delete", spaceSlug: "old", detail: "" },
           { id: "a2", createdAt: "2026-05-01T10:00:00Z", actorName: null, action: "plugin.install", spaceSlug: "", detail: "retro 1.0.0" },
           { id: "a3", createdAt: "2026-04-30T10:00:00Z", actorName: "Leo Fischer", action: "theme.reset", spaceSlug: "", detail: "" },
-          ...Array.from({ length: 47 }, (_, i) => ({
+          { id: "a4", createdAt: "2026-04-29T10:00:00Z", actorName: "Dana Whitfield", action: "org.create", spaceSlug: "", detail: "created org ops" },
+          ...Array.from({ length: 46 }, (_, i) => ({
             id: `f${i}`, createdAt: "2026-04-01T10:00:00Z", actorName: "Leo Fischer", action: "space.mystery", spaceSlug: "", detail: "",
           })),
         ];
@@ -99,7 +100,7 @@ beforeEach(() => {
 
 describe("org admin hub", () => {
   it("retains loaded audit rows when loading older records fails", async () => {
-    failGet["/api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46"] = 400;
+    failGet["/api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45"] = 400;
     render("/o/acme/admin/audit");
     await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
     await screen.findByRole("alert");
@@ -251,6 +252,7 @@ describe("org admin hub", () => {
       const plugin = screen.getByText("Installed a plugin").closest("tr")!;
       expect(within(plugin).getByText("Unknown or removed account")).toBeTruthy();
       expect(within(plugin).getByText("retro 1.0.0")).toBeTruthy();
+      expect(within(screen.getByText("Created an org").closest("tr")!).getByText("created org ops")).toBeTruthy();
       // An unknown code falls back to itself.
       expect(screen.getAllByText("space.mystery").length).toBeGreaterThan(0);
       expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
@@ -284,7 +286,7 @@ describe("org admin hub", () => {
     it("pins the codes the server writes and their families", () => {
       // Hand-written: every code a server path writes to org_audit_log.
       expect(Object.keys(actionText).sort()).toEqual([
-        "org.purge", "plugin.action", "plugin.catalog.refused", "plugin.catalog.upload", "plugin.dev_register",
+        "org.create", "org.purge", "plugin.action", "plugin.catalog.refused", "plugin.catalog.upload", "plugin.dev_register",
         "plugin.disable", "plugin.enable", "plugin.install", "plugin.rollback", "plugin.rollback_requested",
         "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
         "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
@@ -297,13 +299,14 @@ describe("org admin hub", () => {
       expect(familyOf("plugin.install")).toBe("plugins");
       expect(familyOf("space.claim")).toBe("spaces");
       expect(familyOf("org.purge")).toBe("all");
+      expect(familyOf("org.create")).toBe("all");
     });
 
     it("loads older records from the last one shown", async () => {
       render("/o/acme/admin/audit");
       await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
       expect(await screen.findByText("Claimed an abandoned space")).toBeTruthy();
-      expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46");
+      expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45");
       // A short page is the end of the log.
       expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
     });

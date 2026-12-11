@@ -5,7 +5,7 @@ description: Creating orgs, pointing them at your provider's groups, and the cla
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
 
 Every space belongs to an organization. A single-team instance needs to know
 nothing about them: there is one org, called `default`, everybody is in it, and
@@ -112,29 +112,47 @@ Unset both once your orgs carry their own claim values.
 
 ## Creating an org
 
-**There is no screen for this yet.** On an instance with sign-in configured,
-an [instance operator](/security/authorization/#instance-operator) — an admin
-of the default org — can call [`POST /api/orgs`](/reference/api/) and becomes
-the new org's first admin. Otherwise a second org is created with SQL, against
-the same database Parley uses:
+The [instance operator](/security/authorization/#instance-operator) creates
+orgs. That is whoever is an admin of the default org — usually the person
+[`PARLEY_BOOTSTRAP_ADMIN`](/reference/configuration/#PARLEY_BOOTSTRAP_ADMIN)
+named — on an instance with sign-in configured. Open the org name at the start
+of the breadcrumb and choose **New organization…**. Nobody else sees that item,
+and the server refuses anyone else who calls
+[`POST /api/orgs`](/reference/api/) directly.
+
+The form asks for three things:
+
+- **Name** is what people see, 1 to 64 characters.
+- **Slug** is what appears in every URL. It is suggested from the name and you
+  can edit it: lowercase letters, digits and hyphens, starting and ending with
+  a letter or digit, up to 64 characters, and unique. The form shows the
+  address it makes, such as `/o/platform`.
+- **Claim value** is the value your provider sends in `OIDC_ORG_CLAIM`. It is
+  matched **exactly and case-sensitively**: `Platform` and `platform` are
+  different orgs, and a trailing space is refused rather than trimmed. Copy it
+  from a real `id_token`. It is unique across orgs, may not be empty, and may
+  not be `default` or the default org's own claim value.
+
+You become the new org's first admin, and the page takes you there. Everyone
+else whose sign-in carries the claim value becomes a member at their **next**
+sign-in; nobody is added before that. Creating an org is recorded as
+**Created an org** in the default org's audit log.
+
+**Open mode is not supported.** It has one org and no operator, so the item is
+never shown and the server answers `403`.
+
+Without sign-in configured, or without an operator, a second org can still be
+created with SQL, against the same database Parley uses:
 
 ```sql
 insert into orgs (slug, name, claim_value)
 values ('platform', 'Platform', 'platform-engineering');
 ```
 
-- `slug` is what appears in every URL — lowercase letters, digits and hyphens,
-  starting and ending with one of the first two, up to 64 characters.
-- `name` is what people see, 1 to 64 characters.
-- `claim_value` is the value your provider sends in `OIDC_ORG_CLAIM`. It is
-  unique across orgs and **may not be empty**: an empty value would match every
-  token that simply lacks the claim, which hands the org to everybody.
-
-Membership follows from that alone — anyone whose token carries the value is a
-member at their next sign-in, and their spaces live at `/o/{org}/s/{slug}`. To
-make somebody an admin of a new org, set their `org_members.role` to `admin` the
-same way. Take a [backup](/operations/backups-and-recovery/) first, as with any
-hand-written statement against a live database.
+To make somebody an admin of an org created that way, set their
+`org_members.role` to `admin` the same way. Take a
+[backup](/operations/backups-and-recovery/) first, as with any hand-written
+statement against a live database.
 
 Slugs are unique **inside** an org, not across the instance, so two teams can
 both have a `retro` and neither can reach the other's.
