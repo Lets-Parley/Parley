@@ -7,7 +7,6 @@ import type { ConnectionStatus } from "../lib/socket";
 import { useDocumentTitle, useMediaQuery } from "../lib/ui";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { Avatar } from "./Avatar";
-import { ProfileDialog } from "./ProfileDialog";
 import { TtThemeToggle } from "./TtThemeToggle";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { MemberCard } from "./MemberCard";
@@ -102,12 +101,13 @@ const menuItem =
 export function AccountMenu({
   me,
   orgSlug,
-  onProfile,
+  current = false,
   compact = false,
 }: {
   me: Me;
   orgSlug: string;
-  onProfile: () => void;
+  /** On /profile: the menu's link says so. */
+  current?: boolean;
   /** Avatar only, for the Tabletop rail: no room there for the name. */
   compact?: boolean;
 }) {
@@ -176,18 +176,9 @@ export function AccountMenu({
             compact ? "bottom-0 left-full ml-2" : "right-0 top-full mt-2"
           }`}
         >
-          <button
-            className={menuItem}
-            onClick={() => {
-              // The button unmounts with the panel; the dialog hands focus
-              // back to whoever held it when it opened, so that is the chip.
-              chip.current?.focus();
-              setOpen(false);
-              onProfile();
-            }}
-          >
+          <Link to="/profile" className={menuItem} aria-current={current ? "page" : undefined} onClick={() => setOpen(false)}>
             Your profile
-          </button>
+          </Link>
           {isAdmin && (
             <>
               <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[12px] font-semibold text-ink-faint">
@@ -304,7 +295,6 @@ export function AppShell({
   const roomNavWide = useMediaQuery(ROOM_NAV_QUERY);
   const [sideOpen, setSideOpen] = useState(false);
   const [who, setWho] = useState<string | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
   // No presence feed means presence is unknown, which is not the same as
   // everyone being here: falling back to the whole roster lit a green dot
   // beside people who were nowhere near the space.
@@ -396,7 +386,7 @@ export function AppShell({
           ))}
           {me && (
             <span data-rail-me="">
-              <AccountMenu compact me={me} orgSlug={orgSlug} onProfile={() => setProfileOpen(true)} />
+              <AccountMenu compact me={me} orgSlug={orgSlug} />
             </span>
           )}
         </nav>
@@ -580,14 +570,13 @@ export function AppShell({
             </Link>
           ))}
           {me && (
-            <button type="button" onClick={() => setProfileOpen(true)}>
+            <Link to="/profile">
               <TtIcon name="user" />
               You
-            </button>
+            </Link>
           )}
         </nav>
       )}
-      {me && profileOpen && <ProfileDialog me={me} onClose={() => setProfileOpen(false)} />}
       {whoMember && (
         <MemberCard
           member={whoMember}

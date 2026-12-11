@@ -22,6 +22,7 @@ const LinkPage = lazy(() => import("./pages/LinkPage").then((m) => ({ default: m
 const CatalogPage = lazy(() => import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage })));
 const PluginsPage = lazy(() => import("./pages/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 const OrgAdminPage = lazy(() => import("./pages/OrgAdminPage").then((m) => ({ default: m.OrgAdminPage })));
+const ProfilePage = lazy(() => import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
 const MeetSidePanel = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetSidePanel })));
 const MeetMainStage = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetMainStage })));
 
@@ -56,6 +57,9 @@ export default function App() {
               {/* Instance-wide, so under no org: the server decides who may
                   browse it and who may upload. */}
               <Route path="/catalog" element={<CatalogPage />} />
+              {/* Yours across every org, so under none. A link guest is
+                  refused client-side and sent back to their room. */}
+              <Route path="/profile" element={<ProfilePage />} />
               <Route path="/o/:org/s/:slug" element={<SpacePage />} />
               <Route path="/o/:org/s/:slug/settings" element={<SpaceSettingsPage />} />
               <Route path="/session/:id" element={<SessionPage />} />
