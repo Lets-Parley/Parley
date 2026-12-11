@@ -359,10 +359,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   background-color: var(--tt-felt); background-image: var(--tt-felt-image); background-size: var(--tt-felt-size);
   background-position: var(--tt-felt-position); background-repeat: var(--tt-felt-repeat); box-shadow: var(--tt-felt-rail);
 }
-[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+[data-world="tabletop"] [data-felt] { --tt-rail: 10px; }
+[data-world="tabletop"] [data-felt="slim"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
+[data-world="tabletop"] [data-felt="flat"] { --tt-rail: 0px; }
 [data-world="tabletop"] [data-felt="flat"] { border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); }
+  [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
 }
 
 /* Playing cards: back (marigold frame), face, empty slot. */
@@ -2138,10 +2140,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   content: ""; position: absolute; left: var(--caret, 50%); bottom: -5px; width: 10px; height: 10px; translate: -50% 0; rotate: 45deg; background: var(--tt-raised);
 }
 [data-world="tabletop"] [data-seat-menu][data-below]::after { bottom: auto; top: -5px; }
-[data-world="tabletop"] [data-seat-menu] { --tt-focus: var(--tt-ink); --tt-focus-halo: var(--tt-raised); }
+/* The composite ring resolves at the scope root: re-declare it, not its parts. */
+[data-world="tabletop"] [data-seat-menu] { --tt-focus-ring: 0 0 0 2px var(--tt-raised), 0 0 0 4px var(--tt-ink); }
 [data-world="tabletop"] [data-seat-menu-items] { display: grid; gap: 2px; }
 [data-world="tabletop"] [data-seat-menu-row] { display: flex; gap: 2px; }
-[data-world="tabletop"] [data-seat-menu-row] + [data-seat-menu-item] { margin-top: 2px; box-shadow: 0 -2px 0 -1px var(--tt-line); border-radius: 0 0 7px 7px; }
+/* The hairline is a border, so the item keeps its focus ring (a box-shadow). */
+[data-world="tabletop"] [data-seat-menu-row] { padding-bottom: 2px; border-bottom: 1px solid var(--tt-line); }
 [data-world="tabletop"] svg[data-icon="heart"] path { fill: var(--tt-stop-solid); stroke: var(--tt-stop-solid); }
 [data-world="tabletop"] svg[data-icon="party"] path:first-child { fill: var(--tt-felt); }
 [data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-sans); }
@@ -2153,10 +2157,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seat-menu-tick] { margin-left: auto; color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-throw-hint] button { border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
+[data-world="tabletop"] [data-throw-hint] button { white-space: nowrap; flex: none; border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
 [data-world="tabletop"] .tt-throw-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 96px 16px 12px; margin-bottom: 12px; }
 /* No state line in the strip unless someone is a guest. */
 [data-world="tabletop"] .tt-throw-strip [data-seat-state]:empty { display: none; }
+/* A long name ends in an ellipsis; the seat's accessible name and title keep it whole. */
+[data-world="tabletop"] .tt-throw-strip [data-seat-name-text] { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 
 /* Ended summary (prototype .played/.pl): a card per story, sized up with the
    screen. From 1440 the felt is a grid, headline left and the cards filling

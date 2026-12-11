@@ -1281,7 +1281,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <><Felt>{roomTable(true)}</Felt><TouchHint /></>
         ) : isEmptyTableShown ? (
           <>
-            {(seated.length > 0 || spectators.length > 0) && <Felt>{roomTable(false)}</Felt>}
+            {(seated.length > 0 || spectators.length > 0) && <><Felt>{roomTable(false)}</Felt><TouchHint /></>}
             <EmptyTable
               heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
               body={

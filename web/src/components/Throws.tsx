@@ -5,7 +5,7 @@ import type { ReceivedReaction } from "../lib/useSession";
 import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
 import { motionReduced } from "../lib/motion";
-import { DISC, THROW_DT, addDisc, createWorld, squashFor, stepWorld, type Disc, type Head } from "../lib/motion/throw";
+import { DISC, addDisc, advance, paintAt, createWorld, squashFor, type Disc, type Head } from "../lib/motion/throw";
 import { ThrowsContext, fullName, firstName, useThrows, type Throws } from "../lib/throws";
 import { Avatar } from "./Avatar";
 import { TableIcon } from "./TableIcon";
@@ -146,19 +146,20 @@ const anchorOf = (id: string) => {
 };
 
 /**
- * A head in viewport space. Flight is clipped 10px inside the felt's top and
- * the fall at its rail (the inner bottom edge); a felt may cap its columns.
+ * A head in viewport space. Flight and rest are clipped at the felt's rail
+ * on every side, the fall at the rail's top; a felt may cap its columns.
  */
-function measure(id: string): (Head & { felt: DOMRect | null }) | null {
+function measure(id: string): (Head & { felt: DOMRect | null; rail: number }) | null {
   const el = anchorOf(id);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const feltEl = el.closest<HTMLElement>("[data-felt]");
   const felt = feltEl ? feltEl.getBoundingClientRect() : null;
-  const rail = feltEl?.querySelector<HTMLElement>("[data-throw-rail]")?.getBoundingClientRect();
-  const fall = (rail ? rail.top : felt ? felt.bottom - 10 : innerHeight) - 2;
+  // The rail's depth is the felt's --tt-rail (the inset band its box-shadow draws).
+  const rail = feltEl ? parseFloat(getComputedStyle(feltEl).getPropertyValue("--tt-rail")) || 0 : 0;
+  const fall = felt ? felt.bottom - rail : innerHeight;
   const cap = Number(feltEl?.dataset.throwCap) || undefined;
-  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + 10 : 0, cap, xmin: felt ? felt.left + 10 : 0, xmax: felt ? felt.right - 10 : innerWidth, felt };
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, rail, felt };
 }
 
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
@@ -221,25 +222,22 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     raf.current = 0;
     const w = world.current;
     const now = performance.now();
-    // Fixed 60Hz steps whatever the display rate; a stalled tab catches up at most 3.
-    const c = clock.current;
-    c.acc = Math.min(c.acc + (c.last ? now - c.last : THROW_DT), THROW_DT * 3);
-    c.last = now;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
       const m = measure(d.to);
       const was = heads.current.get(d);
       if (!m) continue;
-      if (was && d.mode !== "free") { d.x += m.cx - was.cx; d.y += m.cy - was.cy; }
+      if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
       Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax });
       if (m.felt) {
-        const clip = `inset(${m.felt.top + 10}px ${innerWidth - m.felt.right + 10}px ${innerHeight - m.felt.bottom + 10}px ${m.felt.left + 10}px)`;
-        if (front.current) front.current.style.clipPath = clip;
-        if (back.current) back.current.style.clipPath = `inset(${m.felt.top + 10}px ${innerWidth - m.felt.right + 10}px ${Math.max(0, innerHeight - m.fall)}px ${m.felt.left + 10}px)`;
+        const f = m.felt, k = m.rail;
+        if (front.current) front.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
+        if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - m.fall)}px ${f.left + k}px)`;
       }
     }
-    for (; c.acc >= THROW_DT; c.acc -= THROW_DT) stepWorld(w);
+    // Fixed 60Hz steps whatever the display rate, painted between the last two.
+    const a = advance(w, clock.current, now);
     let gone = false, fell = false;
     for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); gone = true; }
     for (const d of w.discs) {
@@ -256,7 +254,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!el) continue;
       // Free-falling: the same disc, painted on the back layer that ends at the rail.
       if (d.mode === "free" && el.parentElement !== back.current) fell = true;
-      el.style.transform = `translate(${d.x - DISC / 2}px, ${d.y - DISC / 2}px) rotate(${d.ang}deg) scale(${d.sc})`;
+      const at = paintAt(d, a);
+      el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
       el.style.opacity = String(d.op);
     }
     // Avatar springs: impulses add, then both axes clamp both ways.
@@ -279,7 +278,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     fxTouched.current = new Set(per.keys());
     if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
     if (w.discs.length || fx.current.length) raf.current = requestAnimationFrame(loop);
-    else c.last = 0;
+    else clock.current.last = 0;
   }, []);
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
@@ -325,7 +324,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       data-placed={(s.disc.landed && !s.disc.hit) || undefined}
       aria-hidden="true"
       ref={(el) => { if (el) els.current.set(s.disc.id, el); else els.current.delete(s.disc.id); }}
-      style={{ transform: `translate(${s.disc.x - DISC / 2}px, ${s.disc.y - DISC / 2}px) scale(${s.disc.sc})`, opacity: s.disc.op }}
+      // Rotation included: moving to the fall layer remounts the span, and it must not snap upright.
+      style={{ transform: `translate(${s.disc.x - DISC / 2}px, ${s.disc.y - DISC / 2}px) rotate(${s.disc.ang}deg) scale(${s.disc.sc})`, opacity: s.disc.op }}
     >
       <TableIcon name={s.emote} />
       {s.chip && <span data-reaction-from=""><Avatar name={s.chip.name} hue={s.chip.avatarHue} icon={s.chip.avatarIcon} size="xs" decorative /></span>}

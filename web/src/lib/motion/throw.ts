@@ -57,6 +57,8 @@ export type Disc = ThrowEvent & {
   stillOut: number;
   /** This disc's rest before it tips, in ms. */
   hold: number;
+  /** Position and angle before the last step, to paint between steps. */
+  px: number; py: number; pa: number;
 };
 
 export type World = { discs: Disc[]; seq: number };
@@ -113,6 +115,7 @@ function startRoll(b: Disc) {
 
 function stepDisc(world: World, b: Disc) {
   if (b.dead) return;
+  b.px = b.x; b.py = b.y; b.pa = b.ang;
   if (b.mode === "still") {
     const age = (b.stillAge += THROW_DT);
     if (!b.stillOut) {
@@ -191,6 +194,22 @@ function stepDisc(world: World, b: Disc) {
 }
 
 /** One 60Hz frame for every disc; the dead are dropped. */
+/**
+ * Runs the fixed 60Hz steps a frame owes (a stalled tab catches up at most 3)
+ * and returns how far the clock sits into the next step, 0 to 1: paint at
+ * that point between the last two steps, so a display rate that is not 60Hz
+ * never shows a frame with no movement.
+ */
+export function advance(world: World, clock: { last: number; acc: number }, now: number) {
+  clock.acc = Math.min(clock.acc + (clock.last ? now - clock.last : THROW_DT), THROW_DT * 3);
+  clock.last = now;
+  for (; clock.acc >= THROW_DT; clock.acc -= THROW_DT) stepWorld(world);
+  return clock.acc / THROW_DT;
+}
+
+/** Where to paint a disc `a` of the way from its last step to the next. */
+export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y: d.py + (d.y - d.py) * a, ang: d.pa + (d.ang - d.pa) * a });
+
 export function stepWorld(world: World) {
   for (const b of world.discs) stepDisc(world, b);
   // Two that came down side by side on one seat: the newer is pushed up, a
@@ -231,11 +250,12 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   const b: Disc = {
     ...ev, seq: under ? air[0].seq - 1 + ++world.seq / 1e9 : ++world.seq, head, mode: "air", x: 0, y: 0, vx: 0, vy: 0, ang: 0, va: 0, sc: 0.5, op: 1, n: 0,
     landed: false, asleep: false, slide: false, sleepN: 0, wantLeave: false, contact: false, dead: false, hit: null,
-    th: 0, w: 0, stillAge: 0, stillOut: 0, hold: THROW_HOLD_MS,
+    th: 0, w: 0, stillAge: 0, stillOut: 0, hold: THROW_HOLD_MS, px: 0, py: 0, pa: 0,
   };
   if (how === "fly") Object.assign(b, flightFor(from, head, ev.from === ev.to, n, jx, rnd));
   else Object.assign(b, { x: head.cx + jx, y: how === "place" && top < Infinity ? top : restY(head, n, head.cx + jx), sc: 1 }, how === "still" ? { mode: "still", op: 0 } : { landed: true, asleep: true });
   b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
+  b.px = b.x; b.py = b.y; b.pa = b.ang;
   world.discs.push(b);
   return b;
 }

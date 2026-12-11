@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDisc, columnOf, createWorld, stepWorld, type Disc, type Head, type World } from "./throw";
+import { addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
 
 function mulberry(a: number) {
   return () => {
@@ -171,6 +171,21 @@ describe("throw engine", () => {
       const fall = rows.filter((r) => r.id === id && r.mode === "free");
       expect(fall.length).toBeGreaterThan(1);
       expect(fall[1].x).toBeLessThan(fall[0].x);
+    }
+  });
+
+  it("paints between steps: at 16ms or 8ms frames, a flying disc moves on every frame", () => {
+    for (const dt of [16, 8]) {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "fly", mulberry(1142));
+      const clock = { last: 0, acc: 0 };
+      // 16ms against a 16.67ms step leaves a frame with no step about every 25 frames; 8ms every other frame.
+      let t = 1000, prev = paintAt(d, advance(world, clock, t));
+      for (let f = 0; f < 50 && !d.landed; f++) {
+        const at = paintAt(d, advance(world, clock, (t += dt)));
+        expect(Math.hypot(at.x - prev.x, at.y - prev.y)).toBeGreaterThan(0.5);
+        prev = at;
+      }
     }
   });
 
