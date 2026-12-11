@@ -20,7 +20,7 @@
         "docs/screenshot-poker.png",
         "docs/screenshot-poker-dark.png"
       ],
-      "shot_at": "a0aada83e89d641a5e338d0107bdf03f2f8eef05",
+      "shot_at": "114798347c6ae14c35762a45cf96d7498f5f1e66",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
