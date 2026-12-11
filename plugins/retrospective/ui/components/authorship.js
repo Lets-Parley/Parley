@@ -16,7 +16,7 @@ const revealConfirm = el("button", { type: "button", class: "btn btn-brass btn-s
 const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
 const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
 const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
-export const authorship = el("section", { class: "authorship panel", "aria-label": "Authorship" }, [
+export const authorship = el("section", { "data-room-edit": "", class: "authorship panel", "aria-label": "Authorship" }, [
   el("div", { class: "auth-text" }, [authTitle, authLine]),
   revealButton,
   revealArmed,

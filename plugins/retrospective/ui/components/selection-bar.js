@@ -19,7 +19,7 @@ const groupName = el("div", { class: "select-name" }, [
 ]);
 const groupButton = el("button", { type: "button", class: "btn btn-primary", text: "Group" });
 const clearButton = el("button", { type: "button", class: "btn btn-quiet", text: "Clear" });
-export const selectBar = el("section", { class: "select-bar", "aria-label": "Selected notes" }, [
+export const selectBar = el("section", { "data-room-edit": "", class: "select-bar", "aria-label": "Selected notes" }, [
   el("p", { class: "select-info" }, [selectCount, selectReason]),
   groupName,
   groupButton,
