@@ -90,7 +90,8 @@ const pairs: [string, string, number, string][] = [
   ["action-ink", "action", TEXT, ".tt-btn-piece"],
   ["go-ink", "go", TEXT, ".tt-btn-go"],
   ["stop-solid-ink", "stop-solid", TEXT, ".tt-btn-danger"],
-  ["signal-on", "signal", TEXT, "facilitator puck"],
+  ["signal-on", "signal", TEXT, ".tt-btn-signal"],
+  ["action-ink", "action", TEXT, "facilitator D puck"],
   ["felt-ink", "felt", TEXT, "seat names, plain button on felt"],
   ["ink", "sunken", UI, "selected day fill vs unselected"],
   ["felt-ink", "felt-hi", TEXT, "felt light pool"],
@@ -98,7 +99,8 @@ const pairs: [string, string, number, string][] = [
   ["felt-ink-soft", "felt-hi", TEXT, "seat state on the pool"],
   ["card-ink", "card-face", TEXT, "playing card value"],
   ["ground", "ink", TEXT, "toast and tooltip"],
-  ["signal", "card-back", UI, "diamond mark, card back frame"],
+  ["signal", "card-back", UI, "poker kind icon"],
+  ["felt-ink-soft", "card-back", UI, "face-down card frame"],
   ["signal", "felt", UI, "my seat ring"],
   ["signal", "felt-deep", UI, "my seat ring on the rail"],
   ["card-ink", "signal", UI, "pressed hand card edge vs marigold band"],
@@ -136,10 +138,19 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     expect(ratio(hex(fg), hex(bg))).toBeGreaterThanOrEqual(min);
   });
 
-  // The diamond is marigold at 0.9 opacity on the card back.
+  // Marigold is me/now (#1135): a face-down card is anyone's, so its frame
+  // and diamond are neutral, the diamond at 0.9 opacity on the card back.
   it("diamond mark on the card back >= 3", () => {
-    expect(css).toContain("background: var(--tt-signal); opacity: 0.9;");
-    expect(ratio(over(hex("signal"), 0.9, hex("card-back")), hex("card-back"))).toBeGreaterThanOrEqual(UI);
+    expect(css).toContain("background: var(--tt-felt-ink-soft); opacity: 0.9;");
+    expect(ratio(over(hex("felt-ink-soft"), 0.9, hex("card-back")), hex("card-back"))).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("face-down cards, the D puck and the resting baton are not marigold", () => {
+    for (const sel of ['[data-world="tabletop"] [data-pcard]', '[data-world="tabletop"] .tt-seat-back,\n[data-world="tabletop"] [data-flyer="back"]'])
+      expect(decl(sel, "box-shadow")).toContain("inset 0 0 0 2px var(--tt-felt-ink-soft)");
+    expect(decl('[data-world="tabletop"] [data-facilitator-dot]', "background")).toBe("var(--tt-action)");
+    expect(decl('[data-world="tabletop"] [data-facilitator-dot]', "color")).toBe("var(--tt-action-ink)");
+    expect(decl('[data-world="tabletop"] .tt-su-baton-rest', "background")).toBe("var(--tt-felt-ink)");
   });
 
   // The rules the audit fixed, read from the stylesheet so a revert fails here.

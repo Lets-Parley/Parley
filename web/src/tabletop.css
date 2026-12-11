@@ -340,10 +340,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Avatars: a pastel disc of the person's hue with ink initials in the
    display face; #14171F on hsl(h 52% 72%) clears 6:1 at every hue. */
 [data-world="tabletop"] [data-avatar-disc] { background: hsl(var(--h) 52% var(--l, 72%)) !important; color: #14171F !important; font-family: var(--tt-font-display); }
-/* The facilitator puck (prototype .puck): a marigold piece with an ink D. */
+/* The facilitator puck (prototype .puck): an ink piece with a D. Not
+   marigold, which is me/now only (#1135). */
 [data-world="tabletop"] [data-facilitator-dot] {
   width: 22px !important; height: 22px !important; right: -6px; top: -4px; bottom: auto; display: grid; place-items: center;
-  background: var(--tt-signal); color: #14171F; font: 800 12px var(--tt-font-display); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3) !important;
+  background: var(--tt-action); color: var(--tt-action-ink); font: 800 12px var(--tt-font-display); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3) !important;
 }
 [data-world="tabletop"] [data-facilitator-dot]::after { content: "D"; }
 
@@ -366,14 +367,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
 }
 
-/* Playing cards: back (marigold frame), face, empty slot. */
+/* Playing cards: back (neutral frame: a face-down card is anyone's, #1135), face, empty slot. */
 [data-world="tabletop"] [data-pcard] {
   width: var(--w); aspect-ratio: 46 / 64; border-radius: calc(var(--w) * 0.17); flex: none;
   display: inline-grid; place-items: center; position: relative;
-  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-pcard="back"]::after {
-  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-signal); opacity: 0.9;
+  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-felt-ink-soft); opacity: 0.9;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 [data-world="tabletop"] [data-pcard="face"] {
@@ -708,7 +709,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
 [data-world="tabletop"] .tt-seat-back,
 [data-world="tabletop"] [data-flyer="back"] {
-  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
 [data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
@@ -1204,7 +1205,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-baton { position: absolute; z-index: 5; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--tt-signal); box-shadow: 0 3px 0 #9A6F00, 0 7px 12px rgb(0 0 0 / 0.3); pointer-events: none; }
 [data-world="tabletop"] .tt-su-baton[hidden] { display: none; }
 [data-world="tabletop"] .tt-su-baton svg { width: 26px; height: 26px; }
-[data-world="tabletop"] .tt-su-baton-rest { position: static; flex: none; }
+[data-world="tabletop"] .tt-su-baton-rest { position: static; flex: none; background: var(--tt-felt-ink); box-shadow: 0 3px 0 rgb(0 0 0 / 0.3); }
 [data-world="tabletop"] .tt-su-center { position: relative; z-index: 1; width: min(600px, 54%); display: flex; flex-direction: column; align-items: center; gap: var(--tt-s3); text-align: center; }
 
 /* Gathering */
