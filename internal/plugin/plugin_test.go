@@ -585,3 +585,49 @@ func TestDeliveriesNeverCrossOrgs(t *testing.T) {
 		}
 	}
 }
+
+// The same isolation through the real parley_emit path: the host must stamp
+// the emitting install's org on the event.
+func TestEmitDeliversOnlyWithinTheEmittersOrg(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := &Store{Pool: pool}
+	orgA, orgB := newOrg(t, pool), newOrg(t, pool)
+	installNo++
+	emitter := fmt.Sprintf("emitter-%d-%d", time.Now().UnixNano(), installNo)
+	listener := emitter + "-listener"
+	topic := "plugin." + emitter + ".ping"
+	add := func(org, name string, g Grant) Install {
+		got, err := store.Install(ctx, InstallRequest{
+			OrgID: org, Name: name, Version: "1.0.0", QuotaBytes: 1024, Grants: []Grant{g},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	sub := Grant{Capability: CapabilityEvents, Scope: topic}
+	src := add(orgA, emitter, Grant{Capability: CapabilityEmit, Scope: "ping"})
+	mine := add(orgA, listener, sub)
+	twin := add(orgB, emitter, sub)
+	twinListener := add(orgB, listener, sub)
+
+	st, err := store.State(ctx, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Store: store, Bus: &Bus{Pool: pool}}
+	if _, err := h.emit(ctx, st, &callInfo{installID: src.ID, mode: ModeAsync}, json.RawMessage(`{"topic":"ping"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]int{mine.ID: 1, twin.ID: 0, twinListener.ID: 0} {
+		var n int
+		if err := pool.QueryRow(ctx, `select count(*) from plugin_deliveries where install_id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != want {
+			t.Fatalf("install %s got %d deliveries, want %d", id, n, want)
+		}
+	}
+}
