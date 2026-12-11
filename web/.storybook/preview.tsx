@@ -15,6 +15,8 @@ declare const STORYBOOK_TEST_THEME: string | undefined;
 // tokens.css keys the palette off <html data-theme>, so the toolbar sets that.
 const withTheme: Decorator = (Story, { globals }) => {
   document.documentElement.dataset.theme = globals.theme === "dark" ? "dark" : "light";
+  // The app's theme hook reads this too; a value left by an earlier story must not leak.
+  localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   // Paint the canvas with the Tabletop ground (--tt-ground light/dark) without
   // scoping every story: each story still has to bring its own data-world.
   document.body.style.background = globals.theme === "dark" ? "#101216" : "#F3F4F6";
