@@ -2,7 +2,7 @@
 // text it can see but has no non-text (1.4.11) rule and misses text over a
 // background-image (the felt), so the pairs the #1140 audit lists are pinned
 // here: 4.5:1 for text, 3:1 for boundaries, state rings and focus rings.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,14 @@ const block = (head: string) => {
   const start = css.indexOf(`\n${head} {\n`);
   if (start < 0) throw new Error(`no block ${head}`);
   const body = css.slice(start, css.indexOf("\n}", start));
-  return Object.fromEntries([...body.matchAll(/--tt-([\w-]+):\s*(#[0-9A-Fa-f]{6})\b/g)].map((m) => [m[1], m[2]]));
+  const out: Record<string, string> = {};
+  for (const [, name, raw] of body.matchAll(/--tt-([\w-]+):\s*([^;]+);/g)) {
+    const v = raw.replace(/\/\*.*?\*\//g, "").trim();
+    if (/^#[0-9A-Fa-f]{6}$/.test(v) || /^rgba?\(/.test(v)) out[name] = v;
+    // Any other color literal would be skipped silently; refuse it instead.
+    else if (/^(#|hsla?\(|hwb\(|lab\(|lch\(|oklab\(|oklch\(|color\()/i.test(v)) throw new Error(`--tt-${name}: unparsed color ${v}`);
+  }
+  return out;
 };
 const light = block('[data-world="tabletop"]');
 const dark = block(':root[data-theme="dark"] [data-world="tabletop"]');
@@ -38,7 +45,12 @@ const tokenIn = (value: string) => {
   return m[1];
 };
 
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const rgb = (c: string) => {
+  if (c.startsWith("#")) return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const n = c.match(/[\d.]+/g)!.map(Number);
+  if (n.length > 3 && n[3] < 1) throw new Error(`translucent ${c} has no fixed contrast`);
+  return n.slice(0, 3);
+};
 const lum = (c: number[]) => {
   const [r, g, b] = c.map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -80,6 +92,7 @@ const pairs: [string, string, number, string][] = [
   ["stop-solid-ink", "stop-solid", TEXT, ".tt-btn-danger"],
   ["signal-on", "signal", TEXT, "facilitator puck"],
   ["felt-ink", "felt", TEXT, "seat names, plain button on felt"],
+  ["ink", "sunken", UI, "selected day fill vs unselected"],
   ["felt-ink", "felt-hi", TEXT, "felt light pool"],
   ["felt-ink-soft", "felt", TEXT, "seat state text"],
   ["felt-ink-soft", "felt-hi", TEXT, "seat state on the pool"],
@@ -160,4 +173,49 @@ it.each([
   ['[data-nav-row][aria-current="true"]:focus-visible', "inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring)"],
 ])("%s keeps its state layer", (sel, shadow) => {
   expect(decl(sel, "box-shadow")).toBe(shadow);
+});
+
+it("parses rgb() tokens and refuses other color formats", () => {
+  expect(light.scrim).toBe("rgb(10 12 16 / 0.45)");
+  expect(rgb("rgb(20, 23, 31)")).toEqual([20, 23, 31]);
+});
+
+// Pressed button-group segments carry a 3:1 ink edge, kept under the focus ring.
+it("pressed button-group segment keeps an ink edge, focused or not", () => {
+  expect(decl('[data-btn-group] > .tt-btn[aria-pressed="true"]', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink)");
+  expect(decl('[data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)");
+});
+
+// Selected days are a flat ink fill: no piece edge beside the Save primary.
+it("selected day toggle is flat", () => {
+  expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-ink)");
+  expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("none");
+});
+
+// A turn-bar button keeps focus while aria-disabled or held; the ring must win.
+it("aria-disabled and pressed buttons keep the focus ring, after the rules that clear it", () => {
+  const sel = '.tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible';
+  expect(decl(sel, "box-shadow")).toBe("var(--tt-focus-ring)");
+  const at = css.indexOf(`${sel} {`);
+  expect(at).toBeGreaterThan(css.indexOf('.tt-btn:is(:disabled, [aria-disabled="true"]) {'));
+  expect(at).toBeGreaterThan(css.indexOf(".tt-btn[data-pressed] {"));
+});
+
+// The diamond mark is marigold, and every place the app draws it sits on the navy tile.
+it("diamond mark is marigold on the card-back tile", () => {
+  const icon = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "components/TtIcon.tsx"), "utf8");
+  expect(icon).toContain('const signal = { fill: "var(--tt-signal)", stroke: "none" };');
+  expect(icon).toMatch(/mark: <path [^>]*style=\{signal\}/);
+  expect(decl("[data-rail] [data-logo]", "background")).toBe("var(--tt-card-back)");
+  expect(decl('[data-world="tabletop"] [data-home-logo]', "background")).toBe("var(--tt-card-back)");
+});
+
+// A pinned selector is only worth something if the markup still uses its hooks.
+it.each([
+  "data-btn-group", "data-days", "tt-su-q", "data-profile-seg", "data-nav-row", "data-logo", "data-home-logo",
+  "data-crumb-sep", "data-pcard", "tt-p-col", "hand-card", "data-felt", "data-react-btn", "data-pressed",
+])("markup still uses %s", (hook) => {
+  const src = path.dirname(new URL(import.meta.url).pathname);
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !/\.(test|stories)\.tsx$/.test(f));
+  expect(files.some((f) => readFileSync(path.join(src, f), "utf8").includes(hook))).toBe(true);
 });

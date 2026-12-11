@@ -8,7 +8,7 @@ const tabletop: Decorator = (Story) => (
   </div>
 );
 
-const meta = { component: Avatar, args: { name: "Ada Lovelace", hue: 210 } } satisfies Meta<typeof Avatar>;
+const meta = { parameters: { focusCheck: "no-controls" }, component: Avatar, args: { name: "Ada Lovelace", hue: 210 } } satisfies Meta<typeof Avatar>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

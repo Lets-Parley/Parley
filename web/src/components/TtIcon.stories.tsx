@@ -15,7 +15,7 @@ const tabletop: Decorator = (Story) => (
   </div>
 );
 
-const meta = { component: TtIcon, decorators: [tabletop], parameters: { layout: "fullscreen" }, args: { name: "spaces" } } satisfies Meta<typeof TtIcon>;
+const meta = { component: TtIcon, decorators: [tabletop], parameters: { focusCheck: "no-controls", layout: "fullscreen" }, args: { name: "spaces" } } satisfies Meta<typeof TtIcon>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -24,7 +24,14 @@ export const Set: Story = {
     <ul style={{ display: "grid", gridTemplateColumns: "repeat(6, 96px)", gap: 16, listStyle: "none", margin: 0, padding: 0 }}>
       {names.map((n) => (
         <li key={n} style={{ display: "grid", justifyItems: "center", gap: 6, font: "600 12px var(--tt-font-sans)" }}>
-          <TtIcon name={n} />
+          {n === "mark" ? (
+            // The diamond is marigold on its navy tile everywhere the app draws it.
+            <span style={{ display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: 10, background: "var(--tt-card-back)" }}>
+              <TtIcon name={n} />
+            </span>
+          ) : (
+            <TtIcon name={n} />
+          )}
           {n}
         </li>
       ))}

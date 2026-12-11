@@ -272,7 +272,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
 /* These rules draw their own box-shadow, which outranks the shared
    :focus-visible ring, so the ring is restated after their state layer. */
-[data-world="tabletop"] :is([data-days] button[aria-pressed="true"], [data-btn-group] > .tt-btn[aria-pressed="true"]):focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
 [data-world="tabletop"] :is(.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
@@ -281,6 +282,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 /* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
+/* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
+[data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }
@@ -1401,7 +1404,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-history-tools] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-btn-group] { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--tt-r-control); background: var(--tt-sunken); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn { height: 32px; color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
 [data-world="tabletop"] [data-history-tools] [data-find] { width: 260px; }
 [data-world="tabletop"] [data-history-empty] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); padding: var(--tt-s8) var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); color: var(--tt-ink); }
 /* Empty space: Geist display heading, like the dead end. */
@@ -1701,7 +1704,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-switch-row] label { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-days] { display: flex; flex-wrap: wrap; gap: 6px; }
 [data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
-[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); box-shadow: var(--tt-edge-piece); }
+[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); box-shadow: none; }
 [data-world="tabletop"] [data-sched] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tt-s3); }
 [data-world="tabletop"] [data-sched] .tt-input { height: 40px; width: 100%; min-width: 0; }
 [data-world="tabletop"] [data-settings] [data-block] p[data-closes] { grid-column: 1 / -1; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }

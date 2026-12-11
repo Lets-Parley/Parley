@@ -4,6 +4,7 @@ import { TableIcon, type TableIconName } from "./TableIcon";
 const NAMES: TableIconName[] = ["coffee", "eye", "thumbs-up", "party", "laugh", "thinking", "heart"];
 
 const meta = {
+  parameters: { focusCheck: "no-controls" },
   component: TableIcon,
   args: { name: "coffee" },
   render: () => (

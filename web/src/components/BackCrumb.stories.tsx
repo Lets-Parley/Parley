@@ -32,7 +32,7 @@ export const MemberInteraction: Story = {
   },
 };
 export const MemberDark: Story = { globals: { theme: "dark" } };
-export const Guest: Story = { args: { guest: true } };
+export const Guest: Story = { args: { guest: true }, parameters: { focusCheck: "no-controls" } };
 export const GuestDark: Story = { ...Guest, globals: { theme: "dark" } };
 export const GuestInteraction: Story = {
   ...Guest,
