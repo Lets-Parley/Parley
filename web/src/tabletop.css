@@ -567,7 +567,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-rail] > a[aria-current="page"] [data-ic] { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-rail] > a[aria-current="page"]::before { content: ""; position: absolute; left: -4px; top: 10px; height: 24px; width: 3px; border-radius: 3px; background: var(--tt-ink); }
 [data-world="tabletop"] [data-rail] [data-rail-me] { margin-top: auto; }
-[data-world="tabletop"] [data-rail] [data-rail-me] > span > button { border: 0; background: none; padding: 4px; }
+/* The face fills the 44px hit box; the disc's own ring is the chip's edge, as on a seat. */
+[data-world="tabletop"] [data-rail] [data-rail-me] > span > button { border: 0; background: none; padding: 0; justify-content: center; }
 [data-world="tabletop"] [data-rail] [data-rail-me] [role="region"] {
   border: 0; border-radius: var(--tt-r-card); background: var(--tt-raised); color: var(--tt-ink); padding: 6px;
   box-shadow: var(--tt-shadow-float), var(--tt-edge-card);
@@ -2608,8 +2609,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-tabs [role="tab"][aria-selected="true"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
 /* The toast is ink: its icon button hovers a tint of the toast's own text. */
 [data-toast][data-world="tabletop"] .tt-btn-ghost:hover { background: color-mix(in oklab, var(--tt-ground) 18%, transparent); }
-/* The account chip keeps its hairline, in the rail and on the home bar. */
-[data-world="tabletop"] [data-rail] [data-rail-me] > span > button,
+/* The account chip keeps its hairline on the home bar. */
 [data-world="tabletop"] [data-home-me] > span > button { border: 1px solid var(--tt-line); }
 /* The theme switch on the landing and link pages, as in the shell's top bar. */
 [data-world="tabletop"] [data-lp-top] > [data-theme-toggle][data-tip]::after { left: auto; right: 0; transform: none; }
