@@ -6,7 +6,7 @@ description: The ordered list of things to get right before you expose Parley to
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/security.go", "internal/api/client_address.go", "internal/api/authz.go", "internal/api/me.go", "internal/poker/routes.go", "cmd/parley/main.go", "deploy/k8s/deployment.yaml", "deploy/charts/parley/templates/networkpolicy.yaml", ".github/workflows/release.yml", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/security.go", "internal/api/client_address.go", "internal/api/authz.go", "internal/api/me.go", "internal/poker/routes.go", "cmd/parley/main.go", "deploy/k8s/deployment.yaml", "deploy/charts/parley/templates/networkpolicy.yaml", ".github/workflows/release.yml", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql"]} />
 
 In order. The first three are the ones that actually bite.
 
@@ -225,7 +225,9 @@ successful hardened release. Releases v0.1.0 through v0.2.1 were not backfilled.
 
 ## What you cannot harden
 
-- **There is no instance-wide operator account.** Space ownership is per space
+- **The instance operator is a default-org admin, not a separate account.**
+  An operator manages the plugin catalog and creates orgs; see
+  [Instance operator](/security/authorization/#instance-operator). Space ownership is per space
   (a space can have several owners) and stops at that boundary: only an owner
   may promote, demote, or remove a member, but any member may still change or
   remove the room code, and story mutations and session controls are
@@ -237,7 +239,7 @@ successful hardened release. Releases v0.1.0 through v0.2.1 were not backfilled.
   still SQL. A member writes only their own rows: their poker vote, their
   standup entry, and their standup readiness signal.
 - **Org admins read the org audit log in the product.** `org_audit_log` records
-  every custody action — `space.rename`, `space.visibility`, `space.archive`, `space.unarchive`, `space.claim`, `space.delete`, `space.add_owner`, `member.role`, `member.revoke`, `member.restore`, `org.purge` — and plugin-admin
+  every custody action — `space.rename`, `space.visibility`, `space.archive`, `space.unarchive`, `space.claim`, `space.delete`, `space.add_owner`, `member.role`, `member.revoke`, `member.restore`, `org.purge` — the default org's log also records `org.create` — and plugin-admin
   actions, and an org admin reads their own org's records on the admin hub's
   Audit log tab. Records orphaned by a purge are readable only in Postgres. The same writes, plus sign-in,
   membership, room code and guest-link events, each emit one stdout JSON

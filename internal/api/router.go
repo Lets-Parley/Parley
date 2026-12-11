@@ -638,6 +638,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// orgs and spaces does this cookie reach", which is the question
 			// the landing page asks before it knows an org to ask within.
 			r.Get("/orgs", a.handleListMyOrgs)
+			// Creating an org is the instance operator's. Open mode is
+			// refused before the operator check reads the store.
+			r.With(a.refuseOpenMode, a.requireInstanceOperator).Post("/orgs", a.handleCreateOrg)
 			r.Get("/spaces", a.handleListMySpaces)
 			r.Post("/spaces", a.handleCreateSpace)
 			// The instance plugin catalog. Reading it takes membership of
@@ -645,8 +648,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// org's admins. Its CSRF story is rejectCrossSite plus the upload's
 			// non-safelisted Content-Type, which forces a preflight.
 			r.Get("/catalog", a.handleCatalog)
-			r.With(a.requireInstanceCurator).Post("/catalog/bundles", a.handleUploadBundle)
-			r.With(a.requireInstanceCurator).Get("/catalog/loaded", a.handleLoadedBundles)
+			r.With(a.requireInstanceOperator).Post("/catalog/bundles", a.handleUploadBundle)
+			r.With(a.requireInstanceOperator).Get("/catalog/loaded", a.handleLoadedBundles)
 		})
 
 		// Everything that resolves a space slug hangs off an org, because a

@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/catalog.go", "internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -51,6 +51,30 @@ calendar client has no cookie and no org. The token in the path is the
 credential, checked on every request against current space membership. A bad
 or revoked token is 404. The route is a GET with no cookie, so it has no CSRF
 exposure and sits outside `/api`.
+
+## Instance operator
+
+The instance operator is a non-revoked admin of the default org. There is no
+separate account, flag or setting: whoever the default org's Members tab lists
+as an admin is an operator, re-read on every request, so a revocation or
+demotion takes effect at once. `requireInstanceOperator` is the one gate. It
+reads no URL parameter, so an admin of any other org is refused `403`, and an
+embedded session or a signed-link guest is never an operator, whoever holds it.
+
+An operator may manage the instance plugin catalog and create an org
+(`POST /api/orgs`). Creating an org is refused `403` for everyone on an
+instance without sign-in configured (`AUTH_MODE=open`), before any store read:
+every identity there is self-minted, so even an admin promoted by SQL is not
+trusted. The new org, its creator's admin membership and an `org.create`
+record in the **default** org's audit log are written in one transaction, so
+an org whose record cannot be written is not created. That record follows the
+default org's audit retention window, like every other record in that log.
+Everyone else joins the new org at their next sign-in, when their identity
+provider sends its claim value.
+
+Making every default-org admin an operator is a deliberate widening: on a
+multi-org instance, grant default-org admin only to people you would trust to
+create tenants.
 
 ## Org custody: management without access
 

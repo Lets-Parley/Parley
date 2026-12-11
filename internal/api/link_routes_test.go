@@ -133,7 +133,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// would turn those 401s into 404s. The owner routes answer 404, formerly
 	// from requireSpaceOwner's slug lookup and now from requireOrgMember one
 	// step earlier: a link guest belongs to no org.
-	"GET /api/orgs":    {status: http.StatusUnauthorized},
+	"GET /api/orgs": {status: http.StatusUnauthorized},
+	// Creating an org is the instance operator's; RequireUser turns a link
+	// guest away first, and requireInstanceOperator refuses one again.
+	"POST /api/orgs":   {status: http.StatusUnauthorized},
 	"GET /api/spaces":  {status: http.StatusUnauthorized},
 	"POST /api/spaces": {status: http.StatusUnauthorized},
 	// The catalog is for accounts in an org; a link guest belongs to none.

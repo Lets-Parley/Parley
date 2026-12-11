@@ -1075,7 +1075,7 @@ mutate "no loose panel UI for a pinned install" \
 
 mutate "the curator gate on the loaded-bundle list" \
     'TestLoadedBundlesAreForCuratorsOnly' \
-    router.go 'r.With(a.requireInstanceCurator).Get("/catalog/loaded"' 'r.Get("/catalog/loaded"'
+    router.go 'r.With(a.requireInstanceOperator).Get("/catalog/loaded"' 'r.Get("/catalog/loaded"'
 
 mutate "an older version through install refused as a downgrade" \
     'TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin' \
