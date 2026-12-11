@@ -518,6 +518,17 @@ describe("SpaceSettingsPage guest links", () => {
     expect(await screen.findByText("No guest links yet")).toBeTruthy();
   });
 
+  it("keeps a live link to an ended room listed and revocable, out of the picker", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    links = { s3: [{ ...live, id: "l7", sessionId: "s3" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sprint 34 planning", "Daily standup"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke the Sprint 33 planning guest link" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke link" }));
+    expect(writes()).toEqual([["DELETE", "/api/sessions/s3/links/l7", undefined]]);
+  });
+
   it("creates a link for the chosen room and shows it once", async () => {
     view = { ...base, sessions: rooms } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });

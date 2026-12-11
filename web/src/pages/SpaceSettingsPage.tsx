@@ -331,7 +331,7 @@ function PageHead({ org, slug, name, onChanged, onError }: Common & { name: stri
   );
 }
 
-/** Live guest links across the open rooms, judged against a clock that moves. */
+/** Live guest links across every room, ended ones included (they still open read-only), judged against a clock that moves. */
 function useLiveLinks(rooms: SessionSummary[]) {
   const lists = useQueries({
     queries: rooms.map((r) => ({
@@ -388,7 +388,7 @@ function AccessBand({
   const [error, setError] = useState("");
   const listed = visibility === "org";
   const rooms = sessions.filter((s) => !s.endedAt);
-  const live = useLiveLinks(rooms);
+  const live = useLiveLinks(sessions);
   const door = doorCopy(!!passcode, listed, orgName, live.length, noSignin);
 
   const fail = (msg: string) => (setError(msg), onError(msg));
