@@ -10,6 +10,7 @@ export const actionText: Record<string, string> = {
   "member.role": "Changed a member's role",
   "member.revoke": "Revoked a member",
   "member.restore": "Restored a member",
+  "org.create": "Created an org",
   "org.purge": "Purged the org",
   "audit.retention_changed": "Changed how long records are kept",
   "plugin.action": "Ran a plugin action",

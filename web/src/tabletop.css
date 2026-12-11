@@ -593,8 +593,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-shell] > [data-banner] { grid-area: banner; }
 /* Breadcrumb */
 [data-world="tabletop"] [data-crumbs] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-crumbs] a, [data-world="tabletop"] [data-crumbs] [data-crumb-text] { padding: 4px 6px; border-radius: 6px; white-space: nowrap; color: inherit; text-decoration: none; }
-[data-world="tabletop"] [data-crumbs] a:hover { background: var(--tt-sunken); color: var(--tt-ink); }
+[data-world="tabletop"] [data-crumbs] a:not(.tt-menu-item), [data-world="tabletop"] [data-crumbs] [data-crumb-text] { padding: 4px 6px; border-radius: 6px; white-space: nowrap; color: inherit; text-decoration: none; }
+[data-world="tabletop"] [data-crumbs] a:not(.tt-menu-item):hover { background: var(--tt-sunken); color: var(--tt-ink); }
 [data-world="tabletop"] [data-crumbs] [data-crumb-sep] { color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-crumbs] [data-back-icon] { display: none; }
 [data-world="tabletop"] [data-crumbs] :is(h1, [data-crumb-page]) { padding: 4px 6px; color: var(--tt-ink); font: 700 15px/20px var(--tt-font-display); letter-spacing: var(--tt-track-heading); }

@@ -1,0 +1,126 @@
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { ApiError, api, errorText } from "../lib/api";
+import { orgPath, orgsApi } from "../lib/paths";
+import { useToast } from "../lib/ui";
+import { Modal, buttonLead, buttonQuiet } from "./Modal";
+
+type Field = "name" | "slug" | "claimValue";
+
+/** The slug a name suggests: the org slug pattern, at most 64 characters. */
+function slugFrom(name: string): string {
+  return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 64).replace(/-+$/, "");
+}
+
+/** Client copy for the refusals the form can name; otherwise the server's text. */
+function fieldText(err: unknown, field: Field): string {
+  const msg = errorText(err);
+  if (err instanceof ApiError && err.status === 409) {
+    if (field === "claimValue") return "Another org already uses this claim value.";
+    if (field === "slug") return "Another org already uses this slug.";
+  }
+  return msg.charAt(0).toUpperCase() + msg.slice(1);
+}
+
+/** The instance operator's form for a new org. The creator becomes its first admin. */
+export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState<string | null>(null);
+  const [claim, setClaim] = useState("");
+  const [errors, setErrors] = useState<Partial<Record<Field | "form", string>>>({});
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const say = useToast();
+  const id = useId();
+  const shownSlug = slug ?? slugFrom(name);
+  const form = useRef<HTMLFormElement>(null);
+  // After a refusal, focus moves to the field it names, or back to Create:
+  // the disabled submit button would otherwise drop focus to the page.
+  const [refocus, setRefocus] = useState<Field | "form" | null>(null);
+  useEffect(() => {
+    if (busy || !refocus) return;
+    const el = refocus === "form"
+      ? form.current?.querySelector<HTMLElement>("button[type=submit]")
+      : document.getElementById(`${id}-${refocus}`);
+    el?.focus();
+    setRefocus(null);
+  }, [busy, refocus, id]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const org = await api<{ slug: string; name: string; claimValue: string }>("POST", orgsApi, {
+        name: name.trim(),
+        slug: shownSlug,
+        claimValue: claim,
+      });
+      await qc.invalidateQueries({ queryKey: ["my-orgs"] });
+      say(`Created ${org.name}. People whose sign-in carries “${org.claimValue}” join at their next sign-in.`);
+      onClose();
+      void navigate(orgPath(org.slug));
+    } catch (err) {
+      const field = err instanceof ApiError ? (err.body as { field?: Field } | undefined)?.field : undefined;
+      setErrors(field ? { [field]: fieldText(err, field) } : { form: errorText(err) });
+      setRefocus(field ?? "form");
+      // The menu item is a hint; a refusal means the hint was stale.
+      if (err instanceof ApiError && err.status === 403) void qc.invalidateQueries({ queryKey: ["my-orgs"] });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field = (key: Field, label: string, value: string, set: (v: string) => void, hint: string, extra = {}) => {
+    const err = errors[key];
+    return (
+      <div className="tt-field">
+        <label htmlFor={`${id}-${key}`}>{label}</label>
+        <input
+          id={`${id}-${key}`}
+          className="tt-input"
+          value={value}
+          autoComplete="off"
+          aria-invalid={err ? true : undefined}
+          aria-describedby={`${err ? `${id}-${key}-err ` : ""}${id}-${key}-hint`}
+          onChange={(e) => {
+            set(e.target.value);
+            setErrors((prev) => ({ ...prev, [key]: undefined, form: undefined }));
+          }}
+          {...extra}
+        />
+        {err && <span id={`${id}-${key}-err`} role="alert" className="tt-alert">{err}</span>}
+        <span id={`${id}-${key}-hint`} className="tt-hint">{hint}</span>
+      </div>
+    );
+  };
+
+  return (
+    <Modal title="New organization" onClose={busy ? undefined : onClose}>
+      <p className="tt-hint">You become its first admin.</p>
+      <form ref={form} onSubmit={(e) => void submit(e)} data-deck-form="">
+        {field("name", "Name", name, setName, "Shown in the org switcher and on every page of the org.", { maxLength: 64 })}
+        {field("slug", "Slug", shownSlug, setSlug, shownSlug
+          ? `Lowercase letters, digits and hyphens. Address: ${orgPath(shownSlug)}`
+          : name.trim()
+            ? "This name suggests no slug. Type one: lowercase letters, digits and hyphens."
+            : "Lowercase letters, digits and hyphens. It goes in the org's web address.", {
+          maxLength: 64,
+        })}
+        {field("claimValue", "Claim value", claim, setClaim, "Everyone whose sign-in carries this exact value joins this org at their next sign-in. It comes from your identity provider's org claim (groups unless OIDC_ORG_CLAIM says otherwise). Case-sensitive.", {
+          maxLength: 256,
+          spellCheck: false,
+          autoCapitalize: "off",
+        })}
+        {errors.form && <p role="alert" className="tt-alert">{errors.form}</p>}
+        <div data-dialog-foot="">
+          <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || !claim}>
+            Create organization
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
