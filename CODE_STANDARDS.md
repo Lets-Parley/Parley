@@ -252,8 +252,8 @@ and a component that owns fetches asserts in its own test, where its mock
 already exists. jsdom has no layout, so it does not check color contrast or
 target size. Those need a real browser.
 
-CI runs this suite with `npm test` in the `go` job, in the step that builds
-the embedded frontend. A later split of that job must keep the behavior tests.
+CI runs this suite with `npm test` in the `web` job. A later split of that
+job must keep the behavior tests.
 A build and lint job alone does not replace them.
 
 ### Leaves

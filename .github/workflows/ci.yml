@@ -37,7 +37,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Build embedded frontend
         working-directory: web
-        run: npm ci && npm test && npm run build
+        run: npm ci && npm run build
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -73,21 +73,6 @@ jobs:
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Test plugin SDK
         run: node --test sdk/plugin-sdk/test/*.test.mjs sdk/plugin-ui/test/*.test.mjs
-      - name: Test plugindev-tagged routes
-        run: |
-          set -o pipefail
-          go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
-        env:
-          TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
-      - name: Reject skipped plugindev tests
-        run: |
-          skipped=$(jq -rs '
-            [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
-            | .[] | select(.Action=="skip")
-            | select(.Test != null or (.Package as $p | $empty | index($p) | not))
-            | .Package + (if .Test then "." + .Test else " (whole package)" end)
-          ' plugindev-test-output.json)
-          test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
@@ -147,9 +132,65 @@ jobs:
           ' test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
 
-  guard-mutation:
-    name: plugin guard mutation
+  # The dev-register route only exists under -tags plugindev, and the
+  # route-table tests have to walk it. Its own job so the go job does not run
+  # internal/api's suite twice end to end.
+  go-plugindev:
+    name: go plugindev
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build embedded frontend
+        working-directory: web
+        run: npm ci && npm run build
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Database-test opt-out must be unset
+        run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
+      - name: Test plugindev-tagged routes
+        run: |
+          set -o pipefail
+          go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
+        env:
+          TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+      - name: Reject skipped plugindev tests
+        run: |
+          skipped=$(jq -rs '
+            [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
+            | .[] | select(.Action=="skip")
+            | select(.Test != null or (.Package as $p | $empty | index($p) | not))
+            | .Package + (if .Test then "." + .Test else " (whole package)" end)
+          ' plugindev-test-output.json)
+          test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+
+  guard-mutation:
+    name: plugin guard mutation ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    # The catalog is hundreds of mutations run one after another; each shard
+    # scores every fourth. The gate sees the matrix as one result, so every
+    # shard has to pass.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     services:
       postgres:
         image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
@@ -188,6 +229,8 @@ jobs:
         run: ./scripts/guard-mutation.sh
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+          GUARD_SHARD: ${{ strategy.job-index }}
+          GUARD_SHARDS: ${{ strategy.job-total }}
 
   web:
     name: web
@@ -204,6 +247,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Unit and behavior tests
+        run: npm test
       - run: npm run build
       - run: npm run typecheck:stories
       - run: npm run build-storybook
@@ -1356,12 +1401,13 @@ jobs:
   gate:
     name: required / gate
     if: always()
-    needs: [go, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
+    needs: [go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every check
         run: |
           test "${{ needs.go.result }}" = success
+          test "${{ needs.go-plugindev.result }}" = success
           test "${{ needs.go-fips.result }}" = success
           test "${{ needs.web.result }}" = success
           test "${{ needs.site.result }}" = success

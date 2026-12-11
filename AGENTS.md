@@ -54,7 +54,8 @@ build their own `Options` stay green. Cover wiring from `cmd/parley`
 
 Local: commands above plus `cd web && npm test` when changing frontend.
 CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`go` runs race
-tests and embeds via `npm test`; `go-fips` omits race; `web` runs oxlint).
+tests; `go-plugindev` reruns `internal/api` tagged; `go-fips` omits race;
+`web` runs oxlint and `npm test`; guard mutation is sharded 4 ways).
 A new required job needs scheduling **and** a success assertion on `gate`.
 CodeQL is a separate workflow. Always say what you ran and whether
 `TEST_DATABASE_URL` / skip opt-out were set.
