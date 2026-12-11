@@ -5,7 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
 
-type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void> };
+type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean };
 
 /** A stub server: keeps what the writes store, fails the next N writes on request. */
 function serve(srv: Server) {
@@ -19,7 +19,10 @@ function serve(srv: Server) {
       (srv.bodies ??= []).push(JSON.parse(init!.body as string));
       if (srv.hold) await srv.hold;
     }
-    if (path === "/api/auth") return json({ mode: srv.mode ?? "open" });
+    if (path === "/api/auth") {
+      if (srv.authHold) await srv.authHold;
+      return srv.authFail ? json({ error: "down" }, 500) : json({ mode: srv.mode ?? "open" });
+    }
     if (path === "/api/orgs") return json([]);
     if (path === "/api/me/avatar") {
       if (srv.failFace && srv.failFace-- > 0) return json({ error: "boom" }, 500);
@@ -136,6 +139,46 @@ describe("/profile", () => {
     await userEvent.type(await screen.findByLabelText("Display name"), "!");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bar()).toBe("Your name did not save. Your edit is still here."));
+  });
+
+  it("drops the error and Try again when the failed name is put back", async () => {
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", failName: 1, calls: [] };
+    open(srv);
+    const input = await screen.findByLabelText("Display name");
+    await userEvent.type(input, "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bar()).toBe("Your name did not save. Your edit is still here."));
+    await userEvent.type(input, "{Backspace}");
+    expect(bar()).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(srv.calls).toEqual(["POST /api/me"]);
+  });
+
+  it("keeps the name read-only until open mode is confirmed", async () => {
+    let release!: () => void;
+    open({ icon: BO, name: "Carrie Whitfield", calls: [], authHold: new Promise((r) => (release = r)) });
+    expect(await screen.findByText("Carrie Whitfield", { selector: "[data-ro]" })).toBeTruthy();
+    expect(screen.queryByLabelText("Display name")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByLabelText("Display name")).toBeTruthy();
+  });
+
+  it("keeps the name read-only when the mode request fails", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [], authFail: true });
+    expect(await screen.findByText("Carrie Whitfield", { selector: "[data-ro]" })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByLabelText("Display name")).toBeNull();
+  });
+
+  it("discards builder edits back to the starting face", async () => {
+    open({ icon: "", name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("tab", { name: "Customize" }));
+    const startOn = (n: string) => screen.getByRole("radio", { name: n }).getAttribute("aria-checked");
+    const pick = ["Beaming", "Friendly", "Smirk"].find((n) => screen.queryByRole("radio", { name: n }) && startOn(n) === "false")!;
+    await userEvent.click(screen.getByRole("radio", { name: pick }));
+    expect(startOn(pick)).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(startOn(pick)).toBe("false");
   });
 
   it("discards back to the stored face and focuses its cell", async () => {

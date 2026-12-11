@@ -46,15 +46,19 @@ export function ProfilePage() {
 
 function ProfileEditor({ me }: { me: Me }) {
   const qc = useQueryClient();
-  const oidc = useAuthMode().data?.mode === "oidc";
+  const mode = useAuthMode().data?.mode;
+  const oidc = mode === "oidc";
+  // The name is editable only once open mode is confirmed: unknown or failed stays read-only.
+  const canName = mode === "open";
   const ids = { you: useId(), faces: useId(), name: useId(), prefs: useId(), theme: useId(), panel: useId() };
   const [stored, setStored] = useState({ face: me.avatarIcon ?? "", name: me.name });
   const [face, setFace] = useState(stored.face);
   const [name, setName] = useState(me.name);
-  const [custom, setCustom] = useState<Face>(() => parseFace(stored.face) ?? parseFace(presets[1].id)!);
+  const startFace = (id: string) => parseFace(id) ?? parseFace(presets[1].id)!;
+  const [custom, setCustom] = useState<Face>(() => startFace(stored.face));
   const [tab, setTab] = useState<"portraits" | "customize">("portraits");
   const [state, setState] = useState<SaveState>("idle");
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState({ text: "", name: false, face: false });
   const [live, setLive] = useState("");
   const inFlight = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
@@ -63,8 +67,13 @@ function ProfileEditor({ me }: { me: Me }) {
   const { calm } = useMotionPreference();
 
   const trimmed = name.trim();
-  const nameChanged = !oidc && trimmed !== "" && trimmed !== stored.name;
-  const dirty = face !== stored.face || nameChanged;
+  const nameChanged = canName && trimmed !== "" && trimmed !== stored.name;
+  const faceChanged = face !== stored.face;
+  const dirty = faceChanged || nameChanged;
+  // A failure stands only for fields still pending; a reverted field drops out of it.
+  const stillFailed = { name: failure.name && nameChanged, face: failure.face && faceChanged };
+  const error = stillFailed.name === failure.name && stillFailed.face === failure.face ? failure.text : failText(stillFailed, stillFailed);
+  const shownState: SaveState = state === "error" && !stillFailed.name && !stillFailed.face ? "idle" : state;
   const shown = trimmed || stored.name;
 
   useEffect(() => {
@@ -84,7 +93,11 @@ function ProfileEditor({ me }: { me: Me }) {
   async function save() {
     if (inFlight.current) return;
     inFlight.current = true;
-    const tried = { name: nameChanged, face: face !== stored.face };
+    const tried = { name: nameChanged, face: faceChanged };
+    if (!tried.name && !tried.face) {
+      inFlight.current = false;
+      return;
+    }
     const failed = { name: false, face: false };
     setState("saving");
     setLive("Saving");
@@ -110,7 +123,7 @@ function ProfileEditor({ me }: { me: Me }) {
     inFlight.current = false;
     if (failed.name || failed.face) {
       const text = failText(tried, failed);
-      setError(text);
+      setFailure({ text, ...failed });
       setState("error");
       setLive(text);
       return;
@@ -123,7 +136,7 @@ function ProfileEditor({ me }: { me: Me }) {
   function discard() {
     setFace(stored.face);
     setName(stored.name);
-    setCustom(parseFace(stored.face) ?? custom);
+    setCustom(startFace(stored.face));
     setState("idle");
     setLive("Changes discarded");
     // After the re-render: the checked radio of the active tab takes focus.
@@ -186,11 +199,11 @@ function ProfileEditor({ me }: { me: Me }) {
               </div>
             </div>
             <div data-fields="">
-              {oidc ? (
+              {!canName ? (
                 <div data-nameblock="">
                   <p data-label="">Display name</p>
                   <p data-ro="">{me.name}</p>
-                  <p data-hint="">Set by your organization's sign-in.</p>
+                  {oidc && <p data-hint="">Set by your organization's sign-in.</p>}
                 </div>
               ) : (
                 <label data-nameblock="" htmlFor={ids.name}>
@@ -249,7 +262,7 @@ function ProfileEditor({ me }: { me: Me }) {
         </div>
       </section>
       <Preferences me={me} oidc={oidc} />
-      <SaveBar state={state} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
+      <SaveBar state={shownState} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
       <p role="status" aria-live="polite" className="sr-only" data-profile-live="">
         {live}
       </p>

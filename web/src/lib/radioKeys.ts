@@ -9,7 +9,9 @@ import type { KeyboardEvent } from "react";
 export function radioKeys(e: KeyboardEvent<HTMLElement>) {
   const me = e.target as HTMLElement;
   if (me.getAttribute("role") !== "radio") return;
-  const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const group = e.currentTarget;
+  // A CSS-hidden radio (the 390 guest strip's edge faces) is not a stop.
+  const radios = [...group.querySelectorAll<HTMLElement>('[role="radio"]')].filter((r) => getComputedStyle(r).display !== "none");
   const i = radios.indexOf(me);
   const top = (r: HTMLElement) => Math.round(r.getBoundingClientRect().top);
   const left = (r: HTMLElement) => r.getBoundingClientRect().left;
@@ -36,4 +38,6 @@ export function radioKeys(e: KeyboardEvent<HTMLElement>) {
   e.preventDefault();
   radios[j].click();
   radios[j].focus();
+  // A group that recenters on its choice re-renders; focus follows the checked radio.
+  requestAnimationFrame(() => group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus());
 }
