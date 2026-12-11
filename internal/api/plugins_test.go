@@ -924,3 +924,57 @@ func TestInstallRefusesAnUnscopedEventsGrant(t *testing.T) {
 		t.Fatalf("install with an unscoped events grant = %d: %v, want 400 naming the event", resp.StatusCode, body)
 	}
 }
+
+// The upgrade route runs the same grant check as install: a new bundle whose
+// events grant names no event is a 400 the operator can act on, not a 500.
+func TestUpgradeRefusesAnUnscopedEventsGrant(t *testing.T) {
+	srv, pool, _, admin, _ := pluginServer(t)
+	name := newPluginName(t)
+	resp, body := doJSON(t, srv, "POST", pluginsPath,
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "1.0.0",
+			map[string]string{"capability": "log"}))+`}`, admin)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("install = %d: %v", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, srv, "POST", pluginsPath,
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "2.0.0",
+			map[string]string{"capability": "log"},
+			map[string]string{"capability": "events"}))+`}`, admin)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "must name the event") {
+		t.Fatalf("upgrade with an unscoped events grant = %d: %v, want 400 naming the event", resp.StatusCode, body)
+	}
+}
+
+// Approval re-checks the staged grants, so a pending upgrade that already
+// holds an unscoped events grant (seeded directly, since upgrade now refuses
+// to stage one) is a 400 and the plugin stays on its version.
+func TestApproveRefusesAnUnscopedEventsGrant(t *testing.T) {
+	srv, pool, plugins, admin, _ := pluginServer(t)
+	ctx := context.Background()
+	name := newPluginName(t)
+	resp, body := doJSON(t, srv, "POST", pluginsPath,
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "1.0.0",
+			map[string]string{"capability": "log"}))+`}`, admin)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("install = %d: %v", resp.StatusCode, body)
+	}
+	id, _ := body["id"].(string)
+	resp, body = doJSON(t, srv, "POST", pluginsPath,
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "2.0.0",
+			map[string]string{"capability": "log"},
+			map[string]string{"capability": "fetch", "scope": "*.example.com"}))+`}`, admin)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("a widening upgrade = %d, want 202: %v", resp.StatusCode, body)
+	}
+	if _, err := pool.Exec(ctx,
+		`insert into plugin_pending_grants (install_id, capability, scope) values ($1, 'events', '')`, id); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", `{"approve":true}`, admin)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "must name the event") {
+		t.Fatalf("approve with an unscoped events grant = %d: %v, want 400 naming the event", resp.StatusCode, body)
+	}
+	if state, err := plugins.State(ctx, id); err != nil || state.Install.Version != "1.0.0" {
+		t.Fatalf("a refused approval left the install at %+v (%v)", state, err)
+	}
+}
