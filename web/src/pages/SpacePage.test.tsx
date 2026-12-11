@@ -1284,6 +1284,16 @@ describe("SpacePage invite links", () => {
     expect(input.labels?.[0]?.textContent).toBe("Room code");
   });
 
+  // tabletop.css only styles inside the scope; outside it the gate drew bare.
+  it("draws the passcode gate inside the Tabletop scope", async () => {
+    view = locked;
+    window.history.replaceState(null, "", "/o/acme/s/platform-team");
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+    const input = await screen.findByLabelText("Room code");
+    expect(input.closest('[data-world="tabletop"]')).not.toBeNull();
+    expect(input.classList.contains("tt-input")).toBe(true);
+  });
+
   it("tells a visitor to an open space that the name comes next", async () => {
     view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");

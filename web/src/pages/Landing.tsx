@@ -161,7 +161,7 @@ function FeltDemo() {
 
   return (
     <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
-      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-ink-soft">
+      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-(color:--tt-ink-soft)">
         <TtIcon name="k-poker" size={16} />
         <span>A planning poker round, as Carrie sees it</span>
         {!calm && (
@@ -277,7 +277,7 @@ function FeltDemo() {
 /** "From a link to a seat": the three real pieces a newcomer meets, in order. */
 function LinkToSeat() {
   const arrow = (
-    <li data-step-arrow aria-hidden className="flex text-ink-faint">
+    <li data-step-arrow aria-hidden className="flex text-(color:--tt-ink-mute)">
       <TtIcon name="chev" />
     </li>
   );
@@ -286,7 +286,7 @@ function LinkToSeat() {
       <h2 id="link-to-seat" className="font-display text-lg font-bold">
         From a link to a seat
       </h2>
-      <ol data-steps-card className="grid gap-4 rounded-card border border-line bg-surface p-4 sm:p-6">
+      <ol data-steps-card className="tt-card grid gap-4 p-4 sm:p-6">
         <li data-step>
           <span data-lnk className="font-mono text-[13px]">
             <TtIcon name="link" size={16} />
@@ -380,7 +380,7 @@ function SeatedCards({ here }: { here: number }) {
     // a dashed `line` edge is 1.17:1 on the dark surface and all but vanishes.
     // rounded-sm rather than rounded-chip, because 8px on a 22px card rounds
     // it into a lozenge.
-    return <span aria-hidden className="h-[30px] w-[22px] shrink-0 rounded-sm border-2 border-dashed border-line-strong" />;
+    return <span aria-hidden className="h-[30px] w-[22px] shrink-0 rounded-sm border-2 border-dashed border-(--tt-line-strong)" />;
   }
   const shown = Math.min(here, handCap);
   return (
@@ -388,7 +388,7 @@ function SeatedCards({ here }: { here: number }) {
       {Array.from({ length: shown }, (_, i) => (
         <span
           key={i}
-          className="-ml-2 flex h-[30px] w-[22px] items-center justify-center rounded-sm border border-line-strong bg-card-back shadow-rest first:ml-0"
+          className="-ml-2 flex h-[30px] w-[22px] items-center justify-center rounded-sm border border-(--tt-line-strong) bg-(--tt-card-back) shadow-(--tt-shadow-card-play) first:ml-0"
           style={
             {
               "--rot": `${((i - (shown - 1) / 2) * 5).toFixed(1)}deg`,
@@ -396,11 +396,11 @@ function SeatedCards({ here }: { here: number }) {
             } as CSSProperties
           }
         >
-          <span className="h-1.5 w-1.5 rotate-45 border border-pip opacity-55" />
+          <span className="h-1.5 w-1.5 rotate-45 border border-(--tt-signal) opacity-55" />
         </span>
       ))}
       {here > handCap && (
-        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-ink-faint">+{here - handCap}</span>
+        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
       )}
     </span>
   );
@@ -420,7 +420,7 @@ function KudoWaitingCue({ className = "", lead = true }: { className?: string; l
     <span className={"block basis-full " + className}>
       {lead && <span className="sr-only">, </span>}
       <span
-        className="block w-fit max-w-full truncate rounded-r-chip border-l-2 border-pip bg-surface-hi py-px pr-2 pl-1.5 text-[13px] leading-[18px] font-semibold text-ink-soft shadow-rest"
+        className="block w-fit max-w-full truncate rounded-r-(--tt-r-control) border-l-2 border-(--tt-signal) bg-(--tt-raised) py-px pr-2 pl-1.5 text-[13px] leading-[18px] font-semibold text-(color:--tt-ink-soft) shadow-(--tt-edge-card)"
       >
         A thank-you is waiting
       </span>
@@ -460,7 +460,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
   return (
     <section
       aria-labelledby={headingId}
-      className="w-full rounded-panel border border-line bg-surface px-6 py-6 sm:px-8"
+      className="tt-card w-full px-6 py-6 sm:px-8"
     >
       <h1
         id={headingId}
@@ -468,7 +468,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
       >
         {space.name}
       </h1>
-      <p className="mt-1.5 text-sm text-ink-soft">
+      <p className="mt-1.5 text-sm text-(color:--tt-ink-soft)">
         The table you sat at last{orgName ? `, in ${orgName}` : ""}.
       </p>
       {space.kudoWaiting && <KudoWaitingCue className="mt-3" lead={false} />}
@@ -479,12 +479,13 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
-                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 transition hover:border-line-strong"
+                className="tt-card tt-card-link px-4 py-3"
               >
+                <span className="flex items-center gap-4">
                 <SeatedCards here={s.here} />
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 font-bold">{s.title || kindLabel(s.kind, s.kindDisplay)}</span>
-                  <span className="block text-sm text-ink-soft">{whoIsHere(s, members, meId)}</span>
+                  <span className="block text-sm text-(color:--tt-ink-soft)">{whoIsHere(s, members, meId)}</span>
                 </span>
                 {/* Below sm there is no room for the word, but poker and
                     standup still have to be told apart: the kind's object
@@ -497,8 +498,9 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                 </span>
                 {/* An empty round is a door, not an invitation: nobody is
                     waiting on you, so it does not get the accent's weight. */}
-                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-accent" : "text-ink-soft")}>
+                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-signal-text)" : "text-(color:--tt-ink-soft)")}>
                   {s.here > 0 ? "Join" : "Open"}
+                </span>
                 </span>
               </Link>
             </li>
@@ -506,7 +508,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
         </ul>
       )}
       {detail.isSuccess && open.length === 0 && (
-        <p className="mt-5 flex items-center gap-3 text-sm text-ink-soft">
+        <p className="mt-5 flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
           <SeatedCards here={0} />
           No round open. The table is quiet until someone deals.
         </p>
@@ -742,16 +744,16 @@ export function Landing() {
     <div data-world="tabletop" data-landing className="flex min-h-dvh flex-col">
       {/* One header row: the brand, the outside links and the theme. In the
           flow, so nothing on the page can sit under it at any width. */}
-      <header data-lp-top className="flex min-h-14 items-center gap-2 border-b border-line px-4">
+      <header data-lp-top className="flex min-h-14 items-center gap-2 px-4">
         <Link to="/" data-brand className="inline-flex min-h-11 items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
           <Logo size={26} />
           Parley
         </Link>
         <span className="flex-1" />
-        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://www.letsparley.io">
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://www.letsparley.io">
           Docs
         </a>
-        <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://github.com/lets-parley/parley">
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://github.com/lets-parley/parley">
           Source
         </a>
         <TtThemeToggle />
@@ -782,10 +784,10 @@ export function Landing() {
             seat somewhere. Naming that, with the way back, beats leaving them to
             guess why the space list and the pitch below don't apply to them. */}
         {guestRoomId && (
-          <p className="max-w-md text-ink-soft text-pretty">
+          <p className="max-w-md text-(color:--tt-ink-soft) text-pretty">
             You're here as a guest, from a link — this page is for accounts, not
             your table.{" "}
-            <Link to={`/session/${guestRoomId}`} className="font-bold underline">
+            <Link to={`/session/${guestRoomId}`} className="tt-link">
               Back to your room
             </Link>
           </p>
@@ -794,7 +796,7 @@ export function Landing() {
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
         {!settling && stranger && !guestRoomId && (
-          <p className="max-w-[68ch] text-pretty text-center text-ink-soft">
+          <p className="max-w-[68ch] text-pretty text-center text-(color:--tt-ink-soft)">
             Planning poker, daily standups and kudos for your team, at your table.
           </p>
         )}
@@ -807,13 +809,13 @@ export function Landing() {
         {fullAccount && me.data && !guestRoomId && (
           <p
             className={
-              "flex items-center gap-3 text-sm text-ink-soft " + (wide ? "self-stretch" : "")
+              "flex items-center gap-3 text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch" : "")
             }
           >
             <Avatar name={me.data.name} hue={me.data.avatarHue} icon={me.data.avatarIcon} size="sm" decorative />
             <span>
               {oidc ? "Signed in as " : "Seated as "}
-              <span className="font-bold text-ink">{safeDisplayName(me.data.name)}</span>
+              <span className="font-bold text-(color:--tt-ink)">{safeDisplayName(me.data.name)}</span>
             </span>
             {/* Open mode has no sign-out: ending the seat there strands its spaces. */}
             {oidc && (
@@ -849,15 +851,15 @@ export function Landing() {
         {!guestRoomId && noOrg && (
           <section
             aria-label="No org yet"
-            className="w-full max-w-md rounded-card border border-line bg-surface px-5 py-4"
+            className="tt-card w-full max-w-md px-5 py-4"
           >
             <h2 className="font-display text-xl">You're signed in, but not in an org yet</h2>
-            <p className="mt-2 text-sm text-ink-soft text-pretty">
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
               Spaces live inside an org, and your account isn't in one. Ask an
               administrator to add you — they map your identity provider's groups
               onto the orgs on this instance.
             </p>
-            <p className="mt-3 text-sm text-ink-soft text-pretty">
+            <p className="mt-3 text-sm text-(color:--tt-ink-soft) text-pretty">
               Signed in as <span className="font-bold">{me.data?.name}</span>.
             </p>
           </section>
@@ -866,7 +868,7 @@ export function Landing() {
         {!guestRoomId && !noOrg && (
           <>
             {mine.isError && (
-              <p className="flex items-center gap-3 text-sm text-ink-soft">
+              <p className="flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
                 Couldn't load your spaces.
                 <button type="button" className={buttonQuiet} onClick={() => mine.refetch()}>
                   Try again
@@ -901,14 +903,14 @@ export function Landing() {
                   them, so nothing moves when it lands. */}
               {fullAccount && settling && (
                 <>
-                  <div aria-hidden className="flex h-56 flex-col gap-3 rounded-panel border border-line bg-surface p-6 lg:col-start-1 lg:row-start-1">
-                    <span className="h-9 w-2/3 rounded-card bg-felt-deep" />
-                    <span className="h-4 w-1/2 rounded-card bg-felt-deep" />
+                  <div aria-hidden className="tt-card flex h-56 flex-col gap-3 p-6 lg:col-start-1 lg:row-start-1">
+                    <span className="h-9 w-2/3 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-4 w-1/2 rounded-(--tt-r-control) bg-(--tt-sunken)" />
                   </div>
-                  <div aria-hidden className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-                    <span className="h-9 rounded-card bg-felt-deep" />
-                    <span className="h-9 rounded-card bg-felt-deep" />
-                    <span className="h-9 w-2/3 rounded-card bg-felt-deep" />
+                  <div aria-hidden className="tt-card flex flex-col gap-2 p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+                    <span className="h-9 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-9 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-9 w-2/3 rounded-(--tt-r-control) bg-(--tt-sunken)" />
                   </div>
                 </>
               )}
@@ -918,14 +920,14 @@ export function Landing() {
                     a few tables they know how they got there. Above the form,
                     because a joiner reads down to the first field and stops. */}
                 {!settling && spaces.length <= 1 && (
-                  <p className={"text-pretty text-sm text-ink-soft " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
+                  <p className={"text-pretty text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
                     Joining a teammate? Open the link they sent you.
                   </p>
                 )}
 
                 {!settling && stranger && !createOpen && !name && !error && (
                   <p data-second className="flex flex-wrap items-center gap-3">
-                    <span className="text-sm font-semibold text-ink-soft">Setting one up?</span>
+                    <span className="text-sm font-semibold text-(color:--tt-ink-soft)">Setting one up?</span>
                     <button
                       type="button"
                       aria-expanded={false}
@@ -943,11 +945,11 @@ export function Landing() {
                     data-create={stranger ? "inline" : "panel"}
                     className={
                       "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
-                      (stranger ? "max-w-[440px]" : "self-center rounded-panel border border-line bg-surface p-5")
+                      (stranger ? "max-w-[440px]" : "tt-card self-center p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
-                      <label htmlFor={fieldId} className="mb-2 block text-sm font-bold text-ink">
+                      <label htmlFor={fieldId} className="mb-2 block text-sm font-bold text-(color:--tt-ink)">
                         {known ? "New space" : "Name your space"}
                       </label>
                       <input
@@ -972,7 +974,7 @@ export function Landing() {
                         switcher click changed the answer without a word. */}
                     {fullAccount && multiOrg && (
                       <div className="sm:w-40">
-                        <label htmlFor={orgFieldId} className="mb-2 block text-sm font-bold text-ink">
+                        <label htmlFor={orgFieldId} className="mb-2 block text-sm font-bold text-(color:--tt-ink)">
                           Org
                         </label>
                         <select
@@ -997,7 +999,7 @@ export function Landing() {
                       {busy ? "Creating…" : ownPath ? "Open that space" : "Create a space"}
                     </button>
                     {stranger && !ownPath && (
-                      <p id={inviteHelpId} className="text-sm text-ink-soft sm:basis-full">
+                      <p id={inviteHelpId} className="text-sm text-(color:--tt-ink-soft) sm:basis-full">
                         You’ll get a link and a passcode to share.
                       </p>
                     )}
@@ -1005,7 +1007,7 @@ export function Landing() {
                 )}
 
                 {error && (
-                  <p id={errorId} role="alert" className="flex items-center gap-3 font-bold text-stop">
+                  <p id={errorId} role="alert" className="tt-alert flex items-center gap-3">
                     <span>{error}</span>
                     {canRetry && (
                       <button
@@ -1035,7 +1037,7 @@ export function Landing() {
                           <div
                             role="group"
                             aria-label="Show spaces from"
-                            className="flex flex-wrap items-center gap-2"
+                            data-btn-group=""
                           >
                             {[{ slug: null as string | null, name: "All orgs" }, ...orgs].map((o) => {
                               const on = orgFilter === o.slug;
@@ -1045,12 +1047,7 @@ export function Landing() {
                                   type="button"
                                   aria-pressed={on}
                                   onClick={() => setOrgFilter(o.slug)}
-                                  className={
-                                    "rounded-full border px-3.5 py-1.5 text-sm font-bold transition " +
-                                    (on
-                                      ? "border-accent bg-accent-soft text-ink"
-                                      : "border-line-strong text-ink-soft hover:bg-felt-deep")
-                                  }
+                                  className="tt-btn"
                                 >
                                   {o.name}
                                 </button>
@@ -1115,7 +1112,7 @@ export function Landing() {
                           key={slug}
                           aria-labelledby={headingId}
                           data-spaces-panel
-                          className="rounded-panel border border-line bg-surface"
+                          className="tt-card"
                         >
                           <div className={header ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-3" : "sr-only"}>
                             {/* On a one-org instance with no admin the org's
@@ -1132,7 +1129,7 @@ export function Landing() {
                                 <Link
                                   to={orgPath(slug)}
                                   aria-label={`Browse ${title}`}
-                                  className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                  className="tt-link py-1!"
                                 >
                                   Browse
                                 </Link>
@@ -1140,7 +1137,7 @@ export function Landing() {
                                   <Link
                                     to={pluginsPath(slug)}
                                     aria-label={`Plugins in ${title}`}
-                                    className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                    className="tt-link py-1!"
                                   >
                                     Plugins
                                   </Link>
@@ -1148,7 +1145,7 @@ export function Landing() {
                                 {org.role === "admin" && (
                                   <Link
                                     to={catalogPath}
-                                    className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                    className="tt-link py-1!"
                                   >
                                     Catalog
                                   </Link>
@@ -1172,7 +1169,7 @@ export function Landing() {
                                 <li key={sp.orgSlug + "/" + sp.slug}>
                                   <Link
                                     to={spacePath(sp.orgSlug, sp.slug)}
-                                    className="flex flex-wrap items-start justify-between gap-x-3 rounded-card px-3 py-2.5 font-bold hover:bg-felt-deep"
+                                    className="flex flex-wrap items-start justify-between gap-x-3 rounded-(--tt-r-control) px-3 py-2.5 font-bold hover:bg-(--tt-sunken)"
                                   >
                                     {/* items-start: the glyphs on the right keep
                                         to the name's first line whether or not
@@ -1197,9 +1194,9 @@ export function Landing() {
                                       </span>
                                     )}
                                     {sp.protected && mixedLocks && (
-                                      <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-ink-faint">
+                                      <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-mono text-[11px] font-normal tracking-[0.06em]">
+                                        <span className="font-display text-[11px] font-normal">
                                           <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
@@ -1212,13 +1209,13 @@ export function Landing() {
                             // A list that failed to load says so once, above;
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
-                            !mine.isError && <p className="px-5 py-4 text-sm text-ink-soft">
+                            !mine.isError && <p className="px-5 py-4 text-sm text-(color:--tt-ink-soft)">
                               No tables of yours here yet.{" "}
                               {org && !header ? (
                                 <Link
                                   to={orgPath(slug)}
                                   aria-label={`Browse ${title}`}
-                                  className="text-ink underline underline-offset-2"
+                                  className="tt-link"
                                 >
                                   Browse
                                 </Link>
@@ -1235,7 +1232,7 @@ export function Landing() {
                         that appears already holding its text is often not
                         announced at all (WCAG 4.1.3). empty:sr-only takes the
                         silent one out of the flow without leaving the tree. */}
-                    <p role="status" className="px-1 text-sm text-ink-soft empty:sr-only">
+                    <p role="status" className="px-1 text-sm text-(color:--tt-ink-soft) empty:sr-only">
                       {needle && shown.length === 0 ? `No space of yours matches “${find.trim()}”.` : ""}
                     </p>
                   </div>
@@ -1278,15 +1275,15 @@ export function Landing() {
           that exist and are checkable — docs, source, license, releases.
           Nothing here claims adoption, customers or benchmarks, because none
           exist. Outside main, so it is the page's contentinfo landmark. */}
-      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-ink-soft">
+      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-(color:--tt-ink-soft)">
         <span className="py-2">Self-hosted · one binary, your database</span>
-        <a className="inline-block py-2 hover:text-ink" href="https://www.letsparley.io">
+        <a className="tt-link inline-block py-2!" href="https://www.letsparley.io">
           Documentation
         </a>
-        <a className="inline-block py-2 hover:text-ink" href="https://github.com/lets-parley/parley">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley">
           Source · MIT
         </a>
-        <a className="inline-block py-2 hover:text-ink" href="https://github.com/lets-parley/parley/releases">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley/releases">
           Releases
         </a>
       </footer>
