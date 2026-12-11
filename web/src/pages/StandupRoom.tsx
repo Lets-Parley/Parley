@@ -267,12 +267,12 @@ export function Timer({
   // borrowing authority's hue — which also reads further across a room than a
   // hue shift does.
   const tone = !live
-    ? "font-medium text-ink-faint"
+    ? "font-medium text-[var(--tt-ink-mute)]"
     : remaining <= 0
-      ? "font-bold text-stop"
+      ? "font-bold text-[var(--tt-stop)]"
       : remaining <= seconds * 0.25
-        ? "font-bold text-ink"
-        : "font-medium text-ink-soft";
+        ? "font-bold text-[var(--tt-ink)]"
+        : "font-medium text-[var(--tt-ink-soft)]";
   return (
     // The digits change twice a second, so they stay out of the accessibility
     // tree entirely; the static label carries the only fact worth speaking.
@@ -294,7 +294,7 @@ export function Timer({
       {overtime && (
         <span
           aria-hidden="true"
-          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold uppercase tracking-[0.08em] text-stop motion-safe:animate-[pulse_600ms_ease-out_1]`}
+          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold uppercase tracking-[0.08em] text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
         >
           Time
         </span>
@@ -316,7 +316,7 @@ export function Timer({
       {!live && (
         <span
           aria-hidden="true"
-          className="mt-0.5 block text-[13px] font-semibold text-accent"
+          className="tt-sub mt-0.5 block"
         >
           reconnecting · clock held
         </span>
@@ -1266,7 +1266,7 @@ export function StandupRoom({
           />
         )}
         {failRow("chrome")}
-        <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-ink-soft" : "sr-only"}>
+        <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-[var(--tt-ink-soft)]" : "sr-only"}>
           {closeAcknowledged && "Session closed — members can still open the results"}
         </p>
         {ended && (
@@ -1277,7 +1277,7 @@ export function StandupRoom({
             announce={justEnded}
             onReopen={() => void run(() => api("POST", `/api/sessions/${env.id}/reopen`), { where: "chrome" })}
           >
-            <Link to={`/session/${encodeURIComponent(env.id)}?view=summary`} className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+            <Link to={`/session/${encodeURIComponent(env.id)}?view=summary`} className="tt-link inline-flex min-h-11 items-center">
               Open read-only summary
             </Link>
           </EndedBanner>
@@ -1420,13 +1420,14 @@ export function StandupRoom({
             {!guest && askable.length > 0 && (
               <fieldset className="flex flex-col gap-2">
                 <legend className="tt-su-label">Who do you need?</legend>
-                <p className="text-sm text-ink-faint">Only the people you pick see that you asked, at the top of their digest.</p>
+                <p className="text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1">
                   {askable.map((m) => (
                     <li key={m.userId}>
                       <label className="touch-hit inline-flex items-center gap-2 text-sm">
                         <input
                           type="checkbox"
+                          className="tt-check"
                           checked={asked.has(m.userId)}
                           disabled={mentions.isPending}
                           onChange={(e) =>
@@ -1594,7 +1595,7 @@ export function StandupRoom({
                           <KudoMessageField value={kudoText} onChange={setKudoText} countId="standup-kudos-left" overLimit={kudoLeft < 0} />
                         </label>
                         <div className="tt-su-kudo-send">
-                          <span id="standup-kudos-left" className={kudoLeft < 0 ? "text-stop" : "tt-su-mute"}>
+                          <span id="standup-kudos-left" className={kudoLeft < 0 ? "text-[var(--tt-stop)]" : "tt-su-mute"}>
                             <span className="tabular-nums">{kudoLeft}</span> characters left
                           </span>
                           <button type="submit" className={buttonPrimary} disabled={!kudoTo || !kudoText.trim() || kudoLeft < 0 || kudoBusy}>
@@ -1602,7 +1603,7 @@ export function StandupRoom({
                             Give kudos
                           </button>
                         </div>
-                        <p aria-live="polite" aria-atomic="true" className="w-full text-sm text-ink-soft empty:sr-only">{kudoStatus}</p>
+                        <p aria-live="polite" aria-atomic="true" className="w-full text-sm text-[var(--tt-ink-soft)] empty:sr-only">{kudoStatus}</p>
                       </form>
                     )}
                     {/* Absent, not empty-stated: a round where nobody thanked anybody has
@@ -1640,20 +1641,20 @@ export function StandupRoom({
                                 words="text-sm"
                                 foot={answer}
                                 head={
-                                  <span className="min-w-0 flex-1 break-words text-ink-soft">
-                                    <span className="font-bold text-ink">{nameOf(k.fromUserId)}</span> thanked{" "}
-                                    <span className="font-bold text-ink">you</span>
+                                  <span className="min-w-0 flex-1 break-words text-[var(--tt-ink-soft)]">
+                                    <span className="font-bold text-[var(--tt-ink)]">{nameOf(k.fromUserId)}</span> thanked{" "}
+                                    <span className="font-bold text-[var(--tt-ink)]">you</span>
                                   </span>
                                 }
                               />
                             </li>
                           ) : (
                             <li key={k.id} data-kudo={k.id} className={`text-sm ${arrived[k.id] ? "animate-[set-down_var(--dur-lift)_var(--ease-settle)]" : ""}`}>
-                              <span className="text-ink-soft">
-                                <span className="font-bold text-ink">{fromMe ? "You" : nameOf(k.fromUserId)}</span> thanked{" "}
-                                <span className="font-bold text-ink">{nameOf(k.toUserId)}</span>
+                              <span className="text-[var(--tt-ink-soft)]">
+                                <span className="font-bold text-[var(--tt-ink)]">{fromMe ? "You" : nameOf(k.fromUserId)}</span> thanked{" "}
+                                <span className="font-bold text-[var(--tt-ink)]">{nameOf(k.toUserId)}</span>
                               </span>
-                              <span className="mt-0.5 block break-words whitespace-pre-line text-ink">{k.text}</span>
+                              <span className="mt-0.5 block break-words whitespace-pre-line text-[var(--tt-ink)]">{k.text}</span>
                               {answer}
                             </li>
                           );
@@ -1693,9 +1694,9 @@ export function StandupRoom({
                         onClick={() => setPickedId((id) => (id === e.userId || e.userId === st.currentSpeakerId ? null : e.userId))}
                       >
                         {p && <Avatar name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" dim={e.skipped} decorative />}
-                        <span className={e.skipped ? "text-ink-faint" : undefined}>
+                        <span className={e.skipped ? "text-[var(--tt-ink-mute)]" : undefined}>
                           {p?.name != null && safeDisplayName(p.name)}
-                          {p?.guest && <span className="font-normal text-ink-faint"> · guest</span>}
+                          {p?.guest && <span className="font-normal text-[var(--tt-ink-mute)]"> · guest</span>}
                         </span>
                         <span className="tt-su-q-end" aria-hidden="true">
                           {e.skipped ? "Skipped" : isCurrent ? <span className="tt-su-badge" data-tone={e.userId === me.id ? "me" : undefined}>{e.userId === me.id ? "Your turn" : "Speaking"}</span> : hasSpoken ? <span data-testid="seat-done"><Check />Spoke</span> : caughtNext?.userId === e.userId ? "Up next" : ""}
@@ -1930,7 +1931,7 @@ export function Cutoff({ at, serverTime }: { at: string; serverTime: string }) {
     </time>
   );
   return (
-    <p className="mt-1 text-sm text-ink-faint">
+    <p className="mt-1 text-sm text-[var(--tt-ink-mute)]">
       {passed ? (
         <>
           Cutoff was {when}. Late answers are still added until the standup ends.
@@ -1962,7 +1963,7 @@ function EntryForm({
   const yesterday = useRef<HTMLTextAreaElement>(null);
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-[15px] font-bold text-ink">Your update</h3>
+      <h3 className="text-[15px] font-bold text-[var(--tt-ink)]">Your update</h3>
       {(["yesterday", "today", "blockers"] as const).map((f) => (
         <div key={f} className="flex flex-col gap-2">
           <label className="flex flex-col gap-1">
@@ -1979,7 +1980,7 @@ function EntryForm({
           </label>
           {f === "yesterday" && yesterdaySuggestion?.trim() && (
             <div className="flex flex-wrap items-center gap-2">
-              <p className="min-w-0 text-sm text-ink-soft wrap-anywhere">
+              <p className="min-w-0 text-sm text-[var(--tt-ink-soft)] wrap-anywhere">
                 Last time you planned: <span className="whitespace-pre-wrap">{yesterdaySuggestion}</span>
               </p>
               <button
@@ -1997,7 +1998,7 @@ function EntryForm({
           )}
         </div>
       ))}
-      <span className="min-h-5 text-sm text-ink-soft">
+      <span className="min-h-5 text-sm text-[var(--tt-ink-soft)]">
         <span aria-live="polite" aria-atomic="true" data-testid="save-state">
           {!failed && saveState === "saving" && "Saving…"}
           {!failed && saveState === "saved" && <><span aria-hidden="true">✓ </span>Saved</>}
@@ -2007,7 +2008,7 @@ function EntryForm({
             It stays mounted, words unchanged, through every retry until a
             save lands, so it is announced on the way into failure only. */}
         {failed && (
-          <span role="alert" className="font-bold text-stop">
+          <span role="alert" className="tt-alert">
             Could not save — your draft is kept in this tab.
             <button type="button" className={buttonQuiet + " ml-2"} onClick={() => void onRetry()}>Retry save</button>
           </span>
@@ -2029,11 +2030,11 @@ function DaybreakArt() {
           line rather than sitting on top of it. Filled, not outlined — an
           unfilled disc on a surface-colored panel is just an arc. */}
       <span className="absolute inset-x-0 top-4 bottom-10 overflow-hidden">
-        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-pip bg-pip/25" />
+        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-signal)] bg-[var(--tt-signal-wash)]" />
       </span>
-      <span className="absolute inset-x-0 bottom-10 h-px bg-line" />
-      <span className="absolute inset-x-6 bottom-6 h-px bg-line opacity-70" />
-      <span className="absolute inset-x-12 bottom-3 h-px bg-line opacity-50" />
+      <span className="absolute inset-x-0 bottom-10 h-px bg-[var(--tt-line)]" />
+      <span className="absolute inset-x-6 bottom-6 h-px bg-[var(--tt-line)] opacity-70" />
+      <span className="absolute inset-x-12 bottom-3 h-px bg-[var(--tt-line)] opacity-50" />
     </div>
   );
 }
