@@ -118,6 +118,21 @@ it("closes on Escape and gives focus back to the card's own control", async () =
   expect(action).not.toHaveBeenCalled();
 });
 
+it("roves its choices with the arrow keys, wrapping at both ends", async () => {
+  const user = userEvent.setup();
+  renderApp(<FanHarness room={fourStories()} />);
+  await user.click(screen.getByRole("button", { name: "Set what Docs is blocked by" }));
+  const choice = (name: string) => within(menuFor("Docs")).getByRole("checkbox", { name });
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(choice("API"));
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(choice("UI"));
+  await user.keyboard("{ArrowUp}{ArrowLeft}");
+  expect(document.activeElement).toBe(choice("Auth"));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(choice("API"));
+});
+
 it("closes when something outside the card is pressed", async () => {
   const user = userEvent.setup();
   renderApp(<FanHarness room={fourStories()} />);
