@@ -212,6 +212,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     return () => clearTimeout(id);
   }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
+  // Revealed, a phone's hand sits after the results in the flow, never over the chart.
+  const docked = env.revealed && handGone;
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
@@ -1144,7 +1146,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-world="tabletop"
       data-room-leaving={exiting || undefined}
       inert={exiting}
-      style={handHeight === null ? undefined : ({ "--hand-reserve": `${handHeight}px` } as CSSProperties)}
+      style={handHeight === null ? undefined : ({ "--hand-reserve": `${docked ? 0 : handHeight}px` } as CSSProperties)}
       className={`flex flex-col gap-6 pb-[calc(var(--hand-reserve,9rem)+1.25rem)] lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
@@ -1359,7 +1361,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Fixed on a phone so the hand stays thumb-reachable while the
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
-          <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (env.revealed && handGone ? "" : " lg:sticky lg:bottom-0")}>
+          <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
             {phone && claim}
             {env.revealed && handGone ? (
               <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>

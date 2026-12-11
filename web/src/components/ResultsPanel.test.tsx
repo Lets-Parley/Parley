@@ -378,7 +378,7 @@ describe("ResultsPanel arrival", () => {
     }
   });
 
-  it("shows the vote strip as the faces come up under reduced motion, fading it in over 180ms", () => {
+  it("shows the vote strip as the faces come up under reduced motion, at full opacity with no fade", () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") })) as typeof window.matchMedia;
     const animate = vi.fn();
@@ -396,7 +396,7 @@ describe("ResultsPanel arrival", () => {
       // Not after the full-motion 704ms clock: at once.
       const wrap = container.querySelector<HTMLElement>("[data-results-shown]")!;
       expect(wrap.style.visibility).toBe("");
-      expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+      expect(animate).not.toHaveBeenCalled();
     } finally {
       window.matchMedia = real;
       Element.prototype.animate = realAnimate;

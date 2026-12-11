@@ -75,7 +75,7 @@ export const Spread: Story = {
 export const EveryoneAgrees: Story = {
   args: round({ carrie: "5", kyle: "5", yolanda: "5", derek: "5", meghan: "5" }),
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Everyone voted 5")).toBeVisible();
+    await expect(within(canvasElement).getByText("5 of 5")).toBeVisible();
     await expect(within(canvasElement).getByText("Consensus")).toBeVisible();
   },
 };

@@ -176,9 +176,10 @@ describe("VoteDistribution", () => {
     expect(inf.root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 1, 2 of 3 votes. Median 1, mean 1. 1: 2 votes, ∞: 1 vote.");
   });
 
-  it("says Everyone voted for a unanimous T-shirt round, as for numbers", () => {
+  it("labels a unanimous round Most, T-shirt or numbers, with no sentence on the felt", () => {
     const { root } = strip({ a: "M", b: "M" }, ["S", "M", "L", "?"]);
-    expect(root.querySelector("[data-vd-hero-lab] b")?.textContent).toBe("Everyone voted M");
+    expect(root.querySelector("[data-vd-hero-lab] span")?.textContent).toBe("Most 2 of 2");
+    expect(strip({ a: "5", b: "5", c: "5" }).root.querySelector("[data-vd-hero-lab] span")?.textContent).toBe("Most 3 of 3");
     expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M. M: 2 votes.");
   });
 
@@ -216,6 +217,31 @@ describe("VoteDistribution", () => {
     expect(meanLag(1, 2.5)).toBe(120);
   });
 
+  it("stacks close Median and Mean, each label held inside the strip by its measured half-width", () => {
+    vi.stubGlobal("ResizeObserver", class {
+      cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { this.cb(); }
+      disconnect() {}
+      unobserve() {}
+    });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 390 } as DOMRect);
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(120);
+    try {
+      // 13, 13, 8 on 390px, 6 faces: Median 13 at 357.5px, Mean 11.33 at 335.8px, 21.7px apart.
+      const { root } = strip({ a: "13", b: "13", c: "8" });
+      expect(root.querySelector("[data-vd-marks]")?.hasAttribute("data-vd-one-row")).toBe(false);
+      // A 120px label is held 60px in, so it ends at 390, not at 406 as 44px in would.
+      for (const mk of root.querySelectorAll<HTMLElement>("[data-vd-mk]")) {
+        expect(mk.style.left).toMatch(/^clamp\(60px, .*100% - 60px\)+$/);
+      }
+    } finally {
+      rect.mockRestore();
+      wide.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("leaves a landed piece landed when Play follows Pause", () => {
     const landed = { playState: "finished", play: vi.fn(), pause: vi.fn() };
     const falling = { playState: "paused", play: vi.fn(), pause: vi.fn() };
@@ -247,6 +273,13 @@ describe("marksRow", () => {
     expect(marksRow(5, 3, 6, 476, [70, 76])).toEqual({ med: true, mean: true });
     // Median at step 0 (39.7px) cannot point left; flipped right (47.7 to 117.7) it covers the Mean at 79.3px.
     expect(marksRow(0, 0.5, 6, 476, [70, 76])).toBeUndefined();
+  });
+
+  it("stacks two distinct marks closer than 24px, however the labels would fit", () => {
+    // 6 faces on 390px: Median at step 3 sits at 227.5px, Mean at 3.33 at 249.2px, 21.7px apart.
+    expect(marksRow(3, 10 / 3, 6, 390, [70, 76])).toBeUndefined();
+    // At step 3.5 the Mean sits at 260px, 32.5px off: one row.
+    expect(marksRow(3, 3.5, 6, 390, [70, 76])).toEqual({ med: true, mean: false });
   });
 
   it("stacks until the strip and labels are measured", () => {

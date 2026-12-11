@@ -155,7 +155,9 @@ export function VoteDistribution({
   const at = (v?: string) => (v === undefined ? undefined : faces.find((f) => f === v || num(f) === num(v)));
   const minF = at(minS);
   const maxF = at(maxS);
-  const label = (step: number) => `clamp(44px, ${x(step)}, calc(100% - 44px))`;
+  // A stacked label is centered on its mark, held in by its own half-width.
+  const half = (i: number) => (markW[i] ?? 88) / 2;
+  const label = (step: number, i: number) => `clamp(${half(i)}px, ${x(step)}, calc(100% - ${half(i)}px))`;
   const voted = faces.flatMap((f, i) => (t.counts[f] ? [i] : []));
   const starts = columnStarts(voted, Math.max(0, faces.indexOf(t.modes[0] ?? "")));
   const medianStep = median === undefined ? undefined : stepOf(faces, median, loI, hiI);
@@ -214,7 +216,7 @@ export function VoteDistribution({
       run(e, springSettle(170, stiffness).map((u, k) => ({ transform: `translateX(${(-u * to * w / 100).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     const marks = el.querySelectorAll<HTMLElement>("[data-vd-slide]");
     // Where a label rests (beside its mark on one row, or centered and
-    // clamped 44px in) follows the row rule at the strip's width now.
+    // held in by its half-width) follows the row rule at the strip's width now.
     const mkW = [...el.querySelectorAll<HTMLElement>("[data-vd-mk]")].map((m) => m.offsetWidth);
     const lay = medianStep === undefined || meanStep === undefined ? undefined : marksRow(medianStep, meanStep, n, w, mkW);
     // Both labels slide with their marks on their own springs, the Mean's
@@ -229,7 +231,7 @@ export function VoteDistribution({
       return (k < 0 ? 1 : (springs[i][k] ?? 0)) * to[i];
     };
     const span = (i: number, f: number) => {
-      const rest = !lay ? Math.min(Math.max(44, to[i]), w - 44) - mkW[i] / 2 : (i ? lay.mean : lay.med) ? to[i] - MK_GAP - mkW[i] : to[i] + MK_GAP;
+      const rest = !lay ? Math.min(Math.max(mkW[i] / 2, to[i]), w - mkW[i] / 2) - mkW[i] / 2 : (i ? lay.mean : lay.med) ? to[i] - MK_GAP - mkW[i] : to[i] + MK_GAP;
       return [rest - back(i, f), rest - back(i, f) + mkW[i]];
     };
     const shows = (i: number, f: number) => {
@@ -315,7 +317,7 @@ export function VoteDistribution({
                 </div>
               )}
               <div data-vd-hero-lab>
-                {s.headline ? (
+                {s.headline && !s.card ? (
                   <b>{s.headline}</b>
                 ) : spread ? (
                   <span>
@@ -378,14 +380,14 @@ export function VoteDistribution({
                 <div data-vd-marks data-vd-one-row={row ? "" : undefined}>
                   <span data-vd-slide={((medianStep + 0.5) / n) * 100}>
                     <span data-vd-tick style={{ left: x(medianStep) }} />
-                    <span data-vd-mk style={row ? { left: x(medianStep), top: 0, translate: beside(row.med) } : { left: label(medianStep), top: 14 }}>
+                    <span data-vd-mk style={row ? { left: x(medianStep), top: 0, translate: beside(row.med) } : { left: label(medianStep, 0), top: 14 }}>
                       Median <b>{stat("Median")}</b>
                     </span>
                   </span>
                   <span data-vd-slide={((meanStep + 0.5) / n) * 100}>
                     {/* Equal values share the Median's tick. */}
                     {meanStep !== medianStep && <span data-vd-dia style={{ left: x(meanStep), top: row ? 2 : 38 }} />}
-                    <span data-vd-mk style={row ? { left: x(meanStep), top: 0, translate: beside(row.mean) } : { left: label(meanStep), top: 52 }}>
+                    <span data-vd-mk style={row ? { left: x(meanStep), top: 0, translate: beside(row.mean) } : { left: label(meanStep, 1), top: 52 }}>
                       Mean <b>{stat("Mean")}</b>
                     </span>
                   </span>
