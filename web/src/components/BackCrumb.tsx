@@ -11,9 +11,9 @@ export type Crumb = { label: string; to?: string };
  * pointing at the page you are on is never offered as the way back.
  *
  * A guest holds one room and nothing above it, so every crumb is plain text
- * and there is no way back. `lead` (the org switcher) sits before the trail.
+ * and there is no way back. `heading={false}` is for a page that draws its own h1. `lead` (the org switcher) sits before the trail.
  */
-export function BackCrumb({ items, lead, guest = false }: { items: Crumb[]; lead?: ReactNode; guest?: boolean }) {
+export function BackCrumb({ items, lead, guest = false, heading = true }: { items: Crumb[]; lead?: ReactNode; guest?: boolean; heading?: boolean }) {
   const { pathname } = useLocation();
   const last = items.length - 1;
   const linked = (c: Crumb) => !guest && c.to !== undefined && c.to !== pathname;
@@ -32,7 +32,11 @@ export function BackCrumb({ items, lead, guest = false }: { items: Crumb[]; lead
           <li key={i} data-back={i === back ? "" : undefined} className="flex min-w-0 items-center gap-1">
             {(i > 0 || (lead && !guest)) && <span aria-hidden data-crumb-sep="">/</span>}
             {i === last ? (
-              <h1 aria-current="page" title={c.label} className="truncate">{c.label}</h1>
+              heading ? (
+                <h1 aria-current="page" title={c.label} className="truncate">{c.label}</h1>
+              ) : (
+                <span aria-current="page" title={c.label} data-crumb-page="" className="truncate">{c.label}</span>
+              )
             ) : linked(c) ? (
               <Link to={c.to!} aria-label={i === back ? `Back to ${c.label}` : undefined}>
                 {i === back && (

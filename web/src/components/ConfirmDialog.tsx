@@ -40,7 +40,7 @@ export function ConfirmDialog({
       {word && (
         <>
           <label htmlFor={fieldId} className={labelClass} data-label="">
-            Type <span className="select-all font-mono normal-case tracking-normal text-ink">{word}</span> to confirm
+            Type <b className="select-all font-bold normal-case tracking-normal text-ink">{word}</b> to confirm
           </label>
           <input
             id={fieldId}
@@ -53,7 +53,7 @@ export function ConfirmDialog({
           />
         </>
       )}
-      <div className="mt-5 flex justify-end gap-2.5">
+      <div className="mt-5 flex flex-wrap justify-end gap-2.5 max-sm:flex-col-reverse max-sm:[&>button]:h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:whitespace-normal">
         <button className={buttonQuiet} data-autofocus={word ? undefined : true} onClick={onCancel}>
           {cancel}
         </button>

@@ -117,10 +117,10 @@ describe("Space settings member management", () => {
     expect(main.queryByRole("button", { name: /Actions for/ })).toBe(null);
   });
 
-  it("puts Access before Members", async () => {
+  it("puts Access before People", async () => {
     renderApp(<SpaceSettingsPage />, { route: "/o/acme/s/platform-team/settings", path: "/o/:org/s/:slug/settings" });
     const access = await screen.findByRole("heading", { name: "Access" });
-    const members = screen.getByRole("heading", { name: "Members" });
+    const members = screen.getByRole("heading", { name: "People" });
     expect(access.compareDocumentPosition(members) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

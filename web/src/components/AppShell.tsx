@@ -248,6 +248,10 @@ type Props = {
   navExtra?: ReactNode;
   /** Replaces the rooms and people lists in the space nav (the settings index). */
   navContent?: ReactNode;
+  /** No space nav and no drawer toggle (a page with nothing to index). */
+  noNav?: boolean;
+  /** False when the page draws its own h1, so the last crumb is plain text. */
+  crumbHeading?: boolean;
   /**
    * Set where a kudos wall is listening — the space page. Each member row
    * other than yours and a link guest's then carries a Thank that hands the
@@ -288,6 +292,8 @@ export function AppShell({
   actions,
   navExtra,
   navContent,
+  noNav = false,
+  crumbHeading = true,
   onThank,
   guestNote,
   actionsSlot,
@@ -344,7 +350,7 @@ export function AppShell({
   // A space page always shows the nav on desktop (there is no toggle
   // there); a room keeps it behind the toggle at every width.
   // On a room the toggle flips the nav from whatever its width defaults to.
-  const navShown = !guest && (wide ? !room || roomNavWide !== sideOpen : sideOpen);
+  const navShown = !guest && !noNav && (wide ? !room || roomNavWide !== sideOpen : sideOpen);
   const here: "spaces" | "catalog" | "admin" = pathname.startsWith(catalogPath)
     ? "catalog"
     : pathname.startsWith(adminPath(orgSlug))
@@ -396,7 +402,7 @@ export function AppShell({
         </nav>
       )}
       <header ref={header} data-top="">
-        {!guest && (
+        {!guest && !noNav && (
           <button
             ref={navTrigger}
             type="button"
@@ -412,6 +418,7 @@ export function AppShell({
         )}
         <BackCrumb
           guest={guest}
+          heading={crumbHeading}
           lead={orgList && <OrgSwitcher orgs={orgList} current={orgSlug} />}
           items={[
             title ? { label: spaceName, to: spacePath(orgSlug, spaceSlug) } : { label: spaceName },
@@ -430,7 +437,7 @@ export function AppShell({
           <ConnectionBanner status={status} onRetry={onRetry} />
         </div>
       )}
-      {!guest && (
+      {!guest && !noNav && (
         <nav
           ref={drawer}
           id="space-nav"
