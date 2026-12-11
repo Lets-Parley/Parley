@@ -4250,11 +4250,11 @@ describe("PokerRoom Tabletop table", () => {
     expect(document.querySelector("[data-result-stats]")).toBeNull();
   });
 
-  it("says only who agreed when everyone played the same card", () => {
+  it("labels a unanimous round Most, with no sentence", () => {
     const r = revealedWith([["dana", "5"], ["marcus", "5"]]);
     expect(r.kind).toBe("Consensus");
     expect(r.hero).toBe("5");
-    expect(r.lab).toBe("Everyone voted 5Consensus");
+    expect(r.lab).toBe("Most 2 of 2Consensus");
     expect(r.said).toBe("Everyone voted 5. 5: 2 votes.");
   });
 
@@ -4425,6 +4425,30 @@ describe("the page's reserve for the phone hand", () => {
       seat.rerender(<PokerRoom env={cleared} me={me} />);
       expect(document.querySelector("[data-poker-hand]")).toBeNull();
       expect(page().style.getPropertyValue("--hand-reserve")).toBe("0px");
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+  it("puts the revealed hand after the results in the flow, reserving nothing over the chart", () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { observers.push(this.cb); }
+      disconnect() {}
+      unobserve() {}
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(132);
+    try {
+      const env = envelope({ facilitatorConnected: true });
+      env.revealed = true;
+      renderApp(<PokerRoom env={env} me={me} />);
+      act(() => observers.forEach((cb) => cb()));
+      const hand = document.querySelector<HTMLElement>("[data-poker-hand]")!;
+      expect(hand.className.split(" ")).toContain("static");
+      expect(hand.className.split(" ")).not.toContain("fixed");
+      expect((document.querySelector('[data-world="tabletop"]') as HTMLElement).style.getPropertyValue("--hand-reserve")).toBe("0px");
     } finally {
       height.mockRestore();
       vi.unstubAllGlobals();
