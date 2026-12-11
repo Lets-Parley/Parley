@@ -1,0 +1,54 @@
+---
+title: Jira connection
+description: Register an Atlassian app so people can connect their own Jira Cloud account from their profile.
+---
+
+import VerifiedStamp from "../../../components/VerifiedStamp.astro";
+
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx"]} />
+
+Each person connects their own Jira Cloud account, once per organization, from
+**Profile → Jira**. Parley stores the connection only; nothing reads Jira yet.
+The section is hidden unless the operator registers an Atlassian app and sets
+the two keys below. It works only with `AUTH_MODE=oidc`.
+
+## Register the Atlassian app
+
+1. Open the [Atlassian developer console](https://developer.atlassian.com/console/myapps/)
+   and choose **Create → OAuth 2.0 integration**.
+2. Under **Permissions**, add **Jira API** and grant the `read:jira-work` scope.
+   Parley also asks for `offline_access`, so a connection outlives the
+   one-hour access token; Atlassian grants it without a console setting.
+3. Under **Authorization**, set the callback URL to
+   `{BASE_URL}/auth/jira/callback`, for example
+   `https://parley.example.com/auth/jira/callback`. It must match `BASE_URL`
+   exactly, scheme included.
+4. Under **Distribution**, turn on sharing. Until then only you, the app's
+   owner, can authorize it.
+5. Copy the client ID and secret from **Settings**.
+
+## Configure Parley
+
+Set both keys, plus `PLUGIN_SECRET_KEY`, which encrypts the stored refresh token:
+
+```sh
+JIRA_OAUTH_CLIENT_ID=...
+JIRA_OAUTH_CLIENT_SECRET=...
+PLUGIN_SECRET_KEY=...
+```
+
+Every key is described in [Configuration](/reference/configuration/#jira). Without
+`PLUGIN_SECRET_KEY` the Jira routes answer 503 and the profile says Jira is not
+available.
+
+## When a person cannot connect
+
+- **Their Jira admin blocks user-installed apps.** Atlassian lets a site admin
+  stop people from authorizing apps themselves. The admin must allow the app,
+  or the person sees Atlassian's refusal and returns to the profile unconnected.
+- **Reconnect prompt.** If the refresh token is revoked or expires, the profile
+  shows **Reconnect Jira**.
+- **Several sites.** A person with access to more than one Jira site picks one
+  on the profile.
+
+How the tokens are protected is in [Integrations](/security/integrations/).

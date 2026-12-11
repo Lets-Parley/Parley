@@ -260,3 +260,84 @@ describe("/profile", () => {
     expect((await screen.findByRole("radio", { name: "Current face" })).getAttribute("aria-checked")).toBe("true");
   });
 });
+
+describe("/profile Jira section", () => {
+  const sites = [
+    { id: "c1", name: "acme", url: "https://acme.atlassian.net" },
+    { id: "c2", name: "beta", url: "https://beta.atlassian.net" },
+  ];
+  /** jira: the status body per org, or a status code the routes answer instead. */
+  function openJira(jira: Record<string, unknown>, orgs = [{ slug: "acme", name: "Acme", role: "member" }]) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+      if (path === "/api/auth") return json({ mode: "oidc" });
+      if (path === "/api/orgs") return json(orgs);
+      if (path === "/api/me") return json({ id: "carrie", name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO });
+      const m = path.match(/^\/api\/orgs\/([^/]+)\/jira\/connection$/);
+      if (m) {
+        const v = jira[m[1]];
+        return typeof v === "number" ? json({ error: "x" }, v) : json(v);
+      }
+      return json({});
+    });
+    return renderApp(
+      <Routes>
+        <Route path="/profile" element={<ProfilePage />} />
+      </Routes>,
+      { route: "/profile" },
+    );
+  }
+  const section = async () => within(await screen.findByRole("region", { name: "Jira" }));
+
+  it("offers Connect when not connected, with the blocked-apps hint", async () => {
+    openJira({ acme: { connected: false, sites: [], needsReconnect: false } });
+    const s = await section();
+    expect(s.getByRole("button", { name: "Connect Jira" })).toBeTruthy();
+    expect(s.getByText(/Jira admin may block apps/)).toBeTruthy();
+    expect(s.queryByRole("combobox", { name: "Organization" })).toBeNull();
+  });
+
+  it("shows the connected site and Disconnect", async () => {
+    openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
+    const s = await section();
+    expect(s.getByText("Connected to acme")).toBeTruthy();
+    expect(s.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+    expect(s.queryByRole("combobox", { name: "Jira site" })).toBeNull();
+  });
+
+  it("shows the site picker when there are several sites", async () => {
+    openJira({ acme: { connected: true, sites, needsReconnect: false } });
+    const s = await section();
+    const pick = s.getByRole("combobox", { name: "Jira site" });
+    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a site", "acme", "beta"]);
+  });
+
+  it("asks to reconnect when the connection needs it", async () => {
+    openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true } });
+    const s = await section();
+    expect(s.getByRole("button", { name: "Reconnect Jira" })).toBeTruthy();
+    expect(s.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
+
+  it("hides the section entirely while Jira is off", async () => {
+    openJira({ acme: 404 });
+    await screen.findByRole("heading", { name: "Preferences" });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/jira/"))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Jira" })).toBeNull();
+  });
+
+  it("lists orgs only when there are several, and reads the chosen one", async () => {
+    openJira(
+      { acme: { connected: false, sites: [], needsReconnect: false }, beta: { connected: true, siteName: "beta", cloudId: "c2", sites: [sites[1]], needsReconnect: false } },
+      [
+        { slug: "acme", name: "Acme", role: "member" },
+        { slug: "beta", name: "Beta", role: "admin" },
+      ],
+    );
+    const s = await section();
+    await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "beta");
+    expect(await s.findByText("Connected to beta")).toBeTruthy();
+  });
+});
