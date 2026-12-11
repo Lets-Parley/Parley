@@ -95,7 +95,7 @@ func Describe(g Grant) DescribedGrant {
 		out.Permits = "Can publish events of its own, which other plugins receive as though Parley had raised them."
 	case CapabilityEvents:
 		if g.Scope == "" {
-			out.Permits = "Is sent a copy of every event Parley raises, payload included."
+			out.Permits = "Receives no events. An events grant must name the event it subscribes to, and this one names none."
 		} else {
 			out.Permits = fmt.Sprintf("Is sent a copy of every %q event, payload included.", g.Scope)
 		}

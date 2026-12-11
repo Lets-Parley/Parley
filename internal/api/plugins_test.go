@@ -912,3 +912,15 @@ func TestRollbackToAVersionWithoutKindsRetiresThem(t *testing.T) {
 		t.Fatalf("after rolling back to a version with no kinds ProvidedKinds = %#v, want none", got)
 	}
 }
+
+// An events grant with no topic would receive nothing; the refusal reaches
+// the operator as a 400 they can act on, not a 500.
+func TestInstallRefusesAnUnscopedEventsGrant(t *testing.T) {
+	srv, pool, _, admin, _ := pluginServer(t)
+	resp, body := doJSON(t, srv, "POST", pluginsPath,
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg("unscoped-events", "1.0.0",
+			map[string]string{"capability": "events"}))+`}`, admin)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "must name the event") {
+		t.Fatalf("install with an unscoped events grant = %d: %v, want 400 naming the event", resp.StatusCode, body)
+	}
+}

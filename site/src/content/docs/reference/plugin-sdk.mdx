@@ -5,7 +5,7 @@ description: Publishing a plugin with @parley/plugin-sdk, optional UI classes, t
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/plugin/describe.go"]} />
+<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/plugin/describe.go", "internal/plugin/grants.go"]} />
 
 `@parley/plugin-sdk` is the guest library: capability-aware methods that fail
 fast in the guest when a grant is missing, then still call the Extism bridge,
@@ -88,6 +88,6 @@ Quoted from `Describe` in `internal/plugin/describe.go`:
 - **session:patch** (unscoped): "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."
 - **jobs**: "Can schedule its own work to run later on this server, outside any request a person made."
 - **emit**: "Can publish events of its own, which other plugins receive as though Parley had raised them."
-- **events** (unscoped): "Is sent a copy of every event Parley raises, payload included."
+- **events** (unscoped): refused at install; an events grant must name its event. An upgrade, or approving one already pending, is refused the same way; upload a bundle that names the event. One already stored reads "Receives no events. An events grant must name the event it subscribes to, and this one names none."
 
 An unknown capability is described as: "Parley does not recognize the capability … and cannot say what it permits. Do not grant it."
