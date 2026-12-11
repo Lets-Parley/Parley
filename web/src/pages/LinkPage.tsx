@@ -104,7 +104,7 @@ export function LinkPage() {
 
   return (
     <div data-world="tabletop" data-join className="flex min-h-dvh flex-col">
-      <header data-lp-top className="flex min-h-14 items-center gap-2 border-b border-line px-4">
+      <header data-lp-top className="flex min-h-14 items-center gap-2 px-4">
         <span data-brand className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
           <Logo size={26} />
           Parley
@@ -155,7 +155,7 @@ export function LinkPage() {
             </div>
             <FaceStrip name={shown} value={icon} onChange={pick} stageRef={stage} />
             {error && (
-              <p id={errorId} role="alert" className="text-sm font-bold text-stop">
+              <p id={errorId} role="alert" className="tt-alert">
                 {error}
               </p>
             )}
@@ -178,7 +178,7 @@ export function LinkPage() {
             <p role="status" aria-live="polite" className="sr-only">
               {tried && empty ? "Your seat needs a name. Type it above, then take a seat." : ""}
             </p>
-            <p data-jc-foot className="text-center text-[13px] text-ink-soft text-balance">
+            <p data-jc-foot className="text-center text-[13px] text-(color:--tt-ink-soft) text-balance">
               This room only, until the link expires or you leave.
             </p>
           </form>
