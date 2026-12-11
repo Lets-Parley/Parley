@@ -14,7 +14,6 @@ import { buttonPrimary, buttonQuiet } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
 import { TtIcon } from "../components/TtIcon";
 import { DeadEnd } from "../components/DeadEnd";
-import { ProfileDialog } from "../components/ProfileDialog";
 import { isFullAccount } from "../lib/links";
 
 /**
@@ -76,7 +75,6 @@ export function OrgDirectory() {
   const needsIdentity = spaces.error instanceof ApiError && spaces.error.status === 401;
   const meQuery = useMe(spaces.isSuccess);
   const me = spaces.isSuccess ? meQuery.data : null;
-  const [profileOpen, setProfileOpen] = useState(false);
 
   // Rooms the caller is already in first: this page exists to get somebody
   // back to their table, and only then to show them what else is out there.
@@ -171,12 +169,11 @@ export function OrgDirectory() {
         <span className="flex-1" />
         {me && isFullAccount(me) && (
           <span data-home-me="">
-            <AccountMenu me={me} orgSlug={org} onProfile={() => setProfileOpen(true)} />
+            <AccountMenu me={me} orgSlug={org} />
           </span>
         )}
         <TtThemeToggle />
       </header>
-      {me && isFullAccount(me) && profileOpen && <ProfileDialog me={me} onClose={() => setProfileOpen(false)} />}
 
       <main id="main" data-home-main="">
         <div data-home-head="">

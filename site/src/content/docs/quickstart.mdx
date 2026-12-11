@@ -92,29 +92,34 @@ standup from there.
 
 ## Make the chip yours
 
-Clicking your own chip in the top-right corner of any space opens your
-profile — everything about you this server holds.
+Your chip in the rail opens **Your profile** at `/profile`: everything about
+you this server holds, the same page from every org.
 
 **Your name** is editable there on a server that signs people in by name alone.
 Where an identity provider is configured the name comes from it, so the field
-is replaced by a note saying so, and **Sign out** takes its place.
+is read-only, and **Sign out** sits under Preferences.
 
-The avatar starts as your initials on a color derived from your name. To wear
-something else, pick one of thirty voxel-art portraits — or **Randomize**, just under the
-preview, to be handed one. **Initials** goes back to where you started. You
-wear one mark in total. **Save** stays dim until you change something; press it
-and the name and mark follow you into every room. Closing the dialog without
-saving keeps what you had.
+Your face starts as your initials on a colored disc. **Portraits** offers thirty
+hand-made faces, plus **Initials** to go back. **Customize** builds your own
+from seven groups: skin, hair, hair color, facial hair, glasses, shirt color
+and expression. **Shuffle** hands you a portrait. A preview shows the face as a
+seat at the table and as a row in a list.
+
+The save bar appears once something changes: **Discard** puts back what you
+had, **Save** writes it. Name and face save separately, so if one fails the bar
+says which one, keeps your edit, and **Try again** retries only that part. Your
+chip in the rail keeps the saved face until a save succeeds.
 
 <Screenshot
   light={pickerLight}
   dark={pickerDark}
-  alt="The profile dialog over a space page: a preview and a Shuffle button beside a Display name field reading Carrie Whitfield, then Choose your mark: an Initials tile and thirty voxel-art portraits, with Mira picked under a heavier ring, then Preferences for theme and notification sounds, and Save active beside 'Not saved yet'."
-  caption="Initials sits first in the grid, so going back to where you started is one click. Nothing is written until you press Save."
+  alt="The profile page: a large face beside a Display name field reading Carrie Whitfield and a preview as a felt seat and a list row, then Portraits and Customize tabs over a grid of Initials and thirty faces, then Preferences for theme and notification sounds."
+  caption="Nothing is written until you press Save."
 />
 
-The smallest chips, the ones inline in a line of text, always show initials: at
-24px there is no room for a portrait.
+The faces are "Avataaars" by Pablo Stanley; see [Credits](/project/credits/).
+A face saved by an older version (one of the thirty voxel portraits) keeps
+rendering, and an id this version cannot read shows initials.
 
 Everyone else sees it the next time their room updates, or on their next
 reload.

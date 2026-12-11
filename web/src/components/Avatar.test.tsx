@@ -67,12 +67,13 @@ describe("Avatar", () => {
     expect(screen.queryByLabelText("facilitator")).toBeNull();
   });
 
-  it("normalizes a negative hue into the maritime arc rather than emitting a negative angle", () => {
-    render(<Avatar name="Dana Whitfield" hue={-30} />);
-    const bg = screen.getByLabelText("Dana Whitfield").style.background;
-    const angle = Number(/([-\d.]+)\)$/.exec(bg.trim())?.[1]);
-    expect(angle).toBeGreaterThanOrEqual(185);
-    expect(angle).toBeLessThanOrEqual(290);
+  it("paints the disc from the face, not the server hue", () => {
+    // "a-5400021" is Ada; brown hair keeps the 72% disc. Hue 150..335 only.
+    const { rerender } = render(<Avatar name="Dana Whitfield" hue={30} icon="a-5400021" />);
+    const one = screen.getByLabelText("Dana Whitfield").style.background;
+    rerender(<Avatar name="Dana Whitfield" hue={300} icon="a-5400021" />);
+    expect(screen.getByLabelText("Dana Whitfield").style.background).toBe(one);
+    expect(screen.getByLabelText("Dana Whitfield").style.getPropertyValue("--l")).toBe("72%");
   });
 
   it("dims a spectator and an offline seat", () => {
@@ -127,8 +128,17 @@ describe("Avatar portraits", () => {
     expect(screen.getByRole("img", { name: "Dana Whitfield" }).textContent).toBe("DW");
   });
 
-  it("renders initials at xs, where a portrait has no clear area to live in", () => {
-    const { container } = render(<Avatar name="Dana Whitfield" hue={200} icon="ada" size="xs" />);
+  it("draws an Avataaars face from its id, tight at 24px and head and shoulders above 48", () => {
+    const { container, rerender } = render(<Avatar name="Dana Whitfield" icon="a-5400021" size="xs" />);
+    const tight = decodeURIComponent(container.querySelector("img")!.getAttribute("src")!);
+    expect(tight).toContain('viewBox="24 8 232 232"');
+    rerender(<Avatar name="Dana Whitfield" icon="a-5400021" size="xl" />);
+    expect(decodeURIComponent(container.querySelector("img")!.getAttribute("src")!)).toContain('viewBox="6 6 268 268"');
+  });
+
+  it("falls back to initials on an out-of-range digit", () => {
+    // Thirteen hair options (0..c): "d" is one past the end.
+    const { container } = render(<Avatar name="Dana Whitfield" icon="a-d000000" />);
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByRole("img", { name: "Dana Whitfield" }).textContent).toBe("DW");
   });

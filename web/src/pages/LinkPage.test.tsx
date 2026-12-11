@@ -92,19 +92,19 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    // The door starts on Hana; Next moves to Jai, "a-2024071".
     await userEvent.click(screen.getByRole("button", { name: "Next face" }));
-    expect(screen.getByRole("radio", { name: "Ada" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Jai" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
     const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
     expect(mock.calls.map(([, path]) => path)).toEqual(["/api/links/redeem", "/api/me/avatar"]);
-    expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "ada" }]]);
+    expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "a-2024071" }]]);
     expect(linkGuestFor("sess-1")?.me.avatarIcon).toBe("ada");
   });
 
-  it("sends no portrait when none is picked", async () => {
+  it("sends the starting face when the guest does not change it", async () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
@@ -112,7 +112,28 @@ describe("LinkPage", () => {
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
     const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
-    expect(mock.calls.some(([, path]) => path === "/api/me/avatar")).toBe(false);
+    expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "a-7220542" }]]);
+  });
+
+  it("keeps Take a seat focusable with no name, and says why when pressed", async () => {
+    renderApp(<LinkPage />, { route: "/link" });
+    const field = await screen.findByLabelText("Your name");
+    expect(screen.getByText("Add your name to take a seat.")).toBeTruthy();
+    const seat = screen.getByRole("button", { name: "Take a seat" }) as HTMLButtonElement;
+    expect(seat.disabled).toBe(false);
+    expect(seat.getAttribute("aria-disabled")).toBe("true");
+
+    await userEvent.click(seat);
+    const said = "Your seat needs a name. Type it above, then take a seat.";
+    expect(screen.getAllByText(said)).toHaveLength(2); // the inline message and the live region
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field);
+    const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
+    expect(mock.calls).toEqual([]);
+
+    await userEvent.type(field, "P");
+    expect(screen.queryByText(said)).toBeNull();
+    expect(screen.getByText("Everyone in the room sees this name.")).toBeTruthy();
   });
 
   it("still seats the guest when the portrait fails to save, and says so", async () => {
@@ -122,9 +143,9 @@ describe("LinkPage", () => {
     renderApp(<LinkPage />, { route: "/link" });
 
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
-    // Avatar first, carousel style: Next moves from initials to the first portrait.
+    // The door starts on Hana; Next moves to Jai, "a-2024071".
     await userEvent.click(screen.getByRole("button", { name: "Next face" }));
-    expect(screen.getByRole("radio", { name: "Ada" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Jai" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));

@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useQuery } from "@tanstack/react-query";
 import { AppShell, BuildStamp, ConnectionDot, Logo } from "./AppShell";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { Avatar } from "./Avatar";
 import { makePerson, pageStatus, renderApp } from "../test/render";
-import { api, type Me, type SessionSummary } from "../lib/api";
+import type { Me, SessionSummary } from "../lib/api";
 
 const me: Me = { id: "carrie", name: "Carrie Whitfield", avatarHue: 200 };
 
@@ -97,9 +95,8 @@ describe("AppShell", () => {
     expect(screen.queryByText(/^\+\d/)).toBeNull();
   });
 
-  // Sign-out moved into the profile dialog, where the name lives too: the
-  // header button was hidden below sm, so on a phone there was no way to sign
-  // out at all. The mode-gated behavior is asserted in ProfileDialog.test.
+  // Sign-out lives on /profile, where the name lives too: the header button
+  // was hidden below sm, so on a phone there was no way to sign out at all.
   // The header no longer asks the server anything about auth at all, which is
   // what makes the missing button a decision rather than a race with a probe.
   it("keeps sign-out out of the header, and stops probing the auth mode for it", async () => {
@@ -279,12 +276,11 @@ describe("the build stamp", () => {
 });
 
 describe("the chip you wear", () => {
-  it("opens the profile dialog, and names you once while doing it", async () => {
+  it("links to /profile from the account menu", async () => {
     stubAuthMode("open");
     renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Your profile" }).getAttribute("href")).toBe("/profile");
   });
 
   it("is reachable under an identity provider, where the name gate returns early", async () => {
@@ -295,76 +291,6 @@ describe("the chip you wear", () => {
     );
   });
 
-});
-
-/**
- * The write-then-reload round trip, driven where both halves live: the `me`
- * query and the PATCH. AvatarDialog can only prove it sent the right body —
- * nothing there fails if the value stops surviving a refetch. Here the stub
- * server keeps the stored avatar, the picker's invalidation refetches `me`,
- * and the chip is asserted on what came back.
- */
-describe("the avatar survives a reload", () => {
-  /** A `me` query that a caller owns, exactly as the real pages do. */
-  function MeHost() {
-    const { data } = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("GET", "/api/me") });
-    return (
-      <AppShell orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={data ?? null}>
-        <p>table</p>
-      </AppShell>
-    );
-  }
-
-  /** Stores what the PATCH writes and serves it back on the next GET /api/me. */
-  function stubServer(stored: { icon?: string }) {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const path = String(input);
-      const json = (v: unknown) =>
-        ({ status: 200, ok: true, text: async () => JSON.stringify(v) }) as Response;
-      if (path === "/api/me/avatar") {
-        Object.assign(stored, JSON.parse(init!.body as string));
-        return json({ ok: true });
-      }
-      if (path === "/api/me") {
-        return json({ ...me, avatarIcon: stored.icon });
-      }
-      return json({ mode: "open" });
-    });
-  }
-
-  /** What Avatar itself draws for an id — the portrait to hold the chip against. */
-  function portraitFor(icon: string) {
-    const { container, unmount } = renderApp(
-      <Avatar name={me.name} hue={me.avatarHue} icon={icon} size="sm" decorative />,
-    );
-    const src = container.querySelector("img")!.getAttribute("src");
-    unmount();
-    return src;
-  }
-
-  async function wear(iconLabel: string) {
-    const stored: { icon?: string } = {};
-    stubServer(stored);
-    renderApp(<MeHost />);
-    const chip = await screen.findByRole("button", {
-      name: "Carrie Whitfield — account menu",
-    });
-    await userEvent.click(chip);
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    await userEvent.click(await screen.findByRole("radio", { name: iconLabel }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    // React re-renders the chip in place, so this node is the one the refetch
-    // updates — held rather than re-queried, so a failure costs one poll, not
-    // a full accessibility-tree scan per retry.
-    return { stored, chip };
-  }
-
-  it("wears the chosen portrait after the refetch", async () => {
-    const { stored, chip } = await wear("Ada");
-    await waitFor(() => expect(stored).toEqual({ icon: "ada" }));
-    const want = portraitFor("ada");
-    await waitFor(() => expect(chip.querySelector("img")?.getAttribute("src")).toBe(want));
-  });
 });
 
 describe("the sidebar's Thank action", () => {
@@ -457,14 +383,6 @@ describe("audit polish (#882)", () => {
     expect(rows[1].querySelector("[data-nav-where]")?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("opens the profile from an account menu", async () => {
-    stubAuthMode("open");
-    renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
-  });
-
   it("never puts a sign-out in the open-mode account menu", async () => {
     stubAuthMode("open");
     renderShell();
@@ -478,7 +396,7 @@ describe("audit polish (#882)", () => {
     const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
     await userEvent.click(chip);
     expect(screen.getByRole("region", { name: "Account" })).toBeTruthy();
-    screen.getByRole("button", { name: "Your profile" }).focus();
+    screen.getByRole("link", { name: "Your profile" }).focus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Account" })).toBeNull();
     expect(document.activeElement).toBe(chip);
@@ -496,21 +414,12 @@ describe("audit polish (#882)", () => {
     stubAuthMode("open");
     renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
-    screen.getByRole("button", { name: "Your profile" }).focus();
+    screen.getByRole("link", { name: "Your profile" }).focus();
     await userEvent.tab();
     await userEvent.tab();
     expect(screen.queryByRole("region", { name: "Account" })).toBeNull();
   });
 
-  it("returns focus to the chip after the profile dialog closes", async () => {
-    stubAuthMode("open");
-    renderShell();
-    const chip = screen.getByRole("button", { name: "Carrie Whitfield — account menu" });
-    await userEvent.click(chip);
-    await userEvent.click(screen.getByRole("button", { name: "Your profile" }));
-    await userEvent.click(await within(await screen.findByRole("dialog", { name: "Your profile" })).findByRole("button", { name: "Close" }));
-    await waitFor(() => expect(document.activeElement).toBe(chip));
-  });
 });
 
 describe("AppShell Tabletop frame", () => {
