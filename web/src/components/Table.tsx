@@ -93,7 +93,7 @@ function SeatCard({
           data-reduced-card-back
           className={`absolute inset-0 flex items-center justify-center rounded-chip tt-seat-back ${state === "back" ? "opacity-100" : "opacity-0"}`}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
         </span>
         <span
           aria-hidden
@@ -121,7 +121,7 @@ function SeatCard({
           { "--rot": `${rot}deg`, animation: "deal-in 260ms linear both" } as CSSProperties
         }
       >
-        <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
+        <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
       </span>
     );
   }
@@ -186,7 +186,7 @@ function SeatCard({
           className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip tt-seat-back [grid-area:1/1]"
           style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${turnOut}ms linear ${at}ms both` } as CSSProperties}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
         </span>
         {card}
       </span>
