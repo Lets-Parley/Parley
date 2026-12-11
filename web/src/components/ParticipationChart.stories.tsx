@@ -9,6 +9,7 @@ const card: Decorator = (Story) => (
 );
 
 const meta = {
+  parameters: { focusCheck: "no-controls" },
   component: ParticipationChart,
   decorators: [card],
   args: {

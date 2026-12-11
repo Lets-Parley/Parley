@@ -12,7 +12,7 @@ const onFelt: Decorator = (Story) => (
   </div>
 );
 
-const meta = { component: PlayingCard, decorators: [onFelt], args: { state: "face", value: "8" } } satisfies Meta<typeof PlayingCard>;
+const meta = { parameters: { focusCheck: "no-controls" }, component: PlayingCard, decorators: [onFelt], args: { state: "face", value: "8" } } satisfies Meta<typeof PlayingCard>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

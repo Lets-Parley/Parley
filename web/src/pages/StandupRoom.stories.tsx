@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
@@ -80,6 +80,24 @@ export const Round: Story = {
   },
 };
 export const RoundDark: Story = { globals: { theme: "dark" } };
+/** Activating the turn bar from the keyboard keeps a focus ring while the button is locked or held. */
+const turnBarFocus = (state: "aria-disabled" | "data-pressed"): Story["play"] => async ({ canvasElement }) => {
+  const bar = await waitFor(() => {
+    const b = canvasElement.querySelector<HTMLElement>('[data-turn-bar="shown"]');
+    if (!b) throw new Error("turn bar not shown");
+    return b;
+  }, { timeout: 4000 });
+  const btn = bar.querySelector<HTMLButtonElement>("button:last-of-type")!;
+  await new Promise((r) => setTimeout(r, 800));
+  btn.focus({ focusVisible: true } as FocusOptions);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(btn.hasAttribute(state)).toBe(true));
+  await expect(btn.matches(":focus-visible")).toBe(true);
+  btn.getAnimations().forEach((x) => x instanceof CSSTransition && x.finish());
+  await expect(getComputedStyle(btn).boxShadow).toContain("0px 0px 0px 4px");
+};
+export const NextPendingFocus: Story = { play: turnBarFocus("aria-disabled") };
+export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Ford", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
 /** Nothing on the page may push it wider than the window. */
 const noSidewaysScroll: Story["play"] = async () => {
   await new Promise((r) => setTimeout(r, 300));

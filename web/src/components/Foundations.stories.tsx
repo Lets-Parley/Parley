@@ -210,7 +210,7 @@ function Motion() {
 
 const meta = {
   title: "Foundations",
-  parameters: { layout: "fullscreen" },
+  parameters: { focusCheck: "no-controls", layout: "fullscreen" },
   decorators: [
     (Story) => (
       <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
