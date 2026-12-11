@@ -3602,6 +3602,12 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(screen.getByRole("button", { name: "Copy summary" }).className).toMatch(/tt-btn-piece/);
   });
 
+  it("hides Copy summary from a link guest in a finished standup, as the CSV export is", () => {
+    renderApp(<StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={dana} guest />);
+    expect(screen.getByRole("list", { name: "Updates" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy summary" })).toBeNull();
+  });
+
   it("D-044: blockers get a rule in the stop hue and an empty one is not shown", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("dana") })} me={me} />);
     const body = screen.getByTestId("entry-body");

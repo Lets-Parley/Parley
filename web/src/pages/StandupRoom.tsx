@@ -1223,7 +1223,7 @@ export function StandupRoom({
           )}
           {done && !isAsync && (blockersText || updateRows.length > 0 || closing) && (
             <div className="tt-su-acts">
-              {(blockersText || updateRows.length > 0) && (
+              {!guest && (blockersText || updateRows.length > 0) && (
                 <button type="button" className={closing ? buttonQuiet : buttonPrimary} onClick={() => void copy("summary", summaryText)}>
                   <CopyIcon />
                   {copied === "summary" ? "Copied!" : "Copy summary"}
