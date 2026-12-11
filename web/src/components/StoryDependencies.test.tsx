@@ -6,7 +6,7 @@ import { expectNoViolations } from "../test/axe";
 import { FanHarness } from "../test/FanHarness";
 import { adoptedSplit, childStory, edge, parentStory, splitRoom } from "../test/splitFixtures";
 import { action, api } from "../lib/api";
-import { CardMenu } from "./StoryDependencies";
+import { CardMenu } from "./CardMenu";
 
 vi.mock("../lib/api", async (original) => ({
   ...(await original<typeof import("../lib/api")>()),
