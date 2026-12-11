@@ -1,4 +1,8 @@
 export const ACTION_STYLES = [
+  ".follow-ups{display:grid;gap:8px;border-bottom:1px solid var(--c-line);padding-bottom:12px}",
+  ".follow-ups h3{font-size:15px;line-height:20px;font-weight:700}",
+  ".follow-up .follow-up-status{font-weight:700}",
+  '.follow-up button[aria-pressed="true"]{border-color:var(--c-line-strong);background:var(--c-ink);color:var(--c-surface)}',
   ".actions{min-width:0;padding:16px 20px 20px}",
   ".actions-head{display:flex;align-items:baseline;gap:10px}",
   ".actions-head h2{flex:1}",

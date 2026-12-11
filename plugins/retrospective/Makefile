@@ -67,6 +67,7 @@ UI_SRC := \
   ui/components/sticker-list.js \
   ui/features/render.js \
   ui/components/selection-bar.js \
+  ui/components/follow-ups.js \
   ui/components/action-list.js \
   ui/components/links.js \
   ui/main.js

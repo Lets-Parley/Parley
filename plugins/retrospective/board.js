@@ -287,6 +287,75 @@ function redactBoard(board, now) {
   };
 }
 
+// A followed action keeps a local id so it can be offered by the next
+// room. The original session and action pair survive each hop in storage.
+function followUpsOf(board) {
+  return board.followUps || [];
+}
+
+function openCarriedActions(board) {
+  return followUpsOf(board).filter((item) => item.status === "carry");
+}
+
+function openFromBoard(board, session) {
+  const local = board.actionItems
+    .filter((item) => item.done !== true)
+    .map((item) => ({
+      id: item.id,
+      text: item.text,
+      owner: typeof item.owner === "string" && !USER_ID.test(item.owner) ? item.owner : "",
+      origin: { session, actionId: item.id },
+    }));
+  // Older bundles can fill the local list while leaving accepted carries
+  // in storage. Offer both sets, with accepted carries first.
+  return openCarriedActions(board).concat(local);
+}
+
+function redactFollowUps(board, offered) {
+  const saved = followUpsOf(board);
+  return saved.map((item) => ({
+    id: item.fromId,
+    text: item.text,
+    owner: item.owner,
+    status: item.status,
+  })).concat(offered
+    .filter((item) => !saved.some((same) => same.fromId === item.id))
+    .map((item) => ({ id: item.id, text: item.text, owner: item.owner, status: "open" })));
+}
+
+function answerFollowUp(board, history, body, offered) {
+  if (!history || history.ended) return { refused: "forbidden" };
+  if (!body || typeof body.actionId !== "string" || body.actionId.length > 40 ||
+      (body.status !== "done" && body.status !== "carry")) return { refused: "invalid" };
+
+  const saved = followUpsOf(board);
+  const existing = saved.find((item) => item.fromId === body.actionId);
+  if (existing && existing.status === body.status) return null;
+  try {
+    if (body.status === "carry") full(openCarriedActions(board).length, LIMITS.actions, "the board has as many open carried actions as it can hold");
+    if (existing) {
+      existing.status = body.status;
+    } else {
+      full(saved.length, 2 * LIMITS.actions, "the board is full of follow-up decisions");
+      const item = find(offered(), body.actionId, "open action from the previous retro");
+      const followUp = {
+        id: takeId(board, "a"),
+        fromId: item.id,
+        text: text(item.text, LIMITS.actionText, "an action"),
+        owner: ownerName(item.owner),
+        origin: item.origin,
+        status: body.status,
+      };
+      board.followUps = saved;
+      saved.push(followUp);
+    }
+    return {};
+  } catch (err) {
+    if (err instanceof Refusal) return { refused: err.refused };
+    throw err;
+  }
+}
+
 // The actions marked facilitator-only in manifest.json (reveal, conceal,
 // set-stage, timer, order-by-votes, moderate-stamp, moderate-card) are refused
 // by the host for anyone else before the guest is called: the guest is never
@@ -542,6 +611,12 @@ function applyAction(board, { action, user, body, now }) {
         sourceIds: [...new Set(wanted)].filter((id) => typeof id === "string" && known.has(id)),
       };
       board.actionItems.push(item);
+      return item;
+    }
+    case "set-action-done": {
+      const item = find(board.actionItems, body.actionId, "action item");
+      if (typeof body.done !== "boolean") refuse("invalid", "done is true or false");
+      item.done = body.done;
       return item;
     }
     case "set-owner": {

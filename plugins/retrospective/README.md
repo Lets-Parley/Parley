@@ -12,7 +12,7 @@ CSV. This package is that guest, plus the iframe UI.
 ## Build, sign and install
 
 ```sh
-make test bundle                     # dist/retrospective-0.3.1.parley, unsigned
+make test bundle                     # dist/retrospective-0.4.0.parley, unsigned
 make bundle KEY=path/to/signing.key  # the same, signed
 ```
 
@@ -21,7 +21,7 @@ make bundle KEY=path/to/signing.key  # the same, signed
 `plugin.wasm`, and packs it with `manifest.json` and `ui.js`. Make a key with
 `node ../../sdk/plugin-sdk/src/cli.js keygen <prefix>` (or
 `parley plugin keygen`); check a bundle with
-`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.3.1.parley`.
+`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.4.0.parley`.
 
 To install, an admin of the default org uploads the `.parley` file on the
 **Plugin catalog** page (`/catalog`), then an
@@ -45,8 +45,8 @@ The grants it asks for:
 - `session:act` — so the iframe can propose the kind's actions
 
 `make dist` also writes the legacy `PLUGIN_DIR` files:
-`dist/retrospective-0.3.1.ui.js` and `dist/retrospective-0.3.1.slots.json`,
-which are committed, and `dist/retrospective-0.3.1.wasm`, which is build output
+`dist/retrospective-0.4.0.ui.js` and `dist/retrospective-0.4.0.slots.json`,
+which are committed, and `dist/retrospective-0.4.0.wasm`, which is build output
 and is not.
 
 ## The board UI
@@ -174,6 +174,27 @@ they shipped with (`stamp`, `move-stamp`, `remove-stamp`, `moderate-stamp`,
 board. The pixel stickers are the vinyl kind ids with `p-` in front, so no
 stored board needs migrating.
 
+## Follow-up from the last retro
+
+With the host's [same-space history](../../site/src/content/docs/reference/plugin-api.mdx#same-space-history)
+grant approved, a new retro shows open items from its most recently ended
+predecessor under **From last retro**. Space members can mark an item done or
+choose **Carry again** to keep it open for the next retro. An item without a
+decision stays in the original retro. Mark an action in the current retro done
+from its options menu to leave it out of the next room.
+
+A predecessor is linked to one successor even when rooms are created together.
+The previous room's action text and typed owner are offered. Notes, links,
+participants, and votes stay in their room. Once a decision is recorded, the
+successor keeps its copy and its original room and action IDs. Decisions stay
+visible in the ended board. Offers without a decision are read while the
+successor is open, so if the predecessor is reopened and edited, those offers
+can change. A full local action list and previously accepted carries coexist
+after a catalog rollback and restore. The successor lists both sets, with
+accepted carries first. Mark a carried action done to free one of the 30
+carry slots. Link guests see the rest of the board and cannot read or decide
+follow-ups.
+
 ## Actions
 
 | Action | Body | Who |
@@ -190,6 +211,8 @@ stored board needs migrating.
 | `remove-stamp` | `{stampId}` | whoever placed it |
 | `add-action` | `{text, owner?, sourceIds?}` | anyone |
 | `set-owner` | `{actionId, owner?}`; blank means unassigned | anyone |
+| `set-action-done` | `{actionId, done}` on a current-room action | anyone |
+| `set-follow-up` | `{actionId, status}` with `done` or `carry` | space members |
 | `delete-action` | `{actionId}` | anyone |
 | `link-action` | `{actionId, sourceId, linked}` | anyone |
 | `reveal`, `conceal` | `{}` | facilitator |
@@ -246,7 +269,9 @@ Every board of an org is a key in one store with one quota: `quotaBytes`,
 | Notes named in one `group-cards` | 50 | |
 | Votes, up or down | 1,000 | one per note |
 | Stickers | 300; 12 per note | 60; 3 per note |
-| Action items, text 500 and owner 64 characters | 30 | |
+| Current-room action items, text 500 and owner 64 characters | 30 | |
+| Open carried actions | 30 | |
+| Decisions about items from the last retro, including done decisions | 60 | |
 | Links per action | 12 | |
 
 A retro of twelve people writing ten notes each fills the note limit; nothing
@@ -265,8 +290,12 @@ document these allow, stored as JSON with 36-character user ids:
 | Action items | 30 × (1,500 + 192 + about 130) | 54,700 |
 | **Total** | measured by `board.test.mjs` | **339,312** |
 
+That measurement covers a board with local actions. A successor that also
+records 60 follow-up decisions can use roughly another 112 KB under the same
+install quota.
+
 (Measured with every vote up and no note edited; down votes and edited marks
-add about 3,000 bytes.) That is 32% of the quota: three boards at every limit fit, a fourth does not.
+add about 3,000 bytes.) That is about 32% of the quota before follow-ups.
 An ordinary board (60 notes of 120 ASCII characters, 100 votes, 40 stickers) is
 about 25 KB, so the quota holds some forty of them. The limits bound a board,
 not the number of rooms: an org that keeps hundreds of finished retrospectives
@@ -296,9 +325,11 @@ remaining with each state, so the frame never compares its clock with the
 server's. The frame counts down from there and reads the timer again only when
 its `rev` changes.
 
-Adding actions does not change the grants. The host decides whether an upgrade
-needs a new consent from the capabilities alone, so 0.1.0 to 0.2.0 applies
-without one, and so does 0.2.0 to 0.3.0, which changes only the look.
+Version 0.4.0 asks for `session:history`. Approve it in the existing install's
+upgrade flow to keep the rooms and their board data. New rooms created after
+approval can follow earlier ended rooms, including boards saved by older
+versions. Hosts that do not supply the history context still show the ordinary
+board.
 
 `slots.json` is `["room"]`: the board is the room of a retrospective session and
 is not offered as a side panel in other rooms.
