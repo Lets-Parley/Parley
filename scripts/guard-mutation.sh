@@ -2062,6 +2062,22 @@ mutate "main starting the audit prune" \
     main.go 'go auditPruner(pool).RunAuditPrune(ctx, time.Hour, log)' '_ = auditPruner(pool)'
 
 restore_all
+target internal/plugin
+mutate "plugin predecessor must belong to the same space" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    session_history.go 'and previous.space_id = sp.id and previous.kind = k.kind' 'and previous.kind = k.kind'
+mutate "plugin history must belong to the install's org" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    session_history.go 'join spaces sp on sp.id = $2 and sp.org_id = i.org_id' 'join spaces sp on sp.id = $2'
+mutate "plugin history strips the member projection for guests" \
+    'TestPluginHistoryRedactsLinkGuestEnvelope' \
+    session_history.go 'ForGuest() any                { return s.Public }' 'ForGuest() any                { return s.Member }'
+mutate "plugin history requires a recognized member projection" \
+    'TestPluginHistoryRedactsLinkGuestEnvelope' \
+    session_history.go 'reply.Format != "space-member-state-v1"' 'reply.Format == "promote-anything"'
+
+
+restore_all
 
 echo
 if [ "$checked" -eq 0 ]; then

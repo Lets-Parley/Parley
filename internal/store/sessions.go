@@ -84,9 +84,9 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 	// live kind do not block each other. A missing row is left to the foreign
 	// key, which names it: locking inside the insert's NOT EXISTS would lock a
 	// retired or wrong-org row instead of the active one.
-	var kindExists bool
+	var pluginOwned bool
 	if err := tx.QueryRow(ctx,
-		"select true from session_kinds where kind = $1 for share", kind).Scan(&kindExists); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		"select org_id is not null from session_kinds where kind = $1 for share", kind).Scan(&pluginOwned); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, fmt.Errorf("locking session kind %q: %w", kind, err)
 	}
 	// The retired-kind guard rides along with the insert so the two see one
@@ -115,6 +115,28 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if pluginOwned {
+		// The space row is still locked, so two creates cannot pick different
+		// winners for the same predecessor. The unique claim also survives a
+		// retry after commit. No predecessor or grant means no row to write.
+		if _, err := tx.Exec(ctx, `
+			insert into plugin_session_predecessors (install_id, previous_session_id, session_id)
+			select i.id, previous.id, $1
+			from session_kinds k
+			join spaces sp on sp.id = $2 and sp.org_id = k.org_id
+			join plugin_installs i on i.name = k.provider and i.org_id = sp.org_id and i.enabled
+			join plugin_grants g on g.install_id = i.id and g.capability = 'session:history' and g.scope = ''
+			cross join lateral (
+				select id from sessions
+				where space_id = sp.id and kind = k.kind and ended_at is not null
+				order by ended_at desc, id desc
+				limit 1
+			) previous
+			where k.kind = $3
+			on conflict (install_id, previous_session_id) do nothing`, sess.ID, sess.SpaceID, sess.Kind); err != nil {
+			return Session{}, fmt.Errorf("recording the plugin session predecessor: %w", err)
+		}
 	}
 	return sess, tx.Commit(ctx)
 }

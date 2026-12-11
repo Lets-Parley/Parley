@@ -23,6 +23,9 @@ const (
 	CapabilityLog = "log"
 	// CapabilitySessionRead is reading redacted session state.
 	CapabilitySessionRead = "session:read"
+	// CapabilitySessionHistory links a new room to one previous ended room
+	// of the same kind and space, with a state projection for space members.
+	CapabilitySessionHistory = "session:history"
 	// CapabilitySessionPatch is proposing a change to session state.
 	CapabilitySessionPatch = "session:patch"
 	// CapabilitySessionAct is proposing an action of a room's kind from the
@@ -410,6 +413,10 @@ func replaceGrants(ctx context.Context, tx pgx.Tx, installID string, grants []Gr
 func checkGrants(cipher *Cipher, name string, grants []Grant) error {
 	for _, g := range grants {
 		switch g.Capability {
+		case CapabilitySessionHistory:
+			if g.Scope != "" {
+				return fmt.Errorf("%s: session:history does not accept a scope", name)
+			}
 		case CapabilitySecrets:
 			if cipher == nil {
 				return fmt.Errorf("%s: %w", name, ErrNoSecretKey)
