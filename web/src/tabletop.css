@@ -504,8 +504,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   padding: 8px 12px 16px;
 }
 [data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
-[data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
-[data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
+[data-world="tabletop"] .tt-seat-face { background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play); }
 [data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
 /* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
 [data-world="tabletop"] [data-seat-slot][data-throwing]::before {
@@ -708,11 +707,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { opacity: 1; }
 }
 [data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
-[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); }
-[data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
-[data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; box-shadow: none; }
-[data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
-[data-world="tabletop"] [data-seat-slot] .bg-card-back,
+[data-world="tabletop"] .tt-seat-back,
 [data-world="tabletop"] [data-flyer="back"] {
   background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
 }
@@ -749,7 +744,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (hover: hover) and (pointer: fine) {
   [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { pointer-events: auto; }
 }
-[data-world="tabletop"] [data-seat-remove]:not(:focus-visible) > span { box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18); }
 [data-world="tabletop"] [data-seat-user]:focus { outline: 0; box-shadow: none; }
 /* Presence at lg (prototype poker.html .table): the felt fills the space
    above the hand dock, the seats sit on an ellipse with you at the bottom
@@ -798,7 +792,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
-[data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
+[data-world="tabletop"] .tt-seat-face { font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
 
 /* Home (OrgDirectory.tsx) and the profile dialog (#1074). The home page has
    no space, so it carries its own top bar instead of the AppShell frame. */
@@ -2594,3 +2588,16 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] .tt-btn.tt-btn-sm { height: auto; min-height: var(--tt-tap); }
   [data-world="tabletop"] .tt-menu-item { min-height: var(--tt-tap); }
 }
+
+/* A dismiss control on a felt piece (a seat's remove): a 20px card-face disc
+   inside the 44px hit the caller gives it (touch-hit); stop on hover, the felt
+   ring on focus. */
+[data-world="tabletop"] .tt-dismiss { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; cursor: pointer; }
+[data-world="tabletop"] .tt-dismiss > span {
+  display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--tt-r-round);
+  background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18);
+}
+[data-world="tabletop"] .tt-dismiss > span > svg { width: 10px; height: 10px; }
+[data-world="tabletop"] .tt-dismiss:hover > span { color: var(--tt-stop); }
+[data-world="tabletop"] .tt-dismiss:focus-visible { outline: 0; box-shadow: none; }
+[data-world="tabletop"] .tt-dismiss:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }

@@ -91,18 +91,18 @@ function SeatCard({
         <span
           aria-hidden
           data-reduced-card-back
-          className={`absolute inset-0 flex items-center justify-center rounded-chip bg-card-back shadow-rest ${state === "back" ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center rounded-chip tt-seat-back ${state === "back" ? "opacity-100" : "opacity-0"}`}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
         </span>
         <span
           aria-hidden
           data-reduced-card-face
-          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip tt-seat-face ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
           {state === "face" && value && <span className="max-w-full truncate px-0.5">{faceOf(value)}</span>}
         </span>
-        {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
+        {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-white/60" />}
       </span>
     );
   }
@@ -112,7 +112,7 @@ function SeatCard({
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest"
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip tt-seat-back"
         /* deal-in composes the resting angle into every stop. modal-drop used
            to run here, and because it animates `transform` it overrode the
            inline rotate() for its whole 250ms and then released — so every
@@ -121,7 +121,7 @@ function SeatCard({
           { "--rot": `${rot}deg`, animation: "deal-in 260ms linear both" } as CSSProperties
         }
       >
-        <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+        <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
       </span>
     );
   }
@@ -153,7 +153,7 @@ function SeatCard({
         role="img"
         aria-label={label}
         title={value && faceOf(value).length > 3 ? faceOf(value) : undefined}
-        className={`flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest [grid-area:1/1] ${faceText(value)}`}
+        className={`flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center overflow-hidden rounded-chip tt-seat-face [grid-area:1/1] ${faceText(value)}`}
         style={
           {
             "--rot": `${rot}deg`,
@@ -173,7 +173,7 @@ function SeatCard({
           role="img"
           aria-label={label}
           data-no-card
-          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-white/60"
           style={{ animation: `fade-out ${cardFlipMs(index)}ms ease-in ${still ? -cardFlipMs(index) : at}ms both` }}
         />
       );
@@ -183,10 +183,10 @@ function SeatCard({
         <span
           aria-hidden
           data-turning-back
-          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest [grid-area:1/1]"
+          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip tt-seat-back [grid-area:1/1]"
           style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${turnOut}ms linear ${at}ms both` } as CSSProperties}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-signal)] opacity-55" />
         </span>
         {card}
       </span>
@@ -196,7 +196,7 @@ function SeatCard({
     <span
       role="img"
       aria-label={label}
-      className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+      className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-white/60"
     />
   );
 }
@@ -752,15 +752,15 @@ export function Table({
             // Its text stays the pre-reveal "voted" line while it fades: a
             // change of words or width under the fade reads as a pop.
             style={revealed ? (reduced ? { visibility: "hidden" } : { animation: "fade-out 220ms ease-in both" }) : undefined}
-            className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
+            className="mb-3 text-center text-[1.5rem] font-semibold tabular-nums text-[var(--tt-felt-ink)]"
           >
             {votedCount}
-            <span className="text-ink-faint"> / {canVote}</span>
-            <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            <span className="text-[var(--tt-felt-ink-soft)]"> / {canVote}</span>
+            <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               voted
             </span>
             {away > 0 && (
-              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
                 · {away} away
               </span>
             )}
@@ -828,10 +828,10 @@ export function Table({
                     // 44px hit area, 20px visible chrome — a full-size disc
                     // overlapped neighbors on 74px seats.
                     data-seat-remove
-                    className={`absolute -right-2 -top-2 z-[5] ${TOUCH_HIT} flex items-center justify-center`}
+                    className={`tt-dismiss absolute -right-2 -top-2 z-[5] ${TOUCH_HIT}`}
                   >
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
-                      <svg aria-hidden="true" viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                    <span>
+                      <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
                         <path d="M3 3l6 6M9 3l-6 6" />
                       </svg>
                     </span>
@@ -913,9 +913,9 @@ export function Table({
           // dropped the heading to 2.8:1.
           <div
             data-testid="spectator-rail"
-            className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-3"
+            className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/60 pt-3"
           >
-            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               spectators
             </div>
             {spectators.map((p) => (
@@ -927,10 +927,10 @@ export function Table({
                   size="sm"
                   spectator
                 />
-                <span className="text-xs font-semibold text-ink-soft">
+                <span className="text-xs font-semibold text-[var(--tt-felt-ink)]">
                   {safeDisplayName(p.name)}
                   {p.userId === meId && " (you)"}
-                  {p.guest && <span className="font-normal text-ink-faint"> · guest</span>}
+                  {p.guest && <span className="font-normal text-[var(--tt-felt-ink-soft)]"> · guest</span>}
                 </span>
               </div>
             ))}

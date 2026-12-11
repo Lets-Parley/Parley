@@ -76,6 +76,22 @@ function Buttons() {
   );
 }
 
+function Dismiss() {
+  return (
+    <Specimen name="tt-dismiss (on the felt)">
+      <div data-felt="" style={{ display: "flex", gap: "var(--tt-s4)", padding: "var(--tt-s4)", borderRadius: "var(--tt-r-card)", background: "var(--tt-felt)" }}>
+        <button type="button" aria-label="Remove Carrie Whitfield" className="tt-dismiss touch-hit">
+          <span>
+            <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <path d="M3 3l6 6M9 3l-6 6" />
+            </svg>
+          </span>
+        </button>
+      </div>
+    </Specimen>
+  );
+}
+
 function CardLinks() {
   return (
     <Specimen name="tt-card tt-card-link">
@@ -142,6 +158,8 @@ export const TextLinks: Story = { render: () => <Links /> };
 export const TextLinksDark: Story = { ...TextLinks, ...dark };
 export const SmallAndRowButtons: Story = { render: () => <Buttons /> };
 export const SmallAndRowButtonsDark: Story = { ...SmallAndRowButtons, ...dark };
+export const DismissButton: Story = { render: () => <Dismiss /> };
+export const DismissButtonDark: Story = { ...DismissButton, ...dark };
 export const CardLinkRows: Story = { render: () => <CardLinks /> };
 export const CardLinkRowsDark: Story = { ...CardLinkRows, ...dark };
 export const Checkboxes: Story = { render: () => <Checks /> };
