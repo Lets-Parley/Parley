@@ -608,8 +608,8 @@ describe("org admin hub", () => {
       expect(alert.textContent).toMatch(/somebody joins/);
       expect(alert.textContent).not.toMatch(/Archive or/);
       expect(within(dialog).queryAllByRole("link")).toHaveLength(0);
-      // Retrying the same revoke cannot help until something changes.
-      expect((d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
+      // The confirm closed so the refusal and its links are reachable.
+      expect(d.queryByRole("button", { name: "Revoke" })).toBeNull();
       // The fix is one click away: the Spaces tab with that space's panel open.
       await userEvent.click(within(alert).getByRole("button", { name: "Open Retro on the Spaces tab" }));
       const panel = await screen.findByRole("dialog");
@@ -624,6 +624,9 @@ describe("org admin hub", () => {
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
       await userEvent.click(d.getByRole("button", { name: "Revoke" }));
       await d.findByRole("alert");
+      await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
+      // Retrying the same revoke cannot help until something changes.
+      expect((d.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
       await userEvent.click(d.getByRole("button", { name: "Cancel" }));
       expect(d.queryByRole("alert")).toBeNull();
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
