@@ -46,9 +46,9 @@ const ghost = buttonQuiet + " tt-btn-ghost";
  * `onInvite` is given), Present (poker and standup only; retro has no
  * shared-screen view yet), Sounds, Theme (when `onToggleTheme` is given; the
  * icon shows the theme it switches to), and a Room options menu with Export
- * CSV, Calm celebrations, and for whoever runs the room Hand off and End. On
- * phones Present and Sounds move into the menu and Theme is hidden. Calm is
- * the app-wide motion preference; theme and invite state live with the page.
+ * CSV, Full celebrations, and for whoever runs the room Hand off and End. On
+ * phones Present and Sounds move into the menu and Theme is hidden. Full celebrations
+ * (off means calm) is the app-wide motion preference; theme and invite state live with the page.
  */
 export function RoomToolbar({
   kind,
@@ -77,7 +77,7 @@ export function RoomToolbar({
   canExport?: boolean;
   /** Visible text on the options trigger, when another menu sits beside it. */
   menuLabel?: string;
-  /** More on/off rows for the room, listed with Calm celebrations. */
+  /** More on/off rows for the room, listed with Full celebrations. */
   settings?: ReactNode;
   /** False where this room has nothing to put on a shared screen. */
   present?: boolean;
@@ -161,12 +161,12 @@ export function RoomToolbar({
               type="button"
               role="menuitemcheckbox"
               className={menuItem}
-              aria-checked={calm}
+              aria-checked={!calm}
               aria-disabled={reduced || undefined}
               onClick={() => !reduced && setCalm(!calm)}
             >
               <Icon d={paths.sparkle} />
-              {reduced ? "Calm celebrations · on (system setting)" : "Calm celebrations"}
+              {reduced ? "Full celebrations · off (system setting)" : "Full celebrations"}
               <Switch />
             </button>
             {canManage && (
