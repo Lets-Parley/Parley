@@ -12,7 +12,7 @@ import { DecksPanel } from "../components/DecksPanel";
 import { StandupSchedulePanel } from "../components/StandupSchedulePanel";
 import { useCopy, useToast } from "../lib/ui";
 import { inviteLink } from "../lib/invite";
-import { LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
+import { LINK_LIFETIME_MS, LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
 import { pluginsPath, spaceApi, spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { DeadEnd } from "../components/DeadEnd";
@@ -331,7 +331,7 @@ function PageHead({ org, slug, name, onChanged, onError }: Common & { name: stri
   );
 }
 
-/** Live guest links across the open rooms, judged against a clock that moves. */
+/** Live guest links across the open rooms and those ended recently enough to hold one, judged against a clock that moves. */
 function useLiveLinks(rooms: SessionSummary[]) {
   const lists = useQueries({
     queries: rooms.map((r) => ({
@@ -388,7 +388,10 @@ function AccessBand({
   const [error, setError] = useState("");
   const listed = visibility === "org";
   const rooms = sessions.filter((s) => !s.endedAt);
-  const live = useLiveLinks(rooms);
+  // A link is minted before its room ends and lives LINK_LIFETIME_MS, so a room
+  // that ended longer ago than that cannot hold a usable one: skip the fetch.
+  const linkable = sessions.filter((s) => !s.endedAt || Date.now() - Date.parse(s.endedAt) < LINK_LIFETIME_MS);
+  const live = useLiveLinks(linkable);
   const door = doorCopy(!!passcode, listed, orgName, live.length, noSignin);
 
   const fail = (msg: string) => (setError(msg), onError(msg));
