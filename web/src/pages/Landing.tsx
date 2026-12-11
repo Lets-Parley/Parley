@@ -750,10 +750,10 @@ export function Landing() {
           Parley
         </Link>
         <span className="flex-1" />
-        <a className="tt-btn tt-btn-ghost tt-wide-only text-(color:--tt-ink-soft)" href="https://www.letsparley.io">
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://www.letsparley.io">
           Docs
         </a>
-        <a className="tt-btn tt-btn-ghost tt-wide-only text-(color:--tt-ink-soft)" href="https://github.com/lets-parley/parley">
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://github.com/lets-parley/parley">
           Source
         </a>
         <TtThemeToggle />
@@ -1129,7 +1129,7 @@ export function Landing() {
                                 <Link
                                   to={orgPath(slug)}
                                   aria-label={`Browse ${title}`}
-                                  className="tt-link my-1"
+                                  className="tt-link py-1!"
                                 >
                                   Browse
                                 </Link>
@@ -1137,7 +1137,7 @@ export function Landing() {
                                   <Link
                                     to={pluginsPath(slug)}
                                     aria-label={`Plugins in ${title}`}
-                                    className="tt-link my-1"
+                                    className="tt-link py-1!"
                                   >
                                     Plugins
                                   </Link>
@@ -1145,7 +1145,7 @@ export function Landing() {
                                 {org.role === "admin" && (
                                   <Link
                                     to={catalogPath}
-                                    className="tt-link my-1"
+                                    className="tt-link py-1!"
                                   >
                                     Catalog
                                   </Link>
@@ -1196,7 +1196,7 @@ export function Landing() {
                                     {sp.protected && mixedLocks && (
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-mono text-[11px] font-normal tracking-[0.06em]">
+                                        <span className="font-display text-[11px] font-normal">
                                           <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
@@ -1277,13 +1277,13 @@ export function Landing() {
           exist. Outside main, so it is the page's contentinfo landmark. */}
       <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-(color:--tt-ink-soft)">
         <span className="py-2">Self-hosted · one binary, your database</span>
-        <a className="tt-link my-2" href="https://www.letsparley.io">
+        <a className="tt-link inline-block py-2!" href="https://www.letsparley.io">
           Documentation
         </a>
-        <a className="tt-link my-2" href="https://github.com/lets-parley/parley">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley">
           Source · MIT
         </a>
-        <a className="tt-link my-2" href="https://github.com/lets-parley/parley/releases">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley/releases">
           Releases
         </a>
       </footer>
