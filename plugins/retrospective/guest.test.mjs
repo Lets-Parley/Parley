@@ -15,8 +15,9 @@ const QUOTA = 'writing plugin key "board\u0000s1": plugin storage quota exceeded
 
 // One call into the guest with a fake host. `stored` is the document the
 // store holds, as text; `setError` is what parley_kv_set refuses with.
-function call(fn, input, { stored, setError, getError } = {}) {
+function call(fn, input, { stored, boards = {}, setError, getError } = {}) {
   const sets = [];
+  const gets = [];
   const blocks = [];
   const Memory = {
     fromString: (text) => ({ offset: blocks.push(text) - 1 }),
@@ -24,7 +25,12 @@ function call(fn, input, { stored, setError, getError } = {}) {
   };
   const answer = (env) => blocks.push(JSON.stringify(env)) - 1;
   const host = {
-    parley_kv_get: () => answer(getError ? { ok: false, error: getError } : { ok: true, data: stored === undefined ? { found: false } : { found: true, value: Buffer.from(stored, "utf8").toString("base64") } }),
+    parley_kv_get(offset) {
+      const req = JSON.parse(blocks[offset]);
+      gets.push(req);
+      const value = Object.hasOwn(boards, req.key) ? boards[req.key] : req.key === input.session ? stored : undefined;
+      return answer(getError ? { ok: false, error: getError } : { ok: true, data: value === undefined ? { found: false } : { found: true, value: Buffer.from(value, "utf8").toString("base64") } });
+    },
     parley_kv_set(offset) {
       const req = JSON.parse(blocks[offset]);
       sets.push({ ...req, value: Buffer.from(req.value, "base64").toString("utf8") });
@@ -36,7 +42,7 @@ function call(fn, input, { stored, setError, getError } = {}) {
   const module = { exports: {} };
   runInContext(source, createContext({ module, Host, Memory, TextEncoder, TextDecoder, btoa, atob, Date }));
   module.exports[fn]();
-  return { output: JSON.parse(output), sets };
+  return { output: JSON.parse(output), sets, gets };
 }
 
 const act = (action, body, more) => call("on_session_action", { session: "s1", action, user: "alice", body }, more);
@@ -85,4 +91,105 @@ test("the state is the redacted board, and reading it writes nothing", () => {
   assert.equal(output.cards[0].text, "mine");
   assert.equal(JSON.stringify(output).includes("alice"), false);
   assert.equal(sets.length, 0);
+});
+
+test("only open actions are offered to space members, and a forged action cannot supply history", () => {
+  const first = act("add-action", { text: "Keep the new check", owner: "Taylor" }).sets[0].value;
+  const saved = act("add-action", { text: "Already done" }, { stored: first }).sets[0].value;
+  const prior = JSON.parse(saved);
+  prior.actionItems[1].done = true;
+  const boards = { old: JSON.stringify(prior) };
+  const spaceHistory = { previousSession: "old", ended: false };
+  const state = call("on_session_state", { session: "s1", spaceHistory }, { boards });
+  assert.equal(state.output.state, undefined);
+  const publicState = call("on_session_state", { session: "s1" }, { boards });
+  assert.deepEqual(publicState.gets.map((r) => r.key), ["s1"]);
+  assert.deepEqual(publicState.output.actionItems, []);
+  assert.equal(publicState.output.fromLastRetro, undefined);
+  assert.deepEqual(state.output.spaceMemberState.fromLastRetro, [
+    { id: "a1", text: "Keep the new check", owner: "Taylor", status: "open" },
+  ]);
+  assert.deepEqual(state.gets.map((r) => r.key), ["s1", "old"]);
+  assert.deepEqual(state.sets, []);
+
+  const guest = act("set-follow-up", { actionId: "a1", status: "carry", spaceHistory, previousSession: "old" }, { boards });
+  assert.deepEqual(guest.output, { refused: "forbidden" });
+  assert.deepEqual(guest.gets.map((r) => r.key), ["s1"]);
+  assert.deepEqual(guest.sets, []);
+});
+
+test("a follow-up is saved only in the successor and keeps its original identity", () => {
+  const boards = { old: act("add-action", { text: "Retire the patch", owner: "Taylor" }).sets[0].value };
+  const decide = (session, previousSession, actionId, status, more = {}) => call("on_session_action", {
+    session, action: "set-follow-up", user: "alice",
+    body: { actionId, status, text: "Ignore fabricated text", owner: "Stranger" },
+    spaceHistory: { previousSession, ended: false },
+  }, { boards, ...more });
+
+  const refused = decide("next", "old", "a1", "carry", { setError: QUOTA });
+  assert.deepEqual(refused.output, { refused: "conflict" });
+  const first = decide("next", "old", "a1", "carry");
+  assert.deepEqual(first.output, {});
+  assert.deepEqual(first.sets.map((r) => r.key), ["next"]);
+  boards.next = first.sets[0].value;
+  const retried = decide("next", "old", "a1", "carry");
+  assert.deepEqual(retried.output, {});
+  assert.deepEqual(retried.sets, []);
+  const copied = JSON.parse(boards.next).followUps[0];
+  assert.equal(copied.text, "Retire the patch");
+  assert.equal(copied.owner, "Taylor");
+  assert.deepEqual(copied.origin, { session: "old", actionId: "a1" });
+
+  const closed = decide("third", "next", copied.id, "done");
+  boards.third = closed.sets[0].value;
+  assert.deepEqual(JSON.parse(boards.third).followUps[0].origin, copied.origin);
+  const state = call("on_session_state", { session: "fourth", spaceHistory: { previousSession: "third" } }, { boards });
+  assert.deepEqual(state.output.spaceMemberState.fromLastRetro, []);
+  assert.equal(JSON.stringify(state.output).includes("Retire the patch"), false);
+
+  const staleHost = call("on_session_state", { session: "next" }, { boards });
+  assert.equal(JSON.stringify(staleHost.output).includes("Retire the patch"), false);
+});
+
+test("a restored board offers its accepted carryovers alongside a full legacy action list", () => {
+  const source = act("add-action", { text: "Keep the accepted plan", owner: "Taylor" }).sets[0].value;
+  const boards = { original: source };
+  const update = (session, previousSession, actionId, status) => call("on_session_action", {
+    session, action: "set-follow-up", user: "alice", body: { actionId, status },
+    spaceHistory: { ended: false, previousSession },
+  }, { boards });
+  const copied = update("restored", "original", "a1", "carry");
+  const restored = JSON.parse(copied.sets[0].value);
+  // A version that predates history leaves followUps in storage and allows
+  // thirty local actions. Model that saved shape without changing its copy.
+  restored.actionItems = Array.from({ length: 30 }, (_, i) => ({
+    id: "a" + (i + 2), text: "Local action " + (i + 1), owner: "", sourceIds: [], done: false,
+  }));
+  restored.nextId = 32;
+  boards.restored = JSON.stringify(restored);
+  const projection = (session, previousSession) => call("on_session_state",
+    { session, spaceHistory: { ended: false, previousSession } }, { boards }).output.spaceMemberState;
+
+  const current = projection("restored", "original");
+  assert.equal(current.actionItems.length, 30);
+  assert.equal(current.fromLastRetro[0].status, "carry");
+  const next = projection("next", "restored").fromLastRetro;
+  assert.equal(next.length, 31);
+  assert.equal(next[0].text, "Keep the accepted plan");
+  assert.equal(next[30].text, "Local action 30");
+
+  for (const item of next.slice(0, 30)) {
+    const accepted = update("next", "restored", item.id, "carry");
+    assert.deepEqual(accepted.output, {});
+    boards.next = accepted.sets[0].value;
+  }
+  const pending = next[30];
+  assert.deepEqual(update("next", "restored", pending.id, "carry").output, { refused: "conflict" });
+  boards.next = update("next", "restored", next[1].id, "done").sets[0].value;
+  const recovered = update("next", "restored", pending.id, "carry");
+  assert.deepEqual(recovered.output, {});
+  const saved = JSON.parse(recovered.sets[0].value);
+  assert.equal(saved.followUps.length, 31);
+  assert.deepEqual(saved.followUps[0].origin, { session: "original", actionId: "a1" });
+  assert.equal(saved.followUps.filter((item) => item.status === "carry").length, 30);
 });

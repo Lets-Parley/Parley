@@ -57,11 +57,28 @@ function saveBoard(kvSet, session, board) {
   return true;
 }
 
+// The host picked the only predecessor this room may follow. Previous
+// notes, links and votes never travel with the action items.
+function previousItems(kvGet, history) {
+  if (history.ended || !history.previousSession) return [];
+  var previous = history.previousSession;
+  return openFromBoard(loadBoard(kvGet, previous), previous);
+}
+
 function on_session_state() {
   var fns = Host.getFunctions();
   var input = JSON.parse(Host.inputString() || "{}");
   var board = loadBoard(fns.parley_kv_get, input.session);
-  Host.outputString(JSON.stringify(redactBoard(board, Date.now())));
+  var state = redactBoard(board, Date.now());
+  var output = state;
+  if (input.spaceHistory) {
+    var offered = previousItems(fns.parley_kv_get, input.spaceHistory);
+    output = {
+      format: "space-member-state-v1",
+      spaceMemberState: Object.assign({}, state, { fromLastRetro: redactFollowUps(board, offered) }),
+    };
+  }
+  Host.outputString(JSON.stringify(output));
 }
 
 // A refused action is answered with its code and nothing is saved: the host
@@ -71,14 +88,21 @@ function on_session_action() {
   var fns = Host.getFunctions();
   var input = JSON.parse(Host.inputString() || "{}");
   var board = loadBoard(fns.parley_kv_get, input.session);
-  var answer = answerAction(board, {
-    action: input.action,
-    user: input.user,
-    body: input.body || {},
-    now: Date.now(),
-  });
-  if (!answer.refused && !saveBoard(fns.parley_kv_set, input.session, board)) answer = { refused: "conflict" };
-  Host.outputString(JSON.stringify(answer));
+  var answer;
+  if (input.action === "set-follow-up") {
+    answer = answerFollowUp(board, input.spaceHistory, input.body, function () {
+      return previousItems(fns.parley_kv_get, input.spaceHistory);
+    });
+  } else {
+    answer = answerAction(board, {
+      action: input.action,
+      user: input.user,
+      body: input.body || {},
+      now: Date.now(),
+    });
+  }
+  if (answer && !answer.refused && !saveBoard(fns.parley_kv_set, input.session, board)) answer = { refused: "conflict" };
+  Host.outputString(JSON.stringify(answer || {}));
 }
 
 module.exports = { on_session_state: on_session_state, on_session_action: on_session_action };

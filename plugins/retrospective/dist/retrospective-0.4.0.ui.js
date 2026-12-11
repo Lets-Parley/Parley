@@ -683,6 +683,10 @@ const RETRO_FONTS = [
   ];
 
   const ACTION_STYLES = [
+    ".follow-ups{display:grid;gap:8px;border-bottom:1px solid var(--c-line);padding-bottom:12px}",
+    ".follow-ups h3{font-size:15px;line-height:20px;font-weight:700}",
+    ".follow-up .follow-up-status{font-weight:700}",
+    '.follow-up button[aria-pressed="true"]{border-color:var(--c-line-strong);background:var(--c-ink);color:var(--c-surface)}',
     ".actions{min-width:0;padding:16px 20px 20px}",
     ".actions-head{display:flex;align-items:baseline;gap:10px}",
     ".actions-head h2{flex:1}",
@@ -1049,9 +1053,18 @@ const RETRO_FONTS = [
           id: a.id,
           text: words(a.text),
           owner: words(a.owner),
+          done: a.done === true,
           sourceIds: sources.filter(function (id) {
             return typeof id === "string";
           }),
+        };
+      }),
+      fromLastRetro: rows(b.fromLastRetro).map(function (item) {
+        return {
+          id: item.id,
+          text: words(item.text),
+          owner: words(item.owner),
+          status: item.status === "done" || item.status === "carry" ? item.status : "open",
         };
       }),
     };
@@ -1961,7 +1974,14 @@ const RETRO_FONTS = [
       })[0];
       if (!now) said.push("Action removed: " + short(old.text) + ".");
       else if (now.sourceIds.join() !== old.sourceIds.join()) said.push("The notes behind an action changed: " + short(now.text) + ".");
+      if (now && now.done !== old.done) said.push((now.done ? "Marked done: " : "Reopened: ") + short(now.text) + ".");
       if (now && now.owner !== old.owner) said.push((now.owner ? ownerOf(now.owner).name + " now owns: " : "Nobody owns: ") + short(now.text) + ".");
+    });
+    after.fromLastRetro.forEach(function (item) {
+      const old = before.fromLastRetro.find(function (other) { return other.id === item.id; });
+      if (old && old.status !== item.status) {
+        said.push((item.status === "done" ? "Marked done: " : "Will carry again: ") + short(item.text) + ".");
+      }
     });
     return said.join(" ");
   }
@@ -5746,6 +5766,76 @@ const RETRO_FONTS = [
     if (ev.key === "Enter" && !ev.isComposing) groupSelected();
   });
 
+  const CARRY_LIMIT = 30;
+  const followUpCapacity = el("p", { class: "fine", "data-room-edit": "" });
+  const followUpList = el("ul", { class: "action-list" });
+  const followUpRows = bag();
+  const followUps = el("section", { class: "follow-ups", "aria-labelledby": "follow-ups-title" }, [
+    el("h3", { id: "follow-ups-title", text: "From last retro" }),
+    followUpCapacity,
+    followUpList,
+  ]);
+  followUps.hidden = true;
+
+  function followUpChoice(id, status, label) {
+    const control = el("button", { type: "button", class: "btn btn-quiet btn-small", text: label });
+    control.addEventListener("click", function () {
+      if (control.getAttribute("aria-pressed") === "true") return;
+      propose("set-follow-up", { actionId: id, status: status }, {
+        landed: function (board) {
+          return board.fromLastRetro.some(function (item) {
+            return item.id === id && item.status === status;
+          });
+        },
+        unsure: "Could not confirm the follow-up decision.",
+        refused: {
+          "not-found": "That action is no longer available from the last retro.",
+          forbidden: "Only space members can decide what to do with actions from the last retro.",
+          conflict: "You can carry up to " + CARRY_LIMIT + " actions. Mark a carried action done to free a slot." + OR_STORE,
+        },
+      });
+    });
+    return control;
+  }
+
+  function buildFollowUp(item) {
+    const row = {
+      text: el("p", { class: "action-text", dir: "auto" }),
+      owner: el("p", { class: "fine", dir: "auto" }),
+      status: el("p", { class: "fine follow-up-status" }),
+      done: followUpChoice(item.id, "done", "Mark done"),
+      carry: followUpChoice(item.id, "carry", "Carry again"),
+    };
+    row.el = el("li", { class: "action follow-up" }, [
+      row.text,
+      row.owner,
+      row.status,
+      el("div", { class: "row", "data-room-edit": "" }, [row.done, row.carry]),
+    ]);
+    return row;
+  }
+
+  function patchFollowUps() {
+    const items = ui.board.fromLastRetro;
+    followUps.hidden = items.length === 0;
+    followUpCapacity.hidden = items.length <= CARRY_LIMIT;
+    if (!followUpCapacity.hidden) {
+      setText(followUpCapacity, "All " + items.length + " actions are shown. You can carry up to " + CARRY_LIMIT + ". Mark a carried action done to free a slot.");
+    }
+    forgetMissing(followUpRows, idsOf(items));
+    sync(followUpList, items.map(function (item) {
+      const row = followUpRows[item.id] || (followUpRows[item.id] = buildFollowUp(item));
+      setText(row.text, item.text);
+      setText(row.owner, item.owner || "Unassigned");
+      setText(row.status, item.status === "done" ? "Done" : item.status === "carry" ? "Will carry again" : "");
+      row.status.hidden = item.status === "open";
+      row.done.setAttribute("aria-label", "Mark done: " + short(item.text));
+      row.carry.setAttribute("aria-label", "Carry again: " + short(item.text));
+      row.done.setAttribute("aria-pressed", item.status === "done" ? "true" : "false");
+      row.carry.setAttribute("aria-pressed", item.status === "carry" ? "true" : "false");
+      return row.el;
+    }));
+  }
   // ----------------------------------------------------------- action items
 
   const actionCount = el("span", { class: "count", "aria-hidden": "true" });
@@ -5776,6 +5866,7 @@ const RETRO_FONTS = [
     el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
     actionDone,
     actionBoxWrap,
+    followUps,
     actionEmpty,
     actionList,
     el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
@@ -5923,6 +6014,7 @@ const RETRO_FONTS = [
   function buildAction(id) {
     const row = {
       text: el("p", { class: "action-text", dir: "auto" }),
+      status: el("p", { class: "fine", text: "Done" }),
       owner: buildPerson(),
       sources: el("ul", { class: "sources", "aria-label": "From" }),
       unowned: el("p", { class: "unowned", text: "Unassigned" }),
@@ -5932,7 +6024,7 @@ const RETRO_FONTS = [
       wide: false,
     };
     row.moreItem = el("li", {}, [row.more]);
-    row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.sources, row.owner.el, row.unowned]);
+    row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.status, row.sources, row.owner.el, row.unowned]);
     toggles(row.menu, function () {
       const item = actionById(id);
       if (!item) return;
@@ -5942,6 +6034,22 @@ const RETRO_FONTS = [
           icon: GLYPH.owner,
           run: function () {
             openOwner(id, row.menu);
+          },
+        },
+        {
+          label: item.done ? "Reopen action" : "Mark done",
+          icon: GLYPH.check,
+          run: function () {
+            const done = !item.done;
+            closePop(true);
+            propose("set-action-done", { actionId: id, done: done }, {
+              landed: function (board) {
+                return board.actionItems.some(function (action) {
+                  return action.id === id && action.done === done;
+                });
+              },
+              unsure: "Could not confirm the action was updated.",
+            });
           },
         },
         { sep: true },
@@ -6005,6 +6113,7 @@ const RETRO_FONTS = [
   }
 
   function patchActions() {
+    patchFollowUps();
     const fresh = [];
     const listed = ui.board.actionItems.map(function (item) {
       if (!view.actions[item.id]) {
@@ -6013,6 +6122,7 @@ const RETRO_FONTS = [
       }
       const row = view.actions[item.id];
       setText(row.text, item.text);
+      row.status.hidden = !item.done;
       row.owner.el.hidden = !item.owner;
       row.unowned.hidden = !!item.owner;
       if (item.owner) showPerson(row.owner, ownerOf(item.owner));
@@ -6022,7 +6132,7 @@ const RETRO_FONTS = [
     });
     forgetMissing(view.actions, idsOf(ui.board.actionItems));
     sync(actionList, listed);
-    actionEmpty.hidden = listed.length > 0;
+    actionEmpty.hidden = listed.length > 0 || !followUps.hidden;
     setText(actionCount, listed.length ? String(listed.length) : "");
     actionCopy.hidden = ui.board.stage !== 3 || listed.length === 0;
     setText(actionCopy, listed.length === 1 ? "Copy action" : "Copy actions");

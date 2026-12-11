@@ -242,7 +242,14 @@ export function describeChanges(before, after) {
     })[0];
     if (!now) said.push("Action removed: " + short(old.text) + ".");
     else if (now.sourceIds.join() !== old.sourceIds.join()) said.push("The notes behind an action changed: " + short(now.text) + ".");
+    if (now && now.done !== old.done) said.push((now.done ? "Marked done: " : "Reopened: ") + short(now.text) + ".");
     if (now && now.owner !== old.owner) said.push((now.owner ? ownerOf(now.owner).name + " now owns: " : "Nobody owns: ") + short(now.text) + ".");
+  });
+  after.fromLastRetro.forEach(function (item) {
+    const old = before.fromLastRetro.find(function (other) { return other.id === item.id; });
+    if (old && old.status !== item.status) {
+      said.push((item.status === "done" ? "Marked done: " : "Will carry again: ") + short(item.text) + ".");
+    }
   });
   return said.join(" ");
 }

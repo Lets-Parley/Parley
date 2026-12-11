@@ -139,9 +139,25 @@ shipped frontend.
 - Typing is never interrupted: other people's changes update the board in
   place and are announced to screen readers.
 
+### Follow up in the next retro
+
+When a new retrospective follows an ended one in the same space,
+**From last retro** shows its open action items and typed owners. Space
+members can select **Mark done** or **Carry again**. The latter puts the item
+on the next retro's list when this room ends. Items you leave undecided
+remain in their origin room. Use the action's options menu to mark an action
+from the current retro done.
+
+The most recently ended retro feeds at most one successor. Earlier notes and
+their links stay in the earlier room. After a catalog rollback and restore,
+a full list of local actions can coexist with accepted carries. The successor
+shows every open action from both lists. Mark a carried action done to free
+one of the 30 carry slots. Signed-link guests can take part in the current
+retro and never receive its follow-up list.
+
 CSV export is the host's: it flattens the guest's `on_session_state` document
 (`revealed`, `stage`, `timer`, `stamps`, `columns`, `cards`, `groups`,
-`actionItems`) next to `id,kind,title,phase`. Authorship that has not been
+`actionItems`, and `fromLastRetro` when history is enabled) next to `id,kind,title,phase`. Authorship that has not been
 revealed is not in that document, so it is not in the file; who voted and who
 placed a sticker are never in it.
 
@@ -153,7 +169,8 @@ placed a sticker are never in it.
 | `delete-card` | the card's author | delete a card with its votes, stickers and links |
 | `edit-card` | the card's author | change a card's words; everything else on it stays |
 | `vote` | anyone | `value` is `up`, `down` or `none`; it sets the caller's vote and never toggles it |
-| `set-owner`, `delete-action` | anyone | name or clear an action's owner; delete an action |
+| `set-owner`, `delete-action`, `set-action-done` | anyone | change the owner, remove, complete, or reopen an action in this room |
+| `set-follow-up` | space members | mark a previous action done or carry it forward |
 | `move-card`, `move-group` | anyone | reorder a card or a group, move a card to another column or group, move a group to another column |
 | `stamp`, `move-stamp`, `remove-stamp` | anyone; move and remove only for whoever placed it | place, move (which also puts it on top), remove a sticker; the actions keep their first name |
 | `link-action` | anyone | tie a card or group to an action, or untie it |
@@ -175,8 +192,9 @@ older host treats a declined request as accepted with no change.
 
 - A board holds at most **120 cards**, **30 from any one person**, each up to
   **500 characters**; **40 groups**, named in up to 80 characters; **1,000
-  votes**; **30 action items** of up to 500 characters, with an owner of up to
-  64.
+  votes**; **30 current-room actions** and **30 open carried actions**, each
+  up to 500 characters, with an owner of up to 64. A room can record up to
+  60 follow-up decisions, including items marked done.
 - A card holds at most **12 stickers**, **3 from any one person**; a board holds
   **300**, **60 from any one person**.
 - A timer runs from **10 seconds to 3 hours**.
@@ -186,12 +204,10 @@ older host treats a declined request as accepted with no change.
 
 Every board of an org shares the plugin's one storage quota (1 MiB). A board
 at every limit at once, written in characters that take three bytes each, is
-about 340 KB; an ordinary one is a few tens of kilobytes. When that store is
+about 340 KB before follow-up decisions. Those decisions can add about
+112 KB. An ordinary board is a few tens of kilobytes. When that store is
 full, a change that would grow a board is declined and the board says so;
 deleting cards or action items still works, and frees room.
-
-The new actions do not change what the plugin is granted. An upgrade from
-0.1.0 asks for the same three grants, so it applies without a new consent.
 
 After the facilitator ends a room, the board is read-only. Participants
 can still review notes, stickers, and saved actions. Reopening the room
@@ -203,8 +219,10 @@ Take the retrospective's `.parley` bundle (a release asset, signed when the
 release key is configured, otherwise named `-UNSIGNED.parley`), trust its signer,
 upload it on the plugin catalog page, and install it for an org; see
 [Plugins: operate](/operations/plugins/). The grants it asks for are `kv` (scope
-`board`), `session:read`, and `session:act`. Consent copy for those comes from
-the host, not from this page.
+`board`), `session:read`, `session:act`, and `session:history`.
+Approve the new history grant when upgrading to 0.4.0. The existing install
+keeps its saved boards. Retros created after approval can follow earlier
+ended rooms.
 
 Disable mid-session and the room shows the existing "kind unavailable" state;
 enable it again and the kind returns. Uninstall is refused while any

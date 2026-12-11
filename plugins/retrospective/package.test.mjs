@@ -11,7 +11,7 @@ test("the install package declares the retrospective kind and the grants it need
   assert.equal(pkg.name, "retrospective");
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   const caps = pkg.capabilities.map((c) => c.capability).sort();
-  assert.deepEqual(caps, ["kv", "session:act", "session:read"]);
+  assert.deepEqual(caps, ["kv", "session:act", "session:history", "session:read"]);
   assert.equal(pkg.capabilities.find((c) => c.capability === "kv").scope, "board");
   assert.equal(pkg.kinds.length, 1);
   assert.equal(pkg.kinds[0].kind, "retrospective");
@@ -31,6 +31,6 @@ test("the actions only the facilitator may call are marked so, and no others are
   const only = pkg.kinds[0].actions.filter((a) => a.facilitatorOnly).map((a) => a.name);
   assert.deepEqual(only, ["moderate-card", "reveal", "conceal", "set-stage", "timer", "order-by-votes", "moderate-stamp"]);
   const open = pkg.kinds[0].actions.filter((a) => !a.facilitatorOnly).map((a) => a.name);
-  assert.deepEqual(open, ["add-card", "delete-card", "edit-card", "group-cards", "vote", "move-card", "move-group", "stamp", "move-stamp", "remove-stamp", "add-action", "set-owner", "delete-action", "link-action"]);
+  assert.deepEqual(open, ["add-card", "delete-card", "edit-card", "group-cards", "vote", "move-card", "move-group", "stamp", "move-stamp", "remove-stamp", "add-action", "set-owner", "delete-action", "link-action", "set-action-done", "set-follow-up"]);
   assert.ok(pkg.kinds[0].actions.every((a) => a.verb === "POST"));
 });

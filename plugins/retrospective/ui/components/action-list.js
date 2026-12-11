@@ -14,6 +14,7 @@ import { propose } from "../bridge/actions.js";
 import { notify } from "./notices.js";
 import { leadOf } from "./note.js";
 import { forgetMissing } from "../features/render.js";
+import { followUps, patchFollowUps } from "./follow-ups.js";
 
 // ----------------------------------------------------------- action items
 
@@ -45,6 +46,7 @@ export const actions = el("section", { class: "actions panel", "aria-labelledby"
   el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
   actionDone,
   actionBoxWrap,
+  followUps,
   actionEmpty,
   actionList,
   el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
@@ -192,6 +194,7 @@ function openOwner(id, anchor) {
 function buildAction(id) {
   const row = {
     text: el("p", { class: "action-text", dir: "auto" }),
+    status: el("p", { class: "fine", text: "Done" }),
     owner: buildPerson(),
     sources: el("ul", { class: "sources", "aria-label": "From" }),
     unowned: el("p", { class: "unowned", text: "Unassigned" }),
@@ -201,7 +204,7 @@ function buildAction(id) {
     wide: false,
   };
   row.moreItem = el("li", {}, [row.more]);
-  row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.sources, row.owner.el, row.unowned]);
+  row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.status, row.sources, row.owner.el, row.unowned]);
   toggles(row.menu, function () {
     const item = actionById(id);
     if (!item) return;
@@ -211,6 +214,22 @@ function buildAction(id) {
         icon: GLYPH.owner,
         run: function () {
           openOwner(id, row.menu);
+        },
+      },
+      {
+        label: item.done ? "Reopen action" : "Mark done",
+        icon: GLYPH.check,
+        run: function () {
+          const done = !item.done;
+          closePop(true);
+          propose("set-action-done", { actionId: id, done: done }, {
+            landed: function (board) {
+              return board.actionItems.some(function (action) {
+                return action.id === id && action.done === done;
+              });
+            },
+            unsure: "Could not confirm the action was updated.",
+          });
         },
       },
       { sep: true },
@@ -274,6 +293,7 @@ function patchSources(row, item) {
 }
 
 export function patchActions() {
+  patchFollowUps();
   const fresh = [];
   const listed = ui.board.actionItems.map(function (item) {
     if (!view.actions[item.id]) {
@@ -282,6 +302,7 @@ export function patchActions() {
     }
     const row = view.actions[item.id];
     setText(row.text, item.text);
+    row.status.hidden = !item.done;
     row.owner.el.hidden = !item.owner;
     row.unowned.hidden = !!item.owner;
     if (item.owner) showPerson(row.owner, ownerOf(item.owner));
@@ -291,7 +312,7 @@ export function patchActions() {
   });
   forgetMissing(view.actions, idsOf(ui.board.actionItems));
   sync(actionList, listed);
-  actionEmpty.hidden = listed.length > 0;
+  actionEmpty.hidden = listed.length > 0 || !followUps.hidden;
   setText(actionCount, listed.length ? String(listed.length) : "");
   actionCopy.hidden = ui.board.stage !== 3 || listed.length === 0;
   setText(actionCopy, listed.length === 1 ? "Copy action" : "Copy actions");
