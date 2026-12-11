@@ -43,6 +43,10 @@ const (
 // fixture can assert the mechanism rather than a message.
 var ErrNotGranted = fmt.Errorf("the plugin does not hold this capability")
 
+// ErrEventsScope refuses an events grant with no topic: the bus delivers only
+// to a grant whose scope equals the topic, so it would receive nothing.
+var ErrEventsScope = fmt.Errorf("an events grant must name the event it subscribes to")
+
 // ErrUpgradePending is returned when an upgrade asks for capabilities beyond
 // what was approved. The install keeps its old version and its old grants.
 var ErrUpgradePending = fmt.Errorf("the upgrade requests wider capabilities and is waiting for an operator to approve it")
