@@ -424,6 +424,8 @@ func TestEveryOptionMainCanSetIsActuallySet(t *testing.T) {
 		MetricsEnabled:      true,
 		StandupWebhookHosts: []string{"hooks.example.test"},
 		EmbedProviders:      []api.EmbedProvider{{Name: "meet"}},
+		JiraClientID:        "cid",
+		JiraClientSecret:    "cs",
 	}
 	opts := apiOptions(t.Context(), cfg, true, &plugin.Store{}, &plugin.Host{}, &plugin.BundleStore{})
 
@@ -550,5 +552,53 @@ func TestMainsOptionsHonorJoinCodeLookupOff(t *testing.T) {
 	t.Setenv("JOIN_CODE_LOOKUP", "yes")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("a non-boolean JOIN_CODE_LOOKUP was accepted")
+	}
+}
+
+// The Jira connection from the environment through loadConfig and apiOptions:
+// one key alone is refused, and both keys mount the routes under OIDC only.
+func TestMainsOptionsWireTheJiraConnection(t *testing.T) {
+	pool := migratedPool(t)
+	t.Setenv("DATABASE_URL", dbtest.DSN(t))
+	t.Setenv("DATABASE_ALLOW_PLAINTEXT", "true")
+	t.Setenv("AUTH_MODE", api.ModeOpen)
+	t.Setenv("PLUGIN_DIR", "")
+	t.Setenv("JIRA_OAUTH_CLIENT_ID", "cid")
+	t.Setenv("JIRA_OAUTH_CLIENT_SECRET", "")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("JIRA_OAUTH_CLIENT_ID without its secret was accepted")
+	}
+	t.Setenv("JIRA_OAUTH_CLIENT_SECRET", "cs")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.BaseURL, _ = url.Parse("https://parley.example.test/team/")
+	if got := apiOptions(t.Context(), cfg, false, nil, nil, nil).JiraOAuth.RedirectURL; got != "https://parley.example.test/team/auth/jira/callback" {
+		t.Fatalf("jira redirect URL = %q, want BASE_URL with its path", got)
+	}
+	cipher, _ := plugin.NewCipher(base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
+	secrets := &plugin.Store{Pool: pool, Cipher: cipher}
+	status := func(cfg config) int {
+		handler := api.Router(pool, apiOptions(t.Context(), cfg, false, secrets, nil, nil))
+		srv := httptest.NewServer(handler)
+		defer func() { handler.Shutdown(); srv.Close() }()
+		resp, err := srv.Client().Get(srv.URL + "/auth/jira/callback")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	var logs bytes.Buffer
+	logJiraConfig(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	if got := status(cfg); got != http.StatusNotFound || !strings.Contains(logs.String(), "AUTH_MODE=oidc") {
+		t.Fatalf("keys in open mode: %d, log %q; want 404 and a warning", got, logs.String())
+	}
+	cfg.AuthMode = api.ModeOIDC
+	cfg.OIDC = auth.Config{Issuer: "https://idp.example.test", ClientID: "c", RedirectURL: "http://example.test/auth/callback"}
+	// Mounted: an anonymous caller is refused by the handler, not 404.
+	if got := status(cfg); got != http.StatusUnauthorized {
+		t.Fatalf("keys under oidc: %d, want 401", got)
 	}
 }

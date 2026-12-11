@@ -268,8 +268,10 @@ var routeScoping = map[string]string{
 	"GET /metrics":       "non-slug",
 	"GET /auth/login":    "non-slug",
 	"GET /auth/callback": "non-slug",
-	"GET /ws":            "non-slug",
-	"GET /api/auth":      "non-slug",
+	// The org comes from the sealed flow cookie, and membership is re-checked.
+	"GET /auth/jira/callback": "non-slug",
+	"GET /ws":                 "non-slug",
+	"GET /api/auth":           "non-slug",
 	// The embedded-session handoff carries no space and no org: the frame
 	// has neither until it holds a session.
 	"GET /embed/signin":         "non-slug",
@@ -314,6 +316,10 @@ var routeScoping = map[string]string{
 	// Every space route hangs off an org.
 	"GET /api/orgs/{org}/spaces":                               "org-scoped",
 	"GET /api/orgs/{org}/plugins/panels":                       "org-scoped",
+	"POST /api/orgs/{org}/jira/connect":                        "org-scoped",
+	"GET /api/orgs/{org}/jira/connection":                      "org-scoped",
+	"DELETE /api/orgs/{org}/jira/connection":                   "org-scoped",
+	"PUT /api/orgs/{org}/jira/connection/site":                 "org-scoped",
 	"GET /api/orgs/{org}/spaces/{slug}":                        "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}/visibility":           "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/invite":                "org-scoped",

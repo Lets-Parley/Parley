@@ -22,6 +22,7 @@ import (
 	"github.com/lets-parley/parley/internal/auth"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/hub"
+	"github.com/lets-parley/parley/internal/jira"
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/poker"
 	"github.com/lets-parley/parley/internal/poker/publication"
@@ -113,6 +114,8 @@ type app struct {
 	// means every embed route is 404 and no bearer token is ever read.
 	embedProviders []EmbedProvider
 	embedHandoffs  *store.EmbedHandoffs
+	// jira is nil unless the Jira connection is enabled; see Options.JiraOAuth.
+	jira *jira.Store
 }
 
 type Options struct {
@@ -163,6 +166,10 @@ type Options struct {
 	// EmbedProviders are the meeting clients Parley may run inside
 	// (EMBED_PROVIDERS). Empty turns the embedded session off entirely.
 	EmbedProviders []EmbedProvider
+	// JiraOAuth is the operator's Atlassian app (JIRA_OAUTH_CLIENT_ID and
+	// JIRA_OAUTH_CLIENT_SECRET). The Jira routes answer 404 unless it is set
+	// and AuthMode is ModeOIDC, and 503 while PLUGIN_SECRET_KEY is missing.
+	JiraOAuth jira.Config
 
 	// Context bounds the cross-replica notification listener. Leave it nil
 	// outside of tests: the listener then lives as long as the process.
@@ -392,6 +399,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		})
 	}
 	a.webhookHosts = opts.StandupWebhookHosts
+	if opts.JiraOAuth.ClientID != "" && mode == ModeOIDC {
+		a.jira = jira.New(pool, opts.Plugins, opts.JiraOAuth, opts.AllowedOrigin+"/auth/jira/callback") // RedirectURL, when set, wins
+	}
 	if pool != nil && opts.Plugins != nil && opts.Plugins.Cipher != nil {
 		a.publications = &publication.Connections{Pool: pool, Secrets: opts.Plugins}
 		a.webhooks = &standup.Webhooks{
@@ -543,6 +553,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	r.Route("/auth", func(r chi.Router) {
 		r.Get("/login", a.handleAuthLogin)
 		r.Get("/callback", a.handleAuthCallback)
+		// The Jira connection's return hop. Its CSRF story is the state in
+		// the sealed parley_jira_connect cookie, bound to the signed-in user
+		// and the org; the handler resolves and checks the principal itself.
+		r.With(a.requireJira, resolvePrincipal(a.users, true, nil)).Get("/jira/callback", a.handleJiraCallback)
 	})
 
 	// The top-level half of the embedded-session handoff: an ordinary Parley
@@ -669,6 +683,17 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// link guest is refused: its capability is one room, and a handle
 			// on the space around it is not something it may mint.
 			r.With(rejectLinkPrincipal).Post("/spaces/{slug}/invite", a.handleMintInviteHandle)
+
+			// The caller's own Jira connection in this org. Off (404) unless
+			// configured; a link guest is refused, and an embedded session is
+			// refused by the allow-list.
+			r.Route("/jira", func(r chi.Router) {
+				r.Use(a.requireJira, rejectLinkPrincipal, RequireUser, a.requireOrgMember)
+				r.Post("/connect", a.handleJiraConnect)
+				r.Get("/connection", a.handleJiraStatus)
+				r.Delete("/connection", a.handleJiraDisconnect)
+				r.Put("/connection/site", a.handleJiraSite)
+			})
 
 			r.Group(func(r chi.Router) {
 				r.Use(RequireUser)

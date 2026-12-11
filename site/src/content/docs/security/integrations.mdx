@@ -5,7 +5,7 @@ description: Current outbound traffic and the security acceptance criteria for c
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go"]} />
+<VerifiedStamp source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/api/jira.go", "internal/api/custody/store.go"]} />
 
 Meeting content, retrospectives, plans, identities, and imported issue or
 repository data can be sensitive. Self-hosting describes who runs Parley;
@@ -20,6 +20,7 @@ destinations and data for the configuration you actually run.
 | OIDC | `AUTH_MODE=oidc` and provider configuration | Configured IdP: discovery/signing keys and sign-in token exchange | Review IdP, TLS, authentication and session policy; discovery is probed in the background at boot without gating startup or readiness, with sign-in retry after failure |
 | Standup webhook | A configured space webhook | Configured HTTPS recipient: event, event ID, session URL, org and space slugs; no entry/blocker/participant text | Approve destination; protect signing secret; receiver verifies signature and deduplicates event ID |
 | Plugin HTTP | Installed plugin with approved fetch grant and allowlist | Approved HTTPS hosts; request bodies/headers chosen by the plugin within its granted access | Review plugin, grants, and transmitted fields; revoke unwanted grants; retain egress controls |
+| Jira connection | `JIRA_OAUTH_CLIENT_ID` and `JIRA_OAUTH_CLIENT_SECRET`, `AUTH_MODE=oidc`, `PLUGIN_SECRET_KEY`; a user connects | `auth.atlassian.com`: client credentials, authorization code and refresh token; `api.atlassian.com`: access token to list accessible sites. Nothing is read from Jira in phase 1 | Register and protect your own Atlassian app; tell users to revoke the app in their Atlassian account as well as disconnecting |
 | Google Meet add-on | Operator enables `meet`; user opens add-on | Browser loads Google SDK and uses Meet activity APIs, including main-stage URL and shared session ID | Review Google/Workspace deployment policy and [add-on setup](/operations/google-meet/); this is not general Workspace data access |
 
 The core has no built-in telemetry, crash reporting, update checks, or model
@@ -117,6 +118,53 @@ See the [planning poker guide](/features/planning-poker/#optional-github-publica
 and [receipt boundary](https://github.com/Lets-Parley/Parley/blob/main/docs/security/split-publication.md)
 for configuration, uncertainty and retained history. This is one reviewed handoff,
 not full synchronization or a promise about Jira.
+
+## Jira connection (phase 1)
+
+A person connects their own Jira Cloud account in one org over Atlassian OAuth
+2.0 (3LO); nothing is imported or written yet. Evidence against the criteria
+above:
+
+- **Scope (1, 2).** Scopes are `read:jira-work offline_access`. The row is
+  unique per org and user; inserts require an ordinary account (`link_id is
+  null`) with an unrevoked membership, and every read joins both again. A
+  foreign org answers 404 (`TestJiraForeignOrgIs404`). Link guests and embedded
+  sessions are refused on every route (`TestLinkGuestRouteTable`,
+  `TestEmbeddedRouteTable`, `TestJiraCallbackRefusesLinkAndEmbeddedPrincipals`).
+- **Callback (5).** The state lives in a 10-minute `parley_jira_connect` cookie
+  sealed with `PLUGIN_SECRET_KEY` and bound to the user and org that started it.
+  The callback clears it before anything else, answers `no-store`, and refuses a
+  forged, replayed, expired or other user's state without calling Atlassian
+  (`TestJiraCallbackRefusesForgedExpiredAndForeignState`,
+  `TestJiraConnectCallbackStatusDisconnect`). The `code` and Atlassian's
+  response bodies are never logged.
+- **Destinations (6).** Calls go through the plugin fetch guard with
+  `NoRedirect`, a 10-second timeout and a 1 MiB body cap, to
+  `auth.atlassian.com` and `api.atlassian.com` only. Client credentials are sent
+  in the form body only, never retried in another style
+  (`TestExchangeWireFormat`). A cloud ID must be a UUID from the stored sites.
+- **Credentials (7).** The refresh and access tokens are sealed together,
+  bound to the row, org and user, and never returned to the browser. A refresh
+  runs under the row lock and reseals the rotated token in the same
+  transaction, so replicas make one upstream call
+  (`TestRefreshRotatesOnceAcrossReplicas`); if that commit fails after Atlassian
+  rotated, its 10-minute reuse window is the only recovery. A refused refresh
+  marks the connection for reconnect without retrying
+  (`TestInvalidGrantNeedsReconnect`). Rotation, corrupt ciphertext, the wrong
+  key and another table's binding are covered by
+  `TestJiraConnectionSecretRotation` and `TestEverySealedTableIsCountedAndLocked`.
+- **Revocation (4).** Disconnect deletes the row, and the next request finds
+  nothing (`TestDisconnectStopsUse`). Revoking the org membership deletes it in
+  the same transaction, and neither restore path revives it
+  (`TestJiraRevokeDeletesAndRestoreDoesNotRevive`). Revoking upstream is the
+  user's, in their Atlassian account. Parley learns of it at the next refresh:
+  an access token already fetched stays usable until it expires, up to about
+  one hour after the user revokes the app, so upstream revocation is not
+  immediate.
+- **Operator duties.** Register your own Atlassian app with the callback
+  `{BASE_URL}/auth/jira/callback`, keep its secret out of literal values, and
+  keep `PLUGIN_SECRET_KEY` separate from the database backups. The live check
+  against an Atlassian site is manual.
 
 ## Model-facing features and telemetry
 

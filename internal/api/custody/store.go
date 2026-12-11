@@ -532,6 +532,13 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			userID); err != nil {
 			return fmt.Errorf("revoking the calendar feed: %w", err)
 		}
+		// The Jira connection is this org's only, so it goes with the
+		// membership; a later restore starts without one.
+		if _, err := tx.Exec(ctx,
+			"delete from jira_user_connections where org_id = $1 and user_id = $2",
+			scope.OrgID, userID); err != nil {
+			return fmt.Errorf("revoking the jira connection: %w", err)
+		}
 		return audit(ctx, tx, scope, SpaceRef{}, "member.revoke", userID)
 	})
 	if err != nil {

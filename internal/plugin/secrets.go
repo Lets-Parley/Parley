@@ -164,6 +164,13 @@ func PublicationSecretAAD(id, scope string) []byte {
 	return []byte("publication-connection|" + id + "|" + scope)
 }
 
+// JiraConnectionSecretAAD binds a Jira refresh token to its connection row
+// and the org and user it belongs to. The prefix differs from every other
+// sealed table's, so a row copied between tables does not open.
+func JiraConnectionSecretAAD(id, scope string) []byte {
+	return []byte("jira-user-connection|" + id + "|" + scope)
+}
+
 func webhookSecretAAD(spaceID string) []byte {
 	return []byte("standup-webhook|" + spaceID)
 }
@@ -212,6 +219,22 @@ func (s *Store) sealAndWrite(ctx context.Context, aad []byte, plaintext string, 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// SealBoundInTx seals plaintext bound to aad inside the caller's transaction,
+// after the share lock on secret_binding every secret writer takes. It is for
+// tables read bound-only, which never hold the unbound form, so the binding
+// marker cannot change what it writes and is not read. The statement is
+// spelled in capitals so guard-mutation.sh can target it apart from
+// sealAndWrite's.
+func (s *Store) SealBoundInTx(ctx context.Context, tx pgx.Tx, aad []byte, plaintext string) (nonce, ciphertext []byte, keyID string, err error) {
+	if s.Cipher == nil {
+		return nil, nil, "", ErrNoSecretKey
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE secret_binding IN SHARE MODE"); err != nil {
+		return nil, nil, "", fmt.Errorf("locking the secret binding marker: %w", err)
+	}
+	return s.Cipher.Seal(aad, plaintext)
 }
 
 // SealWebhook seals a standup webhook's signing secret for its space and
@@ -284,16 +307,23 @@ func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 // a cheap boot-time hint; ResealSecrets is what checks every row.
 func (s *Store) StaleSecrets(ctx context.Context) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `
-		select (select count(*) from plugin_secrets where key_id is distinct from $1)
-		     + (select count(*) from standup_webhooks where key_id is distinct from $1)
-             + (select count(*) from poker_publication_connections where key_id is distinct from $1)`,
-		s.Cipher.KeyID()).Scan(&n)
+	err := s.Pool.QueryRow(ctx, staleSecretsSQL, s.Cipher.KeyID()).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("counting secrets not under the current key: %w", err)
 	}
 	return n, nil
 }
+
+// staleSecretsSQL and resealLockSQL each name every table in sealedTables;
+// TestEverySealedTableIsCountedAndLocked holds them to that.
+const (
+	staleSecretsSQL = `
+		select (select count(*) from plugin_secrets where key_id is distinct from $1)
+		     + (select count(*) from standup_webhooks where key_id is distinct from $1)
+		     + (select count(*) from poker_publication_connections where key_id is distinct from $1)
+		     + (select count(*) from jira_user_connections where key_id is distinct from $1)`
+	resealLockSQL = "lock table secret_binding, plugin_secrets, standup_webhooks, poker_publication_connections, jira_user_connections in share row exclusive mode"
+)
 
 // resealHook runs between a row's read and its write; tests use it to race a
 // concurrent change against the compare-and-set.
@@ -328,6 +358,8 @@ var sealedTables = []sealedTable{
 	},
 	{`select id::text,org_id::text||'|'||space_id::text||'|'||session_id::text||'|'||principal_id::text,nonce,ciphertext,key_id from poker_publication_connections`,
 		`update poker_publication_connections set nonce=$3,ciphertext=$4,key_id=$5 where id=$1 and org_id::text||'|'||space_id::text||'|'||session_id::text||'|'||principal_id::text=$2 and ciphertext=$6`, PublicationSecretAAD, true},
+	{`select id::text,org_id::text||'|'||user_id::text,nonce,ciphertext,key_id from jira_user_connections`,
+		`update jira_user_connections set nonce=$3,ciphertext=$4,key_id=$5 where id=$1 and org_id::text||'|'||user_id::text=$2 and ciphertext=$6`, JiraConnectionSecretAAD, true},
 }
 
 type sealedRow struct {
@@ -394,7 +426,7 @@ func (s *Store) ResealSecrets(ctx context.Context) (resealed, remaining int, err
 		return resealed, -1, fmt.Errorf("starting the reseal check: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "lock table secret_binding, plugin_secrets, standup_webhooks, poker_publication_connections in share row exclusive mode"); err != nil {
+	if _, err := tx.Exec(ctx, resealLockSQL); err != nil {
 		return resealed, -1, fmt.Errorf("locking the secret tables: %w", err)
 	}
 	for _, t := range sealedTables {

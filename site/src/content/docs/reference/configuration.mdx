@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go"]} />
+<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -286,6 +286,28 @@ that resolves to a private, loopback, link-local or metadata address is refused
 at delivery time, however it is spelled.
 </EnvVar>
 
+## Jira
+
+Lets a person connect their own Jira Cloud account in an org, over Atlassian
+OAuth 2.0 (3LO). Each operator registers their own Atlassian app with the
+callback `{BASE_URL}/auth/jira/callback` and the scopes `read:jira-work` and
+`offline_access`. Phase 1 stores the connection only; nothing reads Jira yet.
+
+<EnvVar name="JIRA_OAUTH_CLIENT_ID" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
+The Atlassian app's client ID. Unset, the default, turns the Jira connection
+off and every Jira route answers 404. It works only with `AUTH_MODE=oidc`: in
+open mode the feature stays off, every Jira route answers 404, and startup logs
+a warning, because open mode identifies people by browser cookie alone.
+
+It also needs `PLUGIN_SECRET_KEY`. The refresh token is stored encrypted with it
+and never in plaintext; without the key, startup logs an error and the Jira
+routes answer 503.
+</EnvVar>
+
+<EnvVar name="JIRA_OAUTH_CLIENT_SECRET" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_ID">
+The Atlassian app's client secret. Set both keys or neither.
+</EnvVar>
+
 ## Plugins
 
 Parley's plugin foundations — the event outbox, the job queue and plugin
@@ -339,7 +361,8 @@ any replica encrypts with it:
    = the old key to **every** replica.
 3. Once that rollout is complete, run `parley secrets reseal` once, with the
    same environment (in Kubernetes, a one-off Job or `kubectl exec`). It
-   re-seals every plugin secret and standup webhook secret that does not
+   re-seals every plugin secret, standup webhook secret and stored connection
+   credential (split publication, Jira) that does not
    already open bound under the current key; each write is a compare-and-set on
    the ciphertext it read, so a secret changed while it runs is left alone.
    Then, holding both tables against writes, it checks every row and records
