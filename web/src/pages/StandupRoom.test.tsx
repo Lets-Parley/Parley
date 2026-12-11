@@ -264,7 +264,7 @@ describe("StandupRoom Timer", () => {
     // Display is clamped, tone is not — an overrun must still read as stopped
     // rather than quietly parking at a calm 0:00.
     expect(el.textContent).toBe("0:00");
-    expect(el.className).toContain("text-stop");
+    expect(el.className).toContain("text-[var(--tt-stop)]");
   });
 
   it("warns inside the last quarter without wearing brass", () => {
@@ -277,8 +277,8 @@ describe("StandupRoom Timer", () => {
     const el = readClock();
     expect(el.textContent).toBe("0:20");
     expect(el.className).not.toContain("brass");
-    expect(el.className).not.toContain("text-stop");
-    expect(el.className).toContain("text-ink");
+    expect(el.className).not.toContain("text-[var(--tt-stop)]");
+    expect(el.className).toContain("text-[var(--tt-ink)]");
     expect(el.className).toContain("font-bold");
   });
 
@@ -291,7 +291,7 @@ describe("StandupRoom Timer", () => {
 
   it("is calm for the bulk of the turn", () => {
     render(<Timer startedAt={START} seconds={90} serverTime={START} live />);
-    expect(readClock().className).toContain("text-ink-soft");
+    expect(readClock().className).toContain("text-[var(--tt-ink-soft)]");
   });
 
   it("formats minutes and seconds, zero-padding the seconds", () => {
@@ -453,9 +453,9 @@ describe("StandupRoom turn accessibility", () => {
     // 2.38:1 on the felt. The dimming lives on the avatar instead.
     expect(priya.className).not.toMatch(/\bopacity-/);
     const name = within(priya).getByText("Priya Raman");
-    expect(name.className).toMatch(/text-ink-faint/);
+    expect(name.className).toMatch(/text-\[var\(--tt-ink-mute\)\]/);
     expect(name.className).not.toMatch(/line-through/);
-    expect(within(seat("Marcus Okonjo")).getByText("Marcus Okonjo").className).not.toMatch(/text-ink-faint/);
+    expect(within(seat("Marcus Okonjo")).getByText("Marcus Okonjo").className).not.toMatch(/text-\[var\(--tt-ink-mute\)\]/);
   });
 
   it("keeps the countdown out of the announcement and out of the a11y tree", async () => {
@@ -1346,9 +1346,9 @@ describe("StandupRoom round composition", () => {
     expect(group.contains(screen.getByRole("menuitem", { name: "Export CSV" }))).toBe(true);
     expect(group.contains(screen.getByRole("menuitem", { name: "End room" }))).toBe(true);
     const chrome = group.closest("header")!;
-    expect(chrome.className).not.toContain("bg-surface");
-    expect(chrome.className).not.toContain("shadow-rest");
-    expect(chrome.className).not.toContain("border-line");
+    expect(chrome.className).not.toContain("--tt-surface");
+    expect(chrome.className).not.toContain("--tt-edge-card");
+    expect(chrome.className).not.toContain("--tt-line");
   });
 
   it("does not put the round bar on the gathering screen", () => {
@@ -2172,7 +2172,7 @@ describe("StandupRoom carrying over", () => {
     expect(count.className).toMatch(/tabular-nums/);
     // Not stop, and not any state hue at all: stop is reserved for destructive
     // and stop actions, and this is quiet prose rather than a pill.
-    expect(badge.className).not.toMatch(/\btext-stop\b/);
+    expect(badge.className).not.toMatch(/--tt-stop/);
     expect(badge.className).not.toMatch(/\btext-accent\b/);
     expect(within(row("fresh thing")).queryByTestId("stuck-badge")).toBe(null);
   });
@@ -2621,7 +2621,7 @@ describe("StandupRoom kudos", () => {
     expect(note).not.toBe(null);
     expect(note.textContent).toContain("to me");
     expect(note.querySelector("[data-testid=kudo-sign]")).toBeNull();
-    expect(rows[0].className).not.toContain("bg-accent-soft");
+    expect(rows[0].className).not.toContain("tt-signal-wash");
     expect(rows[1].textContent).toContain("You thanked Priya Raman");
     expect(rows[1].getAttribute("data-to-me")).toBe(null);
     expect(rows[1].querySelector("[data-testid=kudo-note]")).toBe(null);

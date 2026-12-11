@@ -110,7 +110,7 @@ export function PluginsPage() {
         <p role="status" className="tt-note">
           <span>
             You are not an administrator of {org}, so plugins are not available to you here. Ask an administrator of {org} to manage them, or{" "}
-            <Link to={orgPath(org)} className="font-bold underline underline-offset-2">go back to {org}</Link>.
+            <Link to={orgPath(org)} className="tt-link">go back to {org}</Link>.
           </span>
         </p>
       )}
@@ -371,7 +371,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
                 {failures.length === 1 ? "" : "s"}. Applying it will make some text
                 harder to read, and for some people unreadable.
               </p>
-              <ul className="mt-2 space-y-0.5 text-[13px] text-ink-soft">
+              <ul className="mt-2 space-y-0.5 text-[13px] text-(color:--tt-ink-soft)">
                 {failures.slice(0, 6).map((f) => (
                   <li key={`${f.mode}-${f.foreground}-${f.background}`}>
                     {f.mode}: {f.foreground} on {f.background} is {f.ratio.toFixed(2)}:1, below{" "}
@@ -383,6 +383,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
                 <input
                   id={ackId}
                   type="checkbox"
+                  className="tt-check"
                   checked={ack}
                   onChange={(e) => setAck(e.target.checked)}
                 />
@@ -459,7 +460,7 @@ function InstallPanel({
           {catalog.data && plugins.length === 0 && (
             <p className="tt-sub mt-2 text-pretty">
               No plugins are available to install yet. An instance administrator adds them on the{" "}
-              <Link to={catalogPath} className="font-bold underline underline-offset-2">
+              <Link to={catalogPath} className="tt-link">
                 plugin catalog
               </Link>{" "}
               page.
@@ -611,20 +612,20 @@ function InstalledCard({
             {install.name} <span className="tt-badge">{install.version}</span>
           </h3>
           {/* One status: a switched-off plugin is Disabled whatever its last health. */}
-          <p className="mt-1 text-[13px] text-ink-soft">
+          <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
             {install.enabled ? <HealthBadge health={health} /> : <span className="tt-badge">Disabled</span>}
           </p>
           {health.lastError && (
-            <p className="mt-1 font-mono text-[11px] text-ink-faint">
+            <p className="tt-sub mt-1">
               Last error: {health.lastError}
             </p>
           )}
           {install.provides.length > 0 && (
-            <p className="mt-1 text-[13px] text-ink-soft">
+            <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
               Provides: {install.provides.join(", ")}
             </p>
           )}
-          <p className="mt-1 font-mono text-[11px] text-ink-faint">
+          <p className="tt-sub mt-1">
             {install.bundle
               ? `Bundle ${install.bundle.digest.slice(0, 12)}`
               : "Not in catalog — still runs from PLUGIN_DIR"}
@@ -710,7 +711,7 @@ function InstalledCard({
       </div>
 
       {confirming && !blocked && (
-        <p className="mt-3 text-[13px] font-bold text-stop text-pretty">
+        <p className="tt-alert mt-3 text-pretty">
           Uninstalling destroys this plugin's stored data and its encrypted
           secrets. They cannot be recovered. Disabling it is reversible;
           this is not.
@@ -723,12 +724,12 @@ function InstalledCard({
       )}
 
       {install.grants.length === 0 ? (
-        <p className="mt-4 text-[13px] text-ink-soft">
+        <p className="mt-4 text-[13px] text-(color:--tt-ink-soft)">
           <strong>What it is allowed to do:</strong> nothing.
         </p>
       ) : (
         <details className="mt-4" open={install.grants.length <= 3}>
-          <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">
+          <summary className="cursor-pointer text-[13px] font-bold text-(color:--tt-ink-soft)">
             What it is allowed to do ({install.grants.length})
           </summary>
           <GrantList grants={install.grants} />
@@ -738,7 +739,7 @@ function InstalledCard({
       <SettingsPanel base={`${base}/${install.id}/settings`} onSay={onSay} />
 
       {install.pending && dismissedUpgrade === install.pending.version && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-sm text-ink-soft">
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-(--tt-line) pt-3 text-sm text-(color:--tt-ink-soft)">
           <span>Version {install.pending.version} still awaits approval. Current capabilities remain in effect.</span>
           <button type="button" className={buttonQuiet} onClick={() => setDismissedUpgrade("")}>Review upgrade</button>
         </div>
@@ -748,7 +749,7 @@ function InstalledCard({
           <h4 className="tt-h2">
             Version {install.pending.version} is waiting for you
           </h4>
-          <p className="mt-1 text-[13px] text-ink-soft text-pretty">
+          <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
             It asks for more than {install.name} has now. Until you approve it,
             the plugin keeps running on {install.version} under the capabilities
             already in force.
@@ -790,6 +791,7 @@ function InstalledCard({
                 <input
                   id={approveId}
                   type="checkbox"
+                  className="tt-check"
                   checked={approveAck}
                   onChange={(e) => setApproveAck(e.target.checked)}
                 />
@@ -824,7 +826,7 @@ function SettingsPanel({ base, onSay }: { base: string; onSay: (m: string) => vo
   const [loaded, setLoaded] = useState(false);
   return (
     <details className="mt-4" onToggle={(e) => { if (e.currentTarget.open) setLoaded(true); }}>
-      <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">Settings</summary>
+      <summary className="cursor-pointer text-[13px] font-bold text-(color:--tt-ink-soft)">Settings</summary>
       {loaded && <SettingsForm base={base} onSay={onSay} />}
     </details>
   );
@@ -836,7 +838,7 @@ function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => voi
     queryFn: () => api<PluginSettings>("GET", base),
     retry: false,
   });
-  if (current.isLoading) return <p className="mt-3 text-[13px] text-ink-faint">Reading the settings…</p>;
+  if (current.isLoading) return <p className="mt-3 text-[13px] text-(color:--tt-ink-mute)">Reading the settings…</p>;
   if (!current.data)
     return (
       <div role="alert" className="tt-alert mt-3 flex flex-wrap items-center gap-2">
@@ -916,7 +918,7 @@ function SettingsEditor({
     },
   });
 
-  if (props.length === 0) return <p className="mt-3 text-[13px] text-ink-faint">This plugin has no settings.</p>;
+  if (props.length === 0) return <p className="mt-3 text-[13px] text-(color:--tt-ink-mute)">This plugin has no settings.</p>;
 
   return (
     <form
@@ -926,7 +928,7 @@ function SettingsEditor({
         save.mutate();
       }}
     >
-      {!!readError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
+      {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
         <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
       </div>}
@@ -961,7 +963,7 @@ function SettingsEditor({
           <div key={name}>
             {f.type === "boolean" ? (
               <label htmlFor={id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
+                <input type="checkbox" className="tt-check" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
                 <span>{label}</span>
               </label>
             ) : (
@@ -1029,12 +1031,12 @@ function SettingsEditor({
               </>
             )}
             {f.description && (
-              <p id={hintId} className="mt-1 text-[12px] text-ink-soft">
+              <p id={hintId} className="mt-1 text-[12px] text-(color:--tt-ink-soft)">
                 {f.description}
               </p>
             )}
             {errors[name] && (
-              <p id={errId} role="alert" className="mt-1 text-[12px] font-bold text-stop">
+              <p id={errId} role="alert" className="tt-alert mt-1">
                 {label} {errors[name]}
               </p>
             )}

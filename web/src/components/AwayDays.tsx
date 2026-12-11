@@ -80,7 +80,7 @@ export function AwayDays() {
   return (
     <details className="group flex flex-col gap-2">
       <summary
-        className={`${TOUCH_HIT} inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden`}
+        className={`${TOUCH_HIT} inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-[var(--tt-ink-soft)] hover:text-[var(--tt-ink)] [&::-webkit-details-marker]:hidden`}
       >
         <svg
           aria-hidden="true"
@@ -97,7 +97,7 @@ export function AwayDays() {
         </svg>
         Away days
       </summary>
-      <p className="mt-2 text-sm text-ink-faint">
+      <p className="mt-2 text-sm text-[var(--tt-ink-mute)]">
         Days you are off. You are not listed as owing an answer on them. Set them ahead: a day
         that is already over has been counted as it was.
       </p>
@@ -134,13 +134,13 @@ export function AwayDays() {
         >
           Add away days
         </button>
-        <span id={hintId} className="basis-full text-[13px] text-ink-faint empty:hidden">
+        <span id={hintId} className="basis-full text-[13px] text-[var(--tt-ink-mute)] empty:hidden">
           {!startsOn || !endsOn ? "Pick both the first and the last day to add them." : ""}
         </span>
       </form>
-      {ranges.isPending && <p aria-busy="true" className="text-sm text-ink-faint">Loading away days…</p>}
+      {ranges.isPending && <p aria-busy="true" className="text-sm text-[var(--tt-ink-mute)]">Loading away days…</p>}
       {ranges.error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
+        <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
           <span>{errorText(ranges.error)}</span>
           <button type="button" className={buttonQuiet} disabled={ranges.isFetching} onClick={() => void ranges.refetch()}>Retry away days</button>
         </div>
@@ -149,7 +149,7 @@ export function AwayDays() {
         <ul className="flex flex-col gap-1">
           {list.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-ink">
+              <span className="text-[var(--tt-ink)]">
                 {r.startsOn === r.endsOn ? day(r.startsOn) : `${day(r.startsOn)} – ${day(r.endsOn)}`}
               </span>
               <button

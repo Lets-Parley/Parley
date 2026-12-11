@@ -10,7 +10,7 @@ import { Avatar } from "../components/Avatar";
 import { progressText } from "../lib/derive";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
-import { buttonLead, buttonQuiet } from "../components/Modal";
+import { buttonLead, buttonQuiet, inputClass } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
 import { TtIcon } from "../components/TtIcon";
 import { DeadEnd } from "../components/DeadEnd";
@@ -246,7 +246,7 @@ export function OrgDirectory() {
 
         {loaded.length > 0 && (
           <>
-            <div role="tablist" aria-label="Spaces" data-home-tabs="" onKeyDown={onTabKey}>
+            <div role="tablist" aria-label="Spaces" className="tt-tabs" onKeyDown={onTabKey}>
               {tabs.map((t) => (
                 <button
                   key={t.id}
@@ -277,7 +277,7 @@ export function OrgDirectory() {
                       placeholder={spaces.hasNextPage ? "Filter loaded spaces" : "Filter by name"}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      data-home-filter=""
+                      className={inputClass + " max-w-[320px]"}
                     />
                   )}
                   <div aria-live="polite">

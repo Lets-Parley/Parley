@@ -1366,10 +1366,10 @@ describe("Landing, coming back to the table", () => {
 
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
     const busy = list.getByRole("link", { name: /^Platform Team, round open, 3 at the table\W+join code$/ });
-    expect(busy.querySelector(".bg-card-back")).not.toBeNull();
+    expect(busy.querySelector(".bg-\\(--tt-card-back\\)")).not.toBeNull();
     const empty = list.getByRole("link", { name: "Design Guild, round open" });
     expect(empty.querySelector(".border-dashed")).not.toBeNull();
-    expect(empty.querySelector(".bg-card-back")).toBeNull();
+    expect(empty.querySelector(".bg-\\(--tt-card-back\\)")).toBeNull();
     const quiet = list.getByRole("link", { name: "Research" });
     expect(quiet.querySelector("[aria-hidden]")).toBeNull();
   });

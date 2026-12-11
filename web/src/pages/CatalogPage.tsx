@@ -94,7 +94,7 @@ function CopyDigest({ digest }: { digest: string }) {
   return (
     <button
       type="button"
-      className="tt-sub underline underline-offset-2"
+      className="tt-link"
       onClick={() => {
         void navigator.clipboard?.writeText(digest).then(() => setCopied(true));
       }}

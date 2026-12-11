@@ -221,7 +221,7 @@ function DeckForm({
         <p className="tt-hint">? and coffee are always dealt, so leave them out.</p>
         {list.length > 0 && <Cards cards={list} />}
         <label data-check="">
-          <input type="checkbox" checked={ordinal} onChange={(e) => setOrdinal(e.target.checked)} />
+          <input type="checkbox" className="tt-check" checked={ordinal} onChange={(e) => setOrdinal(e.target.checked)} />
           <span>
             <b>These cards are an order, not numbers</b>
             <span>Like T-shirt sizes. A round reports the mode and the range instead of an average.</span>
