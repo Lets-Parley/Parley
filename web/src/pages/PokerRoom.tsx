@@ -181,6 +181,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     wasLive.current = status === "live";
   }, [status]);
   const [confirmReset, setConfirmReset] = useState(false);
+  const dealWhere = useRef<"room" | "queue">("queue");
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
@@ -743,10 +744,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
-      className={buttonPrimary + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
+      className={(phone && !current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
-      onClick={() => requestDeal(nextStory)}
+      onClick={() => requestDeal(nextStory, "room")}
     >
       <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
@@ -1176,6 +1177,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
           <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}
+            {/* A phone shows the table pane, not the queue: the next Deal leads
+                here, at the top, unless a split's own Next story already does. */}
+            {phone && !current && !fan && dealNext && (
+              <button type="button" className={buttonLead + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext, "room")}>
+                <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
+              </button>
+            )}
             {!fan && roundVerdict && !phone && (
               // On a phone the verdict takes its own row before and after the
               // reveal, so Reveal turning into Save never re-wraps the header.
@@ -1335,12 +1343,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 isFacilitator && !ended && st.stories.length === 0 ? (
                   <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
                     Add a story
-                  </button>
-                ) : phone && dealNext ? (
-                  // A phone shows the table pane, not the queue: the queue's
-                  // lead Deal comes here so the view still has its primary.
-                  <button className={buttonLead} onClick={() => requestDeal(dealNext)}>
-                    Deal {dealNext.title || dealNext.ref || "the next story"}
                   </button>
                 ) : undefined
               }
@@ -1662,7 +1664,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  function requestDeal(story: Story) {
+  function requestDeal(story: Story, where: "room" | "queue" = "queue") {
+    // A failed deal reports in the pane that started it (#1183).
+    dealWhere.current = where;
     if (!isFacilitator || ended || status !== "live" || isAnswerInFlight.current) return;
     const switchingParent = story.parentId === current?.id && (!env.revealed || current?.acceptedRoundVersion !== st.roundVersion);
     const isTicketThatWasSplit = !story.parentId && (story.planningRole === "context" || (story.splitRevision ?? 0) > 0);
@@ -1677,7 +1681,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (isAnswerInFlight.current) return false;
     let isDealt = false;
     await answerOnce(async () => {
-      isDealt = await run(() => action(env.id,"select",body),{where:"queue"});
+      isDealt = await run(() => action(env.id,"select",body),{where:dealWhere.current});
     });
     if (isDealt && !story.parentId && !hasRetainedDraft) {
       setDraftingParentId(null);

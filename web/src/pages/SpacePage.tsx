@@ -487,7 +487,8 @@ export function SpacePage() {
             {offered.length > 0 && (
               <button
                 type="button"
-                className="tt-btn tt-btn-quiet"
+                // A populated space leads with New room; an empty one with its own start (#1183).
+                className={all.length > 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
                   setStartKind(undefined);
                   setStartTitle(undefined);

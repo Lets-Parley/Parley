@@ -1559,6 +1559,9 @@ describe("Landing, first-run and onboarding polish", () => {
 
       await screen.findByRole("list", { name: "Rounds open now" });
       expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).not.toContain("tt-btn-piece");
+      // Exactly one edged lead: the open round's own Join (#1183).
+      const edged = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)")];
+      expect(edged.map((e) => e.textContent)).toEqual(["Join"]);
     });
 
     it("keeps Go to as the main door when no round is open", async () => {

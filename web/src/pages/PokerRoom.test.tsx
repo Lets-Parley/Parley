@@ -46,6 +46,17 @@ it.each([
   renderApp(<PokerRoom env={emptyTable([{ id: "a", title: "Set up CI" }, { id: "b", title: "Ship the deck" }])} me={me} />);
   expect(visibleEdged()).toEqual(["Deal Set up CI"]);
 });
+it("puts the phone's Deal lead in the table header and reports a failed deal there", async () => {
+  phoneView(true);
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 })));
+  renderApp(<PokerRoom env={emptyTable([{ id: "a", title: "Set up CI" }])} me={me} />);
+  const lead = screen.getByRole("button", { name: "Deal Set up CI" });
+  expect(lead.closest("[data-strip-acts]")).not.toBeNull();
+  await userEvent.click(lead);
+  const alert = await screen.findByText(/deal refused/);
+  expect(alert.closest("[hidden]")).toBeNull();
+});
+
 it("leads with a split's Deal when the queue holds only splits", () => {
   phoneView(false);
   renderApp(

@@ -3599,6 +3599,15 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(edged()).toEqual(want);
   });
 
+  it.each([["desktop", false], ["phone", true]])("offers a spectator no Ready control: %s", (_, phone) => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: phone && q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    renderApp(<StandupRoom env={gathering({ facilitatorId: "dana", participants: people(true) }, [{ userId: "dana", position: 1 }, { userId: "priya", position: 2 }])} me={me} />);
+    expect(screen.queryByTestId("ready-state")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it("gathering lets a claimable chair lead over I'm ready when the facilitator dropped", () => {
     renderApp(
       <StandupRoom

@@ -78,24 +78,25 @@ const oneEdge: Story["play"] = async ({ canvasElement }) => {
   await c.findAllByText("Join");
   const edged = [...canvasElement.querySelectorAll<HTMLElement>("button, a, .tt-btn")].filter((b) => / 0px 2px 0px 0px/.test(getComputedStyle(b).boxShadow));
   await expect(edged.map((b) => b.textContent?.trim())).toEqual(["Start a space"]);
+  // A room card shows its own "N here", never the space's members as if seated.
+  await expect(canvasElement.querySelectorAll("[data-home-live] [data-avatar-disc]")).toHaveLength(0);
 };
 export const Default: Story = { play: oneEdge };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } }, play: oneEdge };
 export const WideEmpty: Story = { ...Wide, play: undefined, parameters: { spaces: [] } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
-/** At 390 a long name clamps to two lines, the status wraps under it, and nothing scrolls sideways. */
+/** At 390 a long name wraps in full, the status wraps under it, and nothing scrolls sideways. */
 export const PhoneRowInteraction: Story = {
   ...Phone,
   play: async ({ canvasElement }) => {
     const row = within(canvasElement).getByRole("link", { name: /Quarterly/ });
     const name = row.querySelector<HTMLElement>("[data-home-name]")!;
     const status = row.querySelector<HTMLElement>("[data-home-status]")!;
-    const line = parseFloat(getComputedStyle(name).lineHeight);
-    // Two lines shown, and the rest cut.
-    await expect(Math.round(name.clientHeight / line)).toBe(2);
-    await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
-    await expect(name.title).toBe(rows[1].name);
+    // The whole name shows: it wraps as far as it needs, inside the row (#1183).
+    await expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight);
+    await expect(name.textContent).toBe(rows[1].name);
+    await expect(name.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.getBoundingClientRect().bottom);
     // Below the name, its badges on two lines inside its own width.
     await expect(status.getBoundingClientRect().top).toBeGreaterThanOrEqual(name.getBoundingClientRect().bottom);
     const [joined, locked] = status.children;

@@ -375,7 +375,6 @@ function tileFor(kind: string | undefined) {
 function LiveRow({ room, sp }: { room: Room; sp: OrgSpace }) {
   const progress = progressText(room.progress);
   const space = sp.name;
-  const preview = sp.memberPreview ?? [];
   return (
     <Link to={`/session/${room.id}`} data-home-row="" data-home-live="">
       <span className="sr-only">Join </span>
@@ -392,12 +391,6 @@ function LiveRow({ room, sp }: { room: Room; sp: OrgSpace }) {
           <span>{progress || phaseWord(room.status)}</span>
           {room.here > 0 && <span>· {room.here} here</span>}
         </span>
-      </span>
-      {/* The space's people: who this room is for. */}
-      <span aria-hidden data-home-stack="">
-        {preview.map((p) => (
-          <Avatar key={p.userId} name={p.name} hue={p.avatarHue} icon={p.avatarIcon} size="sm" decorative />
-        ))}
       </span>
       <span aria-hidden data-home-join="" className="tt-btn tt-btn-quiet">
         Join

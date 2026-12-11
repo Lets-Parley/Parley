@@ -861,7 +861,9 @@ export function StandupRoom({
   const composerId = "standup-today";
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
-  const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const hasReadyAction = gatheringPhase && !spectating;
+  const memberBar = hasReadyAction && !isFacilitator && showComposer && phone;
   // The speaker ends their own turn; skipping or finishing anyone else's is the
   // facilitator's, which is all the server accepts.
   // Turn controls follow the piece: Done waits for the catch, like the seats.
@@ -1143,7 +1145,6 @@ export function StandupRoom({
   // own I'm ready, else Start round for a facilitator with nothing to ready.
   // Readiness is actionable only for someone the round counts, not a spectator.
   const claimLeads = claimable;
-  const hasReadyAction = gatheringPhase && !spectating;
   const readyLeads = !claimLeads && hasReadyAction && !iAmReady;
   const startLeads = !claimLeads && isFacilitator && (hasReadyAction ? iAmReady : true);
   const readyButton = (
@@ -1724,7 +1725,7 @@ export function StandupRoom({
           {showComposer && (
             <section className="tt-su-aside-sec tt-su-composer">
               {entryForm}
-              {gatheringPhase && !(phone && !isFacilitator) && readyButton}
+              {hasReadyAction && !(phone && !isFacilitator) && readyButton}
               {gatheringPhase && failRow("gathering")}
             </section>
           )}
