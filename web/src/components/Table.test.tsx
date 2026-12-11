@@ -538,8 +538,8 @@ describe("Table", () => {
     const cued = container.querySelectorAll('[style*="--cue-"]');
     expect(cued).toHaveLength(1);
     expect(cued[0]).toBe(field());
-    expect(seat("Dana").getByRole("img", { name: "voted" }).className).toContain("bg-card-back");
-    expect(container.querySelector('[class*="ring-"], [class*="bg-card-back"]')).toBeTruthy();
+    expect(seat("Dana").getByRole("img", { name: "voted" }).className).toContain("tt-seat-back");
+    expect(container.querySelector('[class*="ring-"], [class*="tt-seat-back"]')).toBeTruthy();
   });
 
   // Criterion 4. There is no JS interpolation to stop — the arc is a CSS
