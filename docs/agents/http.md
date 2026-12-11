@@ -26,6 +26,8 @@ A redeemed link is a principal with no space membership. It reaches any route th
 
 A new route is also classified for an embedded (meeting-client) session in `embeddedRouteTable` (`internal/api/embed_routes_test.go`). It is refused 403 unless it is added to the allow-list `embeddedRoutes` in `internal/api/embed.go`, which is the only place that decision is made.
 
+Seat emotes, throws (`POST .../emote` with `to`) and `PUT .../throw-pref` are allowed for both: participation that writes only the caller's own row.
+
 <a id="link-expiry"></a>
 
 ## A signed link's expiry lives on the session token it mints

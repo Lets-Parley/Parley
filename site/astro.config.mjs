@@ -80,6 +80,7 @@ export default defineConfig({
             "features/guest-links",
             "features/presenting-a-room",
             "features/kudos",
+            "features/reactions",
             "features/exports",
             "features/themes",
           ],

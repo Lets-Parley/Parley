@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { ThrowsProvider } from "../components/Throws";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
@@ -4286,70 +4287,28 @@ describe("PokerRoom Tabletop table", () => {
   });
 });
 
-describe("PokerRoom seat emotes", () => {
-  it("puts the React button on my seat alone while the room is live", () => {
-    const { container } = renderApp(<PokerRoom env={envelope()} me={me} />);
-    expect(screen.getAllByRole("button", { name: "React" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "React" }).closest("[data-seat]")!.hasAttribute("data-me")).toBe(true);
-    expect(container.querySelectorAll("[data-seat]").length).toBeGreaterThan(1);
+describe("PokerRoom seats", () => {
+  it("every seat at the table is a throw target inside a room with throws", () => {
+    const env = envelope();
+    renderApp(
+      <ThrowsProvider sessionId={env.id} meId={me.id} people={env.participants} reactions={[]} live>
+        <PokerRoom env={env} me={me} />
+      </ThrowsProvider>,
+    );
+    const seats = document.querySelectorAll("[data-seat] button[data-seat-av]");
+    expect(seats.length).toBe(env.participants.filter((p) => !p.spectator).length);
+    for (const b of seats) expect(b.getAttribute("aria-haspopup")).toBe("menu");
   });
 
-  it("offers no React button once a live room has ended", async () => {
-    const { rerender } = renderApp(<PokerRoom env={envelope()} me={me} />);
-    expect(screen.getByRole("button", { name: "React" })).toBeTruthy();
-    rerender(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z", version: 2 })} me={me} />);
-    await waitFor(() => expect(document.querySelector("[data-room-leaving]")).toBeNull());
-    expect(screen.getByRole("heading", { level: 1, name: "Sprint 12" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "React" })).toBeNull();
-  });
-
-  it("closes an open reaction bar as the live table leaves, then brings the summary in", async () => {
-    const { rerender, container } = renderApp(<PokerRoom env={envelope()} me={me} />);
-    await userEvent.click(screen.getByRole("button", { name: "React" }));
-    expect(screen.getByRole("group", { name: "Reactions" })).toBeTruthy();
-    rerender(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z", version: 2 })} me={me} />);
-    // The live room is still drawn, inert, while it leaves; the bar closes on its own.
-    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
-    expect(screen.queryByRole("heading", { level: 1, name: "Sprint 12" })).toBeNull();
-    expect(container.querySelector("[data-room-leaving]")!.hasAttribute("inert")).toBe(true);
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull());
-    // Closed by the room leaving, not by the table unmounting under it.
-    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
-    await waitFor(() => expect(container.querySelector("[data-summary][data-enter]")).toBeTruthy());
-    // Laid over the stage while it still falls: nothing takes focus inside the inert room.
-    expect(container.querySelector("[data-room-leaving]")).toBeTruthy();
-    const heading = screen.getByRole("heading", { level: 1, name: "Sprint 12" });
-    expect(document.activeElement).not.toBe(heading);
-    await waitFor(() => expect(container.querySelector("[data-room-leaving]")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(container.querySelector("[data-room-leaving]")).toBeNull();
-  });
-
-  it("says one reaction a second when the server refuses a fast emote", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
-      String(input).endsWith("/emote")
-        ? Promise.resolve(new Response('{"error":"slow down"}', { status: 429 }))
-        : answering(new Response(null, { status: 204 }))(input));
-    renderApp(<PokerRoom env={envelope()} me={me} />);
-    await userEvent.click(screen.getByRole("button", { name: "React" }));
-    await userEvent.click(screen.getByRole("button", { name: "Party" }));
-    expect(await screen.findByText("One reaction a second")).toBeTruthy();
-  });
-
-  it("offers no React button while the connection is not live", () => {
-    renderApp(<PokerRoom env={envelope()} me={me} status="reconnecting" />);
-    expect(screen.queryByRole("button", { name: "React" })).toBeNull();
-  });
-
-  it("sends one emote a second and says so when tapped faster", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
-    renderApp(<PokerRoom env={envelope()} me={me} />);
-    await userEvent.click(screen.getByRole("button", { name: "React" }));
-    await userEvent.click(screen.getByRole("button", { name: "Party" }));
-    await userEvent.click(screen.getByRole("button", { name: "React" }));
-    await userEvent.click(screen.getByRole("button", { name: "Heart" }));
-    expect(spy.mock.calls.filter(([u]) => String(u).endsWith("/emote"))).toHaveLength(1);
-    expect(await screen.findByText("One reaction a second")).toBeTruthy();
+  it("your seat says you once: \"Carrie Nakamura, you\"", () => {
+    const env = envelope();
+    env.participants.find((p) => p.userId === me.id)!.name = "Carrie Nakamura";
+    renderApp(
+      <ThrowsProvider sessionId={env.id} meId={me.id} people={env.participants} reactions={[]} live>
+        <PokerRoom env={env} me={{ ...me, name: "Carrie Nakamura" }} />
+      </ThrowsProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Carrie Nakamura, you" })).toBeTruthy();
   });
 });
 

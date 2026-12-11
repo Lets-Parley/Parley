@@ -25,8 +25,6 @@ export type RoomProps = {
   kickReason?: string;
   /** Somebody else was removed. Re-fired per removal, never per render. */
   kicked?: { userId: string; seq: number } | null;
-  /** The latest seat emote per user id, from the room socket. */
-  emotes?: Record<string, { emote: import("./socket").SeatEmote; id: number }>;
 };
 
 /**

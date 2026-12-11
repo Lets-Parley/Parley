@@ -482,6 +482,34 @@ describe("SessionPage wiring", () => {
   // A plugin-provided kind is not in KINDS on purpose — the ceremony lives in
   // the sandbox, not as a compiled Room. The envelope names the install so
   // this page can frame it without a second websocket or a hardcoded KindDef.
+  it("opens a throw menu from a seat in a live room", async () => {
+    mockStatus = "live";
+    renderApp(<SessionPage />);
+    await screen.findAllByRole("button", { name: /^Dana Whitfield, / });
+    const dana = document.querySelector<HTMLElement>('[data-seat] button[data-throw-anchor="dana"]')!;
+    expect(dana.getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(dana);
+    expect(screen.getByRole("menuitem", { name: "Heart at Dana" })).toBeTruthy();
+  });
+
+  it("seats a plugin room's present people in a host strip, outside the frame", async () => {
+    mockStatus = "live";
+    mockData = {
+      ...envelope,
+      kind: "acme-retro",
+      kindUnavailable: false,
+      plugin: { name: "retro", version: "1.0.0", grants: ["session:read"] },
+      state: { columns: ["went-well"] },
+      presence: ["marcus", "dana"],
+      participants: [...envelope.participants, { userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false }],
+    } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    const strip = await screen.findByRole("group", { name: "People in the room" });
+    expect(within(strip).getByRole("button", { name: /^Dana Whitfield, / })).toBeTruthy();
+    expect(within(strip).getByRole("button", { name: /^Marcus Okonjo, you/ })).toBeTruthy();
+    expect(strip.contains(screen.getByTitle("retro plugin panel"))).toBe(false);
+  });
+
   it("frames a plugin-provided kind in the full-room slot", async () => {
     mockKind = "acme-retro";
     mockData = {

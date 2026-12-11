@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ApiError, errorText, sendEmote, setThrowPref, type Person } from "../lib/api";
+import type { SeatEmote } from "../lib/socket";
+import type { ReceivedReaction } from "../lib/useSession";
+import { useMotionPreference } from "../lib/motionPreference";
+import { useMediaQuery } from "../lib/ui";
+import { motionReduced } from "../lib/motion";
+import { DISC, addDisc, advance, paintAt, createWorld, squashFor, type Disc, type Head } from "../lib/motion/throw";
+import { ThrowsContext, fullName, firstName, useThrows, type Throws } from "../lib/throws";
+import { Avatar } from "./Avatar";
+import { TableIcon } from "./TableIcon";
+
+const PHRASE: Record<SeatEmote, string> = {
+  "thumbs-up": "a thumbs up",
+  party: "a party popper",
+  laugh: "a laugh",
+  thinking: "a thinking face",
+  heart: "a heart",
+};
+
+const MUTED_KEY = "parley:throws:muted";
+const OPTOUT_KEY = "parley:throws:optout";
+const HINT_KEY = "parley:throws:hint";
+/** Room-wide flights at once; extras are placed at rest. */
+const MAX_FLIGHTS = 6;
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage refused: the choice lasts for this page */
+  }
+};
+
+
+/**
+ * Throws for one room: who is muted on this device, your own opt-out, sending,
+ * and the reactions the stage draws. `reactions` comes from useSession.
+ */
+export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, children }: {
+  sessionId: string;
+  meId: string;
+  people: Person[];
+  reactions: ReceivedReaction[];
+  live: boolean;
+  present?: boolean;
+  children: ReactNode;
+}) {
+  const [muted, setMuted] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(read(MUTED_KEY) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const [lastEmote, setLastEmote] = useState<SeatEmote | null>(null);
+  const [said, setSaid] = useState({ text: "", n: 0 });
+  const byId = useMemo(() => new Map(people.map((p) => [p.userId, p])), [people]);
+  const mine = byId.get(meId);
+  // The device default is per person: another account on this browser never inherits it.
+  const optKey = `${OPTOUT_KEY}:${meId}`;
+  const optedOut = mine ? mine.acceptsThrows === false : read(optKey) === "1";
+
+  const setOptedOut = useCallback((on: boolean) => {
+    write(optKey, on ? "1" : "0");
+    setThrowPref(sessionId, !on).catch(() => setSaid((s) => ({ text: "Couldn't change that. Try again.", n: s.n + 1 })));
+  }, [sessionId, optKey]);
+  // A room you have not seen on this device starts from your device default.
+  // Opting out is the only explicit server value (the default is to accept),
+  // so a stored opt-in never undoes it, and a room is initialized here once.
+  const seated = !!mine && live;
+  useEffect(() => {
+    if (!seated) return;
+    const initKey = `${optKey}:${sessionId}`;
+    if (read(initKey)) return;
+    write(initKey, "1");
+    if (read(optKey) === "1" && !optedOut) setThrowPref(sessionId, false).catch(() => {});
+    // Once per room and seat; later changes come from the toggle itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seated, sessionId]);
+
+  const toggleMute = useCallback((id: string) => {
+    setMuted((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      write(MUTED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }, []);
+
+  const send = useCallback(async (to: string, emote: SeatEmote) => {
+    try {
+      await sendEmote(sessionId, emote, to === meId ? undefined : to);
+      setLastEmote(emote);
+      const who = byId.get(to)?.name ?? "them";
+      setSaid((s) => ({ text: to === meId ? `You reacted with ${PHRASE[emote]}.` : `You threw ${PHRASE[emote]} at ${who}.`, n: s.n + 1 }));
+      return null;
+    } catch (e) {
+      if (!(e instanceof ApiError)) return errorText(e);
+      const first = firstName(byId.get(to)?.name ?? "They");
+      const wait = e.retryAfter ? ` Again in ${e.retryAfter}s.` : "";
+      if (e.status === 429) {
+        const limit = (e.body as { limit?: string } | undefined)?.limit;
+        if (limit === "pair") return `That's plenty for ${first}.${wait}`;
+        if (limit === "target") return `${first} is getting a lot right now.`;
+        if (limit === "room") return "The room is busy.";
+        return `Easy.${wait}`;
+      }
+      if (e.status === 403) return (e.body as { error?: string } | undefined)?.error === "take a seat to throw" ? "Take a seat to throw." : `${first} isn't taking throws.`;
+      if (e.status === 404) return `${first} isn't here.`;
+      return errorText(e);
+    }
+  }, [sessionId, meId, byId]);
+
+  const value = useMemo<Throws>(() => ({
+    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, lastEmote, send, reactions, said,
+  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, lastEmote, send, reactions, said]);
+
+  return (
+    <ThrowsContext.Provider value={value}>
+      {children}
+      <ReactionStage present={present} />
+    </ThrowsContext.Provider>
+  );
+}
+
+/** Touch has no hover: one dismissible line under the table says how to throw, once per device. */
+export function TouchHint() {
+  const touch = useMediaQuery("(hover: none)");
+  const [seen, setSeen] = useState(() => read(HINT_KEY) === "1");
+  if (!useThrows()?.interactive || !touch || seen) return null;
+  return (
+    <p data-throw-hint="">
+      Tap a face to throw something at them. Tap yourself to react.
+      <button type="button" onClick={() => { write(HINT_KEY, "1"); setSeen(true); }}>Got it</button>
+    </p>
+  );
+}
+
+const anchorOf = (id: string) => {
+  for (const el of document.querySelectorAll<HTMLElement>(`[data-throw-anchor=${JSON.stringify(id)}]`)) {
+    if (el.getBoundingClientRect().width > 0) return el;
+  }
+  return null;
+};
+
+/**
+ * A head in viewport space. Flight and rest are clipped at the felt's rail
+ * on every side, the fall at the rail's top; a felt may cap its columns.
+ */
+function measure(id: string): (Head & { felt: DOMRect | null; rail: number }) | null {
+  const el = anchorOf(id);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const feltEl = el.closest<HTMLElement>("[data-felt]");
+  const felt = feltEl ? feltEl.getBoundingClientRect() : null;
+  // The rail's depth is the felt's --tt-rail (the inset band its box-shadow draws).
+  const cs = feltEl ? getComputedStyle(feltEl) : null;
+  const rail = cs ? parseFloat(cs.getPropertyValue("--tt-rail")) || 0 : 0;
+  const fall = felt ? felt.bottom - rail : innerHeight;
+  // A layout with little headroom over its first row caps its columns (--tt-throw-cap).
+  const cap = cs ? parseInt(cs.getPropertyValue("--tt-throw-cap")) || undefined : undefined;
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, rail, felt };
+}
+
+type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
+const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
+const clamp = (v: number, a: number, z: number) => Math.max(a, Math.min(z, v));
+
+const NONE: ReceivedReaction[] = [];
+
+const paint = (el: HTMLElement, d: Disc, a: number) => {
+  const at = paintAt(d, a);
+  el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
+  el.style.opacity = String(d.op);
+};
+
+type Shown = { disc: Disc; emote: SeatEmote; chip: Person | null; back: boolean };
+
+/**
+ * The room's one reaction stage, over the seats, keyed by event id and never
+ * by seat: a seat remounting cannot cut a disc off or replay it. Reactions
+ * already received when it mounts are not run again.
+ */
+export function ReactionStage({ present = false }: { present?: boolean }) {
+  const t = useThrows();
+  const { reduced, calm } = useMotionPreference();
+  const reactions = t?.reactions ?? NONE;
+  const seen = useRef<Set<string> | null>(null);
+  if (!seen.current) seen.current = new Set(reactions.map((r) => r.id));
+  const world = useRef(createWorld());
+  const [shown, setShown] = useState<Shown[]>([]);
+  const els = useRef(new Map<string, HTMLElement>());
+  const front = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
+  const fx = useRef<Fx[]>([]);
+  const heads = useRef(new Map<Disc, { cx: number; cy: number }>());
+  const [announce, setAnnounce] = useState("");
+  const queue = useRef<ReceivedReaction[]>([]);
+  const nextSay = useRef(0);
+  const sayTimer = useRef(0);
+  const raf = useRef(0);
+  const clock = useRef({ last: 0, acc: 0 });
+  /** How far between the last two steps the loop last painted. */
+  const blend = useRef(1);
+  const fxTouched = useRef(new Set<string>());
+  /** Discs whose landing already squashed and rang: a remounted span never replays it. */
+  const landed = useRef(new Set<string>());
+  const live = useRef(t);
+  live.current = t;
+
+  // Your own actions are said at once and never throttled.
+  const said = t?.said;
+  useEffect(() => {
+    if (said?.text && !present) setAnnounce(said.text);
+  }, [said, present]);
+
+  const flush = useCallback(() => {
+    sayTimer.current = 0;
+    const q = queue.current.splice(0);
+    if (!q.length) return;
+    nextSay.current = Date.now() + 3000;
+    const who = [...new Set(q.map((e) => e.from))].map((id) => fullName(live.current, id));
+    const names = who.length < 3 ? who.join(" and ") : `${who.length} people`;
+    setAnnounce(q.length === 1 ? `${who[0]} threw ${PHRASE[q[0].emote]} at you.` : `${names} threw ${q.length} things at you.`);
+  }, []);
+
+  const reducedNow = useRef(reduced);
+  useEffect(() => {
+    reducedNow.current = reduced;
+  }, [reduced]);
+  const loop = useCallback(function loop() {
+    raf.current = 0;
+    const w = world.current;
+    const now = performance.now();
+    // Heads move with scroll and layout: carry each disc with its head.
+    for (const d of w.discs) {
+      const m = measure(d.to);
+      const was = heads.current.get(d);
+      if (!m) continue;
+      if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
+      heads.current.set(d, { cx: m.cx, cy: m.cy });
+      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax });
+      if (m.felt) {
+        const f = m.felt, k = m.rail;
+        if (front.current) front.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
+        if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - m.fall)}px ${f.left + k}px)`;
+      }
+    }
+    // Fixed 60Hz steps whatever the display rate, painted between the last two.
+    const a = (blend.current = advance(w, clock.current, now));
+    let gone = false, fell = false;
+    for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); landed.current.delete(d.id); gone = true; }
+    for (const d of w.discs) {
+      const el = els.current.get(d.id);
+      if (d.hit && el && !landed.current.has(d.id)) {
+        landed.current.add(d.id);
+        const speaking = anchorOf(d.to)?.closest('[data-st="speaking"]');
+        if (!speaking) fx.current.push({ id: d.to, kind: "squash", t0: now, amt: squashFor(d.hit.speed), dir: Math.sign(d.hit.vx) });
+        if (d.to === live.current?.meId && d.from !== d.to) {
+          fx.current.push({ id: d.to, kind: "ring", t0: now, amt: 0, dir: 0 });
+          if (!reducedNow.current && "vibrate" in navigator) try { navigator.vibrate(12); } catch { /* not allowed */ }
+        }
+      }
+      if (!el) continue;
+      // Free-falling: the same disc, painted on the back layer that ends at the rail.
+      if (d.mode === "free" && el.parentElement !== back.current) fell = true;
+      paint(el, d, a);
+    }
+    // Avatar springs: impulses add, then both axes clamp both ways.
+    const per = new Map<string, { tx: number; sx: number; sy: number; ring: number }>();
+    fx.current = fx.current.filter((f) => {
+      const s = (now - f.t0) / 1000, o = per.get(f.id) ?? { tx: 0, sx: 0, sy: 0, ring: 0 };
+      per.set(f.id, o);
+      if (f.kind === "squash") { if (s > 0.9) return false; const x = springX(s); o.sy -= f.amt * x; o.sx += f.amt * 0.6 * x; o.tx -= ((f.dir * 6 * f.amt) / 0.17) * x; }
+      else if (f.kind === "kick") { if (s > 0.7) return false; o.tx -= f.dir * 4 * springX(s); }
+      else { if (s > 1) return false; const k = s / 0.16; o.ring = Math.max(o.ring, k * Math.exp(1 - k)); }
+      return true;
+    });
+    for (const id of new Set([...per.keys(), ...fxTouched.current])) {
+      const face = anchorOf(id)?.firstElementChild as HTMLElement | null;
+      const o = per.get(id);
+      if (!face) continue;
+      face.style.transform = o ? `translateX(${clamp(o.tx, -7, 7)}px) scale(${1 + clamp(o.sx, -0.1, 0.1)}, ${1 + clamp(o.sy, -0.14, 0.14)})` : "";
+      face.style.outline = o?.ring ? `${3 + 7 * o.ring}px solid var(--tt-signal)` : "";
+    }
+    fxTouched.current = new Set(per.keys());
+    if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
+    if (w.discs.length || fx.current.length) raf.current = requestAnimationFrame(loop);
+    else clock.current.last = 0;
+  }, []);
+
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  // New reactions start a disc each. Fixed 60Hz steps; rAF paints.
+  useLayoutEffect(() => {
+    const cur = live.current;
+    if (!cur) return;
+    const added: Shown[] = [];
+    for (const r of reactions) {
+      if (seen.current!.has(r.id)) continue;
+      seen.current!.add(r.id);
+      const mine = r.from === cur.meId;
+      // Muted: dropped on this device before anything is drawn or said.
+      if (!mine && cur.muted.has(r.from)) continue;
+      if (!present && !mine && r.to === cur.meId && r.from !== r.to) {
+        queue.current.push(r);
+        if (!sayTimer.current) sayTimer.current = window.setTimeout(flush, Math.max(1200, nextSay.current - Date.now()));
+      }
+      const head = measure(r.to), sender = measure(r.from), from = sender ?? head;
+      if (!head || !from) continue;
+      const involvesMe = mine || r.to === cur.meId;
+      const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
+      // Reduced motion fades in place; Calm (not you), overflow and a thrower with no seat on
+      // screen land asleep and roll off like the rest.
+      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
+      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
+      heads.current.set(disc, { cx: head.cx, cy: head.cy });
+      if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
+      added.push({ disc, emote: r.emote, chip: (reduced || motionReduced()) && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
+    }
+    if (!added.length) return;
+    setShown((s) => [...s, ...added]);
+    if (!raf.current) raf.current = requestAnimationFrame(loop);
+  }, [reactions, reduced, calm, present, flush, loop]);
+
+  useEffect(() => () => clearTimeout(sayTimer.current), []);
+
+  const disc = (s: Shown) => (
+    <span
+      key={s.disc.id}
+      data-reaction={s.disc.id}
+      data-still={s.disc.mode === "still" || undefined}
+      data-placed={(s.disc.landed && !s.disc.hit) || undefined}
+      aria-hidden="true"
+      // Transform and opacity stay out of React: a re-render must never write a
+      // position the loop has not painted. A new span (a new disc, or the move to
+      // the fall layer) starts where the loop last painted it, angle included.
+      ref={(el) => {
+        if (!el) return void els.current.delete(s.disc.id);
+        els.current.set(s.disc.id, el);
+        if (!el.style.transform) paint(el, s.disc, blend.current);
+      }}
+    >
+      <TableIcon name={s.emote} />
+      {s.chip && <span data-reaction-from=""><Avatar name={s.chip.name} hue={s.chip.avatarHue} icon={s.chip.avatarIcon} size="xs" decorative /></span>}
+    </span>
+  );
+  return (
+    <>
+      {/* Falling discs pass behind seats, labels and cards; arcs and rests paint in front. */}
+      <div ref={back} data-reaction-stage="back" aria-hidden="true">{shown.filter((s) => s.back).map(disc)}</div>
+      <div ref={front} data-reaction-stage="front" aria-hidden="true">{shown.filter((s) => !s.back).map(disc)}</div>
+      {!present && <div className="sr-only" role="status" aria-live="polite" data-testid="throw-announcer">{announce}</div>}
+    </>
+  );
+}

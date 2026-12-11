@@ -870,6 +870,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// A seat emote is a participate action: open to link guests and
 			// embedded sessions, never stored, rate limited per person.
 			r.With(rejectEnded).Post("/emote", a.handleEmote)
+			// Whether others may throw at the caller. Open to link guests and
+			// embedded sessions too: it writes only the caller's own row.
+			r.With(rejectEnded).Put("/throw-pref", a.handleThrowPref)
 			// Signed links. Any member may see how many links a room has and
 			// how often they have been used; only the facilitator or an owner of
 			// the room's space may mint or revoke one, and minting only while
