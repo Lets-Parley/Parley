@@ -418,6 +418,10 @@ func checkGrants(cipher *Cipher, name string, grants []Grant) error {
 			if err := ValidateAllowPattern(g.Scope); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
+		case CapabilityEvents:
+			if g.Scope == "" {
+				return fmt.Errorf("%s: %s: %w", name, CapabilityEvents, ErrEventsScope)
+			}
 		}
 	}
 	return nil

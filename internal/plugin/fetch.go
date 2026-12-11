@@ -52,6 +52,9 @@ var (
 	ErrFetchSynchronousHook = errors.New("fetch refused: a synchronous hook cannot reach the network; read a cache a job filled")
 	// ErrAllowPattern is returned for an allowlist entry that is not a
 	// hostname with at most one leading wildcard label.
+	// ErrEventsScope refuses an events grant with no topic: the bus delivers
+	// only to a grant whose scope equals the topic, so it would receive nothing.
+	ErrEventsScope  = errors.New("an events grant must name the event it subscribes to")
 	ErrAllowPattern = errors.New("an allowlist entry must be a hostname, optionally with a single leading \"*.\" label")
 )
 

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -182,5 +183,29 @@ func TestASessionReadGrantSaysThePanelLearnsWhoIsLooking(t *testing.T) {
 		if !strings.Contains(permits, "who is seated, which of them is looking at its panel, and whatever that ceremony records") {
 			t.Errorf("scope %q: the consent copy does not say the panel learns who its viewer is: %q", scope, permits)
 		}
+	}
+}
+
+// The bus delivers only to a grant whose scope equals the topic, so an
+// unscoped events grant receives nothing. It is refused at install, and the
+// copy for one already stored must not promise every event.
+func TestAnUnscopedEventsGrantIsRefused(t *testing.T) {
+	err := checkGrants(nil, "p", []Grant{{Capability: CapabilityEvents}})
+	if !errors.Is(err, ErrEventsScope) {
+		t.Fatalf("checkGrants = %v, want ErrEventsScope", err)
+	}
+	if err := checkGrants(nil, "p", []Grant{{Capability: CapabilityEvents, Scope: "session.revealed"}}); err != nil {
+		t.Fatalf("a scoped events grant was refused: %v", err)
+	}
+}
+
+func TestEventsCopy(t *testing.T) {
+	if got, want := Describe(Grant{Capability: CapabilityEvents}).Permits,
+		"Receives no events. An events grant must name the event it subscribes to, and this one names none."; got != want {
+		t.Errorf("unscoped: %q, want %q", got, want)
+	}
+	if got, want := Describe(Grant{Capability: CapabilityEvents, Scope: "session.revealed"}).Permits,
+		`Is sent a copy of every "session.revealed" event, payload included.`; got != want {
+		t.Errorf("scoped: %q, want %q", got, want)
 	}
 }
