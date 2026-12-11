@@ -266,78 +266,194 @@ describe("/profile Jira section", () => {
     { id: "c1", name: "acme", url: "https://acme.atlassian.net" },
     { id: "c2", name: "beta", url: "https://beta.atlassian.net" },
   ];
-  /** jira: the status body per org, or a status code the routes answer instead. */
-  function openJira(jira: Record<string, unknown>, orgs = [{ slug: "acme", name: "Acme", role: "member" }]) {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  const off = { connected: false, sites: [], needsReconnect: false };
+  type Answer = unknown | number;
+  /** jira: the status body per org, or a status code; writes: a status code per "METHOD path-suffix". */
+  function openJira(jira: Record<string, Answer>, opts: { orgs?: unknown[]; writes?: Record<string, number> } = {}) {
+    const orgs = opts.orgs ?? [{ slug: "acme", name: "Acme", role: "member" }];
+    const calls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const path = String(input);
-      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+      const method = init?.method ?? "GET";
+      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => (status === 204 ? "" : JSON.stringify(v)) }) as Response;
       if (path === "/api/auth") return json({ mode: "oidc" });
       if (path === "/api/orgs") return json(orgs);
       if (path === "/api/me") return json({ id: "carrie", name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO });
-      const m = path.match(/^\/api\/orgs\/([^/]+)\/jira\/connection$/);
-      if (m) {
-        const v = jira[m[1]];
-        return typeof v === "number" ? json({ error: "x" }, v) : json(v);
+      const m = path.match(/^\/api\/orgs\/([^/]+)\/jira(\/.*)$/);
+      if (!m) return json({});
+      if (method !== "GET") {
+        calls.push(`${method} ${m[1]}${m[2]}`);
+        const code = opts.writes?.[`${method} ${m[2]}`] ?? (m[2] === "/connect" ? 200 : 204);
+        if (code >= 400) return json({ error: "raw server text" }, code);
+        if (m[2] === "/connect") return json({ url: "https://auth.atlassian.com/x" });
+        if (method === "DELETE") jira[m[1]] = off;
+        if (method === "PUT") {
+          const st = jira[m[1]] as { sites: typeof sites };
+          const id = JSON.parse(init!.body as string).cloudId;
+          jira[m[1]] = { ...st, cloudId: id, siteName: st.sites.find((x) => x.id === id)!.name };
+        }
+        return json(null, 204);
       }
-      return json({});
+      const v = jira[m[1]];
+      return typeof v === "number" ? json({ error: "x" }, v) : json(v);
     });
-    return renderApp(
+    renderApp(
       <Routes>
         <Route path="/profile" element={<ProfilePage />} />
       </Routes>,
       { route: "/profile" },
     );
+    return calls;
   }
   const section = async () => within(await screen.findByRole("region", { name: "Jira" }));
+  const jiraFetched = () => waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/jira/"))).toBe(true));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
 
-  it("offers Connect when not connected, with the blocked-apps hint", async () => {
-    openJira({ acme: { connected: false, sites: [], needsReconnect: false } });
+  it("offers Connect with what it does, and no admin copy up front", async () => {
+    openJira({ acme: off });
     const s = await section();
-    expect(s.getByRole("button", { name: "Connect Jira" })).toBeTruthy();
-    expect(s.getByText(/Jira admin may block apps/)).toBeTruthy();
+    const btn = s.getByRole("button", { name: "Connect Jira" });
+    expect(btn.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Lets you pull your Jira issues into a poker room.");
+    expect(s.queryByText(/Jira admin/)).toBeNull();
     expect(s.queryByRole("combobox", { name: "Organization" })).toBeNull();
   });
 
-  it("shows the connected site and Disconnect", async () => {
+  it("Connect stays busy once Atlassian's URL is back, and posts once", async () => {
+    const go = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign: go });
+    const calls = openJira({ acme: off });
+    const s = await section();
+    await userEvent.dblClick(s.getByRole("button", { name: "Connect Jira" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.atlassian.com/x"));
+    const btn = s.getByRole("button", { name: "Connecting…" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(calls).toEqual(["POST acme/connect"]);
+    expect(sessionStorage.getItem("parley:jira-connect-org")).toBe("acme");
+  });
+
+  it("a failed Connect says so in client copy, without the admin copy", async () => {
+    openJira({ acme: off }, { writes: { "POST /connect": 500 } });
+    const s = await section();
+    await userEvent.click(s.getByRole("button", { name: "Connect Jira" }));
+    expect((await s.findByRole("alert")).textContent).toBe("Couldn't start the Jira connection. Try again.");
+    expect(s.getByRole("button", { name: "Connect Jira" })).toBeTruthy();
+  });
+
+  it("back from Atlassian unconnected: restores the org and names the admin block", async () => {
+    sessionStorage.setItem("parley:jira-connect-org", "beta");
+    openJira({ acme: off, beta: off }, { orgs: [{ slug: "acme", name: "Acme", role: "member" }, { slug: "beta", name: "Beta", role: "member" }] });
+    const s = await section();
+    expect((s.getByRole("combobox", { name: "Organization" }) as HTMLSelectElement).value).toBe("beta");
+    expect((await s.findByRole("alert")).textContent).toMatch(/Jira admin may block apps/);
+    expect(live()).toMatch(/Jira didn't connect/);
+    expect(sessionStorage.getItem("parley:jira-connect-org")).toBeNull();
+  });
+
+  it("back from Atlassian connected: announces the site", async () => {
+    sessionStorage.setItem("parley:jira-connect-org", "acme");
     openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
+    await section();
+    await waitFor(() => expect(live()).toBe("Connected to acme"));
+  });
+
+  it("shows the connected site, and Disconnect confirms first", async () => {
+    const calls = openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
     const s = await section();
     expect(s.getByText("Connected to acme")).toBeTruthy();
-    expect(s.getByRole("button", { name: "Disconnect" })).toBeTruthy();
-    expect(s.queryByRole("combobox", { name: "Jira site" })).toBeNull();
+    await userEvent.click(s.getByRole("button", { name: "Disconnect" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg.textContent).toMatch(/Atlassian account settings/);
+    expect(calls).toEqual([]);
+    await userEvent.click(within(dlg).getByRole("button", { name: "Disconnect" }));
+    expect(await s.findByRole("button", { name: "Connect Jira" })).toBeTruthy();
+    expect(calls).toEqual(["DELETE acme/connection"]);
+    expect(live()).toBe("Jira disconnected");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Connect Jira"));
   });
 
-  it("shows the site picker when there are several sites", async () => {
-    openJira({ acme: { connected: true, sites, needsReconnect: false } });
+  it("the site picker saves once, keeps focus and announces", async () => {
+    const calls = openJira({ acme: { connected: true, sites, needsReconnect: false } });
     const s = await section();
-    const pick = s.getByRole("combobox", { name: "Jira site" });
-    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a site", "acme", "beta"]);
+    const pick = s.getByRole("combobox", { name: "Jira site" }) as HTMLSelectElement;
+    expect((within(pick).getByRole("option", { name: "Choose a site" }) as HTMLOptionElement).disabled).toBe(true);
+    pick.focus();
+    await userEvent.selectOptions(pick, "c2");
+    await waitFor(() => expect(live()).toBe("Jira site set to beta"));
+    expect(calls).toEqual(["PUT acme/connection/site"]);
+    expect(pick.disabled).toBe(false);
+    expect(document.activeElement).toBe(pick);
+    expect(await s.findByText("Connected to beta")).toBeTruthy();
   });
 
-  it("asks to reconnect when the connection needs it", async () => {
-    openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true } });
+  it("one site and none chosen: chooses it with one request", async () => {
+    const calls = openJira({ acme: { connected: true, sites: [sites[0]], needsReconnect: false } });
     const s = await section();
+    expect(await s.findByText("Connected to acme")).toBeTruthy();
+    expect(calls).toEqual(["PUT acme/connection/site"]);
+    expect(s.queryByText(/Choose/)).toBeNull();
+  });
+
+  it("connected with no sites offers Reconnect and Disconnect", async () => {
+    openJira({ acme: { connected: true, sites: [], needsReconnect: false } });
+    const s = await section();
+    expect(s.getByText("No Jira site found on that account")).toBeTruthy();
     expect(s.getByRole("button", { name: "Reconnect Jira" })).toBeTruthy();
-    expect(s.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    expect(s.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  });
+
+  it("needs reconnect: names the site, Reconnect goes to Atlassian, Disconnect stays", async () => {
+    const go = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign: go });
+    const calls = openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true } });
+    const s = await section();
+    expect(s.getByText("Reconnect to acme")).toBeTruthy();
+    expect(s.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+    await userEvent.click(s.getByRole("button", { name: "Reconnect Jira" }));
+    await waitFor(() => expect(go).toHaveBeenCalled());
+    expect(calls).toEqual(["POST acme/connect"]);
+  });
+
+  it("503: says Jira is unavailable, and Try again asks again", async () => {
+    const jira: Record<string, Answer> = { acme: 503 };
+    openJira(jira);
+    const s = await section();
+    expect(s.getByRole("alert").textContent).toBe("Jira is not available right now.");
+    jira.acme = off;
+    await userEvent.click(s.getByRole("button", { name: "Try again" }));
+    expect(await s.findByRole("button", { name: "Connect Jira" })).toBeTruthy();
   });
 
   it("hides the section entirely while Jira is off", async () => {
     openJira({ acme: 404 });
     await screen.findByRole("heading", { name: "Preferences" });
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/jira/"))).toBe(true));
+    await jiraFetched();
     await act(async () => {});
     expect(screen.queryByRole("region", { name: "Jira" })).toBeNull();
   });
 
-  it("lists orgs only when there are several, and reads the chosen one", async () => {
+  it("hides the section with no orgs", async () => {
+    openJira({}, { orgs: [] });
+    await screen.findByRole("heading", { name: "Preferences" });
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Jira" })).toBeNull();
+  });
+
+  it("an error stays with its org", async () => {
     openJira(
-      { acme: { connected: false, sites: [], needsReconnect: false }, beta: { connected: true, siteName: "beta", cloudId: "c2", sites: [sites[1]], needsReconnect: false } },
-      [
-        { slug: "acme", name: "Acme", role: "member" },
-        { slug: "beta", name: "Beta", role: "admin" },
-      ],
+      { acme: off, beta: { connected: true, siteName: "beta", cloudId: "c2", sites: [sites[1]], needsReconnect: false } },
+      { orgs: [{ slug: "acme", name: "Acme", role: "member" }, { slug: "beta", name: "Beta", role: "admin" }], writes: { "POST /connect": 500 } },
     );
     const s = await section();
+    await userEvent.click(s.getByRole("button", { name: "Connect Jira" }));
+    await s.findByRole("alert");
     await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "beta");
     expect(await s.findByText("Connected to beta")).toBeTruthy();
+    expect(s.queryByRole("alert")).toBeNull();
+    await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "acme");
+    expect(await s.findByRole("alert")).toBeTruthy();
   });
 });

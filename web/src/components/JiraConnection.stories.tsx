@@ -1,18 +1,23 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { expect, within } from "storybook/test";
-import { JiraConnection, type JiraStatus } from "./JiraConnection";
+import { expect, userEvent, within } from "storybook/test";
+import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 
 const sites = [
   { id: "c1", name: "acme", url: "https://acme.atlassian.net" },
   { id: "c2", name: "acme-labs", url: "https://acme-labs.atlassian.net" },
 ];
+const off: JiraStatus = { connected: false, sites: [], needsReconnect: false };
+const connected: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false };
+const reconnect: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true };
 
-/** Seeds the status query, so a story makes no request. */
+/** Seeds the status query per org, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
+  if (parameters.returning) sessionStorage.setItem(JIRA_RETURN_KEY, "acme");
+  else sessionStorage.removeItem(JIRA_RETURN_KEY);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["jira", "acme"], parameters.status as JiraStatus);
+  for (const [org, st] of Object.entries((parameters.status ?? {}) as Record<string, JiraStatus>)) qc.setQueryData(["jira", org], st);
   return (
     <QueryClientProvider client={qc}>
       <div data-world="tabletop" data-profile-page="" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
@@ -25,7 +30,11 @@ const providers: Decorator = (Story, { globals, parameters }) => {
 const meta = {
   component: JiraConnection,
   decorators: [providers],
-  parameters: { layout: "fullscreen", status: { connected: false, sites: [], needsReconnect: false } },
+  parameters: {
+    layout: "fullscreen",
+    status: { acme: off },
+    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+  },
   args: { orgs: [{ slug: "acme", name: "Acme", role: "member" }] },
 } satisfies Meta<typeof JiraConnection>;
 export default meta;
@@ -37,6 +46,34 @@ export const NotConnected: Story = {
   },
 };
 export const NotConnectedDark: Story = { globals: { theme: "dark" } };
-export const Connected: Story = { parameters: { status: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } } };
-export const ChooseSite: Story = { parameters: { status: { connected: true, sites, needsReconnect: false } } };
-export const NeedsReconnect: Story = { parameters: { status: { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true } } };
+export const Connecting: Story = {
+  play: async ({ canvasElement }) => {
+    // The POST never answers, so the button stays in its leaving state.
+    window.fetch = () => new Promise(() => {});
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Connect Jira" }));
+    await expect(await within(canvasElement).findByRole("button", { name: "Connecting…" })).toBeDisabled();
+  },
+};
+export const ConnectError: Story = {
+  name: "Error",
+  parameters: { returning: true },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(/Jira admin/);
+  },
+};
+export const Connected: Story = { parameters: { status: { acme: connected } } };
+export const ConnectedDark: Story = { ...Connected, globals: { theme: "dark" } };
+export const ChooseSite: Story = { parameters: { status: { acme: { connected: true, sites, needsReconnect: false } } } };
+export const NoSites: Story = { parameters: { status: { acme: { connected: true, sites: [], needsReconnect: false } } } };
+export const NeedsReconnect: Story = { parameters: { status: { acme: reconnect } } };
+export const NeedsReconnectDark: Story = { ...NeedsReconnect, globals: { theme: "dark" } };
+export const MultiOrg: Story = {
+  args: {
+    orgs: [
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "guild", name: "Platform Guild", role: "admin" },
+    ],
+  },
+  parameters: { status: { acme: connected, guild: off } },
+};
+export const Narrow: Story = { ...NeedsReconnect, globals: { viewport: { value: "phone", isRotated: false } } };

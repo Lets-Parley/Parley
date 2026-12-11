@@ -44,11 +44,18 @@ available.
 ## When a person cannot connect
 
 - **Their Jira admin blocks user-installed apps.** Atlassian lets a site admin
-  stop people from authorizing apps themselves. The admin must allow the app,
-  or the person sees Atlassian's refusal and returns to the profile unconnected.
+  stop people from authorizing apps themselves. The admin must allow the app.
+  If the person comes back to their profile without a connection, it says
+  Jira didn't connect and names this cause.
 - **Reconnect prompt.** If the refresh token is revoked or expires, the profile
   shows **Reconnect Jira**.
 - **Several sites.** A person with access to more than one Jira site picks one
   on the profile.
+
+## Disconnecting
+
+**Disconnect** on the profile deletes the tokens Parley stored for that
+organization. Parley stays authorized in the person's Atlassian account until
+they also revoke it there, under their Atlassian account's connected apps.
 
 How the tokens are protected is in [Integrations](/security/integrations/).

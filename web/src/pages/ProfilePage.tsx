@@ -273,7 +273,7 @@ function ProfileEditor({ me }: { me: Me }) {
         </div>
       </section>
       <Preferences me={me} oidc={oidc} />
-      {oidc && <JiraSection />}
+      {oidc && <JiraSection announce={setLive} />}
       <SaveBar state={shownState} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
       <p role="status" aria-live="polite" className="sr-only" data-profile-live="">
         {live}
@@ -283,9 +283,9 @@ function ProfileEditor({ me }: { me: Me }) {
 }
 
 /** Jira is OIDC-only; the org list is the one the frame already loads. */
-function JiraSection() {
+function JiraSection({ announce }: { announce: (text: string) => void }) {
   const orgs = useQuery({ queryKey: ["my-orgs"], queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"), staleTime: 60_000, retry: false });
-  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} /> : null;
+  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} announce={announce} /> : null;
 }
 
 const THEMES = [
