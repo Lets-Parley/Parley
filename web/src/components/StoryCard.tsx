@@ -12,7 +12,8 @@ import {
   type SplitFan,
 } from "../lib/splitFan";
 import { EstimateCard, StandingWords } from "./EstimateCard";
-import { BlockedByMenu, CardMenu, DependencyChips, type MenuCloseCause } from "./StoryDependencies";
+import { CardMenu, type MenuCloseCause } from "./CardMenu";
+import { BlockedByMenu, DependencyChips } from "./StoryDependencies";
 import { faceOf } from "./Table";
 import { TtIcon } from "./TtIcon";
 
@@ -487,7 +488,7 @@ export function StoryCard({
         <BlockedByMenu fan={fan} story={story} error={linkError} onToggle={onToggleLink} onClose={closeMenu} />
       )}
       {canSetEstimate && openMenu === "estimate" && (
-        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Recorded as Facilitator-set, not a Poker result">
+        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Facilitator-set, not a Poker result">
           <div data-deck="">
             {estimateCards?.map((card) => (
               <button
@@ -507,23 +508,23 @@ export function StoryCard({
       )}
       {canWrite && openMenu === "more" && (
         <CardMenu heading={name} onClose={closeMenu}>
-          <button type="button" data-m-act="" onClick={startEditing}>
+          <button type="button" className="tt-menu-item" onClick={startEditing}>
             <TtIcon name="pencil" size={16} />
             Rename or add notes
           </button>
           {canSetEstimate && (
-            <button type="button" data-m-act="" onClick={() => setOpenMenu("estimate")}>
+            <button type="button" className="tt-menu-item" onClick={() => setOpenMenu("estimate")}>
               <TtIcon name="check" size={16} />
               Set estimate
             </button>
           )}
           {whyNotRemovable ? (
             <>
-              <p data-m-foot="">{whyNotRemovable}</p>
+              <p className="tt-menu-foot">{whyNotRemovable}</p>
               {onUndoSplit && (
                 <button
                   type="button"
-                  data-m-act=""
+                  className="tt-menu-item"
                   onClick={() => {
                     setOpenMenu(null);
                     onUndoSplit();
@@ -535,7 +536,7 @@ export function StoryCard({
               )}
             </>
           ) : (
-            <button type="button" data-m-act="" data-danger="" onClick={requestRemoval}>
+            <button type="button" className="tt-menu-item tt-menu-item-danger" onClick={requestRemoval}>
               <TtIcon name="trash" size={16} />
               Remove from the split
             </button>
