@@ -133,6 +133,8 @@ export type Person = {
   /** Space standing. Absent in session payloads, which do not carry roles. */
   role?: SpaceRole;
   at?: SeatRef;
+  /** False when this person opted out of throws in this room. Session payloads only. */
+  acceptsThrows?: boolean;
 };
 /**
  * One kudo, exactly as the wire sends it. There is no count and no total here
@@ -500,6 +502,12 @@ export function action<T = unknown>(
 }
 
 /** Shows an emote over the caller's seat. Not stored; 429 when sent too fast. */
-export function sendEmote(sessionId: string, emote: SeatEmote): Promise<void> {
-  return api<void>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, { emote });
+/** A self emote, or a throw at `to`. */
+export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Promise<void> {
+  return api<void>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to } : { emote });
+}
+
+/** Whether others may throw at you in this room. Writes only your own row. */
+export function setThrowPref(sessionId: string, acceptsThrows: boolean): Promise<void> {
+  return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
 }

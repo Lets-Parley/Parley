@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, type Envelope, type Person, type Story, sendEmote } from "../lib/api";
+import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
 import type { RoomProps } from "../lib/kinds";
 import { voteTally, isPlanningStory } from "../lib/derive";
@@ -28,7 +28,6 @@ import { StoryQueue } from "../components/StoryQueue";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
-import type { SeatEmote } from "../lib/socket";
 import { FRAME_MS } from "../lib/motion";
 
 const LEAVE_MS = 420;
@@ -59,8 +58,6 @@ function dropFrames(i: number): Keyframe[] {
   });
 }
 
-/** Matches the server's emoteInterval. */
-const EMOTE_COOLDOWN_MS = 1000;
 import { spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
@@ -113,9 +110,8 @@ function readSplitShown(storageKey: string): boolean {
   }
 }
 
-export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null, emotes }: RoomProps) {
+export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null }: RoomProps) {
   const toast = useToast();
-  const lastEmoteAt = useRef(0);
   const lastSaid = useRef("");
   const isQuestionOpen = useRef(false);
   const [questionAnnouncement, setQuestionAnnouncement] = useState("");
@@ -1082,13 +1078,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </div>
   );
   const isTableTucked = isDraftingOnTable;
-  // The server takes one emote a second per person; a faster tap says so here rather than vanishing.
-  const react = (emote: SeatEmote) => {
-    const now = Date.now();
-    if (now - lastEmoteAt.current < EMOTE_COOLDOWN_MS) return toast("One reaction a second");
-    lastEmoteAt.current = now;
-    sendEmote(env.id, emote).catch((e) => toast(e instanceof ApiError && e.status === 429 ? "One reaction a second" : errorText(e)));
-  };
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
   // One table. Before a story is dealt it keeps the seats and drops the
@@ -1107,9 +1096,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       cueState={hasRound ? cueState : null}
       status={status}
       kicked={hasRound ? kicked : null}
-      emotes={emotes}
-      onReact={status === "live" ? react : undefined}
-      reactClosing={exiting}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}

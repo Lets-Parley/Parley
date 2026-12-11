@@ -1,92 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { SEAT_EMOTES, type SeatEmote } from "../lib/socket";
-import { EMOTE_HOLD_MS, EMOTE_REDUCED_MS, EMOTE_SINK_MS, motionReduced, simulateEmote } from "../lib/motion";
+import { motionReduced } from "../lib/motion";
 import { Avatar } from "./Avatar";
 import type { AvatarSize } from "../lib/avatar";
 import { TableIcon } from "./TableIcon";
+import { EMOTE_LABELS, firstName, fullName, useThrows } from "../lib/throws";
 
-export const EMOTE_LABELS: Record<SeatEmote, string> = {
-  "thumbs-up": "Thumbs up",
-  party: "Party",
-  laugh: "Laughing",
-  thinking: "Thinking",
-  heart: "Heart",
-};
-
-export type Emote = { emote: SeatEmote; id: number };
-
-const BADGE = 38;
-/** Reduced motion still fades: in at a glance, out faster. */
-const FADE_IN_MS = 140;
-const FADE_OUT_MS = 90;
-/** The reaction bar: opens over 150ms, gets out of the way faster. */
-const BAR_IN_MS = 150;
-const BAR_OUT_MS = 100;
-/** Resting y relative to the launch point: badge just clear of the avatar's top edge, so the D chip stays visible. */
-const FLOOR = -BADGE - 2;
+/** The seat menu: opens over 150ms. */
+const MENU_IN_MS = 150;
 
 /**
- * One emote's life: arrive (simulated arc and bounce), hold, sink, gone.
- * Reduced motion shows it in place, still, and removes it later.
- */
-function EmoteBadge({ emote, name, onDone }: { emote: Emote; name: string; onDone: () => void }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const at = (x: number, y: number, ang: number, sc: number) => `translate(${x}px, ${y}px) rotate(${ang}deg) scale(${sc})`;
-    if (motionReduced() || typeof el.animate !== "function") {
-      el.style.transform = at(0, FLOOR, 0, 1);
-      if (typeof el.animate !== "function") {
-        const t = window.setTimeout(() => onDone(), EMOTE_REDUCED_MS);
-        return () => clearTimeout(t);
-      }
-      // Still in place, but faded on and off rather than popped.
-      const running = [el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_IN_MS, easing: "ease-out" })];
-      const t = window.setTimeout(() => {
-        const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_OUT_MS, easing: "ease-in", fill: "forwards" });
-        running.push(out);
-        out.finished.then(() => onDone(), () => {});
-      }, EMOTE_REDUCED_MS - FADE_OUT_MS);
-      return () => {
-        clearTimeout(t);
-        for (const a of running) a.cancel();
-      };
-    }
-    const frames = simulateEmote({ vx: (Math.random() - 0.5) * 1.6, vy: -9.2 - Math.random() * 1.4, va: (Math.random() - 0.5) * 6, floor: FLOOR });
-    const last = frames[frames.length - 1];
-    el.style.transform = at(last.x, last.y, 0, 1);
-    const arrive = el.animate(frames.map((f) => ({ transform: at(f.x, f.y, f.ang, f.sc) })), { duration: frames.length * 16.7, easing: "linear" });
-    const running = [arrive];
-    const hold = window.setTimeout(() => {
-      // Lifts off and shrinks away above the avatar (clear of the D chip), fading over its last 40%.
-      const sink = el.animate([
-        { transform: at(last.x, last.y, 0, 1), opacity: 1 },
-        { transform: at(last.x, last.y - 14 * 0.6, 0, 1 - 0.8 * 0.6), opacity: 1, offset: 0.6 },
-        { transform: at(last.x, last.y - 14, 0, 0.2), opacity: 0 },
-      ], {
-        duration: EMOTE_SINK_MS, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards",
-      });
-      running.push(sink);
-      sink.finished.then(() => onDone(), () => {});
-    }, frames.length * 16.7 + EMOTE_HOLD_MS);
-    return () => {
-      clearTimeout(hold);
-      for (const a of running) a.cancel();
-    };
-  }, [onDone]);
-  return (
-    <span ref={ref} data-emote role="img" aria-label={`${name}: ${EMOTE_LABELS[emote.emote].toLowerCase()}`}>
-      <TableIcon name={emote.emote} />
-    </span>
-  );
-}
-
-/**
- * A person at the table: avatar, name, what they are doing, and the emote
- * slot. `emote.id` changes per frame, so the same emote sent twice shows twice.
+ * A person at the table: avatar, name and what they are doing. Inside a room
+ * with throws (a ThrowsProvider), the avatar is a button that opens this
+ * person's menu: throw an emoji at them, or react on your own seat.
  */
 export function Seat({
+  userId,
   name,
   hue,
   icon,
@@ -94,13 +23,12 @@ export function Seat({
   me = false,
   facilitator = false,
   offline = false,
-  emote,
-  onReact,
-  reactClosing = false,
   avatarStyle,
   size = "lg",
   children,
 }: {
+  /** Whose seat: where reactions land, and whose menu the avatar opens. */
+  userId?: string;
   name: string;
   hue: number;
   icon?: string;
@@ -109,11 +37,6 @@ export function Seat({
   facilitator?: boolean;
   /** Dims the avatar; says "Offline" unless `state` says something else. */
   offline?: boolean;
-  emote?: Emote | null;
-  /** Your own seat while the room is live: a React button opens the emote bar. */
-  onReact?: (emote: SeatEmote) => void;
-  /** Close an open reaction bar with its exit (the room is leaving). */
-  reactClosing?: boolean;
   /** Style on the avatar's box, for table animations that move the face. */
   avatarStyle?: CSSProperties;
   /** The avatar's size: the shared screen seats people at xl. */
@@ -121,22 +44,44 @@ export function Seat({
   /** The seat's card, usually a PlayingCard. */
   children?: ReactNode;
 }) {
-  const [shown, setShown] = useState<Emote | null>(null);
-  const id = emote?.id;
-  useEffect(() => {
-    if (emote) setShown(emote);
-    // Only a new frame id starts a new emote; a re-render with the same id does not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-  const clear = useCallback(() => setShown(null), []);
+  const throws = useThrows();
   const shownState = state ?? (offline ? "Offline" : undefined);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const noteId = useId();
+  const optedOut = !me && !!userId && throws?.people.get(userId)?.acceptsThrows === false;
+  const full = userId ? fullName(throws, userId, name) : name;
+  const status = me ? `you${shownState ? `, ${shownState.toLowerCase()}` : ""}` : shownState ?? "here";
+  const face = <Avatar name={name} hue={hue} icon={icon} size={size} dim={offline} facilitator={facilitator} decorative />;
   return (
-    <div data-seat data-me={me || undefined}>
-      <span data-seat-av data-avatar className="relative" style={avatarStyle}>
-        <Avatar name={name} hue={hue} icon={icon} size={size} dim={offline} facilitator={facilitator} decorative />
-        {shown && <EmoteBadge key={shown.id} emote={shown} name={name} onDone={clear} />}
-        {onReact && <ReactControl onReact={onReact} closing={reactClosing} />}
-      </span>
+    <div data-seat data-me={me || undefined} data-open={open || undefined}>
+      {throws?.interactive && userId ? (
+        <span data-seat-av-wrap="" className="relative inline-flex">
+          <button
+            ref={button}
+            type="button"
+            data-seat-av
+            data-avatar
+            data-throw-anchor={userId}
+            style={avatarStyle}
+            aria-label={`${full}, ${status}`}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-describedby={optedOut ? noteId : undefined}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {face}
+            <span data-seat-chip="" aria-hidden="true"><TableIcon name="smile" /></span>
+            {optedOut && <span data-seat-nothrow="" aria-hidden="true"><TableIcon name="no-throws" /></span>}
+          </button>
+          {optedOut && <span id={noteId} className="sr-only">Not taking throws</span>}
+          {open && <SeatMenu userId={userId} me={me} label={`${full}, ${status}`} button={button} onClose={() => setOpen(false)} />}
+        </span>
+      ) : (
+        <span data-seat-av data-avatar data-throw-anchor={userId} className="relative" style={avatarStyle}>
+          {face}
+        </span>
+      )}
       <span data-seat-name>
         <span data-seat-name-text title={name}>{name}</span>
         {me && <span data-seat-dot aria-hidden="true" />}
@@ -150,73 +95,108 @@ export function Seat({
 }
 
 /**
- * Prototype .react-btn and .emote-bar: a click path, keyboard and pointer
- * alike. Picking an emote, Escape and an outside click all close it; Escape
- * and a pick return focus to the button. The bar is kept on screen.
+ * One person's menu (role="menu"): the emoji row, then Mute; on your own seat
+ * the emoji row, then "Don't allow throws at me". Opening focuses the last
+ * emoji used, so a repeat is Enter, Enter. Arrows, Home and End move through
+ * every item; Escape closes and returns focus to the seat; Tab closes.
  */
-function ReactControl({ onReact, closing }: { onReact: (emote: SeatEmote) => void; closing: boolean }) {
-  const [state, setState] = useState<"closed" | "open" | "closing">("closed");
-  const button = useRef<HTMLButtonElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const timer = useRef(0);
+export function SeatMenu({ userId, me, label, button, onClose }: {
+  userId: string;
+  me: boolean;
+  label: string;
+  button: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}) {
+  const throws = useThrows()!;
+  const ref = useRef<HTMLDivElement>(null);
+  const [say, setSay] = useState("");
+  const first = firstName(fullName(throws, userId));
+  const blocked = !me && throws.people.get(userId)?.acceptsThrows === false;
   const close = useCallback((refocus: boolean) => {
     if (refocus) button.current?.focus();
-    const el = bar.current;
-    if (!el || typeof el.animate !== "function") return setState("closed");
-    setState("closing");
-    el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], {
-      duration: BAR_OUT_MS, easing: "ease-in", fill: "forwards",
-    });
-    timer.current = window.setTimeout(() => setState((s) => (s === "closing" ? "closed" : s)), BAR_OUT_MS);
-  }, []);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => {
-    if (closing && state === "open") close(false);
-  }, [closing, state, close]);
+    onClose();
+  }, [button, onClose]);
+
   useLayoutEffect(() => {
-    const el = bar.current;
-    if (state !== "open" || !el) return;
-    // Centered on the avatar it can overhang a phone's edge: slide it back inside.
+    const el = ref.current;
+    if (!el) return;
+    // Kept 12px inside the felt (or the page); flips below the seat with no headroom.
+    const region = el.closest("[data-felt]")?.getBoundingClientRect() ?? { left: 0, top: 0, right: document.documentElement.clientWidth };
     const r = el.getBoundingClientRect();
-    const vw = document.documentElement.clientWidth;
-    const shift = r.left < 8 ? 8 - r.left : vw && r.right > vw - 8 ? vw - 8 - r.right : 0;
+    const shift = r.left < region.left + 12 ? region.left + 12 - r.left : r.right > region.right - 12 ? region.right - 12 - r.right : 0;
     el.style.marginLeft = `${shift}px`;
+    el.style.setProperty("--caret", `calc(50% - ${shift}px)`);
+    if (r.top < region.top + 12) el.dataset.below = "";
     if (typeof el.animate === "function") {
       el.animate(motionReduced() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "scale(1)" }], {
-        duration: BAR_IN_MS, easing: "cubic-bezier(.2,.8,.2,1)",
+        duration: MENU_IN_MS, easing: "cubic-bezier(.2,.8,.2,1)",
       });
     }
-    el.querySelector("button")?.focus();
-  }, [state]);
+    const items = [...el.querySelectorAll<HTMLElement>("[role^=menuitem]")];
+    (items.find((b) => b.dataset.emote === throws.lastEmote) ?? items[0])?.focus({ preventScroll: true });
+    // Focus once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
-    if (state !== "open") return;
-    const onEvent = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target instanceof Node && (bar.current?.contains(e.target) || button.current?.contains(e.target)))) {
-        close(e instanceof KeyboardEvent);
-      }
+    const out = (e: PointerEvent) => {
+      if (!(e.target instanceof Node && (ref.current?.contains(e.target) || button.current?.contains(e.target)))) close(false);
     };
-    document.addEventListener("keydown", onEvent);
-    document.addEventListener("pointerdown", onEvent);
-    return () => {
-      document.removeEventListener("keydown", onEvent);
-      document.removeEventListener("pointerdown", onEvent);
-    };
-  }, [state, close]);
-  const open = state === "open";
+    document.addEventListener("pointerdown", out, true);
+    return () => document.removeEventListener("pointerdown", out, true);
+  }, [button, close]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+      return;
+    }
+    if (e.key === "Tab") return close(false);
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+    if (e.key === "Home" || e.key === "End" || step) {
+      e.preventDefault();
+      items[e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + step + items.length) % items.length]?.focus();
+    }
+  };
+
+  const fire = async (emote: SeatEmote) => {
+    const problem = await throws.send(userId, emote);
+    if (problem) setSay(problem);
+    else close(true);
+  };
+
   return (
-    <>
-      <button ref={button} type="button" data-react-btn aria-label="React" aria-expanded={open} onClick={() => (open ? close(false) : setState("open"))}>
-        <TableIcon name="smile" />
-      </button>
-      {state !== "closed" && (
-        <div ref={bar} data-emote-bar role="group" aria-label="Reactions">
+    <div ref={ref} data-seat-menu="">
+      {/* A status cannot sit inside role="menu": it is the menu's sibling, in the same float. */}
+      <div data-seat-menu-say="" role="status" hidden={!blocked && !say}>
+        {blocked ? `${first} isn't taking throws.` : say}
+      </div>
+      <div role="menu" aria-label={label} onKeyDown={onKeyDown} data-seat-menu-items="">
+      {!blocked && (
+        <div data-seat-menu-row="" role="group" aria-label={me ? "React" : `Throw at ${first}`}>
           {SEAT_EMOTES.map((e) => (
-            <button key={e} type="button" aria-label={EMOTE_LABELS[e]} title={EMOTE_LABELS[e]} disabled={!open} onClick={() => { onReact(e); close(true); }}>
+            <button key={e} type="button" role="menuitem" data-emote={e} aria-label={me ? EMOTE_LABELS[e] : `${EMOTE_LABELS[e]} at ${first}`} title={EMOTE_LABELS[e]} onClick={() => void fire(e)}>
               <TableIcon name={e} />
             </button>
           ))}
         </div>
       )}
-    </>
+      {me ? (
+        <button type="button" role="menuitemcheckbox" aria-checked={throws.optedOut} data-seat-menu-item="" onClick={() => { throws.setOptedOut(!throws.optedOut); close(true); }}>
+          <TableIcon name="no-throws" />
+          <span>Don't allow throws at me</span>
+          <span data-seat-menu-tick="">{throws.optedOut ? "On" : "Off"}</span>
+        </button>
+      ) : (
+        <button type="button" role="menuitem" data-seat-menu-item="" onClick={() => { throws.toggleMute(userId); close(true); }}>
+          <TableIcon name="mute" />
+          <span>{throws.muted.has(userId) ? `Unmute ${first}'s throws` : `Mute ${first}'s throws`}</span>
+        </button>
+      )}
+      </div>
+    </div>
   );
 }

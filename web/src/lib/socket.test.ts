@@ -245,15 +245,19 @@ describe("a room removal", () => {
   it("hands a seat emote to onEmote and never to onState", () => {
     const { onState, onEmote } = connect();
     sockets[0].open();
-    sockets[0].send(JSON.stringify({ emote: { userId: "u7", emote: "party" } }));
-    expect(onEmote).toHaveBeenCalledWith("u7", "party");
+    sockets[0].send(JSON.stringify({ emote: { id: "e1", userId: "u7", emote: "party" } }));
+    expect(onEmote).toHaveBeenCalledWith({ id: "e1", from: "u7", to: "u7", emote: "party" });
+    sockets[0].send(JSON.stringify({ emote: { id: "e2", userId: "u7", emote: "heart", to: "u9" } }));
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "e2", from: "u7", to: "u9", emote: "heart" });
     expect(onState).not.toHaveBeenCalled();
   });
 
   it("drops an emote outside the fixed set", () => {
     const { onState, onEmote } = connect();
     sockets[0].open();
-    sockets[0].send(JSON.stringify({ emote: { userId: "u7", emote: "skull" } }));
+    sockets[0].send(JSON.stringify({ emote: { id: "e1", userId: "u7", emote: "skull" } }));
+    sockets[0].send(JSON.stringify({ emote: { userId: "u7", emote: "party" } }));
+    sockets[0].send(JSON.stringify({ emote: { id: "e3", userId: "u7", emote: "party", to: 5 } }));
     expect(onEmote).not.toHaveBeenCalled();
     expect(onState).not.toHaveBeenCalled();
   });

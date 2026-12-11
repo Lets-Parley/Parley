@@ -19,6 +19,9 @@ const CLOSE_REMOVED_FROM_SESSION = 4001;
 export const SEAT_EMOTES = ["thumbs-up", "party", "laugh", "thinking", "heart"] as const;
 export type SeatEmote = (typeof SEAT_EMOTES)[number];
 
+/** One reaction: `to` equals `from` for a self emote. `id` is the server's, minted once. */
+export type Reaction = { id: string; from: string; to: string; emote: SeatEmote };
+
 type Options = {
   sessionId: string;
   onState: (state: unknown) => void;
@@ -27,8 +30,8 @@ type Options = {
    * envelope says who is present, never who just stopped being.
    */
   onKick?: (userId: string) => void;
-  /** Somebody in the room showed an emote over their seat. An event, not stored. */
-  onEmote?: (userId: string, emote: SeatEmote) => void;
+  /** Somebody in the room emoted on their seat or threw at someone. An event, not stored. */
+  onEmote?: (reaction: Reaction) => void;
   /** `reason` is set only for a terminal close that carries one. */
   onStatus: (status: ConnectionStatus, reason?: string) => void;
 };
@@ -77,11 +80,12 @@ export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }
         if (typeof kick.userId === "string" && kick.userId) onKick?.(kick.userId);
         return;
       }
-      const emote = (frame as { emote?: { userId?: unknown; emote?: unknown } } | null)?.emote;
+      const emote = (frame as { emote?: { id?: unknown; userId?: unknown; emote?: unknown; to?: unknown } } | null)?.emote;
       if (emote) {
         const name = emote.emote as SeatEmote;
-        if (typeof emote.userId === "string" && emote.userId && SEAT_EMOTES.includes(name)) {
-          onEmote?.(emote.userId, name);
+        const { id, userId, to } = emote;
+        if (typeof id === "string" && id && typeof userId === "string" && userId && SEAT_EMOTES.includes(name) && (to === undefined || typeof to === "string")) {
+          onEmote?.({ id, from: userId, to: to || userId, emote: name });
         }
         return;
       }

@@ -1,6 +1,6 @@
 /**
  * The Tabletop's drawn icons that pieces carry: the coffee card face and the
- * seat emotes. Paths are the prototype's (design/tabletop), on a 20px grid,
+ * seat emotes, and the seat menu's mute and no-throws marks. Paths are the prototype's (design/tabletop), on a 20px grid,
  * stroked in currentColor.
  */
 const PATHS = {
@@ -12,6 +12,8 @@ const PATHS = {
   thinking: ["M15.9 11.6A6.3 6.3 0 1 0 9.6 16", "M7.5 8.1h.1M12.5 8.1h.1M8.3 11.3h2.4", "M11 17.6l1.4-3.1a1.2 1.2 0 0 1 2.2 1l-.5 1.1h2.4"],
   smile: ["M3.5 10a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0", "M7.3 11.6a3.3 3.3 0 0 0 5.4 0M7.6 8h.1M12.4 8h.1"],
   heart: ["M10 15.5S4 12 4 8a3 3 0 0 1 6-1 3 3 0 0 1 6 1c0 4-6 7.5-6 7.5z"],
+  mute: ["M3.3 7.9h2.9L10 4.6v10.8l-3.8-3.3H3.3z", "M13.3 7.9l4.2 4.2M17.5 7.9l-4.2 4.2"],
+  "no-throws": ["M3.3 10a6.7 6.7 0 1 0 13.4 0a6.7 6.7 0 1 0-13.4 0", "M5.4 14.6l9.2-9.2"],
 } as const;
 
 export type TableIconName = keyof typeof PATHS;

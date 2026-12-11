@@ -375,6 +375,9 @@ type Person struct {
 	Guest bool `json:"guest"`
 	// The chosen avatar. Empty ids mean the client renders the hue alone.
 	AvatarIcon string `json:"avatarIcon"`
+	// AcceptsThrows is the person's own per-room choice to let others throw
+	// reactions at them. False only when they opted out.
+	AcceptsThrows bool `json:"acceptsThrows"`
 }
 
 // roster names everybody the room can render: the space's members who have
@@ -462,9 +465,30 @@ func roster(ctx context.Context, pool *pgxpool.Pool, spaceID, sessionID string, 
 			return "", "", nil, err
 		}
 		p.AvatarHue = store.AvatarHue(p.UserID)
+		p.AcceptsThrows = true
 		people = append(people, p)
 	}
-	return slug, orgSlug, people, rows.Err()
+	if err := rows.Err(); err != nil {
+		return "", "", nil, err
+	}
+	rows.Close()
+	optedOut := map[string]bool{}
+	out, err := pool.Query(ctx, "select user_id::text from session_participants where session_id = $1 and not accepts_throws", sessionID)
+	if err != nil {
+		return "", "", nil, err
+	}
+	defer out.Close()
+	for out.Next() {
+		var id string
+		if err := out.Scan(&id); err != nil {
+			return "", "", nil, err
+		}
+		optedOut[id] = true
+	}
+	for i := range people {
+		people[i].AcceptsThrows = !optedOut[people[i].UserID]
+	}
+	return slug, orgSlug, people, out.Err()
 }
 
 // RedactForGuest strips space-level data from an envelope bound for a link

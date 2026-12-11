@@ -543,6 +543,7 @@ var embeddedRoutes = map[string]bool{
 	"GET /api/sessions/{id}/plugins/panels": true,
 	"* /api/sessions/{id}/actions/{action}": true,
 	"POST /api/sessions/{id}/emote":         true,
+	"PUT /api/sessions/{id}/throw-pref":     true,
 	// A standup's "needs you": who asked this person for help and whom they
 	// asked. It is read per caller rather than off the broadcast, so the room
 	// cannot render its own asks without it, and asking is already an action.

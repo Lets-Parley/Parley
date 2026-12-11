@@ -388,12 +388,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"] [data-emote] {
-  position: absolute; left: calc(50% - 19px); top: 4px; z-index: 6; width: 38px; height: 38px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink); pointer-events: none;
+/* The reaction stage: fixed over the room, clipped to the felt by the stage
+   itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
+[data-reaction-stage] { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+[data-reaction-layer] { position: absolute; inset: 0; }
+[data-world="tabletop"] [data-reaction] {
+  position: absolute; left: 0; top: 0; width: 38px; height: 38px; border-radius: 50%; will-change: transform;
+  display: grid; place-items: center; background: var(--tt-card-face); color: var(--tt-card-ink);
   box-shadow: 0 3px 0 rgb(0 0 0 / 0.2), 0 6px 14px rgb(0 0 0 / 0.18);
 }
-[data-world="tabletop"] [data-emote] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-reaction] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-reaction-from] { position: absolute; right: -8px; bottom: -6px; display: grid; }
 
 /* Your hand: a docked surface (prototype .hand-dock). At the full 58px
    spread it is an arc fan (Hand measures it, lib/handFan.ts); narrower, the
@@ -2104,20 +2109,44 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* Unestimated is hatched so it never reads as the plain, undealt well beside it. */
 [data-world="tabletop"] [data-seg="skip"] { background: repeating-linear-gradient(135deg, var(--tt-line-strong) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); }
 
-/* The react button on your own seat, and its reaction bar (prototype .react-btn/.emote-bar). */
-[data-world="tabletop"] [data-react-btn] {
-  position: absolute; left: -14px; bottom: -6px; z-index: 3; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0;
-  display: grid; place-items: center; background: var(--tt-felt-deep); color: var(--tt-felt-ink); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3);
+/* Throws. The seat's avatar is a button that opens that person's menu; the
+   smile chip shows on hover and focus (always on your own seat). No piece edge
+   on the chip: only the disc carries one. */
+[data-world="tabletop"] button[data-seat-av] { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; position: relative; color: inherit; }
+[data-world="tabletop"] button[data-seat-av]::after { content: ""; position: absolute; inset: -4px; }
+[data-world="tabletop"] [data-seat-chip], [data-world="tabletop"] [data-seat-nothrow] {
+  position: absolute; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+  background: var(--tt-felt-deep); color: var(--tt-felt-ink);
 }
-[data-world="tabletop"] [data-react-btn]::after { content: ""; position: absolute; inset: -8px; }
-[data-world="tabletop"] [data-react-btn] svg { width: 16px; height: 16px; }
-[data-world="tabletop"] [data-emote-bar] {
-  position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; z-index: 5; display: flex; gap: 2px; padding: 4px;
-  border-radius: 10px; background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); transform-origin: 50% 100%;
+[data-world="tabletop"] [data-seat-chip] { right: -8px; bottom: -6px; opacity: 0; }
+[data-world="tabletop"] [data-seat][data-me] [data-seat-chip],
+[data-world="tabletop"] button[data-seat-av]:is(:hover, :focus-visible, [aria-expanded="true"]) [data-seat-chip] { opacity: 1; }
+[data-world="tabletop"] [data-seat-nothrow] { left: -8px; bottom: -6px; }
+[data-world="tabletop"] :is([data-seat-chip], [data-seat-nothrow]) svg { width: 14px; height: 14px; }
+[data-world="tabletop"] [data-seat][data-open] button[data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-felt-ink) !important; }
+[data-world="tabletop"] [data-seat][data-me][data-open] button[data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
+[data-world="tabletop"] [data-seat-menu] {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; z-index: 30; display: grid; gap: 2px; padding: 4px; width: max-content;
+  border-radius: 10px; background: var(--tt-raised); color: var(--tt-ink); box-shadow: var(--tt-shadow-float); transform-origin: 50% 100%;
 }
-[data-world="tabletop"] [data-emote-bar] button { width: 44px; height: 44px; border: 0; border-radius: 7px; background: none; color: var(--tt-ink); display: grid; place-items: center; }
-[data-world="tabletop"] [data-emote-bar] button:hover { background: var(--tt-sunken); }
-[data-world="tabletop"] [data-emote-bar] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-seat-menu][data-below] { bottom: auto; top: calc(100% + 10px); transform-origin: 50% 0; }
+[data-world="tabletop"] [data-seat-menu]::after {
+  content: ""; position: absolute; left: var(--caret, 50%); bottom: -5px; width: 10px; height: 10px; translate: -50% 0; rotate: 45deg; background: var(--tt-raised);
+}
+[data-world="tabletop"] [data-seat-menu][data-below]::after { bottom: auto; top: -5px; }
+[data-world="tabletop"] [data-seat-menu-items] { display: grid; gap: 2px; }
+[data-world="tabletop"] [data-seat-menu-row] { display: flex; gap: 2px; }
+[data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] [data-seat-menu] button:is(:hover, :focus-visible) { background: var(--tt-sunken); }
+[data-world="tabletop"] [data-seat-menu-row] button { width: 44px; height: 44px; display: grid; place-items: center; }
+[data-world="tabletop"] [data-seat-menu-row] svg { width: 22px; height: 22px; }
+[data-world="tabletop"] [data-seat-menu-item] { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; text-align: left; }
+[data-world="tabletop"] [data-seat-menu-item] svg { width: 18px; height: 18px; flex: none; }
+[data-world="tabletop"] [data-seat-menu-tick] { margin-left: auto; color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-throw-hint] button { border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
+[data-world="tabletop"] .tt-throw-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 56px 16px 12px; margin-bottom: 12px; }
 
 /* Ended summary (prototype .played/.pl): a card per story, sized up with the
    screen. From 1440 the felt is a grid, headline left and the cards filling

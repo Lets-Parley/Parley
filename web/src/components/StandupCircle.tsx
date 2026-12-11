@@ -160,6 +160,7 @@ export function StandupCircle({
             style={{ "--x": `${spots[i].x}%`, "--y": `${spots[i].y}%` } as CSSProperties}
           >
             <Seat
+              userId={s.id}
               name={s.name}
               hue={s.hue}
               icon={s.icon}

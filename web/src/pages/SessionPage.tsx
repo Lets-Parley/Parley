@@ -1,4 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ThrowsProvider } from "../components/Throws";
+import { Felt } from "../components/Felt";
+import { Seat } from "../components/Seat";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { action, api, type Me, type SpaceView } from "../lib/api";
@@ -300,6 +303,13 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
         actionsSlot={setHeaderSlot}
         actions={<PluginChrome slot="toolbar" env={env} selfId={identity.id} />}
       >
+        <ThrowsProvider
+          sessionId={env.id}
+          meId={identity.id}
+          people={env.participants}
+          reactions={session.reactions}
+          live={session.status === "live" && env.endedAt === null}
+        >
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is
           // still here and comes back the moment somebody switches it on.
@@ -328,10 +338,16 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
-              emotes={session.emotes}
             />
           </Suspense>
         ) : pluginUI ? (
+          <>
+          {/* Host presence: the plugin frame never sees throws, so they land here, over it. */}
+          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
+            {env.participants.filter((p) => env.presence.includes(p.userId)).map((p) => (
+              <Seat key={p.userId} userId={p.userId} name={p.name.split(/\s+/)[0]} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} size="md" />
+            ))}
+          </Felt>
           <PluginPanel
             slot="room"
             name={pluginUI.name}
@@ -343,6 +359,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               action(env.id, name, payload, { "X-Parley-Plugin-Route": pluginUI.name })
             }
           />
+          </>
         ) : (
           // Falling through to a room here would point one kind's controls at
           // another kind's state, so an unknown kind gets no room at all.
@@ -351,6 +368,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             need a newer version.
           </p>
         )}
+        </ThrowsProvider>
         {linksOpen && (
           <Modal title="Guest links" onClose={closeLinks} width="34rem">
             <div className="mt-4">

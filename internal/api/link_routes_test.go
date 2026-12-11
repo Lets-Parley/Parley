@@ -254,6 +254,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"TRACE /api/sessions/{id}/actions/{action}":   {status: http.StatusMethodNotAllowed},
 	// A seat emote is participation: shown, never stored.
 	"POST /api/sessions/{id}/emote": {status: http.StatusNoContent, body: `{"emote":"party"}`},
+	// Opting out of throws writes only the guest's own participant row. This
+	// guest has no socket yet, so it has no row: the handler's 409, past every
+	// link gate, is the allowed answer here.
+	"PUT /api/sessions/{id}/throw-pref": {status: http.StatusConflict, body: `{"acceptsThrows":false}`},
 
 	// …and everything else inside it, each shut explicitly. Spectating is a
 	// member flag with no row for a guest to write, so it is refused rather
