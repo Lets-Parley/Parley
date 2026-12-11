@@ -835,7 +835,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-home-cols] [data-home-row] > :is([data-home-open], [data-home-join]) { grid-area: 1 / 3; }
   [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-now] { grid-area: 3 / 1 / 4 / 3; align-self: end; }
   [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-stack] { grid-area: 3 / 2 / 4 / 4; justify-self: end; align-self: end; }
-  [data-world="tabletop"] [data-home-cols] [data-home-name] { font-size: 19px; line-height: 24px; }
+  [data-world="tabletop"] [data-home-cols] [data-home-name] { font-size: 19px; line-height: 24px; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   [data-world="tabletop"] [data-home-cols] [data-home-live-title] { flex-direction: column; align-items: stretch; gap: 2px; }
   [data-world="tabletop"] [data-home-cols] [data-home-live-title] [data-home-name] { max-width: 100%; }
 }
@@ -854,7 +854,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-row][data-home-live] { grid-template-columns: 44px minmax(0, 1fr) auto; min-height: 76px; }
 [data-world="tabletop"] [data-home-live-title] { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 [data-world="tabletop"] [data-home-live-title] [data-home-name] { flex: none; max-width: 70%; font-size: 17px; line-height: 22px; }
-[data-world="tabletop"] [data-home-sub] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-home-sub] { min-width: 0; overflow-wrap: anywhere; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-meta] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-home-dot] { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tt-go); }
 [data-world="tabletop"] [data-home-now="live"] { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--tt-ink-soft); }
