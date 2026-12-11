@@ -39,6 +39,25 @@ describe("JiraConnection errors", () => {
   });
 });
 
+describe("JiraConnection busy", () => {
+  it("the site select refuses a second change while one is saving", async () => {
+    const puts: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      if ((init?.method ?? "GET") === "GET")
+        return { status: 200, ok: true, text: async () => JSON.stringify({ connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: false }) } as Response;
+      puts.push(String(init!.body));
+      return new Promise<Response>(() => {});
+    });
+    renderApp(<JiraConnection orgs={orgs} />);
+    const pick = (await screen.findByRole("combobox", { name: "Jira site" })) as HTMLSelectElement;
+    await userEvent.selectOptions(pick, "c2");
+    await waitFor(() => expect(pick.getAttribute("aria-disabled")).toBe("true"));
+    await userEvent.selectOptions(pick, "c1");
+    expect(puts).toEqual(['{"cloudId":"c2"}']);
+    expect(pick.value).toBe("c2");
+  });
+});
+
 function within2(dialog: HTMLElement) {
   return [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Disconnect")!;
 }

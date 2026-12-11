@@ -14,7 +14,7 @@ const reconnect: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme"
 /** Seeds the status query per org, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
-  if (parameters.returning) sessionStorage.setItem(JIRA_RETURN_KEY, "acme");
+  if (parameters.returning) sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org: "acme", at: Date.now() }));
   else sessionStorage.removeItem(JIRA_RETURN_KEY);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   for (const [org, st] of Object.entries((parameters.status ?? {}) as Record<string, JiraStatus>)) qc.setQueryData(["jira", org], st);
@@ -47,6 +47,8 @@ export const NotConnected: Story = {
 };
 export const NotConnectedDark: Story = { globals: { theme: "dark" } };
 export const Connecting: Story = {
+  // Every control is disabled while the page leaves for Atlassian.
+  parameters: { focusCheck: "no-controls" },
   play: async ({ canvasElement }) => {
     // The POST never answers, so the button stays in its leaving state.
     window.fetch = () => new Promise(() => {});
@@ -76,4 +78,8 @@ export const MultiOrg: Story = {
   },
   parameters: { status: { acme: connected, guild: off } },
 };
-export const Narrow: Story = { ...NeedsReconnect, globals: { viewport: { value: "phone", isRotated: false } } };
+const phone = { viewport: { value: "phone", isRotated: false } };
+export const Narrow: Story = { ...NeedsReconnect, globals: phone };
+export const NarrowMultiOrg: Story = { ...MultiOrg, globals: phone };
+export const NarrowChooseSite: Story = { ...ChooseSite, globals: phone };
+export const NarrowError: Story = { ...ConnectError, name: "Narrow error", globals: phone };

@@ -20,9 +20,18 @@ function failText(step: "connect" | "disconnect" | "site", err: unknown): string
   return "Couldn't save the Jira site. Try again.";
 }
 
-function returnOrg(orgs: OrgMembership[]): string | undefined {
-  const s = sessionStorage.getItem(JIRA_RETURN_KEY);
-  return orgs.some((o) => o.slug === s) ? s! : undefined;
+const RETURN_TTL_MS = 15 * 60_000;
+
+/** Reads and clears the round-trip marker; a stale or foreign one is ignored. */
+function takeReturnOrg(orgs: OrgMembership[]): string | undefined {
+  const raw = sessionStorage.getItem(JIRA_RETURN_KEY);
+  sessionStorage.removeItem(JIRA_RETURN_KEY);
+  try {
+    const { org, at } = JSON.parse(raw ?? "null") as { org: string; at: number };
+    return Date.now() - at < RETURN_TTL_MS && orgs.some((o) => o.slug === org) ? org : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -33,7 +42,9 @@ function returnOrg(orgs: OrgMembership[]): string | undefined {
 export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembership[]; announce?: (text: string) => void }) {
   const qc = useQueryClient();
   const ids = { head: useId(), org: useId(), orgHint: useId(), site: useId(), hint: useId() };
-  const [org, setOrg] = useState(() => returnOrg(orgs) ?? orgs[0]?.slug ?? "");
+  const back = useRef<string | undefined | null>(null);
+  if (back.current === null) back.current = takeReturnOrg(orgs);
+  const [org, setOrg] = useState(() => back.current ?? orgs[0]?.slug ?? "");
   const [running, setRunning] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -41,7 +52,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
   const [error, setError] = useState<{ org: string; text: string } | null>(null);
   const [pick, setPick] = useState<{ org: string; id: string } | null>(null);
   const box = useRef<HTMLElement>(null);
-  const returning = useRef(!!returnOrg(orgs));
+  const returning = useRef(!!back.current);
   const autoPicked = useRef(new Set<string>());
   const base = `/api/orgs/${encodeURIComponent(org)}/jira`;
   const status = useQuery({
@@ -68,7 +79,6 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     } catch (err) {
       const text = failText(step, err);
       setError({ org, text });
-      announce(text);
       return false;
     } finally {
       setRunning(false);
@@ -81,32 +91,27 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     setError(null);
     try {
       const { url } = await api<{ url: string }>("POST", `${base}/connect`);
-      sessionStorage.setItem(JIRA_RETURN_KEY, org);
+      sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org, at: Date.now() }));
       // Stays "Connecting…": the page is leaving.
       window.location.assign(url);
     } catch (err) {
       const text = failText("connect", err);
       setError({ org, text });
-      announce(text);
       setConnecting(false);
     }
   }
 
   function chooseSite(site: JiraSite) {
     setPick({ org, id: site.id });
-    void run("site", () => api("PUT", `${base}/connection/site`, { cloudId: site.id }), `Jira site set to ${site.name}`).then((ok) => ok || setPick(null));
+    void run("site", () => api("PUT", `${base}/connection/site`, { cloudId: site.id }), `Jira site set to ${site.name}`).then(() => setPick(null));
   }
 
   // Back from Atlassian: say how it went, once.
   useEffect(() => {
     if (!returning.current || !st) return;
     returning.current = false;
-    sessionStorage.removeItem(JIRA_RETURN_KEY);
     if (st.connected && !st.needsReconnect) announce(st.siteName ? `Connected to ${st.siteName}` : "Connected to Jira");
-    else {
-      setError({ org, text: DIDNT_CONNECT });
-      announce(DIDNT_CONNECT);
-    }
+    else setError({ org, text: DIDNT_CONNECT });
   }, [st, org, announce]);
 
   // One site and none chosen: choose it, with one request.
@@ -134,11 +139,11 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
           </span>
         )}
       </span>
-      <span data-btn-group="">{controls}</span>
+      <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--tt-s2)" }}>{controls}</span>
     </div>
   );
   const connectBtn = (label: string) => (
-    <button type="button" className="tt-btn" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
+    <button type="button" className="tt-btn tt-btn-go" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
       {connecting ? "Connecting…" : label}
     </button>
   );
@@ -156,7 +161,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
           <p role="alert" className="tt-alert" style={{ margin: 0 }}>
             Jira is not available right now.
           </p>
-          <button type="button" className="tt-btn" onClick={() => void status.refetch()}>
+          <button type="button" className="tt-btn tt-btn-go" onClick={() => void status.refetch()}>
             Try again
           </button>
         </div>
@@ -184,8 +189,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     const name = st.sites.find((s) => s.id === chosen)?.name ?? st.siteName;
     body = (
       <>
-        {row(name ? `Connected to ${name}` : "Connected. Choose a Jira site below.", null, disconnectBtn(true))}
-        {st.sites.length > 1 && (
+        {(st.sites.length > 1 || !chosen) && (
           <div data-profile-pref="">
             <label data-profile-pref-label="" htmlFor={ids.site}>
               <TtIcon name="link" />
@@ -215,10 +219,11 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
             </select>
           </div>
         )}
+        {row(name ? `Connected to ${name}` : "Connected. Choose a Jira site above.", null, disconnectBtn(true))}
       </>
     );
   } else {
-    body = row("Connect your Jira Cloud account", "Lets you pull your Jira issues into a poker room.", connectBtn("Connect Jira"));
+    body = row("Not connected", "Connect your own Jira Cloud account to this organization.", connectBtn("Connect Jira"));
   }
 
   return (

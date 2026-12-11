@@ -317,7 +317,7 @@ describe("/profile Jira section", () => {
     const s = await section();
     const btn = s.getByRole("button", { name: "Connect Jira" });
     expect(btn.getAttribute("aria-describedby")).toBeTruthy();
-    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Lets you pull your Jira issues into a poker room.");
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Connect your own Jira Cloud account to this organization.");
     expect(s.queryByText(/Jira admin/)).toBeNull();
     expect(s.queryByRole("combobox", { name: "Organization" })).toBeNull();
   });
@@ -332,7 +332,7 @@ describe("/profile Jira section", () => {
     const btn = s.getByRole("button", { name: "Connecting…" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(calls).toEqual(["POST acme/connect"]);
-    expect(sessionStorage.getItem("parley:jira-connect-org")).toBe("acme");
+    expect(JSON.parse(sessionStorage.getItem("parley:jira-connect-org")!).org).toBe("acme");
   });
 
   it("a failed Connect says so in client copy, without the admin copy", async () => {
@@ -344,20 +344,47 @@ describe("/profile Jira section", () => {
   });
 
   it("back from Atlassian unconnected: restores the org and names the admin block", async () => {
-    sessionStorage.setItem("parley:jira-connect-org", "beta");
+    sessionStorage.setItem("parley:jira-connect-org", JSON.stringify({ org: "beta", at: Date.now() }));
     openJira({ acme: off, beta: off }, { orgs: [{ slug: "acme", name: "Acme", role: "member" }, { slug: "beta", name: "Beta", role: "member" }] });
     const s = await section();
     expect((s.getByRole("combobox", { name: "Organization" }) as HTMLSelectElement).value).toBe("beta");
     expect((await s.findByRole("alert")).textContent).toMatch(/Jira admin may block apps/);
-    expect(live()).toMatch(/Jira didn't connect/);
     expect(sessionStorage.getItem("parley:jira-connect-org")).toBeNull();
   });
 
   it("back from Atlassian connected: announces the site", async () => {
-    sessionStorage.setItem("parley:jira-connect-org", "acme");
+    sessionStorage.setItem("parley:jira-connect-org", JSON.stringify({ org: "acme", at: Date.now() }));
     openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
     await section();
     await waitFor(() => expect(live()).toBe("Connected to acme"));
+  });
+
+  it("ignores a stale return marker and clears it", async () => {
+    sessionStorage.setItem("parley:jira-connect-org", JSON.stringify({ org: "acme", at: Date.now() - 16 * 60_000 }));
+    openJira({ acme: off });
+    const s = await section();
+    expect(s.queryByRole("alert")).toBeNull();
+    expect(sessionStorage.getItem("parley:jira-connect-org")).toBeNull();
+  });
+
+  it("a cancelled Disconnect deletes nothing and returns focus", async () => {
+    const calls = openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
+    const s = await section();
+    const btn = s.getByRole("button", { name: "Disconnect" });
+    await userEvent.click(btn);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(btn));
+    expect(calls).toEqual([]);
+  });
+
+  it("a failed lone-site save leaves the picker to try again", async () => {
+    const calls = openJira({ acme: { connected: true, sites: [sites[0]], needsReconnect: false } }, { writes: { "PUT /connection/site": 500 } });
+    const s = await section();
+    expect((await s.findByRole("alert")).textContent).toBe("Couldn't save the Jira site. Try again.");
+    const pick = s.getByRole("combobox", { name: "Jira site" });
+    expect(calls).toEqual(["PUT acme/connection/site"]);
+    await userEvent.selectOptions(pick, "c1");
+    await waitFor(() => expect(calls).toHaveLength(2));
   });
 
   it("shows the connected site, and Disconnect confirms first", async () => {
