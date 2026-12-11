@@ -6,7 +6,7 @@
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
@@ -43,7 +43,7 @@
       "files": [
         "site/src/assets/themes-side-by-side.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -60,7 +60,7 @@
         "site/src/assets/story-queue-light.png",
         "site/src/assets/story-queue-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -73,7 +73,7 @@
         "site/src/assets/hidden-votes-light.png",
         "site/src/assets/hidden-votes-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/Table.tsx",
@@ -87,7 +87,7 @@
         "site/src/assets/tshirt-results-light.png",
         "site/src/assets/tshirt-results-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ResultsPanel.tsx",
@@ -99,7 +99,7 @@
         "site/src/assets/guest-links-light.png",
         "site/src/assets/guest-links-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/components/LinkPanel.tsx",
         "web/src/components/Modal.tsx",
@@ -111,7 +111,7 @@
         "site/src/assets/create-session-light.png",
         "site/src/assets/create-session-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/DecksPanel.tsx",
@@ -141,7 +141,7 @@
         "site/src/assets/blockers-roundup-light.png",
         "site/src/assets/blockers-roundup-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
@@ -159,7 +159,7 @@
         "site/src/assets/space-room-code-dark.png",
         "docs/screenshot-space.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/KindChip.tsx",
@@ -173,7 +173,7 @@
         "site/src/assets/session-history-light.png",
         "site/src/assets/session-history-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/KindChip.tsx"
@@ -196,7 +196,7 @@
         "site/src/assets/avatar-picker-light.png",
         "site/src/assets/avatar-picker-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/ProfilePage.tsx",
         "web/src/components/FacePicker.tsx",
@@ -221,7 +221,7 @@
         "site/src/assets/present-light.png",
         "site/src/assets/present-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/PresentPage.tsx",
         "web/src/tokens.css"
@@ -232,7 +232,7 @@
         "site/src/assets/async-answer-light.png",
         "site/src/assets/async-answer-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/Commitments.tsx",
@@ -250,7 +250,7 @@
         "site/src/assets/async-digest-light.png",
         "site/src/assets/async-digest-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/components/AsyncDigest.tsx",
         "web/src/pages/StandupRoom.tsx",
@@ -262,7 +262,7 @@
         "site/src/assets/standup-trend-light.png",
         "site/src/assets/standup-trend-dark.png"
       ],
-      "shot_at": "70d93ce6f02e4518029060817fc2055c19da79c1",
+      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
       "depicts": [
         "web/src/components/StandupTrend.tsx",
         "web/src/components/AwayDays.tsx",

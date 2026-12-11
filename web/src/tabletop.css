@@ -973,6 +973,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-savebar] [data-mini] { display: inline-grid; }
   [data-world="tabletop"] [data-savebar]:not([data-err]) [data-msg] { flex: 1; }
   [data-world="tabletop"] [data-savebar]:not([data-err]) [data-tx] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  [data-world="tabletop"][data-admin][data-page="profile"] [data-home-main] { padding-bottom: 0; }
 }
 /* Landing, guest join and dead ends (#1073). Each page root carries the scope. */
 [data-world="tabletop"]:is([data-landing], [data-join], [data-dead-end]) { background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }
