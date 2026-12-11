@@ -41,7 +41,7 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
-import { RING_INSET, ringHeight } from "../lib/ring";
+import { RING_INSET, ringHeight, ringWidth } from "../lib/ring";
 
 /** The hand sinking out of the dock at the reveal. */
 export const HAND_LEAVE_MS = 260;
@@ -658,13 +658,20 @@ export function Table({
     const box = field?.querySelector<HTMLElement>("[data-table-center]");
     if (!field || !ranks) return;
     const fit = () => {
-      if (!box || getComputedStyle(ranks).position !== "absolute") return field.style.removeProperty("--ring-h");
+      if (!box || getComputedStyle(ranks).position !== "absolute") {
+        field.style.removeProperty("--ring-cw");
+        return field.style.removeProperty("--ring-h");
+      }
       const seats = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
         deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
         w: s.offsetWidth,
         h: s.offsetHeight,
       }));
-      field.style.setProperty("--ring-h", `${ringHeight(field.offsetWidth, seats, { w: box.offsetWidth, h: box.offsetHeight })}px`);
+      // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
+      const W = field.offsetWidth;
+      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100));
+      field.style.setProperty("--ring-cw", `${w}px`);
+      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight })}px`);
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;

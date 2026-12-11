@@ -16,14 +16,33 @@ export const seatAt = (deg: number, w: number, h: number) => {
  * on the ring. A seat that already sits beside the box costs nothing; one
  * above or below it pushes the ellipse's y radius out until it clears.
  */
+/** A seat this close to level with the center cannot be cleared by height, only by width. */
+const LEVEL = 0.2;
+
+/**
+ * The widest centered box, up to `want`, that clears the seats level with
+ * it (3 and 9 o'clock), never under `floor` (the strip's narrowest fit).
+ */
+export function ringWidth(width: number, seats: RingSeat[], want: number, floor = 368): number {
+  const ax = width / 2 - RING_INSET.x;
+  let w = want;
+  for (const s of seats) {
+    const r = (s.deg * Math.PI) / 180;
+    if (Math.abs(Math.sin(r)) < LEVEL) w = Math.min(w, 2 * (Math.abs(Math.cos(r)) * ax - s.w / 2 - RING_GAP));
+  }
+  return Math.max(floor, Math.floor(w));
+}
+
 export function ringHeight(width: number, seats: RingSeat[], box: { w: number; h: number }): number {
   const ax = width / 2 - RING_INSET.x;
   let h = 0;
   for (const s of seats) {
     const r = (s.deg * Math.PI) / 180;
     if (Math.abs(Math.cos(r)) * ax - s.w / 2 >= box.w / 2 + RING_GAP) continue;
-    // A seat level with a too-wide box has no clearing height; floor sin so the field stays finite.
-    const sin = Math.max(Math.abs(Math.sin(r)), 0.05);
+    // A level seat has no clearing height: ringWidth narrows the box for it,
+    // and past the strip's floor it is skipped, so the field stays bounded.
+    const sin = Math.abs(Math.sin(r));
+    if (sin < LEVEL) continue;
     h = Math.max(h, 2 * (RING_INSET.y + (box.h / 2 + s.h / 2 + RING_GAP) / sin));
   }
   return Math.ceil(h);

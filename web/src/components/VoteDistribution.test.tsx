@@ -43,7 +43,14 @@ describe("VoteDistribution", () => {
     const { root } = strip({ a: "3", b: "8" });
     // Deck faces 1 2 3 5 8 13; median 5.5 is a sixth of the way from 5 (step 3) to 8 (step 4): (3 + 1/6 + 0.5) / 6 = 61.11%.
     expect(root.querySelector<HTMLElement>("[data-vd-tick]")?.style.left).toMatch(/^61\.111/);
-    expect(root.querySelector<HTMLElement>("[data-vd-dia]")?.style.left).toMatch(/^61\.111/);
+    // Median and Mean are both 5.5: one shared tick, both labels, no diamond over it.
+    expect(root.querySelectorAll("[data-vd-tick]").length).toBe(1);
+    expect(root.querySelector("[data-vd-dia]")).toBeNull();
+    expect([...root.querySelectorAll("[data-vd-mk]")].map((m) => m.textContent)).toEqual(["Median 5.5", "Mean 5.5"]);
+  });
+
+  it("keeps the Mean diamond when the two differ", () => {
+    expect(strip({ a: "3", b: "3", c: "8" }).root.querySelector("[data-vd-dia]")).not.toBeNull();
   });
 
   it("places a marker by value between the faces that bracket it, past the deck too", () => {

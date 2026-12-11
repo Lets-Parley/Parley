@@ -213,29 +213,44 @@ export function VoteDistribution({
     const slide = (e: Element, to: number, stiffness: number, at: number) =>
       run(e, springSettle(170, stiffness).map((u, k) => ({ transform: `translateX(${(-u * to * w / 100).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     const marks = el.querySelectorAll<HTMLElement>("[data-vd-slide]");
-    // Sliding with its mark from the axis start would pass a label through
-    // the strip's clip: it stays clear until it is wholly inside, then fades
-    // up. Where it rests (beside its mark on one row, or centered and clamped
-    // 44px in) follows the row rule at the strip's width now.
+    // Where a label rests (beside its mark on one row, or centered and
+    // clamped 44px in) follows the row rule at the strip's width now.
     const mkW = [...el.querySelectorAll<HTMLElement>("[data-vd-mk]")].map((m) => m.offsetWidth);
     const lay = medianStep === undefined || meanStep === undefined ? undefined : marksRow(medianStep, meanStep, n, w, mkW);
-    const hide = (e: Element, to: number, stiffness: number, at: number, i: number) => {
-      const px = (to * w) / 100;
-      const left = i ? lay?.mean : lay?.med;
-      const slack = !lay ? Math.min(Math.max(44, px), w - 44) - mkW[i] / 2 : left ? px - MK_GAP - mkW[i] : px + MK_GAP;
-      let inside = -1;
-      const frames = springSettle(170, stiffness).map((u, k) => {
-        if ((u * to * w) / 100 > slack + 0.5) inside = -1;
-        else if (inside < 0) inside = k;
-        return { opacity: inside < 0 ? 0 : Math.min(1, (k - inside + 1) / 4) };
-      });
-      frames[frames.length - 1] = { opacity: 1 };
-      run(e, frames, at);
+    // Both labels slide with their marks on their own springs, the Mean's
+    // late by meanLag: frame by frame, a label shows only while it is wholly
+    // inside the strip and, on one row, clear of the other label and mark.
+    const lag = Math.round(meanLag(medianStep ?? 0, meanStep ?? 0) / FRAME_MS);
+    const springs = [springSettle(170, 17), springSettle(170, 20)];
+    const to = [...marks].map((m) => (Number(m.dataset.vdSlide) * w) / 100);
+    // How far back toward the axis start mark i still is at median frame f.
+    const back = (i: number, f: number) => {
+      const k = f - (i ? lag : 0);
+      return (k < 0 ? 1 : (springs[i][k] ?? 0)) * to[i];
+    };
+    const span = (i: number, f: number) => {
+      const rest = !lay ? Math.min(Math.max(44, to[i]), w - 44) - mkW[i] / 2 : (i ? lay.mean : lay.med) ? to[i] - MK_GAP - mkW[i] : to[i] + MK_GAP;
+      return [rest - back(i, f), rest - back(i, f) + mkW[i]];
+    };
+    const shows = (i: number, f: number) => {
+      const [l, r] = span(i, f);
+      if (l < -0.5 || r > w + 0.5) return false;
+      if (!lay || marks.length < 2) return true;
+      const [ol, or] = span(1 - i, f);
+      const mark = to[1 - i] - back(1 - i, f);
+      return (r + 4 <= ol || or + 4 <= l) && (mark < l - 2 || mark > r + 2);
     };
     marks.forEach((m, i) => {
-      const at = firstLand + (i ? meanLag(medianStep ?? 0, meanStep ?? 0) : 0);
+      const at = firstLand + (i ? lag * FRAME_MS : 0);
       slide(m, Number(m.dataset.vdSlide), 17 + i * 3, at);
-      m.querySelectorAll("[data-vd-mk]").forEach((mk) => hide(mk, Number(m.dataset.vdSlide), 17 + i * 3, at, i));
+      let on = -1;
+      const frames = springs[i].map((_, k) => {
+        if (!shows(i, k + (i ? lag : 0))) on = -1;
+        else if (on < 0) on = k;
+        return { opacity: on < 0 ? 0 : Math.min(1, (k - on + 1) / 4) };
+      });
+      frames[frames.length - 1] = { opacity: 1 };
+      m.querySelectorAll("[data-vd-mk]").forEach((mk) => run(mk, frames, at));
     });
     // The numeral lands last, its Most line and badge with it.
     // A short drop: from higher it would pass through a seat on the ring.
@@ -368,7 +383,8 @@ export function VoteDistribution({
                     </span>
                   </span>
                   <span data-vd-slide={((meanStep + 0.5) / n) * 100}>
-                    <span data-vd-dia style={{ left: x(meanStep), top: row ? 2 : 38 }} />
+                    {/* Equal values share the Median's tick. */}
+                    {meanStep !== medianStep && <span data-vd-dia style={{ left: x(meanStep), top: row ? 2 : 38 }} />}
                     <span data-vd-mk style={row ? { left: x(meanStep), top: 0, translate: beside(row.mean) } : { left: label(meanStep), top: 52 }}>
                       Mean <b>{stat("Mean")}</b>
                     </span>
