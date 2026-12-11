@@ -1836,7 +1836,8 @@ describe("splitting the story on the table", () => {
     expect(within(onTable).getByRole("button", { name: "Leave unestimated" })).toBeTruthy();
     expect(within(ticket()).getByRole("button", { name: /Reveal/ })).toBeTruthy();
     expect(screen.queryAllByRole("heading", { name: "Shared counter", level: 2 }).filter((h) => !h.classList.contains("sr-only"))).toHaveLength(0);
-    expect(within(ticket()).getByRole("button", { name: "Add stories" })).toBeTruthy();
+    await userEvent.click(within(ticket()).getByRole("button", { name: "Split options" }));
+    expect(screen.getByRole("button", { name: "Add stories" })).toBeTruthy();
     expect(hand().hasAttribute("data-tucked")).toBe(false);
     expect(screen.queryByRole("button", { name: "Split this story" })).toBeNull();
   });
@@ -2935,6 +2936,7 @@ describe("estimating a committed split one story after another", () => {
       const adding = committed({ revealed: false });
       renderApp(<PokerRoom env={adding.env} me={me} />);
       expect(document.querySelectorAll("[data-story-id]").length).toBe(0);
+      await userEvent.click(screen.getByRole("button", { name: "Split options" }));
       await userEvent.click(screen.getByRole("button", { name: "Add stories" }));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
       expect(screen.getByRole("textbox", { name: "Name a story, then press Enter" })).toBeTruthy();
@@ -2945,7 +2947,8 @@ describe("estimating a committed split one story after another", () => {
       env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
       renderApp(<PokerRoom env={env} me={me} />);
       expect(screen.queryByRole("button", { name: "Undo removal of Dropped" })).toBeNull();
-      await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Show the split and its 1 removed story" }));
+      await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Split options" }));
+      await userEvent.click(screen.getByRole("button", { name: "Show the split and its 1 removed story" }));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
       expect(screen.queryByRole("button", { name: /removed stor/ })).toBeNull();
       expect(screen.getByRole("button", { name: "Undo removal of Dropped" })).toBeTruthy();
@@ -2973,7 +2976,8 @@ describe("estimating a committed split one story after another", () => {
       story(env, "a").votedUserIds = ["dana"];
       env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
       renderApp(<PokerRoom env={env} me={me} />);
-      within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Show the split and its 1 removed story" }).focus();
+      await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Split options" }));
+      screen.getByRole("button", { name: "Show the split and its 1 removed story" }).focus();
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Hide the split" })));
       await new Promise((resolve) => window.setTimeout(resolve, 50));

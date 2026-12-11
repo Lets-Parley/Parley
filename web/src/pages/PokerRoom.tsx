@@ -951,22 +951,22 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       }}
     />
   );
-  // On a phone the split's quieter controls fold into one menu, so the round keeps the first screen.
+  // During a round, and always on a phone, the split's quieter controls fold into one menu so the table keeps the screen.
+  const splitToggleButton = fan && canCollapseSplit && (
+    <button
+      type="button"
+      className={buttonQuiet + " min-h-[44px]"}
+      aria-expanded={!isSplitCollapsed}
+      aria-controls={`story-tree-${fan.parent.id}`}
+      ref={splitToggle}
+      data-neutral-control=""
+      onClick={() => showSplit(isSplitCollapsed)}
+    >
+      {isSplitCollapsed ? "Show the split" : "Hide the split"}
+    </button>
+  );
   const splitExtras = fan && (
     <>
-      {canCollapseSplit && (
-        <button
-          type="button"
-          className={buttonQuiet + " min-h-[44px]"}
-          aria-expanded={!isSplitCollapsed}
-          aria-controls={`story-tree-${fan.parent.id}`}
-          ref={splitToggle}
-          data-neutral-control=""
-          onClick={() => showSplit(isSplitCollapsed)}
-        >
-          {isSplitCollapsed ? "Show the split" : "Hide the split"}
-        </button>
-      )}
       {isSplitCollapsed && canWriteSplit && fan.removed.length > 0 && (
         <button
           type="button"
@@ -987,13 +987,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
     </>
   );
-  const isSplitExtrasShown = Boolean(fan && (canCollapseSplit || (canWriteSplit && fan.isAdopted)));
+  const isSplitExtrasShown = Boolean(fan && canWriteSplit && fan.isAdopted);
   const stripActions = fan && (
     <>
-      {phone && isSplitExtrasShown ? (
+      {(!phone || !isSplitExtrasShown) && splitToggleButton}
+      {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
         <ActionMenu label="Split options" triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"} trigger={<><span>Split</span><MoreGlyph /></>}>
           {(close) => (
             <div className="flex flex-col" onClick={close}>
+              {phone && splitToggleButton}
               {splitExtras}
             </div>
           )}
