@@ -1310,8 +1310,9 @@ export function StandupRoom({
                       {l.rest.length > 0 && (
                         <span className="tt-su-faces" aria-hidden="true">
                           {l.rest.slice(0, 3).map((e) => personOf(e.userId) && (
-                            <Avatar key={e.userId} name={personOf(e.userId)!.name} hue={personOf(e.userId)!.avatarHue} icon={personOf(e.userId)!.avatarIcon} size="xs" decorative />
+                            <Avatar key={e.userId} name={personOf(e.userId)!.name} hue={personOf(e.userId)!.avatarHue} icon={personOf(e.userId)!.avatarIcon} size="sm" decorative />
                           ))}
+                          {l.rest.length > 3 && <span className="tt-su-more">+{l.rest.length - 3}</span>}
                         </span>
                       )}
                       <span data-testid={i === caughtIndex ? "next-speaker" : undefined}>{l.text}</span>
@@ -1371,8 +1372,7 @@ export function StandupRoom({
                         <div key={e.userId} className="tt-su-say" data-say={e.userId} data-on={on || undefined} aria-hidden={!on || undefined} inert={!on} data-testid={on ? "speaker-body" : undefined}>
                           {on && <h3 className="sr-only" data-testid="speaker-head">{nameOf(e.userId)}</h3>}
                           <div data-testid={on ? "entry-body" : undefined}>
-                          {/* Every update reserves the strip, so a skip never grows the stack. */}
-                          <p className="tt-su-skipped" style={e.skipped ? undefined : { visibility: "hidden" }} aria-hidden={!e.skipped || undefined}>{e.skipped ? "Turn skipped." : "\u00a0"}</p>
+                          {e.skipped && <p className="tt-su-skipped">Turn skipped.</p>}
                           <dl>
                             {(["yesterday", "today", "blockers"] as const).map((k) => (
                               <div key={k} data-has={k === "blockers" && f.blockers.trim() ? "" : undefined}>

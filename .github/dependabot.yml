@@ -15,6 +15,11 @@ updates:
     groups:
       web-dependencies:
         patterns: ["*"]
+    # jsdom 31 starts its animation-frame/focus loop on the global setInterval,
+    # which vitest fake timers capture and strand; later rAF and focus fixups never run.
+    ignore:
+      - dependency-name: jsdom
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /site

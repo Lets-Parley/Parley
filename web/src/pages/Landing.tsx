@@ -350,7 +350,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
   const named = members
     .filter((m) => m.at?.sessionId === session.id)
     .sort((a, b) => Number(b.userId === meId) - Number(a.userId === meId))
-    .map((m) => (m.userId === meId ? "You" : safeDisplayName(m.name).split(/\s+/)[0]));
+    .map((m) => (m.userId === meId ? "You" : safeDisplayName(m.name)));
   const others = Math.max(0, session.here - named.length);
   if (named.length === 0) {
     if (others === 0) return "Nobody at the table yet";

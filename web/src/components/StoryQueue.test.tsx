@@ -185,6 +185,23 @@ describe("StoryQueue", () => {
     expect(screen.getByRole("button", { name: "Deal PAR-142" })).toBeTruthy();
   });
 
+  it("sets the ad hoc label in sans, keeping mono for real ticket refs", () => {
+    renderApp(
+      <StoryQueue
+        sessionId="sess-1"
+        stories={[{ id: "s8", title: "Quick one", ref: "", position: 1, estimate: null }, ...stories] as unknown as Story[]}
+        currentStoryId={null}
+        isFacilitator
+        onQuickRound={vi.fn()}
+        fail={null}
+        onFail={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("ad hoc").className).not.toMatch(/font-mono/);
+    expect(screen.getByText("P-1").className).toMatch(/font-mono/);
+  });
+
   it("enables the composer submit when only the ticket ref is filled in", async () => {
     renderQueue();
     await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
@@ -498,8 +515,14 @@ describe("StoryQueue progress", () => {
   it("calls a revised split child's estimate needs review, as the summary does, never not dealt", () => {
     const stale = { ...base, id: "e", ref: "", title: "Revised", position: 5, estimate: "5", status: "estimated" as const, estimateNeedsReview: true };
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 1 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
     expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
+  });
+
+  it("says need, not needs, when two estimates need review", () => {
+    const stale = (id: string, position: number) => ({ ...base, id, ref: "", title: "Revised " + id, position, estimate: "5", status: "estimated" as const, estimateNeedsReview: true });
+    renderApp(<StoryQueue sessionId="s" stories={[...four, stale("e", 5), stale("f", 6)]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
   });
 });
 

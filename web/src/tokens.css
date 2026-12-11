@@ -58,8 +58,6 @@
   --font-sans: "Instrument Sans", -apple-system, "Segoe UI", sans-serif;
   --font-display: "Instrument Sans", -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --text-num-card: 2.2rem;
-  --text-num-table: 1.5rem;
   --text-num-result: 6.5rem;
 
   --radius-chip: 8px;
@@ -74,8 +72,6 @@
   --dur-tap: 120ms;
   --dur-lift: 180ms;
   --dur-flip: 300ms;
-  --dur-stagger: 70ms;
-  --dur-toast: 220ms;
 
   /* Viewport tiers — mirrored in web/src/lib/breakpoints.ts. */
   --bp-sm: 640px;

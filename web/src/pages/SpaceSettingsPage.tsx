@@ -719,9 +719,9 @@ function DangerSection({
           <h3>Delete this space</h3>
           <p>{impact}</p>
         </div>
-        <button type="button" className="tt-btn tt-btn-danger" onClick={() => setAsking(true)}>
+        <button type="button" className="tt-btn tt-btn-danger min-w-0 max-w-full" title={`Delete ${name}…`} aria-label={`Delete ${name}…`} onClick={() => setAsking(true)}>
           <TtIcon name="trash" size={16} />
-          Delete space…
+          <span className="min-w-0 truncate">Delete {name}…</span>
         </button>
       </div>
       {asking && (

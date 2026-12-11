@@ -16,6 +16,10 @@
     "react/exhaustive-effect-dependencies": "off",
     "react/hooks": "off",
     "react/memo-dependencies": "off",
+    // Compiler rules too: oxlint 1.96 widened these to flag the deliberate
+    // latest-value ref and render-time setState patterns in the room components.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
     // Type-aware correctness rules default to error once options.typeAware is on;
     // keep them off so this trial inventories only floating and misused promises.
     // (Suspicious type-aware rules stay off for the same reason.)

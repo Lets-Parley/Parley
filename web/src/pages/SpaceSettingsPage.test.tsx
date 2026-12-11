@@ -305,7 +305,7 @@ describe("SpaceSettingsPage", () => {
 
     const danger = (await screen.findByRole("heading", { name: "Danger zone" })).closest("section")!;
     expect(danger.textContent).toMatch("Removes its 3 rooms and every result, for 2 members. This cannot be undone.");
-    await userEvent.click(within(danger).getByRole("button", { name: "Delete space…" }));
+    await userEvent.click(within(danger).getByRole("button", { name: "Delete Platform Team…" }));
 
     const dialog = screen.getByRole("dialog", { name: "Delete Platform Team?" });
     const go = () => within(dialog).getByRole("button", { name: "Delete space" }) as HTMLButtonElement;
@@ -329,7 +329,7 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete space…" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "Delete Platform Team…" })).toBe(null);
     expect(screen.queryByRole("button", { name: "New code…" })).toBe(null);
     expect(screen.queryByRole("button", { name: "Remove join code…" })).toBe(null);
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBe(null);
@@ -446,7 +446,7 @@ describe("SpaceSettingsPage", () => {
       </Routes>,
       { route: "/o/acme/s/platform-team/settings" },
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Delete space…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Platform Team…" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Type Platform Team to confirm" }), "Platform Team");
     await userEvent.click(screen.getByRole("button", { name: "Delete space" }));
     expect(await screen.findByText("Home table")).toBeTruthy();
