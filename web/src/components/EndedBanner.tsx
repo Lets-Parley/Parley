@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope } from "../lib/api";
 import { spacePath } from "../lib/paths";
-import { buttonPrimary, buttonQuiet } from "./Modal";
+import { buttonLead, buttonQuiet } from "./Modal";
 
 /** "Oct 29, 5:07 PM" — the date matters, an ended room is revisited later. */
 export function endedAtText(endedAt: string): string {
@@ -38,16 +38,16 @@ export function EndedBanner({
     if (announce) heading.current?.focus();
   }, [announce]);
   return (
-    <section className="rounded-panel border border-line bg-surface px-8 py-6 text-center shadow-rest">
+    <section className="rounded-(--tt-r-dialog) border border-(color:--tt-line) bg-(--tt-surface) px-8 py-6 text-center shadow-(--tt-edge-card)">
       <h2 ref={heading} tabIndex={-1} className="font-display text-2xl">This session has ended</h2>
-      <p className="mt-1.5 text-[13px] text-ink-soft">
+      <p className="mt-1.5 text-[13px] text-(color:--tt-ink-soft)">
         Ended {endedAtText(env.endedAt!)}. Its results are saved in the space.
       </p>
       {announce && <p role="status" className="sr-only">This session has ended.</p>}
       {children}
       {!guest && (
         <div className="mt-5 flex justify-center gap-2.5">
-          <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonPrimary + " inline-flex items-center justify-center"}>
+          <Link to={spacePath(env.orgSlug, env.spaceSlug)} className={buttonLead + " inline-flex items-center justify-center"}>
             Back to the space
           </Link>
           {isFacilitator && (

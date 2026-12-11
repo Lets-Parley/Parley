@@ -44,7 +44,7 @@ export function ConnectionBanner({
            space this person is no longer in. */
         <a
           href="/"
-          className={`${TOUCH_HIT} inline-flex items-center rounded-full border border-line bg-surface px-4 text-xs font-bold hover:bg-surface-hi`}
+          className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm`}
         >
           Back to Parley
         </a>
@@ -52,7 +52,7 @@ export function ConnectionBanner({
       {stale && !removed && onRetry && (
         <button
           onClick={onRetry}
-          className={`${TOUCH_HIT} inline-flex items-center rounded-full border border-line bg-surface px-4 text-xs font-bold hover:bg-surface-hi`}
+          className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm`}
         >
           Retry now
         </button>

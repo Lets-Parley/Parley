@@ -144,7 +144,7 @@ export function PluginPanel({
       aria-label={ariaLabel(name, slot)}
       className={room ? "flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col" : chromeClass(slot)}
     >
-      {slot === "panel" && <h2 className="text-sm font-semibold text-ink-soft">{name}</h2>}
+      {slot === "panel" && <h2 className="text-sm font-semibold text-(color:--tt-ink-soft)">{name}</h2>}
       {failure === "handshake-timeout" && (
         <Card title={`${name} did not start`}>
           <p>The panel loaded but the plugin never answered. It has not been given any data.</p>
@@ -190,16 +190,16 @@ function chromeClass(slot: PluginSlot): string {
 
 function frameClass(slot: PluginSlot): string {
   if (slot === "room") return "min-h-0 h-full w-full";
-  if (slot === "toolbar") return "h-9 w-9 rounded-chip border border-line bg-surface";
-  if (slot === "nav") return "h-24 w-full rounded-lg border border-line bg-surface";
-  if (slot === "export-menu") return "h-9 w-28 rounded-chip border border-line bg-surface";
-  return "h-64 w-full rounded-lg border border-line bg-surface";
+  if (slot === "toolbar") return "h-9 w-9 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "nav") return "h-24 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "export-menu") return "h-9 w-28 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  return "h-64 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div role="status" className="mt-2 rounded-lg border border-line bg-surface p-4 text-sm text-ink-soft">
-      <p className="font-medium text-ink">{title}</p>
+    <div role="status" className="mt-2 rounded-lg border border-(color:--tt-line) bg-(--tt-surface) p-4 text-sm text-(color:--tt-ink-soft)">
+      <p className="font-medium text-(color:--tt-ink)">{title}</p>
       {children}
     </div>
   );
@@ -207,7 +207,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 function RetryButton({ onClick }: { onClick: () => void }) {
   return (
-    <button className="mt-3 text-sm font-medium text-accent underline" onClick={onClick}>
+    <button className="tt-link touch-hit mt-3" onClick={onClick}>
       Try again
     </button>
   );

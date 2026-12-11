@@ -9,8 +9,8 @@ export function SettingsPanelHeading({
 }) {
   return (
     <>
-      <h2 className={`text-base font-bold ${danger ? "text-stop" : "text-ink"}`}>{title}</h2>
-      <p className="mt-1 text-[13px] text-ink-soft text-pretty">{description}</p>
+      <h2 className={`text-base font-bold ${danger ? "text-(color:--tt-stop)" : "text-(color:--tt-ink)"}`}>{title}</h2>
+      <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">{description}</p>
     </>
   );
 }

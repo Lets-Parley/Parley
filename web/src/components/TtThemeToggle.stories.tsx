@@ -23,8 +23,13 @@ export const ToggleInteraction: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const before = c.getByRole("button").getAttribute("aria-label")!;
-    await userEvent.click(c.getByRole("button"));
-    await expect(c.getByRole("button").getAttribute("aria-label")).not.toBe(before);
+    // Three states: system, light, dark; three presses come back around.
+    const seen = new Set([before]);
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(c.getByRole("button"));
+      seen.add(c.getByRole("button").getAttribute("aria-label")!);
+    }
+    await expect(seen.size).toBe(3);
     await userEvent.click(c.getByRole("button"));
     await expect(c.getByRole("button").getAttribute("aria-label")).toBe(before);
   },

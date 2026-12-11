@@ -10,7 +10,7 @@ import { Avatar } from "../components/Avatar";
 import { progressText } from "../lib/derive";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
-import { buttonPrimary, buttonQuiet } from "../components/Modal";
+import { buttonLead, buttonQuiet } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
 import { TtIcon } from "../components/TtIcon";
 import { DeadEnd } from "../components/DeadEnd";
@@ -180,7 +180,7 @@ export function OrgDirectory() {
           {/* The crumb shows the org; the heading still names it for a screen reader. */}
           <h1 aria-label={`Spaces in ${orgName}`}>Spaces</h1>
           {loaded.length > 0 && (
-            <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+            <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
               <TtIcon name="plus" size={16} />
               Start a space
             </Link>
@@ -228,7 +228,7 @@ export function OrgDirectory() {
               <div data-home-card="">
                 <h3>Start your own</h3>
                 <p data-home-quiet="">Name it, then share the invite link with your team.</p>
-                <Link to="/" className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+                <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="plus" size={16} />
                   Start a space
                 </Link>

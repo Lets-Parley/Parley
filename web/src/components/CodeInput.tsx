@@ -179,12 +179,12 @@ export function CodeInput({
               spellCheck={false}
               disabled={disabled}
               data-filled={c ? "" : undefined}
-              className="h-12 w-10 min-w-0 rounded-chip border border-line-strong bg-surface-hi p-0 text-center font-mono text-xl font-semibold uppercase text-ink focus-visible:border-accent"
+              className="h-12 w-10 min-w-0 rounded-(--tt-r-control) border border-(color:--tt-line-strong) bg-(--tt-raised) p-0 text-center font-mono text-xl font-semibold uppercase text-(color:--tt-ink) "
             />
           </Fragment>
         ))}
       </div>
-      <p id={errorId} role="alert" className="mt-2 text-[13px] font-bold text-stop empty:hidden">
+      <p id={errorId} role="alert" className="mt-2 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
         {message}
       </p>
     </div>

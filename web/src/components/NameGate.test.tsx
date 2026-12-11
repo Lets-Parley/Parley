@@ -42,6 +42,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("NameGate", () => {
+  // A direct session link renders the gate with no shell around it.
+  it("brings its own Tabletop scope", async () => {
+    mockAuth("open");
+    renderApp(<NameGate onDone={() => {}} />);
+    const heading = await screen.findByRole("heading", { name: /what should we call you/i });
+    expect(heading.closest('[data-world="tabletop"]')).not.toBe(null);
+  });
+
   it("asks a first-time open-mode visitor for a name", async () => {
     mockAuth("open");
     renderApp(<NameGate onDone={() => {}} />);

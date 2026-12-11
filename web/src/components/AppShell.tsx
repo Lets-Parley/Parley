@@ -11,15 +11,15 @@ import { TtThemeToggle } from "./TtThemeToggle";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { MemberCard } from "./MemberCard";
 import { adminPath, catalogPath, orgPath, pluginsPath, spacePath, spaceSettingsPath } from "../lib/paths";
-import { Logo, ThemeToggle } from "./Brand";
+import { Logo } from "./Brand";
 import { BackCrumb } from "./BackCrumb";
 import { OrgSwitcher } from "./OrgSwitcher";
 import { TtIcon } from "./TtIcon";
 import { KIND_ICON } from "../lib/kindIcon";
 
-// Re-exported so pages that only want the mark and the switch can import them
-// from Brand without pulling this shell and its dependencies into their chunk.
-export { Logo, ThemeToggle };
+// Re-exported so pages that only want the mark can import it from Brand
+// without pulling this shell and its dependencies into their chunk.
+export { Logo };
 
 
 const SIDEBAR_SESSIONS = 8;
@@ -88,9 +88,6 @@ export function ConnectionDot({ status, ended = false }: { status: ConnectionSta
  */
 const GUEST_TELL = "\u00b7 guest";
 
-const menuItem =
-  "block w-full rounded-chip px-3 py-2 text-left text-[13px] font-semibold hover:bg-felt-deep focus-visible:bg-felt-deep";
-
 /**
  * The menu behind your chip: your profile, and for an org's administrators the
  * way to the pages that live above any one space. Plain disclosure, not a
@@ -155,7 +152,7 @@ export function AccountMenu({
         aria-expanded={open}
         /* One name, said once, by the sr-only span below: the Avatar stays
            decorative and the visible name span is not read again. */
-        className={`${TOUCH_HIT} flex shrink-0 items-center gap-2 rounded-full border border-line bg-felt-deep py-1 pl-1 hover:bg-surface-hi lg:pr-3`}
+        className={`${TOUCH_HIT} tt-btn-ghost flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 lg:pr-3`}
       >
         <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" decorative />
         {/* Visible only where there is room for it beside the title: from lg up. */}
@@ -172,25 +169,25 @@ export function AccountMenu({
         <div
           role="region"
           aria-label="Account"
-          className={`absolute z-40 w-48 rounded-card border border-line-strong bg-surface p-1 shadow-lg ${
+          className={`tt-menu absolute z-40 w-48 ${
             compact ? "bottom-0 left-full ml-2" : "right-0 top-full mt-2"
           }`}
         >
-          <Link to="/profile" className={menuItem} aria-current={current ? "page" : undefined} onClick={() => setOpen(false)}>
+          <Link to="/profile" className="tt-menu-item" aria-current={current ? "page" : undefined} onClick={() => setOpen(false)}>
             Your profile
           </Link>
           {isAdmin && (
             <>
-              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[12px] font-semibold text-ink-faint">
+              <p className="tt-menu-head">
                 Org admin
               </p>
-              <Link to={adminPath(orgSlug)} className={menuItem} onClick={() => setOpen(false)}>
+              <Link to={adminPath(orgSlug)} className="tt-menu-item" onClick={() => setOpen(false)}>
                 Spaces and members
               </Link>
-              <Link to={pluginsPath(orgSlug)} className={menuItem} onClick={() => setOpen(false)}>
+              <Link to={pluginsPath(orgSlug)} className="tt-menu-item" onClick={() => setOpen(false)}>
                 Plugins
               </Link>
-              <Link to={catalogPath} className={menuItem} onClick={() => setOpen(false)}>
+              <Link to={catalogPath} className="tt-menu-item" onClick={() => setOpen(false)}>
                 Catalog
               </Link>
             </>

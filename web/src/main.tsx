@@ -11,6 +11,15 @@ import '@fontsource-variable/geist-mono/index.css'
 import './tokens.css'
 import App from './App.tsx'
 
+// Apply a stored theme before the first paint, so a screen that mounts no
+// theme control (NameGate, Pending on a direct /session load) still honors it.
+try {
+  const t = localStorage.getItem('parley:theme')
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+} catch {
+  // Private mode: follow the system.
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

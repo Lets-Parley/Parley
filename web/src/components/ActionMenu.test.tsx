@@ -348,3 +348,56 @@ describe("ActionMenu, round 2", () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Guild" }));
   });
 });
+
+describe("ActionMenu heading, footer and anchor", () => {
+  function renderSlotted(anchor?: { current: HTMLElement | null }) {
+    return renderApp(
+      <ActionMenu
+        label="Estimate"
+        trigger="Estimate"
+        triggerClassName=""
+        menu
+        heading="Pick an estimate"
+        footer={<a href="/help">How estimates work</a>}
+        anchorRef={anchor}
+      >
+        {(close) => (
+          <>
+            <button type="button" className={menuItem} onClick={close}>3 points</button>
+            <button type="button" className={menuItem} onClick={close}>5 points</button>
+          </>
+        )}
+      </ActionMenu>,
+    );
+  }
+
+  it("renders the heading and footer, and keeps a footer link out of the items", async () => {
+    renderSlotted();
+    const t = screen.getByRole("button", { name: "Estimate" });
+    await userEvent.click(t);
+    expect(screen.getByText("Pick an estimate")).toBeTruthy();
+    const help = screen.getByRole("link", { name: "How estimates work" });
+    expect(help.getAttribute("role")).toBeNull();
+    expect(help.getAttribute("tabindex")).toBeNull();
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["3 points", "5 points"]);
+    expect(document.activeElement?.textContent).toBe("3 points");
+    // Arrows wrap over the two items and never land on the footer link.
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    expect(document.activeElement?.textContent).toBe("3 points");
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement?.textContent).toBe("5 points");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(t);
+  });
+
+  it("places the list under the anchor element, not the trigger", async () => {
+    const card = document.createElement("div");
+    document.body.appendChild(card);
+    card.getBoundingClientRect = () => ({ top: 100, bottom: 300, left: 40, right: 400, width: 360, height: 200, x: 40, y: 100, toJSON() {} });
+    renderSlotted({ current: card });
+    await userEvent.click(screen.getByRole("button", { name: "Estimate" }));
+    expect(screen.getByRole("menu").style.top).toBe("306px");
+    card.remove();
+  });
+});

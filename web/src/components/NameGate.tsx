@@ -7,7 +7,7 @@ import {
   openSessionLapsed,
   rememberOpenSession,
 } from "../lib/sessionMemory";
-import { Modal, buttonPrimary, inputClass, labelClass } from "./Modal";
+import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
 import { listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
@@ -122,6 +122,7 @@ export function NameGate({
   const submitLabel = lapsed ? "Take a seat as a new guest" : "Take a seat";
 
   return (
+    <div data-world="tabletop" className="contents">
     <Modal title={title} onClose={onCancel} opaque>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
@@ -158,17 +159,17 @@ export function NameGate({
           />
         </div>
         {error && (
-          <p id={errorId} role="alert" className="text-sm font-bold text-stop">
+          <p id={errorId} role="alert" className="tt-alert">
             {error}
           </p>
         )}
-        <button type="submit" className={buttonPrimary} disabled={!name.trim()}>
+        <button type="submit" className={buttonLead} disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (
           <button
             type="button"
-            className="self-center text-sm font-bold text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="tt-link touch-hit self-center"
             onClick={() => {
               clearSessionMemory();
               setName("");
@@ -180,6 +181,7 @@ export function NameGate({
         )}
       </form>
     </Modal>
+    </div>
   );
 }
 
@@ -188,6 +190,7 @@ export function NameGate({
 function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: string }) {
   const next = window.location.pathname + window.location.search;
   return (
+    <div data-world="tabletop" className="contents">
     <Modal title="Sign in to take a seat" onClose={onCancel} opaque>
       <div className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
@@ -199,12 +202,13 @@ function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: st
         <a
           href={`/auth/login?next=${encodeURIComponent(next)}`}
           data-autofocus
-          className={buttonPrimary + " text-center"}
+          className={buttonLead + " text-center"}
         >
           Continue to sign in
         </a>
       </div>
     </Modal>
+    </div>
   );
 }
 

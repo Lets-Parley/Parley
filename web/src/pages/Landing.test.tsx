@@ -1558,14 +1558,14 @@ describe("Landing, first-run and onboarding polish", () => {
       renderApp(<Landing />);
 
       await screen.findByRole("list", { name: "Rounds open now" });
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).not.toContain("bg-accent");
+      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).not.toContain("tt-btn-piece");
     });
 
     it("keeps Go to as the main door when no round is open", async () => {
       renderApp(<Landing />);
 
       await screen.findByText(/No round open/);
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).toContain("bg-accent");
+      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).toContain("tt-btn-piece");
     });
 
     it("shows no org name on a one-org instance for a member, and shows it to an admin", async () => {

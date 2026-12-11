@@ -2,7 +2,7 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { TtIcon } from "./TtIcon";
 import { Felt } from "./Felt";
-import { buttonPrimary } from "./Modal";
+import { buttonLead } from "./Modal";
 import { useTheme } from "../lib/ui";
 
 /**
@@ -41,10 +41,10 @@ export function DeadEnd({
         </Felt>
       </div>
       <h1 ref={heading} tabIndex={-1} className="focus-target font-display text-3xl outline-none">{title}</h1>
-      <p role="status" className="max-w-prose text-sm text-ink-soft text-pretty">{why}</p>
+      <p role="status" className="max-w-prose text-sm text-(color:--tt-ink-soft) text-pretty">{why}</p>
       {children}
       {home && (
-        <Link to="/" className={buttonPrimary + " mt-2 inline-flex items-center gap-2"}>
+        <Link to="/" className={buttonLead + " mt-2 inline-flex items-center gap-2"}>
           <TtIcon name="spaces" />
           Go to your spaces
         </Link>

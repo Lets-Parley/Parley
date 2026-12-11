@@ -164,7 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => setToast(null)}
                   aria-label="Dismiss"
-                  className="touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
+                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
                 >
                   <CloseIcon />
                 </button>

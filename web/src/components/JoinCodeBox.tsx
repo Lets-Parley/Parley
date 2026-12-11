@@ -58,12 +58,12 @@ export function JoinCodeBox() {
   }
 
   return (
-    <section data-join-code-box aria-labelledby={headingId} className="w-full max-w-sm rounded-card border border-line bg-surface p-5 text-left">
+    <section data-join-code-box aria-labelledby={headingId} className="w-full max-w-sm rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-5 text-left">
       <h2 id={headingId} className="mb-3 font-display text-lg font-bold">
         Have a join code?
       </h2>
       <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} />
-      {!error && <p className="mt-2 text-[13px] text-ink-soft">Or paste the invite link.</p>}
+      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link.</p>}
     </section>
   );
 }

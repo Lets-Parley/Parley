@@ -9,7 +9,8 @@ import {
 } from "../lib/links";
 import { inputClass } from "../components/Modal";
 import { Felt } from "../components/Felt";
-import { Logo, ThemeToggle } from "../components/Brand";
+import { Logo } from "../components/Brand";
+import { TtThemeToggle } from "../components/TtThemeToggle";
 import { DeadEnd } from "../components/DeadEnd";
 import { Avatar } from "../components/Avatar";
 import { FaceStrip } from "../components/FacePicker";
@@ -109,7 +110,7 @@ export function LinkPage() {
           Parley
         </span>
         <span className="flex-1" />
-        <ThemeToggle />
+        <TtThemeToggle />
       </header>
       <main data-jp-main="">
         {/* A page, not a dialog: the token is gone from the URL, so there is
