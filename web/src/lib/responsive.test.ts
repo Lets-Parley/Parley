@@ -52,6 +52,8 @@ describe("responsive touch contract", () => {
     const poker = src("pages/PokerRoom.tsx");
     expect(poker).toMatch(/fixed inset-x-0 bottom-0/);
     expect(poker).toMatch(/lg:sticky lg:bottom-0/);
-    expect(poker).toMatch(/pb-36.*lg:pb-0/);
+    // The page reserves the hand's measured height below lg.
+    expect(poker).toMatch(/pb-\[calc\(var\(--hand-reserve,9rem\)\+1\.25rem\)\] lg:pb-0/);
+    expect(poker).toMatch(/new ResizeObserver/);
   });
 });

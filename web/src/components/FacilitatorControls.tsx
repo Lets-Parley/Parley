@@ -116,9 +116,12 @@ export function FacilitatorClaim({
   isFacilitator,
   guest,
   onClaim,
+  compact = false,
 }: {
   env: Envelope;
   isFacilitator: boolean;
+  /** One line, for a phone's hand dock: the seat above it must stay in view. */
+  compact?: boolean;
   /** A guest may never take the chair, so it is never offered. */
   guest: boolean;
   onClaim: () => Promise<boolean>;
@@ -127,8 +130,32 @@ export function FacilitatorClaim({
   const claimLeft = useCountdown(graceLeft);
   const facilitator = env.participants.find((p) => p.userId === env.facilitatorId);
   if (!showClaim || !facilitator) return null;
+  const claimable = claimLeft === 0;
+  const claimButton = (
+    <button
+      // Zero is the moment it becomes claimable, so test for null
+      // explicitly — a falsy check disables the button exactly when
+      // the grace period has run out.
+      disabled={claimLeft === null || claimLeft > 0}
+      onClick={onClaim}
+      className={
+        "rounded-full px-4 py-2.5 text-sm font-bold shadow-rest " +
+        (claimable ? "bg-brass text-accent-ink" : "cursor-default bg-felt-deep text-ink-faint")
+      }
+    >
+      {claimable ? "Claim facilitator" : `Claim in 0:${String(claimLeft ?? 0).padStart(2, "0")}`}
+    </button>
+  );
+  if (compact)
+    return (
+      <div data-claim="" className="flex items-center gap-3 px-4 pb-2">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-bold">{safeDisplayName(facilitator.name)} lost connection</p>
+        {claimButton}
+      </div>
+    );
   return (
     <div
+      data-claim=""
       className="flex flex-wrap items-center gap-4 rounded-panel border border-line bg-surface px-5 py-4 shadow-lift"
       style={{ animation: "modal-drop 300ms var(--ease-settle)" }}
     >
@@ -153,23 +180,7 @@ export function FacilitatorClaim({
       </div>
       <div className="flex items-center gap-2.5">
         {claimLeft !== null && claimLeft > 0 && <GraceRing left={claimLeft} total={GRACE_SECONDS} />}
-        <button
-          // Zero is the moment it becomes claimable, so test for null
-          // explicitly — a falsy check disables the button exactly when
-          // the grace period has run out.
-          disabled={claimLeft === null || claimLeft > 0}
-          onClick={onClaim}
-          className={
-            "rounded-full px-4 py-2.5 text-sm font-bold shadow-rest " +
-            (claimLeft === 0
-              ? "bg-brass text-accent-ink"
-              : "cursor-default bg-felt-deep text-ink-faint")
-          }
-        >
-          {claimLeft === 0
-            ? "Claim facilitator"
-            : `Claim in 0:${String(claimLeft ?? 0).padStart(2, "0")}`}
-        </button>
+        {claimButton}
       </div>
     </div>
   );

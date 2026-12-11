@@ -526,6 +526,7 @@ it("shows the title, the seats and the result when a committed ticket itself is 
     { ...parent, id: "b", ref: "", title: "Payment", parentId: parent.id, planningRole: "planning", estimate: "8", votedUserIds: [], votes: undefined, results: undefined },
   );
   show(env);
+  expect(document.querySelector(".tt-p-sub")).toBeNull();
   expect(screen.getByRole("heading", { level: 1, name: "PLAT-412 Rate-limit the join endpoint" })).toBeTruthy();
   expect(screen.getByText(/Dana Whitfield/)).toBeTruthy();
   expect(screen.getByText("13", { selector: "[data-present-answer]" })).toBeTruthy();

@@ -84,10 +84,12 @@ export function StandupSchedulePanel({
   const current = schedule.data?.schedule ?? null;
 
   return (
-    <section id="standup" aria-labelledby="h-standup" data-settings-sec="">
-      <h2 id="h-standup">Standup schedule</h2>
-      <div className="tt-card" data-block="">
+    <div data-row="">
+      <div data-row-head="">
+        <h3 id="h-standup">Standup schedule</h3>
         <p className="tt-hint">Opens an async standup on the days below and closes it when the window runs out. Changes apply from the next standup.</p>
+      </div>
+      <div data-row-body="">
         {schedule.error && (
           <div role="alert" data-acts="">
             <span className="tt-alert">{errorText(schedule.error)}</span>
@@ -95,7 +97,7 @@ export function StandupSchedulePanel({
           </div>
         )}
         {schedule.isLoading ? (
-          <p>Checking the calendar…</p>
+          <p role="status" data-plain="">Checking the calendar…</p>
         ) : schedule.isError && !schedule.data ? null : canManage ? (
           <ScheduleForm org={org} slug={slug} saved={current} />
         ) : current ? (
@@ -110,10 +112,10 @@ export function StandupSchedulePanel({
             <dd>{current.enabled ? "On" : "Paused"}</dd>
           </dl>
         ) : (
-          <p>No schedule. Standups here are started by hand.</p>
+          <p data-plain="">No schedule. Standups here are started by hand.</p>
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -183,6 +185,7 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
       say("Schedule saved — it applies from the next standup");
     } catch (err) {
       setError(errorText(err));
+      say(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -193,7 +196,7 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
     // spinner, not a native gate — the range check runs in save() so its
     // message lands in this form's own alert line instead of a browser
     // validation bubble.
-    <form onSubmit={(e) => void save(e)} data-sched-form="" noValidate>
+    <form onSubmit={(e) => void save(e)} data-sched-form="" data-dirty={dirty ? "" : undefined} noValidate>
       <div data-switch-row="">
         <label>
           <input type="checkbox" role="switch" className="tt-switch" disabled={busy} checked={enabled} onChange={(e) => edit("enabled", e.target.checked)} />
@@ -203,12 +206,13 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
       </div>
       <div className="tt-field">
         <span id={`${id}-days`}>Days</span>
-        <div data-days="" role="group" aria-labelledby={`${id}-days`}>
+        <div data-days="" data-off={enabled ? undefined : ""} role="group" aria-labelledby={`${id}-days`}>
           {DAYS.map((d) => (
             <button
               key={d.n}
               type="button"
-              disabled={busy}
+              // Off, the days are a record of what was chosen, not a control.
+              disabled={busy || !enabled}
               aria-pressed={days.includes(d.n)}
               onClick={() => edit("days", days.includes(d.n) ? days.filter((x) => x !== d.n) : [...days, d.n])}
             >

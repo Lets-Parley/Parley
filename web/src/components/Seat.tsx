@@ -138,7 +138,7 @@ export function Seat({
         {onReact && <ReactControl onReact={onReact} closing={reactClosing} />}
       </span>
       <span data-seat-name>
-        <span data-seat-name-text>{name}</span>
+        <span data-seat-name-text title={name}>{name}</span>
         {me && <span data-seat-dot aria-hidden="true" />}
         {facilitator && <span className="sr-only">, facilitator</span>}
       </span>

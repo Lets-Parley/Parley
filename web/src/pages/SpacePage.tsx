@@ -435,7 +435,6 @@ export function SpacePage() {
   return (
     <>
     <AppShell
-      tabletop
       // The one invite, in the header: the link with the room code built in.
       actions={
         <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>

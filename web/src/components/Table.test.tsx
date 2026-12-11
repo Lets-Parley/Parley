@@ -1589,3 +1589,13 @@ describe("gravity cards", () => {
     }
   });
 });
+
+describe("your seat on a phone", () => {
+  it("comes first however the roster sorts, so the hand never covers it", () => {
+    renderTable({ meId: "priya" });
+    const seats = [...document.querySelectorAll("[data-seat-user]")];
+    expect(seats.map((s) => s.getAttribute("data-seat-user"))).toEqual(["dana", "marcus", "priya"]);
+    expect(seats[2].className.split(/\s+/)).toContain("max-[760px]:order-first");
+    expect(seats.slice(0, 2).some((s) => s.className.includes("order-first"))).toBe(false);
+  });
+});

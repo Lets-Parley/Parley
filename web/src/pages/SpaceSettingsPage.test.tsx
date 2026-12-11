@@ -29,6 +29,13 @@ let meBehavior: "ok" | "pending" | "error" = "ok";
 // Guest links per session id, as GET /api/sessions/{id}/links answers.
 let links: Record<string, unknown[]> = {};
 let refuseLinks = false;
+// "open" is an instance without accounts, where the server refuses a listing.
+let authMode: "open" | "oidc" = "oidc";
+let myOrgs: unknown[] = [];
+let refuseRename = "";
+let refusePasscode = "";
+// When set, a link POST waits on this promise before answering.
+let holdMint: Promise<void> | null = null;
 // The space's standup schedule as the server holds it; null is "none yet".
 let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
@@ -45,7 +52,8 @@ vi.mock("../lib/api", async () => {
         if (meBehavior === "error") throw new Error("me blew up");
         return me;
       }
-      if (path === "/api/auth") return { mode: "open" };
+      if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs") return myOrgs;
       if (method === "GET" && path.endsWith("/decks")) return decks;
       // Answered before the catch-all below, which would otherwise hand the
       // space view back as a "schedule" and make every assertion vacuous.
@@ -64,10 +72,24 @@ vi.mock("../lib/api", async () => {
         if (method === "GET") return { links: links[path.split("/")[3]] ?? [] };
         calls.push([method, path, body]);
         if (refuseLinks) throw new actual.ApiError(403, "only the facilitator or a space owner can do that");
+        if (method === "POST" && holdMint) {
+          const hold = holdMint;
+          holdMint = null;
+          await hold;
+          return { id: "l8", token: "stale1", expiresAt: "2026-12-10T15:00:00.000Z" };
+        }
         if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
         return undefined;
       }
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (method === "POST" && path.endsWith("/passcode") && refusePasscode) {
+        calls.push([method, path, body]);
+        throw new actual.ApiError(403, refusePasscode);
+      }
+      if (method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team" && refuseRename) {
+        calls.push([method, path, body]);
+        throw new actual.ApiError(409, refuseRename);
+      }
       calls.push([method, path, body]);
       return undefined;
     }),
@@ -92,6 +114,11 @@ beforeEach(() => {
   meBehavior = "ok";
   links = {};
   refuseLinks = false;
+  authMode = "oidc";
+  myOrgs = [];
+  refuseRename = "";
+  refusePasscode = "";
+  holdMint = null;
   schedule = null;
   refuseSchedule = "";
 });
@@ -119,8 +146,13 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByText("Promote another member before removing or demoting the last owner.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Actions for Ada" }));
-    expect((screen.getByRole("menuitem", { name: "Make member" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("menuitem", { name: "Remove from space…" }) as HTMLButtonElement).disabled).toBe(true);
+    const demote = screen.getByRole("menuitem", { name: "Make member" }) as HTMLButtonElement;
+    const remove = screen.getByRole("menuitem", { name: "Remove from space…" }) as HTMLButtonElement;
+    expect(demote.disabled).toBe(true);
+    expect(remove.disabled).toBe(true);
+    // Each item prints its own reason, and a reader hears it as the description.
+    expect(document.getElementById(demote.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Promote someone else first");
+    expect(document.getElementById(remove.getAttribute("aria-describedby") ?? "")?.textContent).toBe("A space needs an owner");
   });
 
   // Visibility and the join code are two questions: listing never writes the
@@ -130,7 +162,7 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     const card = await screen.findByRole("group", { name: "Who can find it" });
-    expect(card.textContent).toMatch(/only a link or an invite/i);
+    expect(card.textContent).toMatch("Hidden from the directory.");
     expect(card.textContent).toMatch(/a space with a join code still asks for it/i);
     expect(within(card).getByRole("button", { name: "Unlisted" }).getAttribute("aria-pressed")).toBe("true");
 
@@ -153,10 +185,12 @@ describe("SpaceSettingsPage", () => {
     ]);
   });
 
-  it("gives the page a heading and a link back to the space", async () => {
+  it("titles the page with the space's name and links back to the space", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Platform Team", level: 1 })).toBeTruthy();
+    // One h1: the breadcrumb's "Settings" is the trail, not a second heading.
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const back = within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Back to Platform Team" });
     expect(back.getAttribute("href")).toBe("/o/acme/s/platform-team");
   });
@@ -190,7 +224,7 @@ describe("SpaceSettingsPage", () => {
 
   it("shows the join code one character per tile and names it once for a reader", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-    const card = await screen.findByRole("group", { name: "Who can join" });
+    const card = await screen.findByRole("group", { name: "Behind a join code, and unlisted" });
     expect(within(card).getByText("Join code TEAM49")).toBeTruthy();
     expect([...card.querySelectorAll("[data-code-show] > [aria-hidden]")].map((s) => s.textContent)).toEqual(["T", "E", "A", "M", "4", "9"]);
   });
@@ -231,8 +265,8 @@ describe("SpaceSettingsPage", () => {
     view = { ...base, protected: false, passcode: undefined } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    const card = await screen.findByRole("group", { name: "Who can join" });
-    expect(card.textContent).toMatch(/no join code: anyone with the link can join/i);
+    const card = await screen.findByRole("group", { name: "Open, and unlisted" });
+    expect(card.textContent).toMatch("Nobody finds it by browsing, but anyone holding the invite link can join.");
     expect(within(card).queryByRole("button", { name: "Copy code" })).toBe(null);
     await userEvent.click(within(card).getByRole("button", { name: "Add a join code" }));
     expect(writes()).toEqual([["POST", passcodeUrl, { open: false }]]);
@@ -254,25 +288,29 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#general", "#access", "#members", "#guests", "#decks", "#standup", "#danger",
+      "#access", "#people", "#rooms", "#danger",
     ]);
-    // The index replaces the rooms list rather than sitting under an empty "Rooms",
-    // and drops the footer link to the page you are already on.
-    expect(nav.queryByText("Rooms")).toBeNull();
+    // The index replaces the rooms list, and drops the footer link to the page
+    // you are already on.
+    expect(nav.queryByRole("button", { name: "New room" })).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["general", "access", "members", "guests", "decks", "standup", "danger"]) {
+    for (const id of ["access", "people", "rooms", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "General", "Access", "Members", "Guest links", "Decks", "Standup schedule", "Danger zone",
+      "Access", "People", "Rooms", "Danger zone",
+    ]);
+    expect(main.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Delete this space",
     ]);
   });
 
   it("explains the unavailable Rename action on its button and field", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    const field = await screen.findByRole("textbox", { name: "Space name" });
+    await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const field = screen.getByRole("textbox", { name: "Space name" });
     const button = screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     const reason = () => document.getElementById(button.getAttribute("aria-describedby") ?? "");
@@ -289,6 +327,8 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
     expect(await screen.findByText("/o/acme/s/platform-team")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Space name" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
     const field = screen.getByRole("textbox", { name: "Space name" });
     await userEvent.clear(field);
     await userEvent.type(field, "Platform Guild");
@@ -358,7 +398,7 @@ describe("SpaceSettingsPage", () => {
 
   it("shares the space query key with the space page", async () => {
     const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-    await screen.findByRole("heading", { name: "Settings", level: 1 });
+    await screen.findByRole("heading", { name: "Platform Team", level: 1 });
     expect(queryClient.getQueryData(["space", "acme", "platform-team"])).toBeTruthy();
   });
 
@@ -397,19 +437,18 @@ describe("SpaceSettingsPage", () => {
   it("marks the first section in reading order that spans the line", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const nav = await settingsNav();
-    expect(current(nav)).toEqual(["General"]);
-    // Two columns: Access (left) spans the line, and Guest links (right) has
-    // also passed it. Reading order wins: Access, not the lower right column.
-    place({ general: [-900, -500], access: [-400, 600], members: [700, 1200], guests: [-100, 300], decks: [400, 900], standup: [1000, 1500], danger: [1900, 2000] });
+    expect(current(nav)).toEqual(["Access"]);
+    // Access has scrolled past; People spans the line.
+    place({ access: [-900, -100], people: [-60, 600], rooms: [700, 1800], danger: [1900, 2000] });
     scrollMain(500, 800, 3000);
-    await waitFor(() => expect(current(nav)).toEqual(["Access"]));
+    await waitFor(() => expect(current(nav)).toEqual(["People"]));
   });
 
   it("marks the last section once scrolled to the bottom", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const nav = await settingsNav();
     // Danger never reaches the line, but the page can scroll no further.
-    place({ general: [-2000, -1700], access: [-1600, -1100], members: [-1000, -500], guests: [-1800, -1300], decks: [-1200, -300], standup: [-200, 400], danger: [500, 600] });
+    place({ access: [-2000, -1100], people: [-1000, -500], rooms: [-400, 400], danger: [500, 600] });
     scrollMain(2200, 800, 3000);
     await waitFor(() => expect(current(nav)).toEqual(["Danger zone"]));
   });
@@ -417,16 +456,16 @@ describe("SpaceSettingsPage", () => {
   it("holds a clicked entry until the reader scrolls by hand", async () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const nav = await settingsNav();
-    await userEvent.click(nav.getByRole("link", { name: "Decks" }));
-    expect(current(nav)).toEqual(["Decks"]);
-    // The smooth scroll passes Members on the way: the click still holds.
-    place({ general: [-900, -500], access: [-400, -100], members: [0, 400], guests: [-300, 100], decks: [500, 900], standup: [1000, 1500], danger: [1900, 2000] });
+    await userEvent.click(nav.getByRole("link", { name: "Rooms" }));
+    expect(current(nav)).toEqual(["Rooms"]);
+    // The smooth scroll passes People on the way: the click still holds.
+    place({ access: [-900, -100], people: [0, 400], rooms: [500, 1500], danger: [1900, 2000] });
     scrollMain(400, 800, 3000);
-    expect(current(nav)).toEqual(["Decks"]);
+    expect(current(nav)).toEqual(["Rooms"]);
     // A wheel turn is the reader's own scroll: the spy takes over again.
     fireEvent.wheel(document);
     scrollMain(450, 800, 3000);
-    await waitFor(() => expect(current(nav)).toEqual(["Members"]));
+    await waitFor(() => expect(current(nav)).toEqual(["People"]));
   });
 
   it("copies the exact invite link, join code in the fragment", async () => {
@@ -496,10 +535,10 @@ describe("SpaceSettingsPage guest links", () => {
     const table = await screen.findByRole("table", { name: "Live guest links" });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(within(table).getByText("3 of 25")).toBeTruthy();
-    await userEvent.click(within(table).getByRole("button", { name: "Revoke the Sprint 34 planning link" }));
+    await userEvent.click(within(table).getByRole("button", { name: "Revoke the Sprint 34 planning guest link" }));
     expect(writes()).toEqual([]);
-    const dialog = screen.getByRole("dialog", { name: "Revoke the Sprint 34 planning link?" });
-    expect(dialog.textContent).toMatch("It stops working now. 3 guests already inside stay seated until they leave.");
+    const dialog = screen.getByRole("dialog", { name: "Revoke the Sprint 34 planning guest link?" });
+    expect(dialog.textContent).toBe("Revoke the Sprint 34 planning guest link?It stops working now, and anyone using it right now is removed from the room. It has been used 3 times.CancelRevoke link");
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
     expect(writes()).toEqual([["DELETE", "/api/sessions/s1/links/l1", undefined]]);
   });
@@ -526,7 +565,7 @@ describe("SpaceSettingsPage guest links", () => {
     links = { s2: [{ ...live, id: "l9", sessionId: "s2" }] };
     await userEvent.click(screen.getByRole("button", { name: "Create link" }));
     await screen.findByRole("textbox", { name: "Guest link for Daily standup" });
-    await userEvent.click(await screen.findByRole("button", { name: "Revoke the Daily standup link" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke the Daily standup guest link" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke link" }));
     await waitFor(() => expect(url()).toBeNull());
   });
@@ -536,7 +575,9 @@ describe("SpaceSettingsPage guest links", () => {
     refuseLinks = true;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await userEvent.click(await screen.findByRole("button", { name: "Create link" }));
-    expect(await screen.findByText("only the facilitator or a space owner can do that")).toBeTruthy();
+    // Inline beside the control, and as the toast.
+    expect((await screen.findByRole("alert")).textContent).toBe("only the facilitator or a space owner can do that");
+    expect(await screen.findAllByText("only the facilitator or a space owner can do that")).toHaveLength(2);
     expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
   });
 });
@@ -682,12 +723,15 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(false);
     expect(save.disabled).toBe(true);
 
-    await userEvent.click(checkbox(p, "Tue"));
+    // Paused, the days are parked; the zone is still a local edit to keep.
+    const zone = p.getByLabelText("Time zone") as HTMLInputElement;
+    await userEvent.clear(zone);
+    await userEvent.type(zone, "Asia/Tokyo");
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false, windowMinutes: 180 } });
     await waitFor(() => expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("180"));
-    expect(on(checkbox(p, "Tue"))).toBe(true);
+    expect(zone.value).toBe("Asia/Tokyo");
     await userEvent.click(save);
-    expect(puts()[0][2]).toMatchObject({ weekdays: [1, 2, 3, 5], windowMinutes: 180, enabled: false });
+    expect(puts()[0][2]).toMatchObject({ weekdays: [1, 3, 5], timezone: "Asia/Tokyo", windowMinutes: 180, enabled: false });
   });
 
   it("round-trips every field for an owner", async () => {
@@ -790,6 +834,8 @@ describe("SpaceSettingsPage standup schedule", () => {
 
     const alert = await p.findByRole("alert");
     expect(alert.textContent).toContain("timezone must be an IANA name such as America/New_York");
+    // And the toast, word for word.
+    expect(await screen.findAllByText("timezone must be an IANA name such as America/New_York")).toHaveLength(2);
     // Nothing typed is thrown away by the refusal.
     expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/Berlin");
   });
@@ -942,4 +988,207 @@ describe("SpaceSettingsPage polish", () => {
     expect(await screen.findByText("Closes at 11:30 AM Europe/Berlin")).toBeTruthy();
   });
 });
+});
+
+describe("SpaceSettingsPage door, listing and member view", () => {
+  const acme = { slug: "acme", name: "Acme", role: "member" };
+  const doorOf = async () => (await screen.findByRole("heading", { level: 3, name: /join code|walk in|Open, and/ })).closest("[role=group]")!;
+
+  it.each([
+    ["TEAM49", "org", "Behind a join code, and listed", "Everyone in Acme can find it, but joining takes the code."],
+    ["TEAM49", "private", "Behind a join code, and unlisted", "Only an invite link finds it, and joining takes the code. Org admins can still see that it exists."],
+    [undefined, "org", "Anyone in Acme can walk in", "Everyone in Acme can find it and join, with no code asked. Add a join code to change that."],
+    [undefined, "private", "Open, and unlisted", "Nobody finds it by browsing, but anyone holding the invite link can join."],
+  ])("says the door in one sentence: code %s, listing %s", async (passcode, visibility, title, line) => {
+    myOrgs = [acme];
+    view = { ...base, passcode, visibility } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await screen.findByRole("group", { name: title });
+    await waitFor(() => expect(door.querySelector("p")?.textContent).toBe(line));
+  });
+
+  it("adds the live guest-link count to the door", async () => {
+    myOrgs = [acme];
+    view = { ...base, visibility: "org", sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }] } as unknown as SpaceView;
+    links = { s1: [{ id: "l1", sessionId: "s1", createdBy: "ada", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, redemptions: 0, createdAt: "2026-12-09T10:00:00.000Z" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await doorOf();
+    await waitFor(() => expect(door.querySelector("p")?.textContent).toBe(
+      "Everyone in Acme can find it, but joining takes the code. One guest link is live, each for a single room.",
+    ));
+  });
+
+  it("does not offer Listed on an instance without sign-in", async () => {
+    authMode = "open";
+    view = { ...base, visibility: "private" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const card = await screen.findByRole("group", { name: "Who can find it" });
+    const listedBtn = within(card).getByRole("button", { name: "Listed" }) as HTMLButtonElement;
+    await waitFor(() => expect(listedBtn.disabled).toBe(true));
+    expect(document.getElementById(listedBtn.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.",
+    );
+    expect((within(card).getByRole("button", { name: "Unlisted" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("titles a member's page for what it holds, with no index, and names at most two owners", async () => {
+    view = {
+      ...base,
+      members: [
+        { userId: "ada", name: "Ada", avatarHue: 1, spectator: false, role: "member" },
+        { userId: "bob", name: "Bob", avatarHue: 2, spectator: false, role: "owner" },
+        { userId: "cy", name: "Cy", avatarHue: 3, spectator: false, role: "owner" },
+        { userId: "di", name: "Di", avatarHue: 4, spectator: false, role: "owner" },
+        { userId: "ed", name: "Ed", avatarHue: 5, spectator: false, role: "owner" },
+      ],
+    } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Decks and schedule" })).toBeTruthy();
+    expect(screen.getByText(/Only an owner can manage this space/).parentElement!.textContent).toBe(
+      "Only an owner can manage this space. Ask Bob, Cy and 2 more. You can see the decks and the standup schedule here.",
+    );
+    expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
+  });
+
+  it("points an org admin, and only an org admin, at the plugins", async () => {
+    myOrgs = [{ ...acme, role: "admin" }];
+    const { unmount } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const manage = await screen.findByRole("link", { name: "Manage plugins" });
+    expect(manage.getAttribute("href")).toBe("/o/acme/admin/plugins");
+    expect(screen.getByText("Ceremonies come from plugins.")).toBeTruthy();
+    unmount();
+    myOrgs = [acme];
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByText("House deck");
+    expect(screen.queryByRole("link", { name: "Manage plugins" })).toBeNull();
+  });
+
+  it("folds the built-in decks to one line until opened", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const built = (await screen.findByText("Fibonacci, Modified Fibonacci, T-shirt, Powers of 2")).closest("details")!;
+    expect(built.open).toBe(false);
+    await userEvent.click(within(built).getByText("Built in"));
+    expect(built.open).toBe(true);
+  });
+
+  it("shows a refused rename inline and as a toast, and keeps the field open", async () => {
+    refuseRename = "a space by that name already exists";
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const field = screen.getByRole("textbox", { name: "Space name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Platform Guild");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("a space by that name already exists");
+    expect(await screen.findAllByText("a space by that name already exists")).toHaveLength(2);
+    expect((screen.getByRole("textbox", { name: "Space name" }) as HTMLInputElement).value).toBe("Platform Guild");
+  });
+});
+
+describe("SpaceSettingsPage round 2", () => {
+  const person = (userId: string, name: string, role: string) => ({ userId, name, avatarHue: 1, spectator: false, role });
+
+  it("tells an open-auth owner that every visitor can walk into a legacy listed open space", async () => {
+    authMode = "open";
+    view = { ...base, passcode: undefined, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await screen.findByRole("group", { name: "Anyone who visits can walk in" });
+    expect(door.querySelector("p")?.textContent).toBe(
+      "This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
+    );
+    expect(screen.queryByText(/Anyone in/)).toBeNull();
+  });
+
+  it("lists owners first, then members in their own order", async () => {
+    view = { ...base, members: [person("ada", "Ada", "owner"), person("bob", "Bob", "member"), person("cy", "Cy", "owner"), person("di", "Di", "member")] } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const table = await screen.findByRole("table", { name: "Members of Platform Team" });
+    expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector(".tt-nm")?.firstChild?.textContent)).toEqual(["Ada", "Cy", "Bob", "Di"]);
+  });
+
+  it("names two owners and counts the third", async () => {
+    view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
+      "Only an owner can manage this space. Ask Bob, Cy and 1 more. You can see the decks and the standup schedule here.",
+    );
+  });
+
+  it("shows a refused join-code change inline beside the door, and as a toast", async () => {
+    refusePasscode = "only an owner can change the join code";
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const door = await screen.findByRole("group", { name: "Behind a join code, and unlisted" });
+    await userEvent.click(within(door).getByRole("button", { name: "Remove join code…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove join code" }));
+    expect((await within(door).findByRole("alert")).textContent).toBe("only an owner can change the join code");
+    expect(await screen.findAllByText("only an owner can change the join code")).toHaveLength(2);
+  });
+
+  it("parks the weekday chips while the schedule is off", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const days = await screen.findByRole("group", { name: "Days" });
+    const mon = within(days).getByRole("button", { name: "Mon" }) as HTMLButtonElement;
+    expect(mon.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("switch", { name: "Start an async standup on schedule" }));
+    expect(mon.disabled).toBe(false);
+  });
+});
+
+describe("SpaceSettingsPage round 3", () => {
+  const removeCodeText = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Remove join code…" }));
+    return within(screen.getByRole("dialog", { name: "Remove the join code?" })).getByRole("listitem").textContent;
+  };
+
+  it("says only invite holders walk in once the code goes from an unlisted space", async () => {
+    view = { ...base, visibility: "private" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await removeCodeText()).toBe("Anyone with the invite link can join without a code. You can add one again any time.");
+  });
+
+  it("says the whole org walks in once the code goes from a listed space", async () => {
+    myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
+    view = { ...base, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("group", { name: "Behind a join code, and listed" });
+    await waitFor(() => expect(screen.getByText("Shown in the Acme directory.")).toBeTruthy());
+    expect(await removeCodeText()).toBe("Everyone in Acme can find it and join without a code. You can add one again any time.");
+  });
+
+  it("says every visitor walks in once the code goes from a listed space without sign-in", async () => {
+    authMode = "open";
+    view = { ...base, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("group", { name: "Behind a join code, and listed" });
+    await waitFor(() => expect(screen.getByText(/Every visitor to this instance can find it/)).toBeTruthy());
+    expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
+  });
+
+  it("shows a guest link minted on the default room when the rooms arrive after mount", async () => {
+    view = { ...base, sessions: [] } as unknown as SpaceView;
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("combobox", { name: "Room" });
+    view = { ...base, sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }] } as unknown as SpaceView;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(await screen.findByDisplayValue(/tok123/)).toBeTruthy();
+  });
+
+  it("drops a guest link minted for a room the picker has since left", async () => {
+    view = { ...base, sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }, { id: "s2", title: "Daily standup", endedAt: null }] } as unknown as SpaceView;
+    let release = () => {};
+    holdMint = new Promise<void>((r) => { release = r; });
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await userEvent.selectOptions(select, "Daily standup");
+    release();
+    await waitFor(() => expect(writes()).toEqual([["POST", "/api/sessions/s1/links", undefined]]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
+    expect(screen.queryByDisplayValue(/stale1/)).toBeNull();
+  });
 });

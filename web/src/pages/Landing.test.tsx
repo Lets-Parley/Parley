@@ -1081,7 +1081,7 @@ describe("Landing, coming back to the table", () => {
     expect(join.getAttribute("href")).toBe("/session/s1");
     // Two named from the roster; the third socket is a link guest the roster
     // does not carry, counted rather than dropped.
-    expect(within(join).getByText("Ben, Nina and 1 other at the table")).toBeTruthy();
+    expect(within(join).getByText("Ben Alvarez, Nina Kowalski and 1 other at the table")).toBeTruthy();
     expect(open.queryByText("Monday")).toBeNull();
   });
 
@@ -1529,7 +1529,7 @@ describe("Landing, first-run and onboarding polish", () => {
       };
       renderApp(<Landing />);
 
-      expect(await screen.findByText("You, Ben and 1 other at the table")).toBeTruthy();
+      expect(await screen.findByText("You, Ben Alvarez and 1 other at the table")).toBeTruthy();
     });
 
     it("says you are at the table when nobody else is", async () => {

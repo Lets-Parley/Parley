@@ -779,7 +779,7 @@ export function Table({
                 data-seat-side={Math.cos((seatA * Math.PI) / 180) > 0.01 ? "left" : "right"}
                 // A tap on a seat focuses it, which is what shows its remove control on touch.
                 tabIndex={onRemove && p.userId !== meId ? -1 : undefined}
-                className="group/seat relative flex w-[100px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5"
+                className={"group/seat relative flex w-[100px] shrink-0 flex-col lg:w-[92px] items-center gap-2.5" + (p.userId === meId ? " max-[760px]:order-first" : "")}
                 style={
                   {
                     // Where this seat sits on the Tabletop ellipse at lg: you at the bottom, the rest round the table.

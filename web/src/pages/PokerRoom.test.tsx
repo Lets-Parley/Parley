@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
 import { makePerson, pageStatus, renderApp } from "../test/render";
@@ -111,6 +111,22 @@ describe("PokerRoom facilitator claim", () => {
     const btn = claimButton();
     expect(btn.textContent).toBe("Claim facilitator");
     expect(btn.disabled).toBe(false);
+  });
+
+  it("docks the claim in the hand on a phone, below your seat, during the countdown and after", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    for (const serverTime of [undefined, "2026-08-18T10:01:00.000Z"]) {
+      const seat = renderApp(<PokerRoom env={envelope(serverTime ? { serverTime } : {})} me={me} />);
+      expect(claimButton().closest("[data-poker-hand]")).not.toBeNull();
+      expect(document.querySelectorAll("[data-claim]")).toHaveLength(1);
+      // Your seat stays on the felt, first in the ranks, above the dock.
+      const mine = document.querySelector(`[data-seat-user="${me.id}"]`)!;
+      expect(mine.closest("[data-poker-hand]")).toBeNull();
+      expect(mine.className).toContain("max-[760px]:order-first");
+      seat.unmount();
+    }
   });
 
   it("keeps the button inert while the grace period is still draining", () => {
@@ -806,16 +822,18 @@ describe("PokerRoom saved estimate", () => {
     // The button used to read "Save 5 to story" after the save had landed.
     renderApp(<PokerRoom env={saved()} me={dana} />);
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
-    expect(screen.getByText(/Saved 5 to PLAT-412/)).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.classList.contains("rounded-full") === true && el.textContent === "Saved 5 to PLAT-412")).toBeTruthy();
   });
 
   it("wears the success color, not the settled pink, and keeps the next title to one line", () => {
     renderApp(<PokerRoom env={saved()} me={dana} />);
-    const chip = screen.getByText(/Saved 5 to PLAT-412/);
+    const chip = screen.getByText((_, el) => el?.classList.contains("rounded-full") === true && el.textContent === "Saved 5 to PLAT-412");
     expect(chip.className).toContain("text-go");
     expect(chip.className).not.toContain("settled");
+    expect(chip.className).not.toContain("font-mono");
+    expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");
     const next = screen.getByRole("button", { name: /^Next story/ });
-    expect(next.className).toContain("truncate");
+    expect(next.querySelector("span")?.className).toContain("truncate");
     expect(next.getAttribute("title")).toBe("PLAT-413 · Rotate the passcodes");
   });
 
@@ -1210,6 +1228,18 @@ describe("the screen a removed person lands on", () => {
     expect(screen.queryByTestId("table-field")).toBeNull();
   });
 
+  it("keeps the header's theme toggle for a removed or kicked viewer", () => {
+    for (const status of ["kicked", "removed"] as const) {
+      const seat = renderApp(<PokerRoom env={envelope()} me={me} status={status} />);
+      expect(document.querySelector("[data-room-tools]")).not.toBeNull();
+      // Off the table: nothing to invite to, export or put on a screen.
+      expect(screen.queryByRole("button", { name: /invite/i })).toBeNull();
+      expect(screen.queryByText("Export CSV")).toBeNull();
+      expect(screen.queryByRole("link", { name: /present/i })).toBeNull();
+      seat.unmount();
+    }
+  });
+
   it("stands on its own when nothing was said", () => {
     renderApp(<PokerRoom env={envelope()} me={me} status="kicked" />);
     expect(screen.getByRole("heading", { name: /shown the door/i })).toBeTruthy();
@@ -1283,7 +1313,8 @@ describe("PokerRoom facilitator handoff", () => {
     renderApp(
       <PokerRoom env={live({ endedAt: "2026-08-18T10:00:10.000Z" })} me={dana} />,
     );
-    expect(screen.queryByRole("button", { name: "Room options" })).toBeNull();
+    // An ended room keeps its options (the export), but nothing to hand off.
+    await openRoomMenu("Room options");
     expect(screen.queryByRole("menuitem", handoff)).toBeNull();
   });
 
@@ -2755,7 +2786,17 @@ describe("estimating a committed split one story after another", () => {
           return this.hasAttribute("data-split-marker") && item ? 200 + [...item.parentElement!.children].indexOf(item) * 25 : 0;
         },
       });
+      const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+      // And grow taller along it: 100px, 112.5px, 125px.
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          const item = this.parentElement;
+          return this.hasAttribute("data-split-marker") && item ? 100 + [...item.parentElement!.children].indexOf(item) * 12.5 : 0;
+        },
+      });
       onTestFinished(() => {
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
         delete (Element.prototype as Partial<Element>).animate;
         delete (Element.prototype as Partial<Element>).getAnimations;
         Object.defineProperty(HTMLElement.prototype, "offsetLeft", offsetLeft);
@@ -2777,8 +2818,8 @@ describe("estimating a committed split one story after another", () => {
       expect(travel.length).toBe(1);
       // From the first item (0px) to the third (440px); 600 ms of the 250/21 spring is 36 frames plus the start.
       expect(travel[0].frames.length).toBe(37);
-      // Starts as wide as the first item's marker: 200 / 250.
-      expect(travel[0].frames[0].transform).toBe("translate(-440px, 0px) scale(0.8, 1)");
+      // Starts as wide and as tall as the first item's marker: 200 / 250 and 100 / 125.
+      expect(travel[0].frames[0].transform).toBe("translate(-440px, 0px) scale(0.8, 0.8)");
       expect(travel[0].frames[36].transform).toBe("translate(0px, 0px) scale(1, 1)");
     });
 
@@ -2906,7 +2947,15 @@ describe("estimating a committed split one story after another", () => {
       expect(screen.queryByRole("button", { name: "Undo removal of Dropped" })).toBeNull();
       await userEvent.click(within(document.querySelector("header") as HTMLElement).getByRole("button", { name: "Show the split and its 1 removed story" }));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
+      expect(screen.queryByRole("button", { name: /removed stor/ })).toBeNull();
       expect(screen.getByRole("button", { name: "Undo removal of Dropped" })).toBeTruthy();
+    });
+
+    it("keeps the ticket card for the split's own parent on the table, which has no slip in the rail", () => {
+      const { env } = committed({ current: "parent", revealed: false });
+      renderApp(<PokerRoom env={env} me={me} />);
+      const heading = within(screen.getByRole("region", { name: "On the table" })).getByRole("heading", { name: "Checkout" });
+      expect(heading.classList.contains("sr-only")).toBe(false);
     });
 
     it("keeps the removed stories control from a participant, whose state still lists them", () => {
@@ -4300,6 +4349,34 @@ it("moves keyboard focus from Reveal to Save once the votes are up", async () =>
   await waitFor(() => expect(document.activeElement).toBe(save));
 });
 
+it("hands keyboard focus to Save in the settled dock on a phone", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+  try {
+    const env = envelope({ facilitatorId: me.id, facilitatorConnected: true });
+    env.state.stories[0].votedUserIds = ["dana", "marcus"];
+    const view = renderApp(<PokerRoom env={env} me={me} />);
+    screen.getByRole("button", { name: "Reveal" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const revealed = structuredClone(env);
+    revealed.revealed = true;
+    Object.assign(revealed.state.stories[0], {
+      votes: [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }],
+      results: { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true },
+    });
+    view.rerender(<PokerRoom env={revealed} me={me} />);
+    await waitFor(() => {
+      const el = document.activeElement as HTMLElement;
+      expect(el.textContent).toMatch(/Save 5 to story/);
+      expect(el.closest("[data-dock-act]")).not.toBeNull();
+    }, { timeout: 3000 });
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it("gives the strip the deck's ordinal flag, so it shows only what the screen reader hears", () => {
   const env = envelope({ facilitatorId: me.id, revealed: true });
   env.state.deck = { name: "Sizes", values: ["1", "2", "3", "5"], ordinal: true };
@@ -4333,4 +4410,66 @@ it("moves keyboard focus from Reveal to Next story when the round has nothing to
   view.rerender(<PokerRoom env={revealed} me={me} />);
   const next = await screen.findByRole("button", { name: /^Next story: / });
   await waitFor(() => expect(document.activeElement).toBe(next));
+});
+
+describe("the page's reserve for the phone hand", () => {
+  it("follows the hand's measured height and drops it when the hand leaves", () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { observers.push(this.cb); }
+      disconnect() {}
+      unobserve() {}
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(132);
+    try {
+      const seat = renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={me} />);
+      const page = () => document.querySelector('[data-world="tabletop"]') as HTMLElement;
+      act(() => observers.forEach((cb) => cb()));
+      expect(page().style.getPropertyValue("--hand-reserve")).toBe("132px");
+      const cleared = envelope({ facilitatorConnected: true });
+      cleared.state.currentStoryId = null;
+      seat.rerender(<PokerRoom env={cleared} me={me} />);
+      expect(document.querySelector("[data-poker-hand]")).toBeNull();
+      expect(page().style.getPropertyValue("--hand-reserve")).toBe("0px");
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("a phone poker room", () => {
+  it("shows the table or the queue, and docks Reveal in the hand", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    try {
+      renderApp(<PokerRoom env={envelope({ facilitatorId: me.id })} me={me} />);
+      const queue = screen.getByRole("button", { name: "Queue" });
+      const reveal = screen.getByRole("button", { name: "Reveal" });
+      expect(reveal.closest("[data-hand]")).not.toBeNull();
+      const stage = () => document.querySelector("[data-fan-scope]") as HTMLElement;
+      const queuePane = () => screen.getByText("Story queue").closest("[hidden], .contents") as HTMLElement;
+      expect(stage().hidden).toBe(false);
+      expect(queuePane().hidden).toBe(true);
+      await userEvent.click(queue);
+      expect(queue.getAttribute("aria-pressed")).toBe("true");
+      expect(stage().hidden).toBe(true);
+      expect(queuePane().hidden).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+it("sets the ad hoc header in sans, not the ticket mono", () => {
+  const env = envelope({ facilitatorId: me.id });
+  env.state.stories = [
+    { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
+  ] as unknown as Envelope["state"]["stories"];
+  env.state.currentStoryId = "q";
+  renderApp(<PokerRoom env={env} me={me} />);
+  expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
 });

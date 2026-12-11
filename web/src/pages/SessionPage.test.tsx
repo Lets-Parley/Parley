@@ -256,7 +256,8 @@ describe("SessionPage wiring", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderApp(<SessionPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy invite link for teammates" }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
   });
 
@@ -270,6 +271,8 @@ describe("SessionPage wiring", () => {
     try {
       renderApp(<SessionPage />);
       expect(await screen.findByText("Opening the room…")).toBeTruthy();
+      // The header keeps its tools while the room loads.
+      expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
     } finally {
       lookup.mockRestore();
     }
@@ -369,24 +372,30 @@ describe("SessionPage wiring", () => {
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
 
-  // The header used to be handed every member of the space, so somebody who
-  // had never opened the meeting sat in the avatar strip looking like an
-  // attendee — the same confusion the table was fixed for, one row higher.
-  it("shows the room's roster in the header, not the whole space", async () => {
+  // The shell used to be handed every member of the space, so somebody who
+  // had never opened the meeting sat in the roster looking like an attendee —
+  // the same confusion the table was fixed for, one panel over.
+  it("lists the room's roster in the space nav, not the whole space, beside this room", async () => {
     mockSpaceMembers = [
       { userId: "dana", name: "Dana Whitfield", avatarHue: 120, spectator: false },
       { userId: "priya", name: "Priya Rao", avatarHue: 220, spectator: false },
     ];
+    mockSpaceExtra = {
+      sessions: [
+        { id: "sess-1", kind: "standup", title: "Daily", endedAt: null },
+        { id: "sess-9", kind: "poker", title: "Sprint 34 planning", endedAt: null },
+      ],
+    };
     renderApp(<SessionPage />);
-    await waitFor(() => expect(screen.getAllByText("Platform Team").length).toBeGreaterThan(0));
-    const header = () => within(document.querySelector("header")!);
-    // The stack's avatars are decorative, so each one's name is on its button.
-    // Dana is on the envelope's roster, so the header seats her.
-    await waitFor(() =>
-      expect(header().getAllByRole("button", { name: "Dana Whitfield" }).length).toBe(1),
-    );
-    // Priya is a member of the space who never opened the room.
-    expect(header().queryByRole("button", { name: "Priya Rao" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav.getByRole("link", { name: /^Daily/ })).toBeTruthy());
+    expect(nav.getByRole("link", { name: /^Daily/ }).getAttribute("aria-current")).toBe("page");
+    expect(nav.getByRole("link", { name: /^Sprint 34 planning/ }).getAttribute("aria-current")).toBe(null);
+    // Dana is on the envelope's roster; Priya is a member who never opened it.
+    expect(nav.getByText("In this room · 1")).toBeTruthy();
+    expect(nav.getAllByRole("button", { name: /^Dana Whitfield/ }).length).toBe(1);
+    expect(nav.queryByRole("button", { name: /^Priya Rao/ })).toBeNull();
   });
 
   // Person.at is populated by the space endpoint alone. Feeding the shell the
@@ -396,9 +405,10 @@ describe("SessionPage wiring", () => {
   it("says a seated person is at this table, not that they are nowhere", async () => {
     mockData = { ...envelope, presence: ["marcus", "dana"] };
     renderApp(<SessionPage />);
-    const header = () => within(document.querySelector("header")!);
-    await waitFor(() => expect(header().getByRole("button", { name: "Dana Whitfield" })).toBeTruthy());
-    await userEvent.click(header().getByRole("button", { name: "Dana Whitfield" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = () => within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav().getByRole("button", { name: /^Dana Whitfield/ })).toBeTruthy());
+    await userEvent.click(nav().getByRole("button", { name: /^Dana Whitfield/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Dana Whitfield" }));
     expect(card.getByText("at this table now")).toBeTruthy();
@@ -429,9 +439,10 @@ describe("SessionPage wiring", () => {
       },
     ];
     renderApp(<SessionPage />);
-    const header = () => within(document.querySelector("header")!);
-    await waitFor(() => expect(header().getByRole("button", { name: "Priya Rao" })).toBeTruthy());
-    await userEvent.click(header().getByRole("button", { name: "Priya Rao" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = () => within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav().getByRole("button", { name: /^Priya Rao/ })).toBeTruthy());
+    await userEvent.click(nav().getByRole("button", { name: /^Priya Rao/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Priya Rao" }));
     expect(card.getAllByText(/Sprint Planning/).length).toBeGreaterThan(0);
@@ -458,8 +469,8 @@ describe("SessionPage wiring", () => {
     mockStatus = "live";
     mockData = { ...envelope, phase: "done", endedAt: "2026-08-18T10:30:00.000Z" } as Envelope;
     renderApp(<SessionPage />);
-    await waitFor(() => expect(screen.getAllByText("ended").length).toBeGreaterThan(0));
-    expect(screen.queryByText("live")).toBeNull();
+    await waitFor(() => expect(screen.getAllByText("Ended").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Live")).toBeNull();
   });
 
   it("renders no room at all for a kind it does not know", async () => {
@@ -527,6 +538,44 @@ describe("SessionPage wiring", () => {
     expect(said.textContent).toMatch(/switches it on again/i);
     expect(screen.queryByText(/doesn't know how to open/i)).toBeNull();
     expect(screen.queryByTitle("retro plugin panel")).toBeNull();
+    // A registered kind's own toolbar never mounts here, so the page brings one.
+    expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
+  });
+
+  it("keeps the header tools when a registered ceremony is switched off", async () => {
+    mockData = { ...envelope, kindUnavailable: true } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    await screen.findByTestId("kind-unavailable");
+    expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
+  });
+
+  it("gives a plugin room the header toolbar", async () => {
+    mockKind = "acme-retro";
+    mockData = {
+      ...envelope,
+      kind: "acme-retro",
+      kindUnavailable: false,
+      plugin: { name: "retro", version: "1.0.0", grants: ["session:read"] },
+      state: { columns: ["went-well"] },
+    } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    await screen.findByTitle("retro plugin panel");
+    const slot = document.querySelector("[data-room-actions]") as HTMLElement;
+    expect(within(slot).getByRole("button", { name: "Room options" })).toBeTruthy();
+  });
+
+  it("keeps the header tools and the export in an ended poker room", async () => {
+    mockData = { ...envelope, kind: "poker", state: pokerState, endedAt: "2026-08-18T10:30:00.000Z" } as unknown as Envelope;
+    renderApp(<SessionPage />);
+    // Poker's own toolbar, not the page's stand-in while the room loads.
+    const present = await waitFor(() => {
+      const el = document.querySelector('[data-room-actions] a[href*="kind=poker"]');
+      expect(el).not.toBeNull();
+      return el!;
+    }, { timeout: 5000 });
+    const slot = present.closest("[data-room-tools]") as HTMLElement;
+    await userEvent.click(within(slot).getByRole("button", { name: "Room options" }));
+    expect(await screen.findByText("Export CSV")).toBeTruthy();
   });
 });
 
@@ -609,6 +658,31 @@ describe.each([
     expect((await screen.findByTestId("link-guest-banner")).textContent).toMatch(/guest link/i);
     // The redacted envelope must not be mistaken for a failed session read.
     expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+  });
+
+  // The room renders in the Tabletop frame, and a link guest's frame is one
+  // room: no rail, no space nav or its toggle, no tab bar, no crumb out.
+  it("frames a guest in one room: banner, no rail, space nav or tab bar", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    const banner = await screen.findByTestId("link-guest-banner");
+    const shell = document.querySelector('[data-world="tabletop"][data-shell]')!;
+    expect(shell.hasAttribute("data-guest")).toBe(true);
+    expect(shell.getAttribute("data-nav")).toBe("closed");
+    expect(banner.closest("[data-guest-banner]")!.parentElement!.id).toBe("main");
+    expect(banner.textContent).toContain("this room only, until");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
+    expect(document.querySelector("[data-rail], [data-tabbar], #space-nav")).toBeNull();
+    // The redacted envelope has no space name, so the crumb is the room alone.
+    expect(document.querySelector("[data-crumb-sep]")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Daily");
+  });
+
+  it("offers a guest no sounds control", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByTestId("link-guest-banner");
+    expect(screen.queryByRole("button", { name: /sounds/i })).toBeNull();
   });
 
   it("offers a guest no invite of any kind", async () => {
@@ -990,44 +1064,35 @@ describe("SessionPage phone actions", () => {
     );
   });
 
-  it("puts sounds and the facilitator's guest links behind More", async () => {
+  it("puts Invite and the room options in the header, with no More menu", async () => {
     mockFacilitatorId = "marcus";
     mockSpaceExtra = { protected: true, passcode: "TEAM49" };
     renderApp(routed, { route: "/session/sess-1" });
-    const more = await screen.findByRole("button", { name: "More room actions" });
-    await screen.findByText("Platform Team");
-    expect(screen.queryByRole("button", { name: /copy invite link/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Unmute notification sounds" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
-    await userEvent.click(more);
-    const actions = screen.getByRole("group", { name: "More room actions" });
-    await within(actions).findByRole("button", { name: "Copy invite link for teammates" });
-    expect(within(actions).getByRole("button", { name: "Unmute notification sounds" })).toBeTruthy();
-    await userEvent.click(within(actions).getByRole("button", { name: /guest links/i }));
-    const dialog = await screen.findByRole("dialog", { name: "Guest links" });
-    expect(screen.queryByRole("group", { name: "More room actions" })).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(document.activeElement).toBe(more);
-  });
-
-  it("restores focus to Guest links if the phone trigger disappears while its dialog is open", async () => {
-    mockFacilitatorId = "marcus";
-    mockSpaceExtra = { protected: true };
-    renderApp(routed, { route: "/session/sess-1" });
-    await userEvent.click(await screen.findByRole("button", { name: "More room actions" }));
+    const invite = await screen.findByRole("button", { name: "Invite" });
+    expect(screen.queryByRole("button", { name: "More room actions" })).toBeNull();
+    expect(document.querySelector("[data-room-actions]")!.contains(invite)).toBe(true);
+    const options = screen.getByRole("button", { name: "Room options" });
+    expect(document.querySelector("[data-room-actions]")!.contains(options)).toBe(true);
+    await userEvent.click(options);
+    expect(await screen.findByRole("menuitemcheckbox", { name: /Sounds/ })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(invite);
+    expect(await screen.findByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: /guest links/i }));
     const dialog = await screen.findByRole("dialog", { name: "Guest links" });
-
-    act(() => {
-      viewport.matches = true;
-      viewport.dispatchEvent(new Event("change"));
-    });
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    const desktopTrigger = screen.getByRole("button", { name: "Guest links" });
-    await waitFor(() => expect(document.activeElement).toBe(desktopTrigger));
+    await waitFor(() => expect(document.activeElement).toBe(invite));
   });
 
-  it("keeps an in-flight sound preference change disabled when More is reopened", async () => {
+  it("gives a room exactly one theme toggle, in the header", async () => {
+    renderApp(routed, { route: "/session/sess-1" });
+    await screen.findByRole("button", { name: "Room options" });
+    const toggles = screen.getAllByRole("button", { name: /^Switch to (dark|light) theme$/ });
+    expect(toggles).toHaveLength(1);
+    expect(document.querySelector("[data-top]")!.contains(toggles[0])).toBe(true);
+  });
+
+  it("keeps an in-flight sound preference change disabled", async () => {
     const callsBefore = vi.mocked(api).mock.calls.length;
     let save!: (value: Me) => void;
     const pending = new Promise<Me>((resolve) => { save = resolve; });
@@ -1036,13 +1101,7 @@ describe("SessionPage phone actions", () => {
       method === "PATCH" && path === "/api/me/settings" ? pending : usual(method, path, body),
     );
     renderApp(<SessionPage />);
-    const more = await screen.findByRole("button", { name: "More room actions" });
-    await userEvent.click(more);
-    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Unmute notification sounds" }));
-    await userEvent.keyboard("{Escape}");
-    expect(document.activeElement).toBe(more);
-    await userEvent.click(more);
+    await userEvent.click(await screen.findByRole("button", { name: "Unmute notification sounds" }));
     const sounds = screen.getByRole("button", { name: "Mute notification sounds" });
     expect(sounds.getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(sounds);
