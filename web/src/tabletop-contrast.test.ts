@@ -210,6 +210,11 @@ it("diamond mark is marigold on the card-back tile", () => {
   expect(decl('[data-world="tabletop"] [data-home-logo]', "background")).toBe("var(--tt-card-back)");
 });
 
+// The seat avatar sits on the felt, so its focus ring is the felt ring.
+it("seat avatar button keeps the felt focus ring", () => {
+  expect(decl('[data-world="tabletop"] button[data-seat-av]:focus-visible', "box-shadow")).toBe("var(--tt-focus-ring-felt)");
+});
+
 // A pinned selector is only worth something if the markup still uses its hooks.
 it.each([
   "data-btn-group", "data-days", "tt-su-q", "data-profile-seg", "data-nav-row", "data-logo", "data-home-logo",

@@ -344,7 +344,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
         ) : pluginUI ? (
           <>
           {/* Host presence: the plugin frame never sees throws, so they land here, over it. */}
-          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room" data-throw-cap="2">
+          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
             {(() => {
               const here = env.participants.filter((p) => env.presence.includes(p.userId));
               const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];

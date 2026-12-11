@@ -27,9 +27,22 @@ func throwReq(t *testing.T, srv *httptest.Server, method, path, body string, coo
 	return resp.StatusCode, resp.Header, string(b)
 }
 
+// liveSeat holds a socket open for cookie in session id until the test ends:
+// a throw comes from a live seat.
+func liveSeat(t *testing.T, srv *httptest.Server, id string, cookie *http.Cookie) {
+	t.Helper()
+	ws, _, err := dialWS(t, srv, id, cookie, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.Close() })
+	consumePresenceFrames(t, ws)
+}
+
 func TestAThrowReachesTheRoomWithItsTarget(t *testing.T) {
 	srv := testServer(t)
 	fac, member, id := setupSession(t, srv, "Throw Space")
+	liveSeat(t, srv, id, member)
 	mel, facID := userID(t, srv, member), userID(t, srv, fac)
 	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
 	if err != nil {
@@ -65,6 +78,7 @@ func TestAThrowReachesTheRoomWithItsTarget(t *testing.T) {
 func TestAThrowAtSomeoneNotHereIsOneIdentical404(t *testing.T) {
 	srv := testServer(t)
 	fac, member, id := setupSession(t, srv, "Throw Absent Space")
+	liveSeat(t, srv, id, member)
 	facID := userID(t, srv, fac) // seated, but no socket: not present
 	path := "/api/sessions/" + id + "/emote"
 	var first string
@@ -92,6 +106,7 @@ func TestAThrowAtSomeoneNotHereIsOneIdentical404(t *testing.T) {
 func TestOptingOutRefusesThrowsButNotSelfEmotes(t *testing.T) {
 	srv := testServer(t)
 	fac, member, id := setupSession(t, srv, "Throw Optout Space")
+	liveSeat(t, srv, id, member)
 	facID := userID(t, srv, fac)
 	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
 	if err != nil {
@@ -187,6 +202,7 @@ func TestAThrowIntoAnEndedRoomIsRefused(t *testing.T) {
 func TestThrowsAtOnePersonHitTheTargetBucket(t *testing.T) {
 	srv := testServer(t)
 	fac, member, id := setupSession(t, srv, "Throw Target Limit Space")
+	liveSeat(t, srv, id, member)
 	facID := userID(t, srv, fac)
 	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
 	if err != nil {
@@ -210,6 +226,7 @@ func TestThrowsAtOnePersonHitTheTargetBucket(t *testing.T) {
 func TestAThrowAtAPresentSpectatorIsTheSame404(t *testing.T) {
 	srv := testServer(t)
 	fac, member, id := setupSession(t, srv, "Throw Spectator Space")
+	liveSeat(t, srv, id, member)
 	facID := userID(t, srv, fac)
 	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
 	if err != nil {
@@ -252,5 +269,24 @@ func TestAThrowAtYourselfIsASelfEmote(t *testing.T) {
 		if code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party","to":"`+facID+`"}`, fac); code != http.StatusNoContent {
 			t.Fatalf("self emote %d with to = own id: %d %s, want 204", i, code, body)
 		}
+	}
+}
+
+func TestAThrowNeedsTheThrowersLiveSeatButASelfEmoteDoesNot(t *testing.T) {
+	srv := testServer(t)
+	fac, member, id := setupSession(t, srv, "Throw Seatless Space")
+	liveSeat(t, srv, id, fac)
+	facID := userID(t, srv, fac)
+	path := "/api/sessions/" + id + "/emote"
+	// Seated, but no socket: not a live seat.
+	if code, _, body := throwReq(t, srv, "POST", path, `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusForbidden || body != `{"error":"take a seat to throw"}`+"\n" {
+		t.Fatalf("throw without a live seat = %d %q, want 403", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path, `{"emote":"heart"}`, member); code != http.StatusNoContent {
+		t.Fatalf("self emote without a live seat = %d %q, want 204", code, body)
+	}
+	liveSeat(t, srv, id, member)
+	if code, _, body := throwReq(t, srv, "POST", path, `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusNoContent {
+		t.Fatalf("throw from a live seat = %d %q, want 204", code, body)
 	}
 }

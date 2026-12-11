@@ -64,18 +64,24 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   const [said, setSaid] = useState({ text: "", n: 0 });
   const byId = useMemo(() => new Map(people.map((p) => [p.userId, p])), [people]);
   const mine = byId.get(meId);
-  const optedOut = mine ? mine.acceptsThrows === false : read(OPTOUT_KEY) === "1";
+  // The device default is per person: another account on this browser never inherits it.
+  const optKey = `${OPTOUT_KEY}:${meId}`;
+  const optedOut = mine ? mine.acceptsThrows === false : read(optKey) === "1";
 
   const setOptedOut = useCallback((on: boolean) => {
-    write(OPTOUT_KEY, on ? "1" : "0");
-    setThrowPref(sessionId, !on).catch(() => {});
-  }, [sessionId]);
-  // The device remembers your last choice and re-applies it in every room you join.
+    write(optKey, on ? "1" : "0");
+    setThrowPref(sessionId, !on).catch(() => setSaid((s) => ({ text: "Couldn't change that. Try again.", n: s.n + 1 })));
+  }, [sessionId, optKey]);
+  // A room you have not seen on this device starts from your device default.
+  // Opting out is the only explicit server value (the default is to accept),
+  // so a stored opt-in never undoes it, and a room is initialized here once.
   const seated = !!mine && live;
   useEffect(() => {
     if (!seated) return;
-    const want = read(OPTOUT_KEY);
-    if (want !== null && (want === "1") !== optedOut) setThrowPref(sessionId, want !== "1").catch(() => {});
+    const initKey = `${optKey}:${sessionId}`;
+    if (read(initKey)) return;
+    write(initKey, "1");
+    if (read(optKey) === "1" && !optedOut) setThrowPref(sessionId, false).catch(() => {});
     // Once per room and seat; later changes come from the toggle itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seated, sessionId]);
@@ -107,7 +113,7 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
         if (limit === "room") return "The room is busy.";
         return `Easy.${wait}`;
       }
-      if (e.status === 403) return `${first} isn't taking throws.`;
+      if (e.status === 403) return (e.body as { error?: string } | undefined)?.error === "take a seat to throw" ? "Take a seat to throw." : `${first} isn't taking throws.`;
       if (e.status === 404) return `${first} isn't here.`;
       return errorText(e);
     }
@@ -156,9 +162,11 @@ function measure(id: string): (Head & { felt: DOMRect | null; rail: number }) | 
   const feltEl = el.closest<HTMLElement>("[data-felt]");
   const felt = feltEl ? feltEl.getBoundingClientRect() : null;
   // The rail's depth is the felt's --tt-rail (the inset band its box-shadow draws).
-  const rail = feltEl ? parseFloat(getComputedStyle(feltEl).getPropertyValue("--tt-rail")) || 0 : 0;
+  const cs = feltEl ? getComputedStyle(feltEl) : null;
+  const rail = cs ? parseFloat(cs.getPropertyValue("--tt-rail")) || 0 : 0;
   const fall = felt ? felt.bottom - rail : innerHeight;
-  const cap = Number(feltEl?.dataset.throwCap) || undefined;
+  // A layout with little headroom over its first row caps its columns (--tt-throw-cap).
+  const cap = cs ? parseInt(cs.getPropertyValue("--tt-throw-cap")) || undefined : undefined;
   return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, rail, felt };
 }
 
@@ -203,6 +211,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   /** How far between the last two steps the loop last painted. */
   const blend = useRef(1);
   const fxTouched = useRef(new Set<string>());
+  /** Discs whose landing already squashed and rang: a remounted span never replays it. */
+  const landed = useRef(new Set<string>());
   const live = useRef(t);
   live.current = t;
 
@@ -247,11 +257,11 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     // Fixed 60Hz steps whatever the display rate, painted between the last two.
     const a = (blend.current = advance(w, clock.current, now));
     let gone = false, fell = false;
-    for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); gone = true; }
+    for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); landed.current.delete(d.id); gone = true; }
     for (const d of w.discs) {
       const el = els.current.get(d.id);
-      if (d.hit && el && !el.dataset.hit) {
-        el.dataset.hit = "1";
+      if (d.hit && el && !landed.current.has(d.id)) {
+        landed.current.add(d.id);
         const speaking = anchorOf(d.to)?.closest('[data-st="speaking"]');
         if (!speaking) fx.current.push({ id: d.to, kind: "squash", t0: now, amt: squashFor(d.hit.speed), dir: Math.sign(d.hit.vx) });
         if (d.to === live.current?.meId && d.from !== d.to) {
@@ -304,12 +314,13 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
         queue.current.push(r);
         if (!sayTimer.current) sayTimer.current = window.setTimeout(flush, Math.max(1200, nextSay.current - Date.now()));
       }
-      const head = measure(r.to), from = measure(r.from) ?? head;
+      const head = measure(r.to), sender = measure(r.from), from = sender ?? head;
       if (!head || !from) continue;
       const involvesMe = mine || r.to === cur.meId;
       const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
-      // Reduced motion fades in place; Calm (not you) and overflow land asleep and roll off like the rest.
-      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS ? "place" : "fly";
+      // Reduced motion fades in place; Calm (not you), overflow and a thrower with no seat on
+      // screen land asleep and roll off like the rest.
+      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
       const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
       heads.current.set(disc, { cx: head.cx, cy: head.cy });
       if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });

@@ -104,6 +104,14 @@ describe("seat menu", () => {
     expect(screen.getByRole("menu").closest("[data-seat-menu]")!.querySelector("[role=status]")?.textContent).toBe("That's plenty for Kyle. Again in 4s.");
   });
 
+  it("says a seatless thrower must take a seat", async () => {
+    api.sendEmote.mockRejectedValue(new ApiError(403, "take a seat to throw", undefined, undefined, { error: "take a seat to throw" }));
+    render(<Room />);
+    fireEvent.click(screen.getByRole("button", { name: "Kyle Brennan, Voted" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Party at Kyle" })));
+    expect(screen.getByRole("menu").closest("[data-seat-menu]")!.querySelector("[role=status]")?.textContent).toBe("Take a seat to throw.");
+  });
+
   it("an opted-out person shows the slash, is described, and offers only Mute", () => {
     render(<Room />);
     const rafael = screen.getByRole("button", { name: "Rafael Delgado, Choosing" });
@@ -124,7 +132,35 @@ describe("seat menu", () => {
     expect(box.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(box);
     expect(api.setThrowPref).toHaveBeenCalledWith("s1", false);
-    expect(localStorage.getItem("parley:throws:optout")).toBe("1");
+    expect(localStorage.getItem("parley:throws:optout:carrie")).toBe("1");
+  });
+
+  it("a device opt-in never undoes this room's opt-out; a device opt-out starts a new room once", () => {
+    const me = (accepts: boolean) => [person("carrie", "Carrie Nakamura", accepts), ...PEOPLE.slice(1)];
+    localStorage.setItem("parley:throws:optout:carrie", "0");
+    const { unmount } = render(<Room people={me(false)} />);
+    expect(api.setThrowPref).not.toHaveBeenCalled();
+    unmount();
+    localStorage.clear();
+    localStorage.setItem("parley:throws:optout:carrie", "1");
+    render(<Room people={me(true)} />).unmount();
+    expect(api.setThrowPref).toHaveBeenCalledWith("s1", false);
+    // Seen in this room already: the server's value stands.
+    api.setThrowPref.mockClear();
+    render(<Room people={me(true)} />).unmount();
+    expect(api.setThrowPref).not.toHaveBeenCalled();
+    // Another person on this browser does not inherit it.
+    localStorage.setItem("parley:throws:optout", "1");
+    render(<ThrowsProvider sessionId="s2" meId="kyle" people={PEOPLE} reactions={[]} live><Seat userId="kyle" name="Kyle" hue={2} me /></ThrowsProvider>);
+    expect(api.setThrowPref).not.toHaveBeenCalled();
+  });
+
+  it("says when the opt-out could not be saved", async () => {
+    api.setThrowPref.mockRejectedValue(new Error("offline"));
+    render(<Room />);
+    fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Don't allow throws at me/ })));
+    expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again.");
   });
 
   it("is a plain avatar outside a room with throws", () => {
@@ -171,6 +207,32 @@ describe("reaction stage", () => {
     // A second disc arriving re-renders the stage; the first stays where it was painted.
     rerender(<Room reactions={[a, r("b", "carrie", "kyle")]} />);
     expect(span()).toBe(painted);
+  });
+
+  it("a landing rings once, even after the disc moves to the fall layer", () => {
+    const q: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => q.push(cb));
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    let t = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const buzz = vi.fn();
+    Object.defineProperty(navigator, "vibrate", { value: buzz, configurable: true });
+    const { rerender } = render(<Room reactions={[]} />);
+    rerender(<Room reactions={[r("a", "kyle", "carrie")]} />);
+    let fell = false;
+    for (let i = 0; i < 900 && q.length; i++) {
+      t += 16; act(() => q.splice(0).forEach((cb) => cb(t)));
+      fell ||= !!document.querySelector('[data-reaction-stage="back"] [data-reaction="a"]');
+    }
+    expect(fell).toBe(true);
+    expect(buzz).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(navigator, "vibrate");
+  });
+
+  it("a throw from someone with no seat on screen is placed, not flown from the target", () => {
+    const { rerender } = render(<Room reactions={[]} />);
+    rerender(<Room reactions={[r("g", "ghost", "kyle")]} />);
+    expect(document.querySelector('[data-reaction="g"]')!.hasAttribute("data-placed")).toBe(true);
   });
 
   it("draws one disc for a duplicate id", () => {

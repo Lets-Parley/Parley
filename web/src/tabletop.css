@@ -388,6 +388,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
 [data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
+/* A falling disc passes behind the seats: the name keeps a felt backing so it stays readable over one. */
+[data-world="tabletop"] [data-felt] [data-seat-name] { background: var(--tt-felt); box-shadow: 0 0 4px 2px var(--tt-felt); border-radius: 4px; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 /* The reaction stage: fixed over the room, clipped to the felt by the stage
    itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
@@ -531,6 +533,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+  /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
+  [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
   [data-world="tabletop"] [data-felt] [data-seat-user] { width: auto; min-width: 0; }
   [data-world="tabletop"] [data-felt] [data-seat-user] [data-seat-name] { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; line-height: 15px; }
 }
@@ -1431,7 +1435,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; background-color: transparent; box-shadow: none; transition: background-color 220ms ease-in, box-shadow 220ms ease-in, visibility 0s 220ms; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); transition: translate 220ms cubic-bezier(0.55, 0, 1, 0.45); }
-  [data-world="tabletop"] .tt-su-circle { min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: var(--tt-s5) var(--tt-s3) var(--tt-s4); }
+  /* Headroom over the first row for a column of two discs (40 + 22px) and the rail; three would cost a third of the screen. */
+  [data-world="tabletop"] .tt-su-circle { --tt-throw-cap: 2; min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: 72px var(--tt-s3) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-ring { position: relative; inset: auto; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); row-gap: var(--tt-s3); column-gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-orbit { display: none; }
   [data-world="tabletop"] .tt-su-spot { position: relative; left: auto; top: auto; translate: none; width: auto; }
@@ -2292,17 +2297,17 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seat-menu-row] { padding-bottom: 2px; border-bottom: 1px solid var(--tt-line); }
 [data-world="tabletop"] svg[data-icon="heart"] path { fill: var(--tt-stop-solid); stroke: var(--tt-stop-solid); }
 [data-world="tabletop"] svg[data-icon="party"] path:first-child { fill: var(--tt-felt); }
-[data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-display); }
 [data-world="tabletop"] [data-seat-menu] button:is(:hover, :focus-visible) { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-seat-menu-row] button { width: 44px; height: 44px; display: grid; place-items: center; }
 [data-world="tabletop"] [data-seat-menu-row] svg { width: 22px; height: 22px; }
 [data-world="tabletop"] [data-seat-menu-item] { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; text-align: left; }
 [data-world="tabletop"] [data-seat-menu-item] svg { width: 18px; height: 18px; flex: none; }
 [data-world="tabletop"] [data-seat-menu-tick] { margin-left: auto; color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-seat-menu-say] { padding: 8px 10px; max-width: 236px; font: 500 var(--tt-t-small) var(--tt-font-display); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-throw-hint] { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 16px; font: 500 var(--tt-t-small) var(--tt-font-display); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-throw-hint] button { white-space: nowrap; flex: none; border: 0; background: none; color: var(--tt-ink); text-decoration: underline; min-height: 44px; font: inherit; }
-[data-world="tabletop"] .tt-throw-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 96px 16px 12px; margin-bottom: 12px; }
+[data-world="tabletop"] .tt-throw-strip { --tt-throw-cap: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 96px 16px 12px; margin-bottom: 12px; }
 /* No state line in the strip unless someone is a guest. */
 [data-world="tabletop"] .tt-throw-strip [data-seat-state]:empty { display: none; }
 /* A long name ends in an ellipsis; the seat's accessible name and title keep it whole. */

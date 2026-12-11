@@ -115,15 +115,16 @@ describe("throw engine", () => {
     expect(Math.hypot(d.x - before.x, d.y - before.y)).toBeLessThan(1.0);
   });
 
-  it("falls behind the rail and is removed only once wholly past the clip", () => {
+  it("falls behind the rail and is removed only once every paint it owes is past the clip", () => {
     const world = createWorld();
     const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "fly", mulberry(5));
-    let lastY = 0;
-    for (let f = 0; f < 600 && !d.dead; f++) { lastY = d.y; stepWorld(world); }
+    let lastPy = 0;
+    for (let f = 0; f < 600 && !d.dead; f++) { lastPy = d.py; stepWorld(world); }
     expect(d.dead).toBe(true);
-    // fall 330 plus half a disc: 349. The last frame it was drawn it had not yet cleared it.
-    expect(lastY).toBeLessThanOrEqual(349);
-    expect(d.y).toBeGreaterThan(349);
+    // fall 330 plus half a disc: 349. Paints run from py to y, so the disc goes
+    // only when py, its highest paint, has cleared it; the step before, it had not.
+    expect(d.py).toBeGreaterThan(349);
+    expect(lastPy).toBeLessThanOrEqual(349);
     expect(world.discs).toHaveLength(0);
   });
 

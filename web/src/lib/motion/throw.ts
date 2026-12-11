@@ -133,7 +133,8 @@ function stepDisc(world: World, b: Disc) {
   const h = b.head;
   if (b.mode === "free") {
     b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va;
-    if (b.y > h.fall + DISC / 2) b.dead = true; // wholly behind the rail
+    // Gone only once its highest paint (py: paints run py to y) is wholly behind the rail.
+    if (b.py > h.fall + DISC / 2) b.dead = true;
     return;
   }
   if (b.mode === "roll") {
