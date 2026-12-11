@@ -26,7 +26,7 @@ export function OrgSwitcher({ orgs, current }: { orgs: OrgMembership[]; current:
       triggerClassName="flex items-center gap-1"
       trigger={
         <span data-org-switch="" className="flex items-center gap-1">
-          {name}
+          <span className="block max-w-[9rem] truncate sm:max-w-[16rem]">{name}</span>
           <TtIcon name="chev-d" size={16} />
         </span>
       }

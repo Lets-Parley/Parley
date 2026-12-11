@@ -5,7 +5,7 @@ description: Creating orgs, pointing them at your provider's groups, and the cla
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
 
 Every space belongs to an organization. A single-team instance needs to know
 nothing about them: there is one org, called `default`, everybody is in it, and
@@ -125,7 +125,8 @@ The form asks for three things:
 - **Name** is what people see, 1 to 64 characters.
 - **Slug** is what appears in every URL. It is suggested from the name and you
   can edit it: lowercase letters, digits and hyphens, starting and ending with
-  a letter or digit, up to 64 characters, and unique.
+  a letter or digit, up to 64 characters, and unique. The form shows the
+  address it makes, such as `/o/platform`.
 - **Claim value** is the value your provider sends in `OIDC_ORG_CLAIM`. It is
   matched **exactly and case-sensitively**: `Platform` and `platform` are
   different orgs, and a trailing space is refused rather than trimmed. Copy it
