@@ -258,6 +258,10 @@ type Props = {
   navExtra?: ReactNode;
   /** Tabletop only: replaces the rooms and people lists in the space nav (the settings index). */
   navContent?: ReactNode;
+  /** Tabletop only: no space nav and no drawer toggle (a page with nothing to index). */
+  noNav?: boolean;
+  /** Tabletop only: false when the page draws its own h1, so the last crumb is plain text. */
+  crumbHeading?: boolean;
   /**
    * Set where a kudos wall is listening — the space page. Each member row
    * other than yours and a link guest's then carries a Thank that hands the
@@ -304,6 +308,8 @@ export function AppShell({
   actions,
   navExtra,
   navContent,
+  noNav = false,
+  crumbHeading = true,
   onThank,
   onShowAllSessions,
   hideSessionList = false,
@@ -553,7 +559,7 @@ export function AppShell({
   if (tabletop) {
     // Desktop always shows the nav (there is no toggle there); sideOpen is
     // the phone drawer only.
-    const navShown = !guest && (wide || sideOpen);
+    const navShown = !guest && !noNav && (wide || sideOpen);
     const here: "spaces" | "catalog" | "admin" = pathname.startsWith(catalogPath)
       ? "catalog"
       : pathname.startsWith(adminPath(orgSlug))
@@ -604,7 +610,7 @@ export function AppShell({
           </nav>
         )}
         <header ref={header} data-top="">
-          {!guest && (
+          {!guest && !noNav && (
             <button
               ref={navTrigger}
               type="button"
@@ -620,6 +626,7 @@ export function AppShell({
           )}
           <BackCrumb
             guest={guest}
+            heading={crumbHeading}
             lead={orgList && <OrgSwitcher orgs={orgList} current={orgSlug} />}
             items={[
               title ? { label: spaceName, to: spacePath(orgSlug, spaceSlug) } : { label: spaceName },
@@ -636,7 +643,7 @@ export function AppShell({
             <ConnectionBanner status={status} onRetry={onRetry} />
           </div>
         )}
-        {!guest && (
+        {!guest && !noNav && (
           <nav
             ref={drawer}
             id="space-nav"

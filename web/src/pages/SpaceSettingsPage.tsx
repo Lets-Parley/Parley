@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Person, type SessionSummary, type SpaceView } from "../lib/api";
-import { useMe } from "../components/NameGate";
+import { api, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
+import { useAuthMode, useMe } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { Avatar } from "../components/Avatar";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
@@ -13,18 +13,15 @@ import { StandupSchedulePanel } from "../components/StandupSchedulePanel";
 import { useCopy, useToast } from "../lib/ui";
 import { inviteLink } from "../lib/invite";
 import { LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
-import { spaceApi, spacePath } from "../lib/paths";
+import { pluginsPath, spaceApi, spacePath } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import { DeadEnd } from "../components/DeadEnd";
 import { Pending } from "../components/Pending";
 
 const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
-  ["general", "General", "sliders"],
   ["access", "Access", "lock"],
-  ["members", "Members", "users"],
-  ["guests", "Guest links", "key"],
-  ["decks", "Decks", "shuffle"],
-  ["standup", "Standup schedule", "calendar"],
+  ["people", "People", "users"],
+  ["rooms", "Rooms", "shuffle"],
   ["danger", "Danger zone", "alert"],
 ];
 
@@ -56,8 +53,7 @@ function SectionNav({ sections }: { sections: typeof SECTIONS }) {
         setCurrent(els[els.length - 1].id);
         return;
       }
-      // The first section, in reading order, that spans the line; with two
-      // columns this is the left one, not whichever column is lower.
+      // The first section, in reading order, that spans the line.
       const spanning = els.find((el) => {
         const r = el.getBoundingClientRect();
         return r.top <= LINE && r.bottom > LINE;
@@ -76,7 +72,8 @@ function SectionNav({ sections }: { sections: typeof SECTIONS }) {
   return (
     <>
       <div data-nav-head="">Settings</div>
-      {sections.map(([id, label, icon]) => (
+      {sections.map(([id, label, icon]) => [
+        id === "danger" && <div key="rule" data-nav-rule="" aria-hidden="true" />,
         <a
           key={id}
           href={`#${id}`}
@@ -87,21 +84,40 @@ function SectionNav({ sections }: { sections: typeof SECTIONS }) {
         >
           <TtIcon name={icon} />
           <span>{label}</span>
-        </a>
-      ))}
+        </a>,
+      ])}
     </>
   );
 }
 
+/** A band: a heading and one purpose line on the left, its card on the right. */
+function Band({ id, title, purpose, danger, children }: { id: string; title: string; purpose: string; danger?: boolean; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`h-${id}`} data-band="" data-danger={danger ? "" : undefined}>
+      <header data-band-h="">
+        <h2 id={`h-${id}`}>{danger && <TtIcon name="alert" size={16} />}{title}</h2>
+        <p>{purpose}</p>
+      </header>
+      <div data-band-b="">{children}</div>
+    </section>
+  );
+}
+
+/** "Carrie Lane", "Carrie Lane and Derek Hill", or the first two "and N more". */
+function ownerList(names: string[]): string {
+  if (names.length <= 2) return names.join(" and ");
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+}
+
 /**
- * Everything that changes a space, on its own page, built from
- * space-settings.html. The query key is the space page's, so arriving here
- * serves from cache.
+ * Everything that changes a space, on its own page. The query key is the
+ * space page's, so arriving here serves from cache.
  */
 export function SpaceSettingsPage() {
   const { org = "", slug = "" } = useParams();
   const qc = useQueryClient();
   const me = useMe();
+  const auth = useAuthMode();
   const say = useToast();
   // Route changes do not move focus on their own.
   const column = useRef<HTMLDivElement>(null);
@@ -111,6 +127,15 @@ export function SpaceSettingsPage() {
     queryFn: () => api<SpaceView>("GET", spaceApi(org, slug)),
     retry: false,
   });
+  // The shell's own query: who is an org admin, and what the org is called.
+  const orgs = useQuery({
+    queryKey: ["my-orgs"],
+    queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const membership = Array.isArray(orgs.data) ? orgs.data.find((o) => o.slug === org) : undefined;
+  const orgName = membership?.name || org;
 
   const ready = !!space.data;
   useEffect(() => {
@@ -130,7 +155,7 @@ export function SpaceSettingsPage() {
 
   // Hiding a control is a courtesy; the server answers 403 to a member anyway.
   const canManage = sp.members.find((m) => m.userId === me.data?.id)?.role === "owner";
-  const sections = canManage ? SECTIONS : SECTIONS.filter(([id]) => id === "decks" || id === "standup");
+  const owners = sp.members.filter((m) => m.role === "owner").map((m) => safeDisplayName(m.name));
 
   return (
     <AppShell
@@ -144,51 +169,78 @@ export function SpaceSettingsPage() {
       presence={sp.members.filter((m) => m.at).map((m) => m.userId)}
       sessions={sp.sessions ?? []}
       canManage={canManage}
-      navContent={<SectionNav sections={sections} />}
+      crumbHeading={false}
+      noNav={!canManage}
+      navContent={canManage ? <SectionNav sections={SECTIONS} /> : undefined}
     >
       <div ref={column} tabIndex={-1} data-settings="" className="focus-target outline-none">
-        {canManage ? (
-          <>
-            <div data-settings-col="">
-              <GeneralSection org={org} slug={sp.slug} name={sp.name} onChanged={refresh} onError={say} />
-              <AccessSection
+        <div data-pg="">
+          {canManage ? (
+            <>
+              <PageHead org={org} slug={sp.slug} name={sp.name} onChanged={refresh} onError={say} />
+              <AccessBand
                 org={org}
                 slug={sp.slug}
+                orgName={orgName}
                 passcode={sp.passcode ?? ""}
                 visibility={sp.visibility ?? "private"}
+                // Open auth: every visitor counts as the org, so the server refuses a listing.
+                noSignin={auth.data?.mode === "open"}
+                sessions={sp.sessions ?? []}
                 onChanged={refresh}
                 onError={say}
               />
-              <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
-            </div>
-            <div data-settings-col="">
-              <GuestLinksSection sessions={sp.sessions ?? []} onError={say} />
-              <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
-              <StandupSchedulePanel org={org} slug={sp.slug} canManage />
-            </div>
-            <DangerSection
-              org={org}
-              slug={sp.slug}
-              name={sp.name}
-              rooms={sp.sessions?.length ?? 0}
-              members={sp.members.length}
-              onError={say}
-            />
-          </>
-        ) : (
-          <>
-            <p className="tt-note" data-wide="">
-              Only an owner can manage this space. Ask one of them; the roster on the space page says who they are.
-            </p>
-            {/* A member picks a deck and sees when the standup opens. */}
-            <div data-settings-col="">
-              <DecksPanel org={org} slug={sp.slug} canManage={false} onError={say} />
-            </div>
-            <div data-settings-col="">
-              <StandupSchedulePanel org={org} slug={sp.slug} canManage={false} />
-            </div>
-          </>
-        )}
+              <Band id="people" title="People" purpose="Owners change everything on this page. Members play, and can pick a deck.">
+                <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
+              </Band>
+              <Band id="rooms" title="Rooms" purpose="What a new room starts with: the cards it deals and when a standup opens.">
+                <div className="tt-card">
+                  <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
+                  <StandupSchedulePanel org={org} slug={sp.slug} canManage />
+                  {membership?.role === "admin" && (
+                    <div className="tt-foot-row" data-plugins="">
+                      <span>Ceremonies come from plugins.</span>
+                      <Link className="tt-btn tt-btn-quiet" to={pluginsPath(org)} aria-label="Manage plugins">
+                        <TtIcon name="plug" size={16} />Manage<TtIcon name="arrow-r" size={16} />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </Band>
+              <DangerBand
+                org={org}
+                slug={sp.slug}
+                name={sp.name}
+                rooms={sp.sessions?.length ?? 0}
+                members={sp.members.length}
+                onError={say}
+              />
+            </>
+          ) : (
+            <>
+              <header data-pg-head="">
+                <div data-ttl="">
+                  <h1>Decks and schedule</h1>
+                  <p data-sub="">{sp.name}</p>
+                </div>
+              </header>
+              <p className="tt-note" data-owner-note="">
+                <TtIcon name="info" />
+                <span>
+                  <b>Only an owner can manage this space.</b>
+                  {owners.length > 0 && ` Ask ${ownerList(owners)}.`} You can see the decks and the standup schedule here.
+                </span>
+              </p>
+              {/* A member picks a deck and sees when the standup opens. */}
+              <Band id="rooms" title="Rooms" purpose="What a new room starts with. Owners change these.">
+                <div className="tt-card">
+                  <DecksPanel org={org} slug={sp.slug} canManage={false} onError={say} />
+                  <StandupSchedulePanel org={org} slug={sp.slug} canManage={false} />
+                </div>
+              </Band>
+            </>
+          )}
+        </div>
       </div>
     </AppShell>
   );
@@ -196,12 +248,16 @@ export function SpaceSettingsPage() {
 
 type Common = { org: string; slug: string; onChanged: () => void; onError: (msg: string) => void };
 
-/** The name, and the address that deliberately never changes with it. */
-function GeneralSection({ org, slug, name, onChanged, onError }: Common & { name: string }) {
+/**
+ * The space is the page's title. Rename swaps it for a field in place; the
+ * address under it deliberately never changes with the name.
+ */
+function PageHead({ org, slug, name, onChanged, onError }: Common & { name: string }) {
   const say = useToast();
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const [busy, setBusy] = useState(false);
-  const fieldId = useId();
+  const [error, setError] = useState("");
   const hintId = useId();
   const trimmed = draft.trim();
   const hint = !trimmed ? "Enter a space name." : trimmed === name ? "Enter a different name to rename this space." : "";
@@ -210,68 +266,133 @@ function GeneralSection({ org, slug, name, onChanged, onError }: Common & { name
     e.preventDefault();
     if (busy || hint) return;
     setBusy(true);
+    setError("");
     try {
       await api("PATCH", spaceApi(org, slug), { name: trimmed });
       onChanged();
+      setEditing(false);
       // The slug is in every invite already handed out, so it stays put.
       say(`Renamed — the link ${spacePath(org, slug)} still works`);
     } catch (err) {
-      onError(errText(err, "Could not rename this space."));
+      const msg = errText(err, "Could not rename this space.");
+      setError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section id="general" aria-labelledby="h-general" data-settings-sec="">
-      <h2 id="h-general">General</h2>
-      <div className="tt-card" data-block="">
-        <form onSubmit={(e) => void rename(e)} data-rowline="">
-          <label htmlFor={fieldId} className="tt-field">
-            Space name
-            <input
-              id={fieldId}
-              className="tt-input"
-              aria-describedby={hint ? hintId : undefined}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              maxLength={64}
-            />
-          </label>
-          <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || !!hint} aria-describedby={hint ? hintId : undefined}>
-            {busy ? "Renaming…" : "Rename"}
-          </button>
-        </form>
-        {hint && <p id={hintId} className="tt-hint">{hint}</p>}
-        <div className="tt-field">
-          Address
+    <header data-pg-head="">
+      <div data-ttl="">
+        {editing ? (
+          <>
+            <h1 className="sr-only">{name}</h1>
+            <form onSubmit={(e) => void rename(e)} data-rowline="" data-rename="">
+              <label className="tt-field">
+                <span className="sr-only">Space name</span>
+                <input
+                  className="tt-input"
+                  aria-describedby={hint ? hintId : undefined}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && (setEditing(false), setDraft(name))}
+                  maxLength={64}
+                  disabled={busy}
+                  autoFocus
+                />
+              </label>
+              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || !!hint} aria-describedby={hint ? hintId : undefined}>
+                {busy ? "Renaming…" : "Rename"}
+              </button>
+              {!busy && (
+                <button type="button" className="tt-btn" onClick={() => (setEditing(false), setDraft(name), setError(""))}>Cancel</button>
+              )}
+            </form>
+            {hint && !busy && <p id={hintId} className="tt-hint">{hint}</p>}
+            {error && <p role="alert" className="tt-alert">{error}</p>}
+          </>
+        ) : (
+          <div data-t1="">
+            <h1>{name}</h1>
+            <button type="button" className="tt-btn tt-btn-quiet" onClick={() => (setDraft(name), setEditing(true))}>
+              <TtIcon name="pencil" size={16} />Rename
+            </button>
+          </div>
+        )}
+        <div data-t1="">
           <span data-slug=""><TtIcon name="link" size={16} /><span className="tt-mono">{spacePath(org, slug)}</span></span>
           <span className="tt-hint">Fixed, so invites already sent keep working.</span>
         </div>
       </div>
-    </section>
+      <Link className="tt-btn tt-btn-quiet" data-hide-phone="" to={spacePath(org, slug)}>
+        <TtIcon name="spaces" size={16} />Open space
+      </Link>
+    </header>
   );
+}
+
+/** Live guest links across the open rooms, judged against a clock that moves. */
+function useLiveLinks(rooms: SessionSummary[]) {
+  const lists = useQueries({
+    queries: rooms.map((r) => ({
+      queryKey: ["links", r.id],
+      queryFn: () => api<{ links: SessionLink[] }>("GET", `/api/sessions/${r.id}/links`),
+      retry: false,
+    })),
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return rooms.flatMap((r, i) =>
+    (lists[i]?.data?.links ?? [])
+      .filter((l) => !l.revokedAt && new Date(l.expiresAt).getTime() > now)
+      .map((link) => ({ link, title: r.title })),
+  );
+}
+
+/** The door in one sentence: the join code crossed with the listing. */
+function doorCopy(code: boolean, listed: boolean, org: string, links: number, noSignin = false) {
+  const g = links ? ` ${links === 1 ? "One guest link is" : `${links} guest links are`} live, each for a single room.` : "";
+  // Without sign-in every visitor counts as the org, so "the org" is everyone.
+  const everyone = noSignin ? "Every visitor to this instance" : `Everyone in ${org}`;
+  if (code && listed) return { title: "Behind a join code, and listed", line: `${everyone} can find it, but joining takes the code.${g}`, bad: false };
+  if (code) return { title: "Behind a join code, and unlisted", line: `Only an invite link finds it, and joining takes the code. Org admins can still see that it exists.${g}`, bad: false };
+  if (listed && noSignin) return { title: "Anyone who visits can walk in", line: `This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.${g}`, bad: true };
+  if (listed) return { title: `Anyone in ${org} can walk in`, line: `Everyone in ${org} can find it and join, with no code asked. Add a join code to change that.${g}`, bad: true };
+  return { title: "Open, and unlisted", line: `Nobody finds it by browsing, but anyone holding the invite link can join.${g}`, bad: true };
 }
 
 /**
  * Two separate controls on purpose. The join code decides who gets in; the
  * listing decides who can find the space. Neither write touches the other, so
- * "listed but still behind its code" is a real state, and the copy says so.
+ * "listed but still behind its code" is a real state, and the door says so.
  */
-function AccessSection({
+function AccessBand({
   org,
   slug,
+  orgName,
   passcode,
   visibility,
+  noSignin,
+  sessions,
   onChanged,
   onError,
-}: Common & { passcode: string; visibility: "private" | "org" }) {
+}: Common & { orgName: string; passcode: string; visibility: "private" | "org"; noSignin: boolean; sessions: SessionSummary[] }) {
   const say = useToast();
   const copyText = useCopy();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<"rotate" | "remove" | null>(null);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
   const listed = visibility === "org";
+  const rooms = sessions.filter((s) => !s.endedAt);
+  const live = useLiveLinks(rooms);
+  const door = doorCopy(!!passcode, listed, orgName, live.length, noSignin);
+
+  const fail = (msg: string) => (setError(msg), onError(msg));
 
   async function copyInvite() {
     if (!(await copyText(inviteLink(org, slug, passcode), "Invite link copied", onError))) return;
@@ -279,15 +400,16 @@ function AccessSection({
     setTimeout(() => setCopied(false), 1500);
   }
 
-  async function door(open: boolean, done: string) {
+  async function setCode(open: boolean, done: string) {
     setAsking(null);
     setBusy(true);
+    setError("");
     try {
       await api("POST", `${spaceApi(org, slug)}/passcode`, { open });
       onChanged();
       say(done);
     } catch (e) {
-      onError(errText(e, "Could not update the join code."));
+      fail(errText(e, "Could not update the join code."));
     } finally {
       setBusy(false);
     }
@@ -296,84 +418,100 @@ function AccessSection({
   async function list(next: "private" | "org") {
     if (next === visibility) return;
     setBusy(true);
+    setError("");
     try {
       await api("PATCH", `${spaceApi(org, slug)}/visibility`, { visibility: next });
       onChanged();
       say(next === "org" ? "Listed. Everyone in your org can find this space" : "Unlisted. Only a link or an invite finds this space");
     } catch (e) {
-      onError(errText(e, "Could not change who can find this space."));
+      fail(errText(e, "Could not change who can find this space."));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section id="access" aria-labelledby="h-access" data-settings-sec="">
-      <h2 id="h-access">Access</h2>
-      <div className="tt-card" data-block="" aria-labelledby="h-join" role="group">
-        <h3 id="h-join">Who can join</h3>
-        <p data-status="">
-          <TtIcon name={passcode ? "lock" : "unlock"} />
-          {passcode ? "Protected: new members need the join code" : "No join code: anyone with the link can join"}
-        </p>
-        {passcode && (
-          /* One row, never broken: it is the string people read aloud. */
-          <p data-code-show="">
-            <span className="sr-only">Join code {passcode}</span>
-            {passcode.split("").map((c, i) => <span key={i} aria-hidden="true">{c}</span>)}
-          </p>
-        )}
-        <div data-acts="">
-          <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyInvite()}>
-            <TtIcon name="link" size={16} />
-            <span aria-live="polite">{copied ? "Copied" : "Copy invite link"}</span>
-          </button>
-          {passcode ? (
-            <>
-              <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyText(passcode, "Join code copied", onError)}>
-                <TtIcon name="copy" size={16} />
-                Copy code
-              </button>
-              <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => setAsking("rotate")}>
-                <TtIcon name="refresh" size={16} />
-                New code…
-              </button>
-              <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => setAsking("remove")}>
-                <TtIcon name="unlock" size={16} />
-                Remove join code…
-              </button>
-            </>
-          ) : (
-            <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => void door(false, "Join code added. New members need it")}>
-              <TtIcon name="lock" size={16} />
-              Add a join code
-            </button>
+    <Band id="access" title="Access" purpose="Two separate controls. The join code decides who gets in; listing decides who can find the space.">
+      <div className="tt-card">
+        <div data-door="" role="group" aria-labelledby="h-door">
+          <div data-door-t="">
+            <span data-door-ic="" data-bad={door.bad ? "" : undefined}><TtIcon name={passcode ? "lock" : "unlock"} /></span>
+            <div>
+              <h3 id="h-door">{door.title}</h3>
+              <p>{door.line}</p>
+            </div>
+          </div>
+          {passcode && (
+            /* One row, never broken: it is the string people read aloud. */
+            <p data-code-show="">
+              <span className="sr-only">Join code {passcode}</span>
+              {passcode.split("").map((c, i) => <span key={i} aria-hidden="true">{c}</span>)}
+            </p>
           )}
+          <div data-acts="">
+            <button type="button" className="tt-btn tt-btn-piece" data-primary="invite" onClick={() => void copyInvite()}>
+              <TtIcon name="link" size={16} />
+              <span aria-live="polite">{copied ? "Copied" : "Copy invite link"}</span>
+            </button>
+            {passcode ? (
+              <>
+                <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyText(passcode, "Join code copied", onError)}>
+                  <TtIcon name="copy" size={16} />Copy code
+                </button>
+                <button type="button" className="tt-btn" disabled={busy} onClick={() => setAsking("rotate")}>
+                  <TtIcon name="refresh" size={16} />New code…
+                </button>
+                <button type="button" className="tt-btn" disabled={busy} onClick={() => setAsking("remove")}>
+                  <TtIcon name="unlock" size={16} />Remove join code…
+                </button>
+              </>
+            ) : (
+              <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => void setCode(false, "Join code added. New members need it")}>
+                <TtIcon name="lock" size={16} />Add a join code
+              </button>
+            )}
+          </div>
+          {error && <p role="alert" className="tt-alert">{error}</p>}
         </div>
-      </div>
-      <div className="tt-card" data-block="" aria-labelledby="h-find" role="group">
-        <h3 id="h-find">Who can find it</h3>
-        <div data-btn-group="" role="group" aria-label="Listing">
-          <button type="button" className="tt-btn" aria-pressed={listed} disabled={busy} onClick={() => void list("org")}>
-            <TtIcon name="eye" size={16} />Listed
-          </button>
-          <button type="button" className="tt-btn" aria-pressed={!listed} disabled={busy} onClick={() => void list("private")}>
-            <TtIcon name="eye-off" size={16} />Unlisted
-          </button>
+        <div data-row="" data-split="" role="group" aria-labelledby="h-find">
+          <div data-row-head="">
+            <h3 id="h-find">Who can find it</h3>
+            <p className="tt-hint">Being listed does not open the door. A space with a join code still asks for it.</p>
+          </div>
+          <div data-row-body="">
+            <div data-btn-group="" role="group" aria-label="Listing">
+              <button
+                type="button"
+                className="tt-btn"
+                aria-pressed={listed}
+                aria-describedby={noSignin && !listed ? "h-find-why" : undefined}
+                disabled={busy || (noSignin && !listed)}
+                onClick={() => void list("org")}
+              >
+                <TtIcon name="eye" size={16} />Listed
+              </button>
+              <button type="button" className="tt-btn" aria-pressed={!listed} disabled={busy} onClick={() => void list("private")}>
+                <TtIcon name="eye-off" size={16} />Unlisted
+              </button>
+            </div>
+            {noSignin && !listed ? (
+              <p id="h-find-why" data-plain="">
+                <TtIcon name="info" size={16} />
+                Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.
+              </p>
+            ) : (
+              <p data-plain="">{listed ? `Shown in the ${orgName} directory.` : "Hidden from the directory."}</p>
+            )}
+          </div>
         </div>
-        <p>
-          {listed
-            ? "Everyone in your org sees this space in the directory."
-            : "Only a link or an invite finds this space. Org admins can still see that it exists."}
-        </p>
-        <p className="tt-hint">Being listed does not open the door. A space with a join code still asks for it.</p>
+        <GuestLinks rooms={rooms} live={live} onError={onError} />
       </div>
       {asking === "rotate" && (
         <ConfirmDialog
           title="Make a new join code?"
           action="New join code"
           danger={false}
-          onConfirm={() => void door(false, "New join code, the old one stops working")}
+          onConfirm={() => void setCode(false, "New join code, the old one stops working")}
           onCancel={() => setAsking(null)}
         >
           <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old code stops working at once. People who already joined keep their seat; anyone still holding the old code is locked out." }]} />
@@ -383,13 +521,25 @@ function AccessSection({
         <ConfirmDialog
           title="Remove the join code?"
           action="Remove join code"
-          onConfirm={() => void door(true, "Join code removed")}
+          onConfirm={() => void setCode(true, "Join code removed")}
           onCancel={() => setAsking(null)}
         >
-          <Impact rows={[{ icon: "unlock", tone: "warn", text: "Anyone with the link can join without a code. You can add one again any time." }]} />
+          <Impact
+            rows={[{
+              icon: "unlock",
+              tone: "warn",
+              // Who walks in once the code goes follows the listing, and on an
+              // instance without sign-in "the org" is every visitor.
+              text: !listed
+                ? "Anyone with the invite link can join without a code. You can add one again any time."
+                : noSignin
+                  ? "Every visitor to this instance can find it and join without a code. You can add one again any time."
+                  : `Everyone in ${orgName} can find it and join without a code. You can add one again any time.`,
+            }]}
+          />
         </ConfirmDialog>
       )}
-    </section>
+    </Band>
   );
 }
 
@@ -406,6 +556,7 @@ function MembersSection({
   const say = useToast();
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<Person | null>(null);
+  const why = useId();
   const owners = members.filter((m) => m.role === "owner").length;
 
   async function run(work: () => Promise<unknown>, done: string) {
@@ -422,12 +573,11 @@ function MembersSection({
   }
 
   return (
-    <section id="members" aria-labelledby="h-members" data-settings-sec="">
-      <h2 id="h-members">Members</h2>
-      {members.length > 1 && owners === 1 && (
-        <p className="tt-hint">Promote another member before removing or demoting the last owner.</p>
-      )}
+    <>
       <div className="tt-card tt-tcard">
+        {members.length > 1 && owners === 1 && (
+          <p className="tt-hint" data-card-hint="">Promote another member before removing or demoting the last owner.</p>
+        )}
         <table className="tt-table">
           <caption className="sr-only">Members of {name}</caption>
           <thead>
@@ -438,7 +588,7 @@ function MembersSection({
             </tr>
           </thead>
           <tbody>
-            {members.map((m) => {
+            {[...members].sort((x, y) => Number(y.role === "owner") - Number(x.role === "owner")).map((m) => {
               const shown = safeDisplayName(m.name);
               const isOwner = m.role === "owner";
               // The server refuses to strand a space without an owner.
@@ -465,6 +615,8 @@ function MembersSection({
                               role="menuitem"
                               className={menuItem}
                               disabled={busy || last}
+                              aria-label={isOwner ? "Make member" : "Make owner"}
+                              aria-describedby={last ? `${why}-role` : undefined}
                               onClick={() => {
                                 close();
                                 const role = isOwner ? "member" : "owner";
@@ -475,6 +627,7 @@ function MembersSection({
                               }}
                             >
                               {isOwner ? "Make member" : "Make owner"}
+                              {last && <small id={`${why}-role`} data-why="">Promote someone else first</small>}
                             </button>
                             <MenuDivider />
                             <button
@@ -482,9 +635,12 @@ function MembersSection({
                               role="menuitem"
                               className={menuItem}
                               disabled={busy || last}
+                              aria-label="Remove from space…"
+                              aria-describedby={last ? `${why}-remove` : undefined}
                               onClick={() => (close(), setRemoving(m))}
                             >
                               Remove from space…
+                              {last && <small id={`${why}-remove`} data-why="">A space needs an owner</small>}
                             </button>
                           </>
                         )}
@@ -497,7 +653,10 @@ function MembersSection({
           </tbody>
         </table>
         {members.length === 1 && (
-          <p className="tt-foot-row">Only you, for now. Copy the invite link under Access to bring the team in.</p>
+          <div className="tt-foot-row">
+            <span>Only you, for now.</span>
+            <a className="tt-btn tt-btn-quiet" href="#access"><TtIcon name="link" size={16} />Copy the invite link</a>
+          </div>
         )}
       </div>
       {removing && (
@@ -514,7 +673,7 @@ function MembersSection({
           <Impact rows={[{ icon: "door", tone: "warn", text: `${safeDisplayName(removing.name)} loses their seat in this space and any live room.` }]} />
         </ConfirmDialog>
       )}
-    </section>
+    </>
   );
 }
 
@@ -528,49 +687,44 @@ const expiry = (iso: string) => {
  * Guest links, one room each, through the per-session links API. Minting and
  * revoking are open to the room's facilitator or an owner of its space
  * (requireFacilitatorOrSpaceOwner, internal/api/authz.go); anyone else gets the
- * server's 403 message.
+ * server's 403 message, inline and as a toast.
  */
-function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; onError: (msg: string) => void }) {
+function GuestLinks({
+  rooms,
+  live,
+  onError,
+}: {
+  rooms: SessionSummary[];
+  live: Array<{ link: SessionLink; title: string }>;
+  onError: (msg: string) => void;
+}) {
   const qc = useQueryClient();
   const say = useToast();
   const copyText = useCopy();
-  const rooms = sessions.filter((s) => !s.endedAt);
   const [room, setRoom] = useState(rooms[0]?.id ?? "");
   const [minted, setMinted] = useState<{ id: string; url: string; title: string } | null>(null);
   const [revoking, setRevoking] = useState<{ link: SessionLink; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const roomId = useId();
   const urlId = useId();
   const chosen = rooms.find((r) => r.id === room) ?? rooms[0];
-
-  const lists = useQueries({
-    queries: rooms.map((r) => ({
-      queryKey: ["links", r.id],
-      queryFn: () => api<{ links: SessionLink[] }>("GET", `/api/sessions/${r.id}/links`),
-      retry: false,
-    })),
-  });
-  const [now, setNow] = useState(() => Date.now());
-  // Expiry is judged against a clock that moves, not the moment of mount.
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  const live = rooms.flatMap((r, i) =>
-    (lists[i]?.data?.links ?? [])
-      .filter((l) => !l.revokedAt && new Date(l.expiresAt).getTime() > now)
-      .map((link) => ({ link, title: r.title })),
-  );
+  // The room the picker shows now; a mint that answers after a change is dropped.
+  const current = useRef(chosen?.id);
+  useEffect(() => { current.current = chosen?.id; }, [chosen?.id]);
+  const fail = (msg: string) => (setError(msg), onError(msg));
 
   async function create() {
     if (!chosen) return;
     setBusy(true);
+    setError("");
     try {
-      const link = await api<MintedLink>("POST", `/api/sessions/${chosen.id}/links`);
-      setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
+      const id = chosen.id;
+      const link = await api<MintedLink>("POST", `/api/sessions/${id}/links`);
+      if (current.current === id) setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
       await qc.invalidateQueries({ queryKey: ["links", chosen.id] });
     } catch (e) {
-      onError(errText(e, "Could not create a guest link."));
+      fail(errText(e, "Could not create a guest link."));
     } finally {
       setBusy(false);
     }
@@ -578,49 +732,55 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
 
   async function revoke(link: SessionLink) {
     setRevoking(null);
+    setError("");
     try {
       await api("DELETE", `/api/sessions/${link.sessionId}/links/${link.id}`);
       if (minted?.id === link.id) setMinted(null);
       await qc.invalidateQueries({ queryKey: ["links", link.sessionId] });
       say("Link revoked");
     } catch (e) {
-      onError(errText(e, "Could not revoke that link."));
+      fail(errText(e, "Could not revoke that link."));
     }
   }
 
   return (
-    <section id="guests" aria-labelledby="h-guests" data-settings-sec="">
-      <h2 id="h-guests">Guest links</h2>
-      <div className="tt-card" data-block="">
-        <div data-rowline="">
-          <label className="tt-field" htmlFor={roomId}>
-            Room
-            <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
-              {rooms.length === 0 && <option value="">No open rooms</option>}
-              {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
-            </select>
-          </label>
-          <button type="button" className="tt-btn tt-btn-piece" disabled={busy || !chosen} onClick={() => void create()}>
-            <TtIcon name="plus" size={16} />Create link
-          </button>
+    <>
+      <div data-row="">
+        <div data-row-head="">
+          <h3 id="h-guests">Guest links</h3>
+          <p className="tt-hint">
+            One room each. Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins.
+          </p>
         </div>
-        <p className="tt-hint">
-          Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins. The room’s facilitator or a space owner can create or revoke one.
-        </p>
-        {minted && (
-          <div data-link-new="">
-            <label className="tt-field" htmlFor={urlId}>Guest link for {minted.title}</label>
-            <div data-rowline="">
-              <input id={urlId} className="tt-input" readOnly value={minted.url} onFocus={(e) => e.target.select()} />
-              <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
-                <TtIcon name="copy" size={16} />Copy link
-              </button>
-            </div>
-            <span className="tt-hint">Shown once: it goes when you copy it, change rooms or leave.</span>
+        <div data-row-body="">
+          <div data-rowline="">
+            <label className="tt-field" htmlFor={roomId}>
+              Room
+              <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
+                {rooms.length === 0 && <option value="">No open rooms</option>}
+                {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+              </select>
+            </label>
+            <button type="button" className="tt-btn tt-btn-quiet" disabled={busy || !chosen} onClick={() => void create()}>
+              <TtIcon name="plus" size={16} />Create link
+            </button>
           </div>
-        )}
+          {error && <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{error}</p>}
+          {minted && (
+            <div data-link-new="">
+              <label className="tt-field" htmlFor={urlId}>Guest link for {minted.title}</label>
+              <div data-rowline="">
+                <input id={urlId} className="tt-input" readOnly value={minted.url} onFocus={(e) => e.target.select()} />
+                <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
+                  <TtIcon name="copy" size={16} />Copy link
+                </button>
+              </div>
+              <span className="tt-hint">Shown once: it goes when you copy it, change rooms or leave.</span>
+            </div>
+          )}
+        </div>
       </div>
-      <div className="tt-card tt-tcard">
+      <div data-row="" data-flush="">
         {live.length === 0 ? (
           <p data-empty-line="">
             <b>No guest links yet</b>
@@ -647,7 +807,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
                   <td className="tt-hide-sm">{link.redemptions} of {LINK_REDEMPTION_CAP}</td>
                   <td className="tt-hide-sm">{expiry(link.expiresAt)}</td>
                   <td className="tt-act">
-                    <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Revoke the ${title} link`} onClick={() => setRevoking({ link, title })}>
+                    <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Revoke the ${title} guest link`} onClick={() => setRevoking({ link, title })}>
                       <TtIcon name="x" size={16} />Revoke
                     </button>
                   </td>
@@ -659,7 +819,7 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
       </div>
       {revoking && (
         <ConfirmDialog
-          title={`Revoke the ${revoking.title} link?`}
+          title={`Revoke the ${revoking.title} guest link?`}
           action="Revoke link"
           onConfirm={() => void revoke(revoking.link)}
           onCancel={() => setRevoking(null)}
@@ -669,13 +829,14 @@ function GuestLinksSection({ sessions, onError }: { sessions: SessionSummary[]; 
               icon: "key",
               tone: "warn",
               text: revoking.link.redemptions
-                ? `It stops working now. ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "guest" : "guests"} already inside stay seated until they leave.`
+                // The server ends every session the link seated; the count is lifetime use.
+                ? `It stops working now, and anyone using it right now is removed from the room. It has been used ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "time" : "times"}.`
                 : "It stops working now. Nobody has used it yet.",
             }]}
           />
         </ConfirmDialog>
       )}
-    </section>
+    </>
   );
 }
 
@@ -688,7 +849,7 @@ function deleteImpact(rooms: number, members: number): string {
 }
 
 /** Deleting the space. Nothing here is recoverable, so the name is typed back. */
-function DangerSection({
+function DangerBand({
   org,
   slug,
   name,
@@ -713,23 +874,27 @@ function DangerSection({
   }
 
   return (
-    <section id="danger" aria-labelledby="h-danger" data-settings-sec="" data-wide="">
-      <h2 id="h-danger">Danger zone</h2>
-      <div className="tt-card" data-danger-block="">
-        <div>
-          <h3>Delete this space</h3>
-          <p>{impact}</p>
+    <Band id="danger" title="Danger zone" purpose="Nothing here can be taken back." danger>
+      <div className="tt-card">
+        <div data-row="">
+          <div data-row-head="">
+            <h3>Delete this space</h3>
+            <p className="tt-hint">{impact}</p>
+          </div>
+          <div data-row-body="">
+            <div>
+              <button type="button" className="tt-btn tt-btn-danger" onClick={() => setAsking(true)}>
+                <TtIcon name="trash" size={16} />Delete space…
+              </button>
+            </div>
+          </div>
         </div>
-        <button type="button" className="tt-btn tt-btn-danger min-w-0 max-w-full" title={`Delete ${name}…`} aria-label={`Delete ${name}…`} onClick={() => setAsking(true)}>
-          <TtIcon name="trash" size={16} />
-          <span className="min-w-0 truncate">Delete {name}…</span>
-        </button>
       </div>
       {asking && (
         <ConfirmDialog title={`Delete ${name}?`} action="Delete space" word={name} onConfirm={() => void destroy()} onCancel={() => setAsking(false)}>
           <Impact rows={[{ icon: "alert", tone: "warn", text: impact }]} />
         </ConfirmDialog>
       )}
-    </section>
+    </Band>
   );
 }
