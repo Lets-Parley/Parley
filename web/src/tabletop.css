@@ -870,7 +870,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-profile-pref] [data-hint] { display: block; margin: 2px 0 0 30px; }
 [data-world="tabletop"] [data-profile-pref] > span { min-width: 0; }
 [data-world="tabletop"] :is([data-ro], [data-profile-pref-label]) { min-width: 0; overflow-wrap: anywhere; }
-html:has([data-profile-page]) { scroll-padding-bottom: 96px; }
 /* Sounds: the checkbox drawn as the toolbar's switch. */
 [data-world="tabletop"] [data-profile-switch] {
   appearance: none; position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 22px; background: var(--tt-line-strong);
@@ -977,7 +976,6 @@ html:has([data-profile-page]) { scroll-padding-bottom: 96px; }
   [data-world="tabletop"] [data-savebar]:not([data-err]) [data-msg] { flex: 1; }
   [data-world="tabletop"] [data-savebar]:not([data-err]) [data-tx] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   [data-world="tabletop"][data-admin][data-page="profile"] [data-home-main] { padding-bottom: 0; }
-  html:has([data-profile-page]) { scroll-padding-bottom: 160px; }
 }
 /* Landing, guest join and dead ends (#1073). Each page root carries the scope. */
 [data-world="tabletop"]:is([data-landing], [data-join], [data-dead-end]) { background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }

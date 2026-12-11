@@ -76,6 +76,15 @@ function ProfileEditor({ me }: { me: Me }) {
   const shownState: SaveState = state === "error" && !stillFailed.name && !stillFailed.face ? "idle" : state;
   const shown = trimmed || stored.name;
 
+  // The sticky save bar (up to ~140px tall when its error wraps at 390) never covers a focused control (WCAG 2.4.11).
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.scrollPaddingBottom = "160px";
+    return () => {
+      root.scrollPaddingBottom = "";
+    };
+  }, []);
+
   useEffect(() => {
     if (lastFace.current === face) return;
     lastFace.current = face;
