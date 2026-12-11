@@ -766,8 +766,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
   [data-world="tabletop"] [data-felt] [data-seat-user] {
     position: absolute; translate: -50% -50%;
-    left: calc(50% + cos(var(--seat-a)) * (50% - 72px));
-    top: calc(50% + sin(var(--seat-a)) * (50% - 66px));
+    left: calc(50% + cos(var(--seat-a)) * (50% - var(--ring-ix, 72px)));
+    top: calc(50% + sin(var(--seat-a)) * (50% - var(--ring-iy, 66px)));
   }
   [data-world="tabletop"] [data-felt] [data-seat-user] { width: max-content; }
   [data-world="tabletop"] [data-felt] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
@@ -776,11 +776,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
   [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
   [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
-  /* The revealed result in the middle of the ring (prototype .center .result-row):
-     the field grows to hold it, the seats keep their ellipse around it. */
-  [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
-  /* 240px a side clears the side seats' avatar and card by 24px or more (measured at 1440, 1920, 2560). */
-  [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
+  /* The revealed result in the middle of the ring (prototype .center .result-row).
+     Table measures the seats and the result and sets --ring-h: the height at
+     which the centered result clears every seat on the ellipse (lib/ring.ts). */
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: var(--ring-h, auto); min-height: clamp(360px, calc(100vh - 525px), 640px); }
+  [data-world="tabletop"] [data-felt] [data-table-center] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 3; width: min(54%, calc(100% - 480px), 1100px, var(--ring-cw, 1100px)); margin: 0; padding: 0; }
   /* A split round spends about 200px on its strip and rail, and a lost facilitator 80px on the claim:
      the ring takes what is left above the hand, so every seat clears the dock. */
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
@@ -2160,11 +2160,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vote-distribution] { container-type: inline-size; width: 100%; overflow: clip visible; overflow-clip-margin: 6px; color: var(--tt-felt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [data-world="tabletop"] [data-vd-body] { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-[data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 24px; align-items: end; width: 100%; }
+/* The numeral and its Most line are one row centered over the strip, so the answer and its axis share one center line. */
+[data-world="tabletop"] [data-vd-people] { display: grid; grid-template-columns: 1fr; gap: 12px; width: 100%; }
 [data-world="tabletop"] [data-vd-hero] { font: 800 clamp(64px, 16cqw, 96px)/0.86 var(--tt-font-display); letter-spacing: -0.05em; text-shadow: 0 4px 0 rgb(0 0 0 / 0.18); }
 [data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(36px, 10cqw, 52px); letter-spacing: -0.03em; }
 [data-world="tabletop"] [data-vd-hero] { min-width: 0; overflow-wrap: anywhere; }
-[data-world="tabletop"] [data-vd-hero-row] { min-width: 0; }
+[data-world="tabletop"] [data-vd-hero-row] { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
 [data-world="tabletop"] [data-vd-hero-lab] { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; font: 600 14px/18px var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-hero-lab] b { font: 700 15px/18px var(--tt-font-display); }
 [data-world="tabletop"] [data-vd-hero-lab] b[data-vd-none] { display: block; font-size: 26px; line-height: 30px; letter-spacing: -0.02em; }
@@ -2177,8 +2178,6 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vd-more] { width: 38px; height: 38px; align-items: center; justify-content: center; background: var(--tt-felt-deep); font: 700 14px/1 var(--tt-font-display); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 [data-world="tabletop"] [data-vd-dot] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep) !important; }
 [data-world="tabletop"] [data-vd-dot][data-me] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-signal) !important; }
-[data-world="tabletop"] [data-vd-lane] { position: absolute; transform-origin: center; top: 0; bottom: 0; background: rgb(0 0 0 / 0.2); border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6); }
-[data-world="tabletop"] [data-vd-pin] { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--tt-felt-ink); translate: -1px 0; }
 [data-world="tabletop"] [data-vd-axis] { display: grid; border-top: 2px solid rgb(255 255 255 / 0.6); padding-top: 4px; }
 [data-world="tabletop"] [data-vd-axis] > div { min-width: 0; overflow-wrap: anywhere; text-align: center; font: 600 14px/18px var(--tt-font-display); color: var(--tt-felt-ink-soft); }
 /* A label wider than its dense column overflows inward at either end, never past the strip. */
@@ -2187,6 +2186,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vd-axis] > div[data-on] { color: var(--tt-felt-ink); font-weight: 800; }
 [data-world="tabletop"] [data-vd-axis] small { display: block; white-space: nowrap; font: 600 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"] [data-vd-marks] { position: relative; height: 72px; margin-top: 4px; }
+[data-world="tabletop"] [data-vd-marks][data-vd-one-row] { height: 20px; }
 [data-world="tabletop"] [data-vd-slide] { position: absolute; inset: 0; }
 [data-world="tabletop"] [data-vd-tick] { position: absolute; top: 0; width: 3px; height: 12px; translate: -50% 0; background: var(--tt-felt-ink); border-radius: 1px; }
 [data-world="tabletop"] [data-vd-dia] { position: absolute; top: 38px; width: 11px; height: 11px; translate: -50% 0; rotate: 45deg; background: var(--tt-felt-ink); box-shadow: 0 0 0 2px var(--tt-felt-deep); }
@@ -2201,36 +2201,18 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vd-vals] b { font: 800 14px/16px var(--tt-font-display); }
 [data-world="tabletop"] [data-vd-ghost] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6) !important; background: transparent; }
 @container (min-width: 1000px) {
-  [data-world="tabletop"] [data-vd-people] { grid-template-columns: minmax(180px, 260px) minmax(0, 1100px); justify-content: center; }
   [data-world="tabletop"] [data-vd-dot] { zoom: 1.3; }
   [data-world="tabletop"] [data-vd-slots] { --vd-row: 52px; }
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 16px; line-height: 20px; }
   [data-world="tabletop"] [data-vd-mk], [data-world="tabletop"] [data-vd-mk] b { font-size: 15px; line-height: 18px; }
 }
-/* Beside the strip the hero heads the lane and what sat out (coffee, unsure,
-   away) follows it. An empty mirror column keeps the strip's axis under the
-   centered seats or ring; the strip's floor (8 deck columns of 46px) makes
-   the side columns give way first. */
 @container (width > 720px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { display: grid; grid-template-columns: minmax(140px, 200px) minmax(368px, 1fr) minmax(140px, 200px); column-gap: 24px; row-gap: 14px; align-items: start; }
-  [data-world="tabletop"] [data-vd-people] { display: contents; }
-  [data-world="tabletop"] [data-vd-hero-row] { grid-column: 1; grid-row: 1; }
-  /* The widest deck values ("40 / 100", "100") fit the narrowest side column
-     (152px at 721px) on one line, and a number never breaks inside itself. */
+  /* A number never breaks inside itself. */
   [data-world="tabletop"] [data-vd-hero] { font-size: clamp(64px, 12cqw, 96px); overflow-wrap: normal; }
   [data-world="tabletop"] [data-vd-hero][data-vd-small] { font-size: clamp(32px, 5.2cqw, 50px); }
-  [data-world="tabletop"] [data-vd-strip] { grid-column: 2; grid-row: 1 / span 2; }
-  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] { grid-column: 1; grid-row: 2; }
-  [data-world="tabletop"] [data-vd-people] ~ [data-vd-aside] [data-vd-extras] { justify-content: flex-start; }
 }
 @container (width >= 1000px) {
-  [data-world="tabletop"] [data-vd-body]:has([data-vd-people]) { grid-template-columns: minmax(180px, 260px) minmax(368px, 1100px) minmax(180px, 260px); justify-content: center; }
   [data-world="tabletop"] [data-vd-hero] { font-size: clamp(96px, 11cqw, 132px); }
-}
-/* Narrower than the hero column plus a full strip, the hero row stacks above the strip (prototype .result-row order). */
-@container (max-width: 720px) {
-  [data-world="tabletop"] [data-vd-people] { grid-template-columns: 1fr; gap: 12px; }
-  [data-world="tabletop"] [data-vd-hero-row] { display: flex; align-items: center; gap: 14px; }
 }
 @container (max-width: 520px) {
   [data-world="tabletop"] [data-vd-dot] { zoom: 0.72; }

@@ -41,6 +41,7 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
+import { RING_INSET, ringHeight, ringWidth } from "../lib/ring";
 
 /** The hand sinking out of the dock at the reveal. */
 export const HAND_LEAVE_MS = 260;
@@ -647,6 +648,40 @@ export function Table({
     if (!onTable.some((p) => p.userId === id)) dropsRef.current.delete(id);
   }
 
+  // On the ring (tabletop.css, lg and tall) the result sits in the middle of
+  // the ellipse: the field takes the height at which the result's measured box
+  // clears every seat's measured box, at any seat count. Off the ring the
+  // result flows under the ranks and the field keeps its own height.
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const ranks = ranksRef.current;
+    const box = field?.querySelector<HTMLElement>("[data-table-center]");
+    if (!field || !ranks) return;
+    const fit = () => {
+      if (!box || getComputedStyle(ranks).position !== "absolute") {
+        field.style.removeProperty("--ring-cw");
+        return field.style.removeProperty("--ring-h");
+      }
+      const seats = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
+        deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
+        w: s.offsetWidth,
+        h: s.offsetHeight,
+      }));
+      // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
+      const W = field.offsetWidth;
+      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100));
+      field.style.setProperty("--ring-cw", `${w}px`);
+      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight })}px`);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(field);
+    if (box) ro.observe(box);
+    ranks.querySelectorAll("[data-seat-user]").forEach((s) => ro.observe(s));
+    return () => ro.disconnect();
+  });
+
   // The field grows to hold the center once the hand has gone. Measured in px
   // and animated here, so every engine eases it (CSS cannot transition to auto
   // outside Chromium); the old height holds through the delay. Ahead of the
@@ -698,10 +733,12 @@ export function Table({
         className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-go" : ""}`}
         style={{
           background: field,
+          "--ring-ix": `${RING_INSET.x}px`,
+          "--ring-iy": `${RING_INSET.y}px`,
           // Under reduced motion tokens.css leaves only a short color
           // transition here. There is no JS interpolation to stop.
           transition: "background-color var(--dur-flip) var(--ease-settle)",
-        }}
+        } as CSSProperties}
       >
         {hasRound && (
           // The projected-screen question is "are we waiting on anyone?", and

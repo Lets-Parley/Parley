@@ -123,7 +123,7 @@ export const Wide: Story = { args: Spread.args, parameters: { frameWidth: 1920 }
 /** The reveal: discs drop onto their stacks, Median and Mean slide in, the numeral lands last. */
 export const Reveal: Story = { args: { still: false, delay: 300 } };
 
-/** A card played off the deck (40 on a 1–8 deck) joins the end of the axis, voter and lane with it. */
+/** A card played off the deck (40 on a 1–8 deck) joins the end of the axis, its voter with it. */
 export const OffDeckVote: Story = {
   args: { ...round({ carrie: "3", kyle: "5", yolanda: "40" }), deck: ["1", "2", "3", "5", "8", "?", "coffee"] },
   play: async ({ canvasElement }) => {
@@ -151,3 +151,19 @@ export const TallStack: Story = {
 
 /** The reveal at 1920 with the strip's large-screen sizes. */
 export const WideReveal: Story = { args: { still: false, delay: 300 }, parameters: { frameWidth: 1920 } };
+
+/**
+ * The owner's table: three on 3, one on 2. Nothing in the slot layer (no rule,
+ * no lane) may rise above the top of the tallest stack.
+ */
+export const NoRuleAboveStacks: Story = {
+  args: round({ carrie: "2", kyle: "3", yolanda: "3", derek: "3" }),
+  play: async ({ canvasElement }) => {
+    const top = Math.min(...[...canvasElement.querySelectorAll("[data-vd-dot]")].map((d) => d.getBoundingClientRect().top));
+    for (const el of canvasElement.querySelectorAll("[data-vd-slots] > :not([data-vd-col])"))
+      await expect(el.getBoundingClientRect().top, el.outerHTML.slice(0, 60)).toBeGreaterThanOrEqual(top - 0.5);
+    const axis = canvasElement.querySelector("[data-vd-axis]")!.getBoundingClientRect().top;
+    for (const el of canvasElement.querySelectorAll("[data-vd-tick], [data-vd-dia]"))
+      await expect(el.getBoundingClientRect().top).toBeGreaterThanOrEqual(axis);
+  },
+};
