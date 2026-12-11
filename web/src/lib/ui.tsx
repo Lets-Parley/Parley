@@ -124,6 +124,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // The region lives above every page, so it takes the Tabletop look only
     // while a migrated page is on screen.
     const world = document.querySelector('[data-world="tabletop"]:not([data-toast])') ? "tabletop" : undefined;
+    if (!msg && !fallback) {
+      setToast(null);
+      return;
+    }
     setToast({ msg, fallback, world });
     if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);

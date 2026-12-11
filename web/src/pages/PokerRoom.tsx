@@ -685,15 +685,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
-      <div className="flex items-center gap-2">
-        <span
-          className={"text-[13px] text-ink-faint " + (current.ref ? "font-mono" : currentOrdinal >= 0 ? "font-sans" : "font-sans italic")}
-        >
-          {currentOrdinal >= 0 && currentFamily
-            ? `${currentOrdinal + 1} of ${currentFamily.planning.length}${current.ref ? ` · ${current.ref}` : ""}`
-            : current.ref || "ad hoc · no ticket"}
-        </span>
-      </div>
+      <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
+        {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
+        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>ad hoc · no ticket</span>}
+      </p>
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
@@ -913,6 +908,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const isPeeking = Boolean(fan && current && !isCurrentInFan);
+  // In a split the on-table slip is the ticket; the round controls ride in the header.
+  const isTicketInRail = Boolean(fan && current && !ended && !isDraftingOnTable && current.parentId === fan.parent.id);
+  const isNowCardShown = Boolean(fan && current && !ended && !isDraftingOnTable && !isTicketInRail);
   const canParkDrafts = canWriteSplit && isDraftingOnTable && Boolean(fan?.drafted.length);
   const canGoBackToTable = isPeeking || canParkDrafts;
   // An ended room keeps the header tools: Invite and the export stay useful.
@@ -953,27 +951,59 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       }}
     />
   );
-  const stripActions = fan && (
+  // During a round, and always on a phone, the split's quieter controls fold into one menu so the table keeps the screen.
+  const splitToggleButton = fan && canCollapseSplit && (
+    <button
+      type="button"
+      className={buttonQuiet + " min-h-[44px]"}
+      aria-expanded={!isSplitCollapsed}
+      aria-controls={`story-tree-${fan.parent.id}`}
+      ref={splitToggle}
+      data-neutral-control=""
+      onClick={() => showSplit(isSplitCollapsed)}
+    >
+      {isSplitCollapsed ? "Show the split" : "Hide the split"}
+    </button>
+  );
+  const splitExtras = fan && (
     <>
-      {canCollapseSplit && (
+      {isSplitCollapsed && canWriteSplit && fan.removed.length > 0 && (
         <button
           type="button"
           className={buttonQuiet + " min-h-[44px]"}
-          aria-expanded={!isSplitCollapsed}
-          aria-controls={`story-tree-${fan.parent.id}`}
-          ref={splitToggle}
-          data-neutral-control=""
-          onClick={() => showSplit(isSplitCollapsed)}
+          aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
+          onClick={() => {
+            showSplit(true);
+            window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
+          }}
         >
-          {isSplitCollapsed ? "Show the split" : "Hide the split"}
+          {fan.removed.length} removed
         </button>
       )}
-      <span ref={setUndoSlot} className="contents" />
       {canWriteSplit && fan.isAdopted && fan.drafted.length === 0 && draftingParentId !== fan.parent.id && (
         <button type="button" className={buttonQuiet + " min-h-[44px]"} onClick={() => setDraftingParentId(fan.parent.id)}>
           Add stories
         </button>
       )}
+    </>
+  );
+  const isSplitExtrasShown = Boolean(fan && canWriteSplit && fan.isAdopted);
+  const stripActions = fan && (
+    <>
+      {(!phone || !isSplitExtrasShown) && splitToggleButton}
+      {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
+        <ActionMenu label="Split options" triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"} trigger={<><span>Split</span><MoreGlyph /></>}>
+          {(close) => (
+            <div className="flex flex-col" onClick={close}>
+              {phone && splitToggleButton}
+              {splitExtras}
+            </div>
+          )}
+        </ActionMenu>
+      ) : (
+        splitExtras
+      )}
+      <span ref={setUndoSlot} className="contents" />
       {canGoBackToTable && (
         <button type="button" className={buttonQuiet + " min-h-[44px]"} onClick={goBackToTable}>
           Back to the table
@@ -1012,14 +1042,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       aria-labelledby="parent-estimate-question"
       tabIndex={-1}
       data-fan-item="question"
-      className="fan-now"
+      data-split-now=""
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
         void leaveParentUnestimated(questionFan);
       }}
     >
-      <span className="fan-plate" data-fan-plate aria-hidden="true" />
       <div className="grid gap-2 px-5 py-4">
         <p id="parent-estimate-question" className="text-[15px] font-bold">
           {questionText}
@@ -1149,12 +1178,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         <header
           data-fan-item="strip"
           data-fan-strip={fan ? "slim" : "ticket"}
-          className={"fan-strip flex flex-wrap items-center gap-x-4 px-5 max-[760px]:flex-col max-[760px]:items-stretch " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
+          data-fan-origin=""
+          className={"flex flex-wrap items-center gap-x-4 px-5 max-[760px]:flex-col max-[760px]:items-stretch " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
         >
-          <span className="fan-plate" data-fan-plate data-fan-origin aria-hidden="true" />
           {fan ? <SplitStrip fan={fan} /> : storyOnTable}
 
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
+          <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}
             {!fan && roundVerdict && !phone && (
               // On a phone the verdict takes its own row before and after the
@@ -1163,7 +1192,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 {roundVerdict}
               </span>
             )}
-            {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
+            {isTicketInRail && current && (
+              <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" className="flex flex-wrap items-center gap-2">
+                <h2 ref={tableHeading} tabIndex={-1} className="sr-only">{current.title || current.ref || "ad hoc round"}</h2>
+                {currentOrdinal >= 0 && currentFamily && <p className="sr-only">{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</p>}
+                {roundVerdict && !phone && <span className="contents" data-round-verdict>{roundVerdict}</span>}
+                {roomMenu}
+              </section>
+            )}
+            {!isNowCardShown && !isTicketInRail && roomMenu}
             {!ended && toolbar}
           </div>
         </header>
@@ -1217,10 +1254,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onBackToTable={canGoBackToTable ? goBackToTable : undefined}
             undoSlot={undoSlot}
             isCollapsed={isSplitCollapsed}
-            onExpand={() => {
-              showSplit(true);
-              window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
-            }}
             onUndoStart={() => setPeekedParentId(fan.parent.id)}
             onUndone={() => {
               setDraftingParentId(null);
@@ -1261,9 +1294,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {/* A phone docks the claim in the hand, so your seat stays above it. */}
         {!(phone && current && !ended) && claim}
 
-        {fan && current && !ended && !isDraftingOnTable && (
-          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
+        {isNowCardShown && (
+          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
@@ -1277,8 +1309,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {parentQuestion}
 
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
-          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
+          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
               <span className="contents" data-round-verdict>
@@ -1289,7 +1320,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {isTableAreaShown && (
-        <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
+        <div data-tuck="" className="flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
           <Felt>{roomTable(true)}</Felt>
         ) : isEmptyTableShown ? (

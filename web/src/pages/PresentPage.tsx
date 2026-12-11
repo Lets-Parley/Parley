@@ -5,8 +5,8 @@ import { useSession } from "../lib/useSession";
 import { api, type Envelope, type Me, type Person } from "../lib/api";
 import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
-import { focusedParentId, splitFanOf } from "../lib/splitFan";
-import { SplitStrip, StoryTree } from "../components/StoryTree";
+import { focusedParentId, splitFanOf, storyName } from "../lib/splitFan";
+import { StoryTree } from "../components/StoryTree";
 import { safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
 import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
@@ -317,6 +317,18 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
   const story = st.stories.find((s) => s.id === st.currentStoryId);
   const fan = splitFanOf(st, focusedParentId(st, null));
   const isParentOnTable = Boolean(fan && !fan.isAdopted && story?.id === fan.parent.id);
+  const splitIndex = fan?.isAdopted && story ? fan.planning.findIndex((child) => child.id === story.id) : -1;
+  const parentName = fan ? [fan.parent.ref, storyName(fan.parent)].filter((part, i, parts) => part && parts.indexOf(part) === i).join(" ") : "";
+  const splitPlace = fan && story?.id !== fan.parent.id && (
+    <>
+      {splitIndex >= 0 && (
+        <b>
+          Story {splitIndex + 1} of {fan.planning.length}
+        </b>
+      )}
+      {`${splitIndex >= 0 ? " · s" : "S"}plit from ${parentName}`}
+    </>
+  );
   const stage = useRef<HTMLElement>(null);
   const reflowFan = useFanReflow(stage, isNeverHeld);
   const online = new Set(env.presence);
@@ -386,17 +398,13 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
       {isParentOnTable ? (
         <Head exit={exit} />
       ) : (
-        <Head exit={exit} refCode={story?.title ? story.ref : undefined}>
+        <Head exit={exit} refCode={story?.title ? story.ref : undefined} sub={splitPlace}>
           {story ? story.title || story.ref || "Ad hoc round" : fan ? "Nothing on the table" : "No story on the table"}
         </Head>
       )}
       <section ref={stage} data-fan-scope className="tt-p-table" aria-label="Room">
         {fan && (
           <div className="tt-p-fan">
-            <div data-fan-item="strip" data-fan-strip="slim" className="fan-strip flex flex-wrap items-center gap-x-4 px-5 py-3">
-              <span className="fan-plate" data-fan-plate data-fan-origin aria-hidden="true" />
-              <SplitStrip fan={fan} />
-            </div>
             <StoryTree
               env={env}
               parentId={fan.parent.id}
