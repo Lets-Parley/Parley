@@ -366,7 +366,10 @@ const RETRO_FONTS = [
     "::selection{background:var(--c-accent-soft);color:var(--c-ink)}",
     "::placeholder{color:var(--c-ink-faint);opacity:1}",
     ":focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
-    "[hidden]{display:none!important}",
+    "[hidden],.room-ended [data-room-edit]{display:none!important}",
+    ".ended-notice{padding:12px 16px;font-weight:600}",
+    ".room-ended .note.editing .note-text{display:block}",
+    ".room-ended .note,.room-ended .group-head{cursor:auto}",
     "h2,h3,p,ul,ol{margin:0;padding:0}",
     "ul,ol{list-style:none}",
     "svg{display:block;flex:none}",
@@ -1097,6 +1100,10 @@ const RETRO_FONTS = [
     stickerSet: "vinyl",
   };
 
+  function isEnded(session = ui.session) {
+    return !!(session && typeof session.endedAt === "string" && session.endedAt);
+  }
+
   function cardById(id) {
     return ui.board.cards.filter(function (c) {
       return c.id === id;
@@ -1739,6 +1746,10 @@ const RETRO_FONTS = [
   let watching = [];
 
   function propose(action, payload, how) {
+    if (isEnded()) {
+      if (how.settle) how.settle("refused");
+      return null;
+    }
     const item = { landed: how.landed, settle: how.settle || function () {}, unsure: how.unsure, refused: bag(how.refused), yesIsEnough: how.yesIsEnough, says: how.says };
     const unsent = function () {
       refuse(item, "That could not be sent. Try again.");
@@ -1981,13 +1992,13 @@ const RETRO_FONTS = [
   const stageBack = el("button", { type: "button", class: "btn btn-quiet btn-small stage-back" }, [stageBackWord, stageBackTo]);
   // On a phone the hint is one line, and this opens the rest of it.
   const hintMore = el("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-label": "Show the whole hint" }, [icon(GLYPH.chevron)]);
-  const hintRow = el("div", { class: "hints" }, hints.concat([hintMore]));
+  const hintRow = el("div", { "data-room-edit": "", class: "hints" }, hints.concat([hintMore]));
   hintRow.addEventListener("click", function () {
     const open = !hintRow.classList.contains("open");
     hintRow.classList.toggle("open", open);
     hintMore.setAttribute("aria-expanded", open ? "true" : "false");
   });
-  const stageNav = el("div", { class: "row stage-nav" }, [stageBack, stageNext]);
+  const stageNav = el("div", { "data-room-edit": "", class: "row stage-nav" }, [stageBack, stageNext]);
   let staging = false;
   // Which button was pressed while a change is in flight, "next" or "back".
   let moving = "";
@@ -2002,7 +2013,7 @@ const RETRO_FONTS = [
   function patchProgress() {
     const stage = ui.board.stage;
     const held = document.activeElement;
-    main.className = "board stage-" + stage;
+    main.className = "board stage-" + stage + (isEnded() ? " room-ended" : "");
     stepViews.forEach(function (v, i) {
       const current = i === stage;
       const done = i < stage;
@@ -2101,7 +2112,7 @@ const RETRO_FONTS = [
     icon(GLYPH.clock),
     timerWord,
   ]);
-  const timerSlot = el("div", { class: "timer-slot" }, [timerFace, timerButton]);
+  const timerSlot = el("div", { "data-room-edit": "", class: "timer-slot" }, [timerFace, timerButton]);
   let timerRev = null;
   let timerEnd = 0;
   let timerLoop = 0;
@@ -2142,7 +2153,7 @@ const RETRO_FONTS = [
     timerButton.setAttribute("aria-label", t ? "Timer controls" : "Set a timer");
     timerFace.hidden = !t;
     clearTimeout(timerLoop);
-    if (!t) {
+    if (!t || isEnded()) {
       timerRev = null;
       return;
     }
@@ -2265,7 +2276,7 @@ const RETRO_FONTS = [
   const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
   const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
   const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
-  const authorship = el("section", { class: "authorship panel", "aria-label": "Authorship" }, [
+  const authorship = el("section", { "data-room-edit": "", class: "authorship panel", "aria-label": "Authorship" }, [
     el("div", { class: "auth-text" }, [authTitle, authLine]),
     revealButton,
     revealArmed,
@@ -2383,8 +2394,8 @@ const RETRO_FONTS = [
       sortToggle: el("button", { type: "button", class: "sort", "aria-pressed": "false", title: "Top rated" }, [icon(GLYPH.bars), el("span", { class: "sort-word", text: "Top rated" })]),
       resort: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Re-sort" }),
       unsort: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Show shared order" }),
-      share: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Use this order for everyone" }),
-      prompt: el("p", { class: "prompt", text: meta.prompt }),
+      share: el("button", { type: "button", class: "btn btn-quiet btn-small", "data-room-edit": "", text: "Use this order for everyone" }),
+      prompt: el("p", { "data-room-edit": "", class: "prompt", text: meta.prompt }),
       count: el("span", { class: "count", "aria-hidden": "true" }),
       countWords: el("span", { class: "sr-only" }),
       label: el("label", { class: "sr-only", for: inputId }),
@@ -2411,7 +2422,7 @@ const RETRO_FONTS = [
         lane.countWords,
       ]),
       lane.sortLine,
-      el("div", { class: "composer" }, [lane.label, lane.row, lane.reopen, lane.left]),
+      el("div", { "data-room-edit": "", class: "composer" }, [lane.label, lane.row, lane.reopen, lane.left]),
       lane.empty,
       lane.list,
     ]);
@@ -2535,6 +2546,7 @@ const RETRO_FONTS = [
   let sending = null;
 
   function addNote(lane) {
+    if (isEnded()) return;
     const text = lane.input.value.trim().slice(0, NOTE_LIMIT);
     if (!text) return;
     lane.input.value = "";
@@ -2558,7 +2570,7 @@ const RETRO_FONTS = [
       retry: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Send again" }),
       discard: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Discard" }),
     };
-    ghost.el = el("li", { class: "note ghost" }, [
+    ghost.el = el("li", { "data-room-edit": "", class: "note ghost" }, [
       el("span", { class: "pick", "aria-hidden": "true" }),
       el("p", { class: "note-text", dir: "auto", text: text }),
       el("div", { class: "ghost-foot" }, [ghost.words, ghost.retry, ghost.discard]),
@@ -2651,7 +2663,7 @@ const RETRO_FONTS = [
   }
 
   function sendNext() {
-    if (sending) return;
+    if (sending || isEnded()) return;
     let next = null;
     for (const id in view.lanes) {
       view.lanes[id].ghosts.forEach(function (ghost) {
@@ -2724,12 +2736,12 @@ const RETRO_FONTS = [
     note.scoreTag = el("span", { class: "score" }, [note.scoreText]);
     note.tally = el("div", { class: "tally", role: "img" }, [note.scoreTag, note.split]);
     note.tally.hidden = true;
-    note.rx = el("div", { class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
+    note.rx = el("div", { "data-room-edit": "", class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
     note.target.appendChild(note.targetCount);
     note.el = el("li", { class: "note" }, [
-      el("span", { class: "lead" }, [note.grip, note.pick]),
+      el("span", { "data-room-edit": "", class: "lead" }, [note.grip, note.pick]),
       note.text,
-      el("span", { class: "trail" }, [note.more]),
+      el("span", { "data-room-edit": "", class: "trail" }, [note.more]),
       note.chips,
       note.author.el,
       note.rx,
@@ -2787,6 +2799,7 @@ const RETRO_FONTS = [
       editNote(id);
     });
     note.el.addEventListener("keydown", function (ev) {
+      if (isEnded()) return;
       // A letter is a shortcut only when focus is on the note itself or on
       // its words: never from a button, a box that is being typed in, or a
       // sticker, and never while the note's own editor is open. Otherwise
@@ -2838,7 +2851,7 @@ const RETRO_FONTS = [
   // The control focus goes to when it is sent to a note: its checkbox while
   // notes are being picked, its menu button otherwise.
   function leadOf(note) {
-    return note.pick.hidden ? note.more : note.box;
+    return isEnded() ? note.text : note.pick.hidden ? note.more : note.box;
   }
 
   // The vote control is quiet until a note has votes: "Vote" at zero, the
@@ -3279,6 +3292,7 @@ const RETRO_FONTS = [
   }
 
   function editNote(id) {
+    if (isEnded()) return;
     const note = view.notes[id];
     const card = cardById(id);
     if (!note || !card) return;
@@ -3298,12 +3312,12 @@ const RETRO_FONTS = [
     }
     closePop(false);
     const e = { id: id, was: card.text, sending: false, asking: false };
-    e.area = el("textarea", { class: "note-edit", rows: 1, maxlength: NOTE_LIMIT, dir: "auto", "aria-label": "Edit note: " + short(card.text) });
+    e.area = el("textarea", { "data-room-edit": "", class: "note-edit", rows: 1, maxlength: NOTE_LIMIT, dir: "auto", "aria-label": "Edit note: " + short(card.text) });
     e.area.value = card.text;
     e.said = el("span", { class: "edit-said", role: "status" });
     e.save = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Save" });
     e.cancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Cancel" });
-    e.row = el("div", { class: "edit-row" }, [e.said, e.save, e.cancel]);
+    e.row = el("div", { "data-room-edit": "", class: "edit-row" }, [e.said, e.save, e.cancel]);
     e.area.addEventListener("input", function () {
       e.asking = false;
       patchEditor();
@@ -3473,11 +3487,11 @@ const RETRO_FONTS = [
 
   function buildGroup(id) {
     const group = {
-      grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-      more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
-      title: el("h3", { tabindex: -1, dir: "auto" }),
+      grip: el("button", { type: "button", "data-room-edit": "", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
+      more: el("button", { type: "button", "data-room-edit": "", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+      title: el("h3", { tabindex: -1, tabindex: -1, dir: "auto" }),
       meta: el("p", { class: "group-meta" }),
-      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+      target: el("button", { type: "button", "data-room-edit": "", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
       targetCount: el("span", { class: "mono" }),
       list: el("ul", { class: "notes" }),
     };
@@ -3544,6 +3558,7 @@ const RETRO_FONTS = [
       openLinks(id, group.target);
     });
     group.head.addEventListener("keydown", function (ev) {
+      if (isEnded()) return;
       const way = ev.altKey && ARROWS[ev.key];
       if (!way) return;
       ev.preventDefault();
@@ -3862,6 +3877,7 @@ const RETRO_FONTS = [
   // button is a press.
   function drags(handle, kind, id) {
     handle.addEventListener("pointerdown", function (ev) {
+      if (isEnded()) return;
       const owner = (kind === "group" ? view.groups : view.notes)[id];
       if (ev.button || ui.drag || !owner) return;
       // A note whose words are being typed is not carried about.
@@ -4866,7 +4882,7 @@ const RETRO_FONTS = [
     const id = s.id;
     const kind = STAMPS[s.kind];
     const stamp = { cardId: s.cardId, timer: 0, at: 0, art: stickerArt(s.kind) };
-    stamp.btn = el("button", { type: "button", class: stickerClass(s.kind), "aria-describedby": "stamp-help", "aria-haspopup": "menu" }, [stamp.art]);
+    stamp.btn = el("button", { type: "button", "data-sticker-control": "", class: stickerClass(s.kind), "aria-describedby": "stamp-help", "aria-haspopup": "menu" }, [stamp.art]);
     stamp.el = el("li", {}, [stamp.btn]);
 
     stamp.btn.addEventListener("keydown", function (ev) {
@@ -5183,6 +5199,7 @@ const RETRO_FONTS = [
             }
           }
           stamp.at = i;
+          stamp.btn.disabled = isEnded();
           putAt(stamp.btn, stampAt[s.id] || s);
           // The tilt is the vinyl set's. Pixel art is drawn square to the
           // screen, so the stored tilt of a pixel sticker is not used.
@@ -5223,7 +5240,7 @@ const RETRO_FONTS = [
     if (held && held !== document.activeElement && held.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
     // The sticker this viewer just placed takes focus, so the arrow keys can
     // move it at once; unless they have already gone on to something else.
-    if (claimed) {
+    if (claimed && !isEnded()) {
       const now = document.activeElement;
       if (now === document.body || contains(view.notes[claimed.cardId].el, now)) claimed.btn.focus({ preventScroll: true });
     }
@@ -5545,7 +5562,7 @@ const RETRO_FONTS = [
   ]);
   const groupButton = el("button", { type: "button", class: "btn btn-primary", text: "Group" });
   const clearButton = el("button", { type: "button", class: "btn btn-quiet", text: "Clear" });
-  const selectBar = el("section", { class: "select-bar", "aria-label": "Selected notes" }, [
+  const selectBar = el("section", { "data-room-edit": "", class: "select-bar", "aria-label": "Selected notes" }, [
     el("p", { class: "select-info" }, [selectCount, selectReason]),
     groupName,
     groupButton,
@@ -5749,8 +5766,8 @@ const RETRO_FONTS = [
   const actionText = el("input", { id: "action-text", class: "field", maxlength: NOTE_LIMIT, placeholder: "e.g. Move standup to 9:30", dir: "auto" });
   const actionOwner = el("input", { id: "action-owner", class: "field", maxlength: OWNER_LIMIT, placeholder: "Nobody yet", dir: "auto" });
   const actionAdd = el("button", { type: "button", class: "btn btn-primary", text: "Add action" });
-  const actionReopen = el("button", { type: "button", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
-  const actionForm = el("div", { class: "action-form" }, [
+  const actionReopen = el("button", { type: "button", "data-room-edit": "", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
+  const actionForm = el("div", { "data-room-edit": "", class: "action-form" }, [
     el("div", { class: "stack" }, [el("label", { class: "label", for: "action-text", text: "Action" }), actionText]),
     el("div", { class: "stack narrow" }, [el("label", { class: "label", for: "action-owner", text: "Owner (optional)" }), actionOwner]),
     actionAdd,
@@ -5789,7 +5806,7 @@ const RETRO_FONTS = [
     const card = cardById(id);
     const group = groupById(id);
     if (card && view.notes[id]) return { el: view.notes[id].el, focus: leadOf(view.notes[id]), kind: "note", name: card.text, lane: card.columnId };
-    if (group && view.groups[id]) return { el: view.groups[id].el, focus: view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
+    if (group && view.groups[id]) return { el: view.groups[id].el, focus: isEnded() ? view.groups[id].title : view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
     return null;
   }
 
@@ -5909,7 +5926,7 @@ const RETRO_FONTS = [
       owner: buildPerson(),
       sources: el("ul", { class: "sources", "aria-label": "From" }),
       unowned: el("p", { class: "unowned", text: "Unassigned" }),
-      menu: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+      menu: el("button", { type: "button", "data-room-edit": "", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
       more: el("button", { type: "button", class: "src" }),
       chips: bag(),
       wide: false,
@@ -6226,7 +6243,12 @@ const RETRO_FONTS = [
     authorship,
   ]);
   const mainRow = el("div", { class: "main" }, [lanes, actions]);
-  const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
+  const endedNotice = el("p", { class: "ended-notice panel", tabindex: -1, text: "This retro has ended." });
+  endedNotice.hidden = true;
+  let resumeFocus = null;
+
+  const main = el("main", { class: "board", tabindex: -1, "aria-label": "Retrospective board" }, [
+    endedNotice,
     topRow,
     mainRow,
     el("div", { class: "dock" }, [el("div", { role: "status" }, [toast]), selectBar]),
@@ -6264,6 +6286,13 @@ const RETRO_FONTS = [
   function onState(next) {
     // null means the viewer is in a room this plugin does not provide.
     if (!next) return;
+    const ended = isEnded(next);
+    const closing = ended && !isEnded();
+    const reopening = !ended && isEnded();
+    if (closing && ui.gesture) {
+      ui.heldState = null;
+      ui.gesture.end({ type: "pointercancel" });
+    }
     if (ui.drag) {
       ui.heldState = next;
       return;
@@ -6304,10 +6333,25 @@ const RETRO_FONTS = [
       });
     }
 
+    if (closing) {
+      // Keep an inline draft in the frame for a possible reopen. Close any
+      // sheet and hand off focus if the active control is about to disappear.
+      if (inPop) resumeFocus = ui.pop.anchor;
+      else if (contains(main, wasFocused)) {
+        for (let node = wasFocused; node !== main; node = node.parentNode) {
+          if (node.getAttribute("data-room-edit") !== null || node.getAttribute("data-sticker-control") !== null) {
+            resumeFocus = wasFocused;
+            break;
+          }
+        }
+      }
+      closePop(false);
+    }
     ui.session = next;
     ui.board = boardOf(next);
     const orphaned = ui.editing && !cardById(ui.editing.id) ? (before.cards.filter(function (c) { return c.id === ui.editing.id; })[0] || {}).columnId : null;
     if (ui.drawn && before.revealed && !ui.board.revealed) ui.hiddenAgain = true;
+    endedNotice.hidden = !ended;
     patchProgress();
     patchNotes();
     patchStamps();
@@ -6337,7 +6381,7 @@ const RETRO_FONTS = [
 
     // Moving a node drops its focus. Nothing a teammate does may take focus
     // away or scroll the page, so it goes back, quietly, to whatever held it.
-    if (wasFocused && wasFocused !== document.activeElement && wasFocused.isConnected && document.activeElement === document.body) {
+    if (!ended && wasFocused && wasFocused !== document.activeElement && wasFocused.isConnected && document.activeElement === document.body) {
       wasFocused.focus({ preventScroll: true });
     }
     // Focus on a note that was deleted goes to the note now in its place, or
@@ -6350,11 +6394,24 @@ const RETRO_FONTS = [
       const heir = left.length ? leadOf(view.notes[left[Math.min(lost.at, left.length - 1)].id]) : lane.row.hidden ? lane.reopen : lane.input;
       heir.focus({ preventScroll: true });
     }
+    if (closing && resumeFocus) endedNotice.focus({ preventScroll: true });
+    if (reopening) {
+      if (wasFocused === endedNotice) {
+        const target = resumeFocus && resumeFocus.isConnected ? resumeFocus : main;
+        target.focus({ preventScroll: true });
+        if (document.activeElement === document.body) main.focus({ preventScroll: true });
+      }
+      resumeFocus = null;
+    }
     if (boxes) glideFrom(boxes);
     ui.landingBoxes = null;
     if (motionOn() && ui.board.revealed && !before.revealed) revealWave();
     if (motionOn() && !ui.board.revealed && before.revealed) concealWave(named);
-    if (ui.drawn) setText(live, describeChanges(before, ui.board));
+    if (ui.drawn) {
+      // Focus reads the notice when a control disappears. If it stays in
+      // place, the live region announces the transition instead.
+      setText(live, closing ? (resumeFocus ? "" : endedNotice.textContent) : describeChanges(before, ui.board));
+    }
     ui.drawn = true;
   }
 
