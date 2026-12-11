@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { readdirSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -30,11 +29,14 @@ function imports(specifier: string): boolean {
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const main = readFileSync(path.join(here, "main.tsx"), "utf-8");
-const pkgRoot = path.join(here, "..", "node_modules", "@fontsource");
 
 describe("font faces the app actually asks for", () => {
-  it("loads the bold Instrument Sans that every font-bold needs", () => {
-    expect(imports("@fontsource/instrument-sans/700.css")).toBe(true);
+  it("loads Geist, the one family for body and display", () => {
+    expect(imports("@fontsource-variable/geist/index.css")).toBe(true);
+  });
+
+  it("no longer loads Instrument Sans", () => {
+    expect(main).not.toMatch(/instrument-sans/);
   });
 
   it("loads the regular JetBrains Mono that card faces and labels use", () => {
@@ -44,23 +46,9 @@ describe("font faces the app actually asks for", () => {
   it("is not satisfied by a commented-out or quoted import", () => {
     // The hole a plain substring match would leave: this is the same class of
     // mistake as a test that derives its expectation from the code under test.
-    expect(imports("@fontsource/instrument-sans/700.css")).toBe(true);
+    expect(imports("@fontsource-variable/geist/index.css")).toBe(true);
     expect(
       /^\s*\/\/\s*import\s+['"]@fontsource/m.test(main),
     ).toBe(false);
-  });
-
-  it("never asks for a weight the packaged family does not ship", () => {
-    // Instrument Sans has no 800, which is why the design's display weight is
-    // 700. If a future family does ship one, widen this deliberately.
-    const available = new Set(
-      readdirSync(path.join(pkgRoot, "instrument-sans"))
-        .filter((f) => /^\d+\.css$/.test(f))
-        .map((f) => f.replace(".css", "")),
-    );
-    expect(available.has("800")).toBe(false);
-    for (const weight of main.matchAll(/@fontsource\/instrument-sans\/(\d+)\.css/g)) {
-      expect(available.has(weight[1])).toBe(true);
-    }
   });
 });
