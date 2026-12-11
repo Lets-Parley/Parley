@@ -18,8 +18,9 @@ type Story = StoryObj<typeof meta>;
 
 export const NotSaved: Story = {};
 export const NotSavedDark: Story = { globals: { theme: "dark" } };
-export const Saving: Story = { args: { state: "saving" } };
-export const Saved: Story = { args: { state: "saved", dirty: false } };
-export const SavedDark: Story = { args: { state: "saved", dirty: false }, globals: { theme: "dark" } };
+// Saving and Saved disable both buttons: nothing to focus.
+export const Saving: Story = { args: { state: "saving" }, parameters: { focusCheck: "no-controls" } };
+export const Saved: Story = { args: { state: "saved", dirty: false }, parameters: { focusCheck: "no-controls" } };
+export const SavedDark: Story = { args: { state: "saved", dirty: false }, parameters: { focusCheck: "no-controls" }, globals: { theme: "dark" } };
 export const SplitError: Story = { args: { state: "error", error: "Your name saved. Your face did not. Your choice is still here." } };
 export const SplitErrorDark: Story = { ...SplitError, globals: { theme: "dark" } };
