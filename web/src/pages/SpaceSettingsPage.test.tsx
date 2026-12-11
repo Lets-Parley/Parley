@@ -34,6 +34,8 @@ let authMode: "open" | "oidc" = "oidc";
 let myOrgs: unknown[] = [];
 let refuseRename = "";
 let refusePasscode = "";
+// When set, a link POST waits on this promise before answering.
+let holdMint: Promise<void> | null = null;
 // The space's standup schedule as the server holds it; null is "none yet".
 let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
@@ -70,6 +72,12 @@ vi.mock("../lib/api", async () => {
         if (method === "GET") return { links: links[path.split("/")[3]] ?? [] };
         calls.push([method, path, body]);
         if (refuseLinks) throw new actual.ApiError(403, "only the facilitator or a space owner can do that");
+        if (method === "POST" && holdMint) {
+          const hold = holdMint;
+          holdMint = null;
+          await hold;
+          return { id: "l8", token: "stale1", expiresAt: "2026-12-10T15:00:00.000Z" };
+        }
         if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
         return undefined;
       }
@@ -110,6 +118,7 @@ beforeEach(() => {
   myOrgs = [];
   refuseRename = "";
   refusePasscode = "";
+  holdMint = null;
   schedule = null;
   refuseSchedule = "";
 });
@@ -529,7 +538,7 @@ describe("SpaceSettingsPage guest links", () => {
     await userEvent.click(within(table).getByRole("button", { name: "Revoke the Sprint 34 planning guest link" }));
     expect(writes()).toEqual([]);
     const dialog = screen.getByRole("dialog", { name: "Revoke the Sprint 34 planning guest link?" });
-    expect(dialog.textContent).toMatch("It stops working now. 3 guests already inside stay seated until they leave.");
+    expect(dialog.textContent).toBe("Revoke the Sprint 34 planning guest link?It stops working now, and anyone using it right now is removed from the room. It has been used 3 times.CancelRevoke link");
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
     expect(writes()).toEqual([["DELETE", "/api/sessions/s1/links/l1", undefined]]);
   });
@@ -1124,5 +1133,51 @@ describe("SpaceSettingsPage round 2", () => {
     expect(mon.disabled).toBe(true);
     await userEvent.click(screen.getByRole("switch", { name: "Start an async standup on schedule" }));
     expect(mon.disabled).toBe(false);
+  });
+});
+
+describe("SpaceSettingsPage round 3", () => {
+  const removeCodeText = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Remove join code…" }));
+    return within(screen.getByRole("dialog", { name: "Remove the join code?" })).getByRole("listitem").textContent;
+  };
+
+  it("says only invite holders walk in once the code goes from an unlisted space", async () => {
+    view = { ...base, visibility: "private" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await removeCodeText()).toBe("Anyone with the invite link can join without a code. You can add one again any time.");
+  });
+
+  it("says the whole org walks in once the code goes from a listed space", async () => {
+    myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
+    view = { ...base, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("group", { name: "Behind a join code, and listed" });
+    await waitFor(() => expect(screen.getByText("Shown in the Acme directory.")).toBeTruthy());
+    expect(await removeCodeText()).toBe("Everyone in Acme can find it and join without a code. You can add one again any time.");
+  });
+
+  it("says every visitor walks in once the code goes from a listed space without sign-in", async () => {
+    authMode = "open";
+    view = { ...base, visibility: "org" } as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("group", { name: "Behind a join code, and listed" });
+    await waitFor(() => expect(screen.getByText(/Every visitor to this instance can find it/)).toBeTruthy());
+    expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
+  });
+
+  it("drops a guest link minted for a room the picker has since left", async () => {
+    view = { ...base, sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }, { id: "s2", title: "Daily standup", endedAt: null }] } as unknown as SpaceView;
+    let release = () => {};
+    holdMint = new Promise<void>((r) => { release = r; });
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await userEvent.selectOptions(select, "Daily standup");
+    release();
+    await waitFor(() => expect(writes()).toEqual([["POST", "/api/sessions/s1/links", undefined]]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
+    expect(screen.queryByDisplayValue(/stale1/)).toBeNull();
   });
 });

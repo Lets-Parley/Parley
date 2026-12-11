@@ -524,7 +524,19 @@ function AccessBand({
           onConfirm={() => void setCode(true, "Join code removed")}
           onCancel={() => setAsking(null)}
         >
-          <Impact rows={[{ icon: "unlock", tone: "warn", text: "Anyone with the invite link can join without a code. You can add one again any time." }]} />
+          <Impact
+            rows={[{
+              icon: "unlock",
+              tone: "warn",
+              // Who walks in once the code goes follows the listing, and on an
+              // instance without sign-in "the org" is every visitor.
+              text: !listed
+                ? "Anyone with the invite link can join without a code. You can add one again any time."
+                : noSignin
+                  ? "Every visitor to this instance can find it and join without a code. You can add one again any time."
+                  : `Everyone in ${orgName} can find it and join without a code. You can add one again any time.`,
+            }]}
+          />
         </ConfirmDialog>
       )}
     </Band>
@@ -697,6 +709,8 @@ function GuestLinks({
   const roomId = useId();
   const urlId = useId();
   const chosen = rooms.find((r) => r.id === room) ?? rooms[0];
+  // The room the picker shows now; a mint that answers after a change is dropped.
+  const current = useRef(chosen?.id);
   const fail = (msg: string) => (setError(msg), onError(msg));
 
   async function create() {
@@ -705,7 +719,7 @@ function GuestLinks({
     setError("");
     try {
       const link = await api<MintedLink>("POST", `/api/sessions/${chosen.id}/links`);
-      setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
+      if (current.current === chosen.id) setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
       await qc.invalidateQueries({ queryKey: ["links", chosen.id] });
     } catch (e) {
       fail(errText(e, "Could not create a guest link."));
@@ -740,7 +754,7 @@ function GuestLinks({
           <div data-rowline="">
             <label className="tt-field" htmlFor={roomId}>
               Room
-              <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
+              <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null), (current.current = e.target.value))}>
                 {rooms.length === 0 && <option value="">No open rooms</option>}
                 {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
               </select>
@@ -813,7 +827,8 @@ function GuestLinks({
               icon: "key",
               tone: "warn",
               text: revoking.link.redemptions
-                ? `It stops working now. ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "guest" : "guests"} already inside stay seated until they leave.`
+                // The server ends every session the link seated; the count is lifetime use.
+                ? `It stops working now, and anyone using it right now is removed from the room. It has been used ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "time" : "times"}.`
                 : "It stops working now. Nobody has used it yet.",
             }]}
           />
