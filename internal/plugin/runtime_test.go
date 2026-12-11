@@ -105,7 +105,7 @@ func TestStartRunsBothWorkersWithoutAnybodyCallingTheHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.Bus.WithEvents(ctx,
-		[]Event{{Topic: subject, Payload: json.RawMessage(`{}`)}},
+		[]Event{{OrgID: testOrgID, Topic: subject, Payload: json.RawMessage(`{}`)}},
 		func(pgx.Tx) error { return nil }); err != nil {
 		t.Fatal(err)
 	}

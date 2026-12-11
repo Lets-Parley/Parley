@@ -673,7 +673,7 @@ the exceptions: both need a scope, and a grant without one allows nothing.
 ### Handling secrets and personal data
 
 - `on_session_state` output goes to everyone in the room. Never put a secret or one person's private data in it.
-- Keep secrets out of `parley_log` messages and `parley_emit` payloads. A log line is read by operators, and an event is delivered to every plugin that holds a grant for its topic.
+- Keep secrets out of `parley_log` messages and `parley_emit` payloads. A log line is read by operators, and an event is delivered to every plugin in the same organization that holds a grant for its topic. Events never reach another organization's plugins.
 - A plugin that holds both a secret and a `fetch` grant can send that secret to the allowed host. Send it only where it is needed.
 - Treat an action's `body` as untrusted input from a participant.
 

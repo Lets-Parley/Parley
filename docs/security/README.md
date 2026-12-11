@@ -73,7 +73,7 @@ The authoritative gate remains `.github/workflows/ci.yml`.
 
 | Invariant | Minimum negative/failure coverage | Current references |
 | --- | --- | --- |
-| Tenant and object isolation | Substitute another org's slug/object/install through read, list, mutation, export, jobs, and storage | `internal/api/org_routes_test.go`, `internal/api/plugins_test.go`, `internal/plugin/host_test.go` |
+| Tenant and object isolation | Substitute another org's slug/object/install through read, list, mutation, export, jobs, event deliveries, and storage | `internal/api/org_routes_test.go`, `internal/api/plugins_test.go`, `internal/plugin/host_test.go`, `internal/plugin/plugin_test.go` |
 | Identity does not confer permission | Valid identity with wrong role/object; membership revoked; direct admin call; guest and embedded route allow-lists | `internal/api/link_routes_test.go`, `internal/api/embed_routes_test.go`, `internal/api/custody_test.go` |
 | Client-safe projections | Hidden votes/authorship and other rooms absent from HTTP, WebSocket, CSV, and plugin frames | `internal/api/export_test.go`, `internal/api/pluginpanels_test.go`, `web/src/lib/pluginBridge.test.ts` |
 | Credentials and sessions remain scoped | Wrong issuer/audience, expired/revoked tokens, forged callback, cross-install/cross-space secret | `internal/auth/oidc_test.go`, `internal/api/auth_test.go`, `internal/plugin/secrets_test.go` |

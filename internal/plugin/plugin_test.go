@@ -80,7 +80,7 @@ func TestCoreSubscribersRunInProcessAndPluginsGoThroughTheOutbox(t *testing.T) {
 	bus.SubscribeCore(revealed, func(_ context.Context, ev Event) { seen = append(seen, ev) })
 
 	var ran bool
-	err := bus.WithEvents(ctx, []Event{{Topic: revealed, Payload: json.RawMessage(`{"round":1}`)}},
+	err := bus.WithEvents(ctx, []Event{{OrgID: testOrgID, Topic: revealed, Payload: json.RawMessage(`{"round":1}`)}},
 		func(pgx.Tx) error { ran = true; return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestUnsubscribedAndDisabledInstallsGetNoDelivery(t *testing.T) {
 	}
 
 	bus := &Bus{Pool: pool}
-	if err := bus.Publish(ctx, Event{Topic: added, Payload: json.RawMessage(`{}`)}); err != nil {
+	if err := bus.Publish(ctx, Event{OrgID: testOrgID, Topic: added, Payload: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -173,7 +173,7 @@ func TestConcurrentClaimersNeverHandTheSameDeliveryTwice(t *testing.T) {
 	bus := &Bus{Pool: pool}
 	const events = 40
 	for i := 0; i < events; i++ {
-		if err := bus.Publish(ctx, Event{Topic: race, Payload: json.RawMessage(`{}`)}); err != nil {
+		if err := bus.Publish(ctx, Event{OrgID: testOrgID, Topic: race, Payload: json.RawMessage(`{}`)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -237,7 +237,7 @@ func TestFailingDeliveryBacksOffThenDeadLetters(t *testing.T) {
 	sub := install(t, store, Grant{Capability: CapabilityEvents, Scope: fails})
 
 	bus := &Bus{Pool: pool}
-	if err := bus.Publish(ctx, Event{Topic: fails, Payload: json.RawMessage(`{}`)}); err != nil {
+	if err := bus.Publish(ctx, Event{OrgID: testOrgID, Topic: fails, Payload: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -307,7 +307,7 @@ func TestRetentionPrunesDeliveredEventsPastTheWindow(t *testing.T) {
 	sub := install(t, store, Grant{Capability: CapabilityEvents, Scope: old})
 
 	bus := &Bus{Pool: pool}
-	if err := bus.Publish(ctx, Event{Topic: old, Payload: json.RawMessage(`{}`)}); err != nil {
+	if err := bus.Publish(ctx, Event{OrgID: testOrgID, Topic: old, Payload: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `update plugin_events set created_at = now() - interval '30 days' where topic = $1`, old); err != nil {
@@ -540,5 +540,94 @@ func TestJobsAreClaimedOnceAndDeadLetterAfterTheirAttempts(t *testing.T) {
 	}
 	if state != "dead" || attempts != 2 {
 		t.Fatalf("doomed job is %q after %d attempts, want dead at 2", state, attempts)
+	}
+}
+
+// Install names are unique per org, not globally, so an emitted topic
+// (plugin.<name>.<topic>) can collide across tenants. The fan-out must stay in
+// the emitting org.
+func TestDeliveriesNeverCrossOrgs(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := &Store{Pool: pool}
+	orgA, orgB := newOrg(t, pool), newOrg(t, pool)
+	installNo++
+	name := fmt.Sprintf("shared-%d-%d", time.Now().UnixNano(), installNo)
+	topic := "plugin." + name + ".ping"
+	sub := func(org string) Install {
+		got, err := store.Install(ctx, InstallRequest{
+			OrgID: org, Name: name, Version: "1.0.0", QuotaBytes: 1024,
+			Grants: []Grant{{Capability: CapabilityEvents, Scope: topic}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	a, b := sub(orgA), sub(orgB)
+
+	bus := &Bus{Pool: pool}
+	if err := bus.Publish(ctx, Event{OrgID: orgA, Topic: topic}); err != nil {
+		t.Fatal(err)
+	}
+	// An event with no org reaches no plugin at all.
+	if err := bus.Publish(ctx, Event{Topic: topic}); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]int{a.ID: 1, b.ID: 0} {
+		var n int
+		if err := pool.QueryRow(ctx, `select count(*) from plugin_deliveries where install_id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != want {
+			t.Fatalf("install %s got %d deliveries, want %d", id, n, want)
+		}
+	}
+}
+
+// The same isolation through the real parley_emit path: the host must stamp
+// the emitting install's org on the event.
+func TestEmitDeliversOnlyWithinTheEmittersOrg(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := &Store{Pool: pool}
+	orgA, orgB := newOrg(t, pool), newOrg(t, pool)
+	installNo++
+	emitter := fmt.Sprintf("emitter-%d-%d", time.Now().UnixNano(), installNo)
+	listener := emitter + "-listener"
+	topic := "plugin." + emitter + ".ping"
+	add := func(org, name string, g Grant) Install {
+		got, err := store.Install(ctx, InstallRequest{
+			OrgID: org, Name: name, Version: "1.0.0", QuotaBytes: 1024, Grants: []Grant{g},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	sub := Grant{Capability: CapabilityEvents, Scope: topic}
+	src := add(orgA, emitter, Grant{Capability: CapabilityEmit, Scope: "ping"})
+	mine := add(orgA, listener, sub)
+	twin := add(orgB, emitter, sub)
+	twinListener := add(orgB, listener, sub)
+
+	st, err := store.State(ctx, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Store: store, Bus: &Bus{Pool: pool}}
+	if _, err := h.emit(ctx, st, &callInfo{installID: src.ID, mode: ModeAsync}, json.RawMessage(`{"topic":"ping"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]int{mine.ID: 1, twin.ID: 0, twinListener.ID: 0} {
+		var n int
+		if err := pool.QueryRow(ctx, `select count(*) from plugin_deliveries where install_id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != want {
+			t.Fatalf("install %s got %d deliveries, want %d", id, n, want)
+		}
 	}
 }

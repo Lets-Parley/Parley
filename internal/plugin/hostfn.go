@@ -364,7 +364,7 @@ func (h *Host) emit(ctx context.Context, st State, _ *callInfo, raw json.RawMess
 	// The topic a plugin emits on is namespaced by its install, so it cannot
 	// publish an event that reads as one of the core's.
 	topic := fmt.Sprintf("plugin.%s.%s", st.Install.Name, req.Topic)
-	if err := h.Bus.Publish(ctx, Event{Topic: topic, Payload: req.Payload}); err != nil {
+	if err := h.Bus.Publish(ctx, Event{OrgID: st.Install.OrgID, Topic: topic, Payload: req.Payload}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"topic": topic}, nil
