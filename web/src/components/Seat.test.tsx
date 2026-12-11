@@ -155,6 +155,24 @@ describe("reaction stage", () => {
     expect(discs()[0]).toBe(disc);
   });
 
+  it("a re-render never moves a live disc off its painted position", () => {
+    const q: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => q.push(cb));
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    let t = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const a = r("a", "kyle", "rafael");
+    const { rerender } = render(<Room reactions={[]} />);
+    rerender(<Room reactions={[a]} />);
+    // 16ms frames against 16.67ms steps: painted between two steps, never on one.
+    for (let i = 0; i < 10; i++) { t += 16; act(() => q.splice(0).forEach((cb) => cb(t))); }
+    const span = () => (document.querySelector('[data-reaction="a"]') as HTMLElement).style.transform;
+    const painted = span();
+    // A second disc arriving re-renders the stage; the first stays where it was painted.
+    rerender(<Room reactions={[a, r("b", "carrie", "kyle")]} />);
+    expect(span()).toBe(painted);
+  });
+
   it("draws one disc for a duplicate id", () => {
     const { rerender } = render(<Room reactions={[]} />);
     const a = r("a", "kyle", "carrie");

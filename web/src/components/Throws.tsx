@@ -168,6 +168,12 @@ const clamp = (v: number, a: number, z: number) => Math.max(a, Math.min(z, v));
 
 const NONE: ReceivedReaction[] = [];
 
+const paint = (el: HTMLElement, d: Disc, a: number) => {
+  const at = paintAt(d, a);
+  el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
+  el.style.opacity = String(d.op);
+};
+
 type Shown = { disc: Disc; emote: SeatEmote; chip: Person | null; back: boolean };
 
 /**
@@ -194,6 +200,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   const sayTimer = useRef(0);
   const raf = useRef(0);
   const clock = useRef({ last: 0, acc: 0 });
+  /** How far between the last two steps the loop last painted. */
+  const blend = useRef(1);
   const fxTouched = useRef(new Set<string>());
   const live = useRef(t);
   live.current = t;
@@ -237,7 +245,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       }
     }
     // Fixed 60Hz steps whatever the display rate, painted between the last two.
-    const a = advance(w, clock.current, now);
+    const a = (blend.current = advance(w, clock.current, now));
     let gone = false, fell = false;
     for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); gone = true; }
     for (const d of w.discs) {
@@ -254,9 +262,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!el) continue;
       // Free-falling: the same disc, painted on the back layer that ends at the rail.
       if (d.mode === "free" && el.parentElement !== back.current) fell = true;
-      const at = paintAt(d, a);
-      el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
-      el.style.opacity = String(d.op);
+      paint(el, d, a);
     }
     // Avatar springs: impulses add, then both axes clamp both ways.
     const per = new Map<string, { tx: number; sx: number; sy: number; ring: number }>();
@@ -323,9 +329,14 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       data-still={s.disc.mode === "still" || undefined}
       data-placed={(s.disc.landed && !s.disc.hit) || undefined}
       aria-hidden="true"
-      ref={(el) => { if (el) els.current.set(s.disc.id, el); else els.current.delete(s.disc.id); }}
-      // Rotation included: moving to the fall layer remounts the span, and it must not snap upright.
-      style={{ transform: `translate(${s.disc.x - DISC / 2}px, ${s.disc.y - DISC / 2}px) rotate(${s.disc.ang}deg) scale(${s.disc.sc})`, opacity: s.disc.op }}
+      // Transform and opacity stay out of React: a re-render must never write a
+      // position the loop has not painted. A new span (a new disc, or the move to
+      // the fall layer) starts where the loop last painted it, angle included.
+      ref={(el) => {
+        if (!el) return void els.current.delete(s.disc.id);
+        els.current.set(s.disc.id, el);
+        if (!el.style.transform) paint(el, s.disc, blend.current);
+      }}
     >
       <TableIcon name={s.emote} />
       {s.chip && <span data-reaction-from=""><Avatar name={s.chip.name} hue={s.chip.avatarHue} icon={s.chip.avatarIcon} size="xs" decorative /></span>}
