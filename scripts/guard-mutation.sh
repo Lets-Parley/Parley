@@ -1597,7 +1597,7 @@ mutate "held key swallowed for every control in the room" \
 restore_all
 mutate "card menu opening with focus on the menu, never an option" \
     'src/pages/PokerRoom.test.tsx::opens the estimate menu with focus on the menu itself' \
-    components/StoryDependencies.tsx '    element.focus({ preventScroll: true });' '    element.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });'
+    components/CardMenu.tsx '    element.focus({ preventScroll: true });' '    element.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });'
 
 restore_all
 mutate "Reveal, Save and Reset sent once per press" \
