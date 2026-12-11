@@ -39,5 +39,5 @@ export const Dark: Story = { globals: { theme: "dark" } };
 const width = (w: number) => (S: () => React.JSX.Element) => <div style={{ width: w }}><S /></div>;
 export const Wide1920: Story = { decorators: [width(1920)] };
 export const Phone390: Story = { decorators: [width(390)] };
-export const Guest: Story = { args: { guest: true, isFacilitator: false } };
+export const Guest: Story = { args: { guest: true, isFacilitator: false }, parameters: { focusCheck: "no-controls" } };
 export const Empty: Story = { args: { stories: [] } };
