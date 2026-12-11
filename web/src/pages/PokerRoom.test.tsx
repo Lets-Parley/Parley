@@ -2961,6 +2961,19 @@ describe("estimating a committed split one story after another", () => {
       expect(heading.classList.contains("sr-only")).toBe(false);
     });
 
+    it("lands focus on the split menu after its removed stories are opened on a phone, where Hide the split lives in that menu", async () => {
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (q) => ({ matches: q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+      const { env } = committed({ revealed: false });
+      env.state.stories.push({ ...story(env, "b"), id: "gone", title: "Dropped", removedAt: "2026-10-01T00:00:00Z" });
+      renderApp(<PokerRoom env={env} me={me} />);
+      await userEvent.click(screen.getByRole("button", { name: "Split options" }));
+      await userEvent.click(screen.getByRole("button", { name: "Show the split and its 1 removed story" }));
+      expect(screen.getByRole("button", { name: "Undo removal of Dropped" })).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Split options" })));
+    });
+
     it("keeps the removed stories control from a participant, whose state still lists them", () => {
       const { env } = committed({ revealed: false });
       env.facilitatorId = "dana";

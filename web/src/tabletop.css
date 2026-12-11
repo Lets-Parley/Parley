@@ -712,13 +712,22 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
   [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
   /* The split's actions take the full width under its name instead of the column beside the room tools. */
-  [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex-basis: calc(100% + 128px); margin: 0 -128px 0 0; }
+  /* The room tools live in the shell header now, so a split strip needs no corner for them:
+     a lone "Show the split" sits beside the name, more actions wrap under it. */
+  [data-world="tabletop"] [data-fan-strip="slim"] { flex-direction: row; flex-wrap: wrap; align-items: center; padding-right: 20px; }
+  [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] { flex: 1 1 140px; }
+  [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex: 0 1 auto; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] :is(button, a) { padding-inline: 12px; }
   [data-world="tabletop"] [data-fan-strip] [data-split-id] { flex-basis: auto; }
   /* A phone round keeps the felt in the first screen: the rail shows names and standings only. */
   [data-world="tabletop"] [data-fan-strip="slim"] [data-split-state] { display: none; }
   [data-world="tabletop"] [data-split-rail] [data-rail-sub] { display: none; }
   [data-world="tabletop"] [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
+  [data-world="tabletop"] [data-split-rail] [data-rail-item] { min-height: 0; padding-block: 6px; }
+  [data-world="tabletop"] [data-split-rail] [data-rail-foot] { min-height: 32px; }
+  [data-world="tabletop"] [data-split-rail] [data-stand-txt] > [aria-hidden="true"] { display: none; }
+  [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) { gap: 12px; }
 }
 [data-world="tabletop"] [data-seat-remove] { pointer-events: none; }
 [data-world="tabletop"] [data-seat-user]:focus-within [data-seat-remove] { opacity: 1; pointer-events: auto; }
@@ -757,6 +766,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
   /* 240px a side clears the side seats' avatar and card by 24px or more (measured at 1440, 1920, 2560). */
   [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
+  /* A split round spends about 200px on its strip and rail, and a lost facilitator 80px on the claim:
+     the ring takes what is left above the hand, so every seat clears the dock. */
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"] { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
+  /* With the claim strip up, the rail gives back its second lines so the ring keeps its height. */
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) { gap: 12px; }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"] { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
+  [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-sub] { display: none; }
+  /* Beside a split the lost-facilitator notice is one 44px strip: who, and the claim. */
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] { padding-block: 4px; }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
@@ -2342,6 +2362,8 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"][data-present] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 13.75em; grid-template-columns: none; overflow-x: auto; }
 }
 
+/* Old-palette panels (the queue, the round rows) read as Tabletop surfaces beside the split. */
+[data-world="tabletop"]:has(> [data-fan-scope]) { --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface); }
 /* The table area tucks away while drafting, and the hand rises in and drops out. */
 [data-world="tabletop"] [data-tuck] { transition: opacity 180ms var(--tt-ease-out); }
 [data-world="tabletop"] [data-tuck][data-tucked] { height: 0; overflow: hidden; visibility: hidden; opacity: 0; }

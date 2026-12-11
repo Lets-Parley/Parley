@@ -37,7 +37,9 @@ it("deals in a blank slip that was hidden, and sets the story that takes its pla
   document.body.append(scope);
   const ghost = item("ghost:0", { "data-fan-ghost": "" });
   place(ghost, 0, 0);
-  scope.append(ghost);
+  const kept = item("K");
+  place(kept, 0, 180);
+  scope.append(kept, ghost);
   const { result } = renderHook(() => useFanReflow({ current: scope }, () => false));
   await Promise.resolve();
 
@@ -56,4 +58,6 @@ it("deals in a blank slip that was hidden, and sets the story that takes its pla
   const inked = calls.filter((call) => call.el === story && call.frames[0]?.scale !== undefined);
   expect(inked.length).toBe(1);
   expect(inked[0].frames[0].scale).toBe("1.045");
+  // A story that was already on the stage only slides; it is never inked again.
+  expect(calls.filter((call) => call.el === kept && call.frames[0]?.scale !== undefined)).toEqual([]);
 });
