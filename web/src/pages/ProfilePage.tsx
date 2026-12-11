@@ -159,6 +159,7 @@ function ProfileEditor({ me }: { me: Me }) {
     <button
       type="button"
       role="tab"
+      className="gap-1.5"
       id={`${ids.panel}-${id}`}
       aria-controls={ids.panel}
       aria-selected={tab === id}
@@ -219,6 +220,7 @@ function ProfileEditor({ me }: { me: Me }) {
                   Display name
                   <input
                     id={ids.name}
+                    className="tt-input tt-input-lg"
                     value={name}
                     maxLength={64}
                     autoComplete="nickname"
@@ -247,7 +249,7 @@ function ProfileEditor({ me }: { me: Me }) {
             </div>
           </div>
           <div data-pickcol="">
-            <div role="tablist" aria-label="Face source" data-tabs="">
+            <div role="tablist" aria-label="Face source" className="tt-tabs">
               {tabButton("portraits", "Portraits", "user")}
               {tabButton("customize", "Customize", "sliders")}
             </div>
@@ -322,7 +324,7 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
               id={soundsId}
               type="checkbox"
               role="switch"
-              data-profile-switch=""
+              className="tt-switch"
               checked={sounds}
               onChange={(e) => {
                 const on = e.target.checked;

@@ -59,13 +59,13 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-ink-soft text-pretty">
+      <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
         A guest link seats whoever opens it in this room only — no space, no
         other rooms, and never as facilitator. The link is the whole credential,
         so share it the way you would a room code.
       </p>
 
-      <p className="text-sm text-ink-soft text-pretty">
+      <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
         A guest link expires 24 hours after creation. It can be used to join up to {LINK_REDEMPTION_CAP} times.
         Revoke it to end access sooner.
       </p>
@@ -80,7 +80,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
       </button>
 
       {minted.map((link, index) => (
-        <div key={link.id} className="flex flex-col gap-2 rounded-card border border-line bg-felt-deep p-3">
+        <div key={link.id} className="tt-card tt-pad flex flex-col gap-2">
           <label htmlFor={`${fieldId}-${link.id}`} className={labelClass + " mt-0"}>
             Guest link
           </label>
@@ -102,7 +102,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
             >
               Copy link
             </button>
-            <span className="text-[13px] text-ink-faint">
+            <span className="text-[13px] text-(color:--tt-ink-mute)">
               Copy before closing this panel. Expires {expiryWord(link.expiresAt)}.
             </span>
           </div>
@@ -110,14 +110,14 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
       ))}
 
       {error && (
-        <p role="alert" className="text-sm font-bold text-stop">
+        <p role="alert" className="tt-alert">
           {error}
         </p>
       )}
 
-      {links.isPending && <p role="status" className="text-sm text-ink-faint">Loading guest links…</p>}
+      {links.isPending && <p role="status" className="text-sm text-(color:--tt-ink-mute)">Loading guest links…</p>}
       {links.error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
+        <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
           <span>{errorText(links.error)}</span>
           <button type="button" className={buttonQuiet} disabled={links.isFetching} onClick={() => void links.refetch()}>
             Retry links
@@ -128,11 +128,11 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
         {live.map((l, i) => (
           <li
             key={l.id}
-            className="flex flex-wrap items-center gap-3 rounded-card border border-line px-3 py-2"
+            className="tt-card flex flex-wrap items-center gap-3 px-3 py-2"
           >
             <span className="min-w-0 flex-1 text-[13px]">
               <span className="font-semibold">Link {i + 1}</span>
-              <span className="text-ink-soft">
+              <span className="text-(color:--tt-ink-soft)">
                 {" · "}
                 {l.redemptions} of {LINK_REDEMPTION_CAP} used · expires {expiryWord(l.expiresAt)}
               </span>
@@ -148,7 +148,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
           </li>
         ))}
         {links.isSuccess && live.length === 0 && (
-          <li className="text-[13px] text-ink-faint">
+          <li className="text-[13px] text-(color:--tt-ink-mute)">
             No guest links for this room yet.
           </li>
         )}
