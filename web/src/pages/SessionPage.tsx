@@ -227,7 +227,7 @@ function SessionRoom({ id }: { id: string }) {
       )}
     </>
   );
-  // The header keeps Invite, Calm and the theme while no room toolbar is
+  // The header keeps Invite, Full celebrations and the theme while no room toolbar is
   // mounted: a plugin room, a switched-off ceremony, or a room still loading.
   const bareToolbar = <RoomToolbar kind="retro" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />;
   const closeLinks = () => {

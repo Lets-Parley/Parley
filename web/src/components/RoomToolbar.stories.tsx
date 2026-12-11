@@ -38,7 +38,7 @@ export const Poker: Story = {
   },
 };
 export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
-/** The Calm switch is drawn from aria-checked: felt when on. */
+/** The Full celebrations switch is drawn from aria-checked: felt when on, grey once calm. */
 export const CalmSwitchInteraction: Story = {
   globals: { theme: "light" },
   play: async ({ canvasElement }) => {
@@ -46,13 +46,14 @@ export const CalmSwitchInteraction: Story = {
     const body = canvasElement.ownerDocument.body;
     const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
-    const calm = page.getByRole("menuitemcheckbox", { name: "Calm celebrations" });
+    const calm = page.getByRole("menuitemcheckbox", { name: "Full celebrations" });
     const track = () => getComputedStyle(calm.querySelector("[data-switch]")!).backgroundColor;
-    const off = track();
-    await userEvent.click(calm);
     await expect(calm).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(track()).toBe("rgb(20, 89, 75)"));
-    await expect(off).toBe("rgb(118, 126, 141)");
+    const on = track();
+    await userEvent.click(calm);
+    await expect(calm).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => expect(track()).toBe("rgb(118, 126, 141)"));
+    await expect(on).toBe("rgb(20, 89, 75)");
     await userEvent.click(calm);
     await rest(body);
   },
@@ -66,7 +67,7 @@ export const PokerInteraction: Story = {
     await userEvent.click(trigger);
     await expect(page.getByRole("menuitem", { name: "Export CSV" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
-    await expect(page.getByRole("menuitemcheckbox", { name: "Calm celebrations" })).toHaveFocus();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Full celebrations" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     await expect(page.getByRole("menuitem", { name: "End room" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -162,7 +163,7 @@ export const PhoneInteraction: Story = {
   },
 };
 
-/** Beside another menu: a visible label, a room setting listed with Calm, no Sounds (the shell owns them), no export for a guest. */
+/** Beside another menu: a visible label, a room setting listed with Full celebrations, no Sounds (the shell owns them), no export for a guest. */
 export const LabeledWithSettingInteraction: Story = {
   args: {
     soundOn: undefined,

@@ -21,7 +21,7 @@ const meta = {
     children: (close) => (
       <>
         <button type="button" className={menuItem} onClick={close}>Hand off the room…</button>
-        <button type="button" className={menuItem} onClick={close}>Calm celebrations</button>
+        <button type="button" className={menuItem} onClick={close}>Full celebrations</button>
         <MenuDivider />
         <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={close}>End room</button>
       </>
