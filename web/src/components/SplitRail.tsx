@@ -70,14 +70,18 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
                   Deal
                 </button>
               )}
+              {isOnTable && onDeal && (
+                <button type="button" className="tt-btn tt-btn-ghost" data-details-trigger="" popoverTarget={`story-details-${story.id}`}>
+                  Story details
+                </button>
+              )}
             </div>
-            {isOnTable && (
-              <details data-story-details="">
-                <summary>Story details</summary>
+            {isOnTable && onDeal && (
+              <div id={`story-details-${story.id}`} popover="auto" data-story-details="" role="dialog" aria-label={`Story details: ${name}`}>
                 <p data-detail-title="">{[story.ref, story.title].filter(Boolean).join(" ") || name}</p>
                 {story.notes && <p>{story.notes}</p>}
                 {waitsOn && <p>{waitsOn[0].toUpperCase() + waitsOn.slice(1)}</p>}
-              </details>
+              </div>
             )}
           </li>
         );

@@ -25,7 +25,7 @@ export const Interactive: Story = {
 export const ReadOnly: Story = {
   args: { canEdit: false },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryAllByRole("button")).toEqual([]);
+    await expect(within(canvasElement).getAllByRole("button").map((b) => b.textContent)).toEqual(["Story details"]);
   },
 };
 export const Dark: Story = { globals: { theme: "dark" } };
@@ -38,5 +38,6 @@ const onFelt = (w: number) => (S: () => React.JSX.Element) => (
     <S />
   </main>
 );
-export const PresentAt1440: Story = { args: { canEdit: false }, decorators: [onFelt(1440)] };
-export const PresentAt2560: Story = { args: { canEdit: false }, decorators: [onFelt(2560)] };
+// Present is a shared display: no Deal and no Story details, so nothing to focus.
+export const PresentAt1440: Story = { args: { canEdit: false, onDeal: undefined }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(1440)] };
+export const PresentAt2560: Story = { args: { canEdit: false, onDeal: undefined }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(2560)] };

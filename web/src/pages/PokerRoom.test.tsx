@@ -2813,10 +2813,11 @@ describe("estimating a committed split one story after another", () => {
       const stories = env.state.stories.map((row) => (row.id === current ? { ...row, notes: "Rotate the vault keys first." } : row));
       renderApp(<PokerRoom env={{ ...env, facilitatorId: "someone-else", state: { ...env.state, stories } }} me={me} guest={guest} />);
       const slip = within(rail()).getAllByRole("listitem").find((item) => item.getAttribute("aria-current") === "true")!;
-      await userEvent.click(within(slip).getByText("Story details"));
-      expect(slip.querySelector("details")?.open).toBe(true);
-      expect(within(slip).getByText("Rotate the vault keys first.")).toBeTruthy();
-      expect(within(rail()).getAllByText("Story details").length).toBe(1);
+      const trigger = within(slip).getByRole("button", { name: "Story details" });
+      const panel = document.getElementById(trigger.getAttribute("popovertarget")!)!;
+      expect(panel.getAttribute("popover")).toBe("auto");
+      expect(within(panel).getByText("Rotate the vault keys first.")).toBeTruthy();
+      expect(within(rail()).getAllByRole("button", { name: "Story details" }).length).toBe(1);
     });
 
     it("carries the one table marker from the story on the table to the story dealt next, on the marker spring", async () => {
@@ -2877,7 +2878,8 @@ describe("estimating a committed split one story after another", () => {
         expect.stringContaining("Address"),
       ]);
       expect(items[0].getAttribute("aria-current")).toBe("true");
-      expect(within(items[0]).queryByRole("button")).toBeNull();
+      // The slip on the table is not dealable; its only control opens its details.
+      expect(within(items[0]).getAllByRole("button").map((b) => b.textContent)).toEqual(["Story details"]);
       expect(items[0].textContent).toContain("3");
       expect(items[1].textContent).toContain("Not estimated");
       expect(items[2].textContent).toContain("waits on Cart");
@@ -2904,7 +2906,7 @@ describe("estimating a committed split one story after another", () => {
       const { env, viewer } = committed({ viewer: { ...me, id: "someone-else" }, revealed: false });
       renderApp(<PokerRoom env={env} me={viewer} />);
       expect(within(rail()).getAllByRole("listitem").length).toBe(3);
-      expect(within(rail()).queryByRole("button")).toBeNull();
+      expect(within(rail()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Story details"]);
       await userEvent.click(toggle("Show the split"));
       expect(document.querySelectorAll("[data-story-id]").length).toBe(3);
     });

@@ -777,12 +777,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: auto; min-height: clamp(360px, calc(100vh - 525px), 640px); display: grid; place-items: center; }
   /* 240px a side clears the side seats' avatar and card by 24px or more (measured at 1440, 1920, 2560). */
   [data-world="tabletop"] [data-felt] [data-table-center] { position: relative; z-index: 3; width: min(54%, calc(100% - 480px), 1100px); margin: 0; padding: 150px 0; }
-  /* A split round spends about 230px on its strip, rail and Story details, and a lost facilitator 80px on the claim:
+  /* A split round spends about 200px on its strip and rail, and a lost facilitator 80px on the claim:
      the ring takes what is left above the hand, so every seat clears the dock. */
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 590px), 640px); height: var(--field-h); min-height: var(--field-h); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
   /* With the claim strip up, the rail gives back its second lines so the ring keeps its height. */
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) { gap: 12px; }
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 610px), 640px); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-sub] { display: none; }
   /* Beside a split the lost-facilitator notice is one 44px strip: who, and the claim. */
@@ -2311,11 +2311,15 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-split-rail] [data-rail-sub] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-rail-foot] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--tt-s2); min-height: 36px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-rail-foot] .tt-btn { margin-left: auto; }
-[data-world="tabletop"] [data-story-details] { grid-column: 1 / -1; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-story-details] > summary { cursor: pointer; width: max-content; font-weight: 700; color: var(--tt-ink); }
-[data-world="tabletop"] [data-story-details] > p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Story details opens over the felt, anchored under the slip on the table, so nothing below it moves. */
+[data-world="tabletop"] [data-rail-item][data-on-table] { anchor-name: --tt-slip; }
+[data-world="tabletop"] [data-story-details] { position-anchor: --tt-slip; top: anchor(bottom); left: anchor(left); width: max(anchor-size(width), 280px); margin: 6px 0 0; max-height: 50vh; overflow: auto; padding: var(--tt-s3); border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: var(--tt-edge-card); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] [data-story-details] > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-world="tabletop"] [data-story-details] > p + p { margin-top: 4px; }
+[data-world="tabletop"] [data-story-details] > [data-detail-title] { font-weight: 700; color: var(--tt-ink); }
+[data-world="tabletop"] [data-rail-foot] [data-details-trigger] { min-height: 24px; }
 /* Undo split stays red but flat beside Reveal; its confirmation carries the edge. */
-[data-world="tabletop"] [data-undo-trigger].tt-btn-danger { box-shadow: none; }
+[data-world="tabletop"] [data-undo-trigger].tt-btn-danger:not(:focus-visible) { box-shadow: none; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard] { --w: 26px; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard="face"] { font-size: 13px; }
 [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { font-size: 13px; white-space: nowrap; }
@@ -2361,7 +2365,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] [data-rail-item] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.25em 0.875em; min-height: 0; padding: 0.875em 1em; border-radius: 0.875em; background: rgb(0 0 0 / 0.18); box-shadow: none; color: var(--tt-felt-ink); }
 [data-world="tabletop"][data-present] [data-rail-item][data-on-table] { background: transparent; }
 [data-world="tabletop"][data-present] [data-split-marker] { background: rgb(0 0 0 / 0.32); box-shadow: inset 0 0 0 2px var(--tt-felt-ink); }
-[data-world="tabletop"][data-present] [data-ord] { width: 1.875em; height: 1.875em; border-radius: 0.5em; background: rgb(255 255 255 / 0.14); color: var(--tt-felt-ink); font-size: 1em; }
+[data-world="tabletop"][data-present] [data-split-rail] [data-ord] { width: 1.875em; height: 1.875em; border-radius: 0.5em; background: rgb(255 255 255 / 0.14); color: var(--tt-felt-ink); font-size: 1em; }
 [data-world="tabletop"][data-present] [data-rail-item] h3 { font: 700 1.25em/1.2 var(--tt-font-display); color: var(--tt-felt-ink); letter-spacing: -0.01em; }
 [data-world="tabletop"][data-present] [data-rail-sub] { grid-column: 2 / 4; font-size: 1em; line-height: 1.25; color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] [data-rail-sub] svg { color: var(--tt-felt-ink-soft); }

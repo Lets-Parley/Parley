@@ -37,16 +37,17 @@ export const Planning: Story = {
   },
 };
 export const Resting: Story = { args: { env: splitEnv("rest") } };
-export const WatchingDraft: Story = { args: { env: splitEnv("draft"), canEdit: false } };
+export const WatchingDraft: Story = { args: { env: splitEnv("draft"), canEdit: false }, parameters: { focusCheck: "no-controls" } };
 export const Participant: Story = {
   args: { canEdit: false },
+  parameters: { focusCheck: "no-controls" },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryAllByRole("button")).toEqual([]);
   },
 };
 export const ManyStories: Story = { args: { env: splitEnv("many", "b") } };
 export const InRoundRail: Story = { args: { isCollapsed: true } };
-export const Empty: Story = { args: { env: splitEnv("draft"), canEdit: false } };
+export const Empty: Story = { args: { env: splitEnv("draft"), canEdit: false }, parameters: { focusCheck: "no-controls" } };
 export const Dark: Story = { globals: { theme: "dark" } };
 export const DraftingDark: Story = { ...Drafting, globals: { theme: "dark" } };
 const width = (w: number) => (S: () => React.JSX.Element) => <div style={{ width: w }}><S /></div>;
