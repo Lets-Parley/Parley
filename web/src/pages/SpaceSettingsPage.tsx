@@ -711,6 +711,7 @@ function GuestLinks({
   const chosen = rooms.find((r) => r.id === room) ?? rooms[0];
   // The room the picker shows now; a mint that answers after a change is dropped.
   const current = useRef(chosen?.id);
+  useEffect(() => { current.current = chosen?.id; }, [chosen?.id]);
   const fail = (msg: string) => (setError(msg), onError(msg));
 
   async function create() {
@@ -718,8 +719,9 @@ function GuestLinks({
     setBusy(true);
     setError("");
     try {
-      const link = await api<MintedLink>("POST", `/api/sessions/${chosen.id}/links`);
-      if (current.current === chosen.id) setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
+      const id = chosen.id;
+      const link = await api<MintedLink>("POST", `/api/sessions/${id}/links`);
+      if (current.current === id) setMinted({ id: link.id, url: linkUrl(link.token), title: chosen.title });
       await qc.invalidateQueries({ queryKey: ["links", chosen.id] });
     } catch (e) {
       fail(errText(e, "Could not create a guest link."));
@@ -754,7 +756,7 @@ function GuestLinks({
           <div data-rowline="">
             <label className="tt-field" htmlFor={roomId}>
               Room
-              <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null), (current.current = e.target.value))}>
+              <select id={roomId} className="tt-select" value={chosen?.id ?? ""} disabled={!rooms.length} onChange={(e) => (setRoom(e.target.value), setMinted(null))}>
                 {rooms.length === 0 && <option value="">No open rooms</option>}
                 {rooms.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
               </select>

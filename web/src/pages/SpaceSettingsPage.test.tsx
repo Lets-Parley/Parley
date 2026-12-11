@@ -1166,6 +1166,17 @@ describe("SpaceSettingsPage round 3", () => {
     expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
   });
 
+  it("shows a guest link minted on the default room when the rooms arrive after mount", async () => {
+    view = { ...base, sessions: [] } as unknown as SpaceView;
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await screen.findByRole("combobox", { name: "Room" });
+    view = { ...base, sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }] } as unknown as SpaceView;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect(await screen.findByDisplayValue(/tok123/)).toBeTruthy();
+  });
+
   it("drops a guest link minted for a room the picker has since left", async () => {
     view = { ...base, sessions: [{ id: "s1", title: "Sprint 34 planning", endedAt: null }, { id: "s2", title: "Daily standup", endedAt: null }] } as unknown as SpaceView;
     let release = () => {};
