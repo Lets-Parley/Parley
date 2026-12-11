@@ -60,8 +60,8 @@
   --tt-focus-ring-felt: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-focus-felt);
 
   /* Type */
-  --tt-font-display: "Geist Variable", "Instrument Sans", system-ui, sans-serif;
-  --tt-font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tt-font-display: "Geist Variable", system-ui, sans-serif;
+  --tt-font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --tt-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --tt-t-display: 2.5rem/2.75rem;
   --tt-t-title: 1.625rem/1.875rem;

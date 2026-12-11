@@ -32,40 +32,40 @@ colors:
   dark-stop: "#F0796A"
 typography:
   display:
-    fontFamily: "Geist, Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "2.5rem"
     fontWeight: 700
     lineHeight: "2.75rem"
     letterSpacing: "-0.03em"
   title:
-    fontFamily: "Geist, Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "1.625rem"
     fontWeight: 700
     lineHeight: "1.875rem"
     letterSpacing: "-0.02em"
   heading:
-    fontFamily: "Geist, Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "1.1875rem"
     fontWeight: 700
     lineHeight: "1.5rem"
     letterSpacing: "-0.01em"
   body:
-    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: "1.375rem"
   ui:
-    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 600
     lineHeight: "1.25rem"
   small:
-    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: "1.125rem"
   micro:
-    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 600
     lineHeight: "1rem"
@@ -172,7 +172,7 @@ Rejected: the incumbent web UI (anti-reference), and the category default of a b
 
 **Key Characteristics:**
 - Cool neutral chrome, one saturated felt surface, marigold as the single warm signal.
-- Geist numerals on cream card faces; Instrument Sans for UI; Geist Mono only for codes, refs, timers.
+- Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words.
 - Hairline card edges; shadow only for floating layers.
 - 8px controls, 12px cards, 28px table; circles only for people.
 - One drawn 20px icon set at 1.75 stroke; icon plus label on every non-universal button.
@@ -210,11 +210,11 @@ A restrained cool-gray field with one green surface and one warm accent.
 
 ## Typography
 
-**Display Font:** Geist (with Instrument Sans, system-ui)
-**Body Font:** Instrument Sans (with system-ui, Segoe UI)
+**Display Font:** Geist (with system-ui)
+**Body Font:** Geist (with system-ui, Segoe UI)
 **Label/Mono Font:** Geist Mono, for join codes, ticket refs, timers only
 
-**Character:** Geist is chunky and tight on headings and card numerals; Instrument Sans keeps the UI humane and legible. Tabular numerals globally.
+**Character:** One family. Geist is chunky and tight at 700-800 on headings and card numerals, and stays plain and legible at 500-600 for body and labels (owner decision 2026-12-11). Tabular numerals globally.
 
 ### Hierarchy
 - **Display** (700, 2.5rem/2.75rem, -0.03em): landing and the largest moments.
