@@ -5,13 +5,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/jira"
+	"github.com/lets-parley/parley/internal/poker"
+	"github.com/lets-parley/parley/internal/store"
 )
 
 const (
@@ -167,4 +172,171 @@ func (a *app) handleJiraSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// jiraRoomOrg is the org a poker room belongs to, when the caller is still a
+// member of it. Anything else reads as a room with no Jira to offer.
+func (a *app) jiraRoomOrg(w http.ResponseWriter, r *http.Request) (string, bool) {
+	sess := sessionFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	var orgID string
+	if sess.Kind != "poker" || a.pool.QueryRow(r.Context(), `select sp.org_id::text from spaces sp
+		join org_members om on om.org_id = sp.org_id and om.user_id = $2 and om.revoked_at is null
+		where sp.id = $1`, sess.SpaceID, p.UserID).Scan(&orgID) != nil {
+		http.NotFound(w, r)
+		return "", false
+	}
+	return orgID, true
+}
+
+// writeJiraError answers an upstream failure by its kind alone; Jira's bodies
+// are never shown or logged.
+func writeJiraError(w http.ResponseWriter, err error) {
+	var rl *jira.RateLimitedError
+	switch {
+	case errors.Is(err, jira.ErrNotConnected):
+		http.Error(w, `{"error":"jira is not connected"}`, http.StatusNotFound)
+	case errors.Is(err, jira.ErrNoSite):
+		http.Error(w, `{"error":"choose a Jira site"}`, http.StatusConflict)
+	case errors.Is(err, jira.ErrNeedsReconnect):
+		http.Error(w, `{"error":"reconnect Jira","reconnect":true}`, http.StatusUnauthorized)
+	case errors.As(err, &rl):
+		if rl.RetryAfter != "" {
+			w.Header().Set("Retry-After", rl.RetryAfter)
+		}
+		http.Error(w, `{"error":"Jira is busy, try again shortly"}`, http.StatusTooManyRequests)
+	case errors.Is(err, jira.ErrBadQuery):
+		http.Error(w, `{"error":"Jira refused that search"}`, http.StatusBadRequest)
+	default:
+		slog.Warn("jira search failed", "reason", err.Error())
+		http.Error(w, `{"error":"Jira did not answer"}`, http.StatusBadGateway)
+	}
+}
+
+func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := a.jiraRoomOrg(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		JQL           string   `json:"jql"`
+		Keys          []string `json:"keys"`
+		NextPageToken string   `json:"nextPageToken"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	var issues []jira.Issue
+	var next string
+	var err error
+	switch {
+	case len(body.Keys) > 0:
+		keys, ok := jiraKeys(w, body.Keys)
+		if !ok {
+			return
+		}
+		issues, err = a.jira.Fetch(r.Context(), orgID, p.UserID, keys)
+	case body.JQL != "" && len(body.JQL) <= 1024:
+		issues, next, err = a.jira.Search(r.Context(), orgID, p.UserID, body.JQL, body.NextPageToken)
+	default:
+		http.Error(w, `{"error":"give a JQL query of at most 1 KB, or issue keys"}`, http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		writeJiraError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"issues": issues, "nextPageToken": next})
+}
+
+// jiraKeys validates and de-duplicates the chosen keys.
+func jiraKeys(w http.ResponseWriter, raw []string) ([]string, bool) {
+	seen := map[string]bool{}
+	var keys []string
+	for _, k := range raw {
+		if !jira.KeyRE.MatchString(k) {
+			http.Error(w, `{"error":"not a Jira issue key"}`, http.StatusBadRequest)
+			return nil, false
+		}
+		if !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 || len(keys) > jira.PageSize {
+		http.Error(w, `{"error":"choose between 1 and 50 issues"}`, http.StatusBadRequest)
+		return nil, false
+	}
+	return keys, true
+}
+
+// jiraTitle strips control characters and cuts a summary to the title limit.
+func jiraTitle(summary string) string {
+	t := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, summary))
+	if utf8.RuneCountInString(t) > 200 {
+		t = strings.TrimSpace(string([]rune(t)[:200]))
+	}
+	return t
+}
+
+// handleJiraImport adds the chosen issues to the queue as stored copies. Only
+// keys are taken from the client; titles come from Jira, read again here.
+func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := a.jiraRoomOrg(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Keys []string `json:"keys"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	keys, ok := jiraKeys(w, body.Keys)
+	if !ok {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	issues, err := a.jira.Fetch(r.Context(), orgID, p.UserID, keys)
+	if err != nil {
+		writeJiraError(w, err)
+		return
+	}
+	stories := make([]poker.NewStory, 0, len(issues))
+	for _, i := range issues {
+		st := poker.NewStory{Title: jiraTitle(i.Summary), Ref: i.Key}
+		if msg := poker.ValidStory(st.Title, st.Ref); msg != "" {
+			http.Error(w, `{"error":"`+msg+`"}`, http.StatusBadRequest)
+			return
+		}
+		stories = append(stories, st)
+	}
+	sess := sessionFrom(r.Context())
+	skipped, err := poker.InsertStories(r.Context(), a.pool, sess.ID, p.UserID, a.limits.StoriesPerSession, stories, true)
+	var limit *poker.LimitError
+	switch {
+	case errors.As(err, &limit):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("only %d more stories fit in this session", limit.Fit), "fit": limit.Fit})
+		return
+	case errors.Is(err, store.ErrNotFacilitator):
+		http.Error(w, `{"error":"only the facilitator can do that"}`, http.StatusForbidden)
+		return
+	case errors.Is(err, store.ErrSessionEnded):
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+		return
+	case err != nil:
+		slog.Error("jira import failed", "error", err)
+		http.Error(w, `{"error":"could not import"}`, http.StatusInternalServerError)
+		return
+	}
+	a.broadcastState(r.Context(), sess.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"imported": len(stories) - len(skipped), "skipped": append([]string{}, skipped...)})
 }

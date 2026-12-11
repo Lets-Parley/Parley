@@ -1,7 +1,6 @@
 // Package jira holds one person's Jira Cloud connection in one org: the
 // Atlassian OAuth 2.0 (3LO) exchange, the sealed refresh token, and the
-// refresh that rotates it. Nothing here imports issues; it only keeps a
-// credential that later work can spend.
+// refresh that rotates it, and the read-only issue search that spends it.
 package jira
 
 import (
@@ -36,6 +35,10 @@ var (
 	ErrNeedsReconnect = errors.New("jira connection needs to be reconnected")
 	// ErrUnknownSite means a cloud id that is not one of the stored sites.
 	ErrUnknownSite = errors.New("not one of this connection's Jira sites")
+	// ErrNoSite means the connection reaches several sites and none is chosen.
+	ErrNoSite = errors.New("no jira site chosen")
+	// ErrBadQuery means Jira refused the query itself (a 400).
+	ErrBadQuery = errors.New("jira refused the query")
 	// ErrUpstream is every Atlassian failure. The response body is never
 	// carried: an oauth2.RetrieveError embeds it in its Error().
 	ErrUpstream = errors.New("atlassian refused the request")
@@ -352,11 +355,14 @@ func (s *Store) AccessToken(ctx context.Context, orgID, userID string) (string, 
 	var needs bool
 	err = tx.QueryRow(ctx, "select c.id::text, c.cloud_id, c.nonce, c.ciphertext, c.key_id, c.needs_reconnect "+live+" for update of c",
 		orgID, userID).Scan(&id, &cloudID, &nonce, &ct, &key, &needs)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && cloudID == nil) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrNotConnected
 	}
 	if err != nil {
 		return "", "", err
+	}
+	if cloudID == nil {
+		return "", "", ErrNoSite
 	}
 	if needs {
 		return "", "", ErrNeedsReconnect

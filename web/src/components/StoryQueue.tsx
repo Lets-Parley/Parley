@@ -1,5 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { action, errorText, type Story } from "../lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { action, api, errorText, type Story } from "../lib/api";
+import { useToast } from "../lib/ui";
+import { JiraImportDialog } from "./JiraImportDialog";
+import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
 import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
@@ -147,6 +151,7 @@ export function StoryQueue({
   composing: composingProp,
   onComposingChange,
   ended = false,
+  orgSlug,
 }: {
   sessionId: string;
   stories: Story[];
@@ -167,8 +172,19 @@ export function StoryQueue({
   onComposingChange?: (composing: boolean) => void;
   /** The room has ended: nothing is "to go" any more, it was never dealt. */
   ended?: boolean;
+  /** The room's org: Import from Jira uses the facilitator's connection there. */
+  orgSlug?: string;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const say = useToast();
+  // The profile's status call: a 404 (Jira off) or no connection hides Import.
+  const jira = useQuery({
+    queryKey: ["jira", orgSlug],
+    queryFn: () => api<JiraStatus>("GET", `/api/orgs/${encodeURIComponent(orgSlug!)}/jira/connection`),
+    enabled: isFacilitator && !!orgSlug,
+    retry: false,
+  });
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
@@ -244,6 +260,11 @@ export function StoryQueue({
             className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}
           >
             + Add story
+          </button>
+        )}
+        {isFacilitator && jira.data?.connected && (
+          <button onClick={() => setImporting(true)} className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
+            Import from Jira
           </button>
         )}
       </div>
@@ -417,6 +438,7 @@ export function StoryQueue({
         })}
       </ul>
 
+      {importing && <JiraImportDialog sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
       {composing && (
         <StoryComposer
           onQuickRound={() => {

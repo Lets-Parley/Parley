@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +33,9 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 		if strings.HasSuffix(r.URL, "/oauth/token") {
 			return &plugin.FetchResponse{Status: 200, Headers: map[string]string{"Content-Type": "application/json"},
 				Body: []byte(`{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`)}, nil
+		}
+		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
+			return fakeJiraSearch(r)
 		}
 		return &plugin.FetchResponse{Status: 200, Body: []byte(`[{"id":"` + jiraSite + `","name":"Acme","url":"https://acme.atlassian.net","scopes":["read:jira-work"]}]`)}, nil
 	}
@@ -289,5 +293,188 @@ func TestJiraRevokeDeletesAndRestoreDoesNotRevive(t *testing.T) {
 		if st := e.status(t, session); st["connected"] != false {
 			t.Fatalf("restore revived the connection: %v", st)
 		}
+	}
+}
+
+// fakeJiraSearch answers /search/jql: "key in (...)" by echoing the keys with
+// a summary carrying a control character, and two JQL words by failing.
+func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
+	var req struct {
+		JQL string `json:"jql"`
+	}
+	_ = json.Unmarshal(r.Body, &req)
+	switch req.JQL {
+	case "rate":
+		return &plugin.FetchResponse{Status: 429, Headers: map[string]string{"retry-after": "7"}, Body: []byte("UPSTREAM-SECRET")}, nil
+	case "boom":
+		return &plugin.FetchResponse{Status: 500, Body: []byte("UPSTREAM-SECRET")}, nil
+	case "expired":
+		return &plugin.FetchResponse{Status: 401, Body: []byte("UPSTREAM-SECRET")}, nil
+	}
+	if r.Headers["Authorization"] != "Bearer at" {
+		return &plugin.FetchResponse{Status: 401}, nil
+	}
+	type issue struct {
+		Key    string            `json:"key"`
+		Fields map[string]string `json:"fields"`
+	}
+	var issues []issue
+	if inner, ok := strings.CutPrefix(req.JQL, "key in ("); ok {
+		for _, k := range strings.Split(strings.TrimSuffix(inner, ")"), ",") {
+			issues = append(issues, issue{k, map[string]string{"summary": "Fix\u0007 " + k + strings.Repeat("x", 250)}})
+		}
+	} else {
+		issues = []issue{{"ABC-1", map[string]string{"summary": "First"}}}
+	}
+	body, _ := json.Marshal(map[string]any{"issues": issues, "nextPageToken": "page-2"})
+	return &plugin.FetchResponse{Status: 200, Body: body}, nil
+}
+
+// jiraRoom connects ada, gives her a poker room, and puts bob in its space.
+func (e *jiraEnv) jiraRoom(t *testing.T) (ada, bob *http.Cookie, sessionID string) {
+	t.Helper()
+	ada, _ = e.member(t, "ada")
+	bob, _ = e.member(t, "bob")
+	flow, state := e.start(t, ada)
+	if resp := e.callback(t, "code=c&state="+url.QueryEscape(state), ada, flow); resp.StatusCode != http.StatusFound {
+		t.Fatalf("connect: %d", resp.StatusCode)
+	}
+	resp, sp := createSpace(t, e.srv, "Jira Room "+randomSlugSuffix(t), ada)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("space: %d %v", resp.StatusCode, sp)
+	}
+	slug := sp["slug"].(string)
+	passcode, _ := sp["passcode"].(string)
+	if resp := joinSpace(t, e.srv, slug, bob, passcode); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("bob join: %d", resp.StatusCode)
+	}
+	resp, s := createSession(t, e.srv, slug, "poker", "Sprint", ada)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("session: %d %v", resp.StatusCode, s)
+	}
+	return ada, bob, s["id"].(string)
+}
+
+func TestJiraSearchAndImport(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, bob, id := e.jiraRoom(t)
+	base := "/api/sessions/" + id + "/jira/"
+
+	resp, body := doJSON(t, e.srv, "POST", base+"search", `{"jql":"project = ABC"}`, ada)
+	if resp.StatusCode != http.StatusOK || body["nextPageToken"] != "page-2" {
+		t.Fatalf("search: %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", base+"search", `{"jql":"project = ABC"}`, bob); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-facilitator search: %d", resp.StatusCode)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", base+"search", `{"jql":"`+strings.Repeat("a", 1025)+`"}`, ada); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("oversized JQL: %d", resp.StatusCode)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", base+"import", `{"keys":["abc-1"]}`, ada); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("malformed key: %d", resp.StatusCode)
+	}
+
+	// Duplicates collapse; a client-sent title is ignored for Jira's own.
+	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","ABC-1","AB_C-22"],"titles":["evil"],"title":"evil"}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(2) {
+		t.Fatalf("import: %d %v", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1"]}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || len(body["skipped"].([]any)) != 1 {
+		t.Fatalf("re-import: %d %v", resp.StatusCode, body)
+	}
+	rows, err := e.pool.Query(context.Background(), "select ref, title from stories where session_id = $1 order by position", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var ref, title string
+		_ = rows.Scan(&ref, &title)
+		if strings.ContainsRune(title, 7) || len([]rune(title)) != 200 || !strings.HasPrefix(title, "Fix "+ref) {
+			t.Errorf("title for %s = %q", ref, title)
+		}
+		got = append(got, ref)
+	}
+	if strings.Join(got, ",") != "ABC-1,AB_C-22" {
+		t.Fatalf("stories = %v", got)
+	}
+
+	// Upstream failures: status only, never the body.
+	for jql, want := range map[string]int{"rate": 429, "boom": 502, "expired": 401} {
+		req, _ := http.NewRequest("POST", e.srv.URL+base+"search", strings.NewReader(`{"jql":"`+jql+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(ada)
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want || strings.Contains(string(raw), "UPSTREAM-SECRET") {
+			t.Errorf("%s: %d %s", jql, resp.StatusCode, raw)
+		}
+		if jql == "rate" && resp.Header.Get("Retry-After") != "7" {
+			t.Errorf("Retry-After = %q", resp.Header.Get("Retry-After"))
+		}
+	}
+}
+
+func TestJiraImportLimitIsAllOrNothing(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	if _, err := e.pool.Exec(context.Background(), `insert into stories (session_id, title, position)
+		select $1, 'filler', g from generate_series(1, $2) g`, id, Limits{}.withDefaults().StoriesPerSession-1); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", `{"keys":["ABC-1","ABC-2"]}`, ada)
+	if resp.StatusCode != http.StatusConflict || body["fit"] != float64(1) {
+		t.Fatalf("over the limit: %d %v", resp.StatusCode, body)
+	}
+	var n int
+	_ = e.pool.QueryRow(context.Background(), "select count(*) from stories where session_id = $1 and ref <> ''", id).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a refused import added %d stories", n)
+	}
+}
+
+// The org is the room's, and the connection is the caller's in that org: a
+// room in another org, a room of another kind, and a connection with no site
+// chosen all stop before Atlassian.
+func TestJiraRoomOrgKindAndSite(t *testing.T) {
+	e := newJiraEnv(t)
+	ctx := context.Background()
+	ada, _, id := e.jiraRoom(t)
+	path := "/api/sessions/" + id + "/jira/search"
+
+	if _, err := e.pool.Exec(ctx, "update jira_user_connections set cloud_id = null"); err != nil {
+		t.Fatal(err)
+	}
+	before := *e.calls
+	if resp, _ := doJSON(t, e.srv, "POST", path, `{"jql":"x"}`, ada); resp.StatusCode != http.StatusConflict || *e.calls != before {
+		t.Fatalf("no site: %d, %d upstream calls", resp.StatusCode, *e.calls-before)
+	}
+
+	other := newOrg(t, e.pool, "jira-other-"+randomSlugSuffix(t))
+	var adaID string
+	_ = e.pool.QueryRow(ctx, "select facilitator_id::text from sessions where id = $1", id).Scan(&adaID)
+	if err := (&store.Orgs{Pool: e.pool}).AddMember(ctx, other, adaID, store.OrgRoleMember); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, "update spaces set org_id = $2 where id = (select space_id from sessions where id = $1)", id, other); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", path, `{"jql":"x"}`, ada); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("room in an org with no connection: %d", resp.StatusCode)
+	}
+
+	if _, err := e.pool.Exec(ctx, "update sessions set kind = 'standup' where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", path, `{"jql":"x"}`, ada); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("non-poker room: %d", resp.StatusCode)
+	}
+	if *e.calls != before {
+		t.Fatalf("Atlassian was called %d times", *e.calls-before)
 	}
 }

@@ -5,10 +5,14 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
-**Profile → Jira**. Parley stores the connection only; nothing reads Jira yet.
+**Profile → Jira**. A facilitator who is connected can then choose **Import
+from Jira** in a poker room's story queue, search with JQL, and copy the chosen
+issues' keys and titles into the queue. Import only reads Jira; nothing is
+written back. The imported copies stay in the room, readable by everyone in
+it, until the facilitator removes the stories, even after a disconnect.
 The section is hidden unless the operator registers an Atlassian app and sets
 the two keys below. It works only with `AUTH_MODE=oidc`.
 

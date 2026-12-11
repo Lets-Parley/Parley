@@ -34,6 +34,8 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/sessions/{id}/publication/reviews":                     {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/preview":                    {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/approve":                    {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/search":                            {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/import":                            {status: http.StatusForbidden},
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  {status: http.StatusForbidden},

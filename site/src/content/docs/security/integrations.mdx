@@ -5,7 +5,7 @@ description: Current outbound traffic and the security acceptance criteria for c
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/api/jira.go", "internal/api/custody/store.go"]} />
+<VerifiedStamp source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go"]} />
 
 Meeting content, retrospectives, plans, identities, and imported issue or
 repository data can be sensitive. Self-hosting describes who runs Parley;
@@ -20,7 +20,7 @@ destinations and data for the configuration you actually run.
 | OIDC | `AUTH_MODE=oidc` and provider configuration | Configured IdP: discovery/signing keys and sign-in token exchange | Review IdP, TLS, authentication and session policy; discovery is probed in the background at boot without gating startup or readiness, with sign-in retry after failure |
 | Standup webhook | A configured space webhook | Configured HTTPS recipient: event, event ID, session URL, org and space slugs; no entry/blocker/participant text | Approve destination; protect signing secret; receiver verifies signature and deduplicates event ID |
 | Plugin HTTP | Installed plugin with approved fetch grant and allowlist | Approved HTTPS hosts; request bodies/headers chosen by the plugin within its granted access | Review plugin, grants, and transmitted fields; revoke unwanted grants; retain egress controls |
-| Jira connection | `JIRA_OAUTH_CLIENT_ID` and `JIRA_OAUTH_CLIENT_SECRET`, `AUTH_MODE=oidc`, `PLUGIN_SECRET_KEY`; a user connects | `auth.atlassian.com`: client credentials, authorization code and refresh token; `api.atlassian.com`: access token to list accessible sites. Nothing is read from Jira in phase 1 | Register and protect your own Atlassian app; tell users to revoke the app in their Atlassian account as well as disconnecting |
+| Jira connection | `JIRA_OAUTH_CLIENT_ID` and `JIRA_OAUTH_CLIENT_SECRET`, `AUTH_MODE=oidc`, `PLUGIN_SECRET_KEY`; a user connects | `auth.atlassian.com`: client credentials, authorization code and refresh token; `api.atlassian.com`: access token to list accessible sites and to search issues (key and summary only) for import | Register and protect your own Atlassian app; tell users to revoke the app in their Atlassian account as well as disconnecting |
 | Google Meet add-on | Operator enables `meet`; user opens add-on | Browser loads Google SDK and uses Meet activity APIs, including main-stage URL and shared session ID | Review Google/Workspace deployment policy and [add-on setup](/operations/google-meet/); this is not general Workspace data access |
 
 The core has no built-in telemetry, crash reporting, update checks, or model
@@ -122,8 +122,8 @@ not full synchronization or a promise about Jira.
 ## Jira connection (phase 1)
 
 A person connects their own Jira Cloud account in one org over Atlassian OAuth
-2.0 (3LO); nothing is imported or written yet. Evidence against the criteria
-above:
+2.0 (3LO). A facilitator can import issues from it into a poker room; nothing is
+written back. Evidence against the criteria above:
 
 - **Scope (1, 2).** Scopes are `read:jira-work offline_access`. The row is
   unique per org and user; inserts require an ordinary account (`link_id is
@@ -161,6 +161,27 @@ above:
   an access token already fetched stays usable until it expires, up to about
   one hour after the user revokes the app, so upstream revocation is not
   immediate.
+- **Import (1, 3, 4).** Import is the read-only grant: `read:jira-work`, used
+  by `POST /api/sessions/{id}/jira/search` and `/jira/import`. Write-back stays
+  separately authorized under criterion 1. Both routes require a facilitator of
+  an open poker room who is not a link guest or embedded session
+  (`TestLinkGuestRouteTable`, `TestEmbeddedRouteTable`). The org is the room's,
+  and the connection is the caller's in that org; a room in an org where they
+  have none answers 404, a connection with no site chosen answers 409 without an
+  upstream call, and a non-poker room is refused (`TestJiraRoomOrgKindAndSite`).
+  JQL goes to Jira untouched, so Jira enforces the user's own permissions. The
+  server re-fetches chosen keys and ignores any client-sent title, strips
+  control characters and truncates summaries to 200 characters, skips keys
+  already in the room, and adds nothing if the batch would pass the story limit
+  (`TestJiraSearchAndImport`, `TestJiraImportLimitIsAllOrNothing`). Jira's
+  bodies are never shown or logged; a 401 asks the user to reconnect, and a 429
+  passes `Retry-After` through without retrying.
+- **Cached copies (4).** An imported key and title become stored copies in the
+  room, readable by everyone in it, guests included, and the dialog says so
+  before import. The copy is retained after upstream access is lost: a
+  disconnect, a revoked app, a lost Jira permission or a deleted issue does not
+  remove it. Enforcement is manual, and the maximum lag is until the
+  facilitator removes the story.
 - **Operator duties.** Register your own Atlassian app with the callback
   `{BASE_URL}/auth/jira/callback`, keep its secret out of literal values, and
   keep `PLUGIN_SECRET_KEY` separate from the database backups. The live check
