@@ -91,7 +91,7 @@ export function Tumbleweed({ calm, seed, revealed }: { calm: boolean; seed: numb
         <span
           ref={weedRef}
           data-testid="tumbleweed"
-          className="absolute bottom-0 left-0 text-ink-soft"
+          className="absolute bottom-0 left-0 text-(color:--tt-ink-soft)"
           style={{ width: d, height: d, transform: `translateX(${-d}px)` }}
         >
           {/* An open tangle of branches, not a ring, so the spin reads. */}

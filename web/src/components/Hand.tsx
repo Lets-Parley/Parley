@@ -86,7 +86,7 @@ export function Hand({
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={headingId} className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-faint">
+        <h2 id={headingId} className="text-[11px] uppercase tracking-[0.06em] text-(color:--tt-ink-mute)">
           Your hand{" "}
           <span data-hand-deck className="normal-case">
             · {deckLabel(deckName)}
@@ -133,7 +133,7 @@ export function Hand({
       </div>
 
       {spectating ? (
-        <p className="py-5 text-center text-sm text-ink-faint">
+        <p className="py-5 text-center text-sm text-(color:--tt-ink-mute)">
           You're at the rail — watching this round, no hand. Your seat is kept warm.
         </p>
       ) : (
@@ -168,24 +168,11 @@ export function Hand({
                 aria-label={SPECIAL_NAMES.get(v)}
                 data-played={isPlayed || undefined}
                 className={
-                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card border bg-surface font-mono text-ink shadow-rest " +
+                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card text-ink " +
                   "sm:h-[90px] sm:w-16 " +
-                  (isSel
-                    ? "border-2 border-accent bg-accent-soft shadow-lift"
-                    : isPlayed
-                      ? "border-2 border-accent bg-accent-soft shadow-rest"
-                      : disabled
-                        ? // A spent card is disabled, and a disabled control
-                          // holds its shadow at rest. hover:shadow-lift used to
-                          // stay on every card after the reveal, so the whole
-                          // hand still rose under the cursor.
-                          "border-ink-faint"
-                        : "border-line hover:shadow-lift") +
-                  // opacity-45 composited the face down to 2.77:1 in the light theme;
-                  // 70% still reads as spent without falling under AA. The
-                  // border goes to ink-faint underneath it because line at 70%
-                  // over felt-deep lands at 1.26:1 and the cards merge into one
-                  // gray slab.
+                  // Face, border, and the selected, played, and lifted looks come
+                  // from the .hand-card hooks in tabletop.css, keyed on
+                  // aria-pressed and data-played.
                   (disabled ? " cursor-not-allowed opacity-70" : "")
                 }
                 style={
@@ -234,7 +221,7 @@ export function HandStrip({
       ref={ref}
       role="status"
       tabIndex={-1}
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 py-3.5 text-center text-[13px] text-ink-soft shadow-well outline-none"
+      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
     >
       {spectating
         ? "Watching this round"

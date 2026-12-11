@@ -228,7 +228,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
                 {Array.from({ length: row.count }, (_, j) => (
                   <span
                     key={j}
-                    className="flex h-[62px] w-[46px] items-center justify-center rounded-(--tt-r-control) border font-mono text-lg text-(color:--tt-ink) shadow-rest"
+                    className="flex h-[62px] w-[46px] items-center justify-center rounded-(--tt-r-control) border font-mono text-lg text-(color:--tt-ink) shadow-(--tt-edge-card)"
                     style={{
                       marginBottom: j ? -46 : 0,
                       background: tone
