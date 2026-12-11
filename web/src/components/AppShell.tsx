@@ -154,7 +154,7 @@ export function AccountMenu({
            decorative and the visible name span is not read again. */
         className={`${TOUCH_HIT} tt-btn-ghost flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 lg:pr-3`}
       >
-        <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" decorative />
+        <Avatar name={me.name} hue={me.avatarHue} icon={me.avatarIcon} size="sm" px={compact ? 38 : undefined} decorative />
         {/* Visible only where there is room for it beside the title: from lg up. */}
         {/* Named by content, not aria-label: axe reads the initials as visible
             text, and a label that omits them fails label-in-name. */}
