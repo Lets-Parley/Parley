@@ -40,6 +40,7 @@ export const Poker: Story = {
 export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
 /** The Calm switch is drawn from aria-checked: felt when on. */
 export const CalmSwitchInteraction: Story = {
+  globals: { theme: "light" },
   play: async ({ canvasElement }) => {
     await settle();
     const body = canvasElement.ownerDocument.body;
@@ -104,6 +105,7 @@ export const MemberInteraction: Story = {
 
 /** Icon tools carry names and a CSS tooltip; the open trigger keeps its sunken fill. */
 export const ToolsInteraction: Story = {
+  globals: { theme: "light" },
   play: async ({ canvasElement }) => {
     await settle();
     const body = canvasElement.ownerDocument.body;

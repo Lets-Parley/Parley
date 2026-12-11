@@ -268,11 +268,22 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn-danger { background: var(--tt-stop-solid); color: var(--tt-stop-solid-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn:active { transform: translateY(2px); box-shadow: 0 0 0 transparent; }
 [data-world="tabletop"] .tt-btn:focus-visible { box-shadow: var(--tt-focus-ring); }
+/* A plain button on the felt takes the felt ink: --tt-ink on felt is 2.2:1. */
+[data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
+/* These rules draw their own box-shadow, which outranks the shared
+   :focus-visible ring, so the ring is restated after their state layer. */
+[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
+[data-world="tabletop"] :is(.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
+[data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
 /* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
+/* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
+[data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }
@@ -382,7 +393,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), var(--tt-shadow-card-play);
   font: 800 calc(var(--w) * 0.5) / 1 var(--tt-font-display); letter-spacing: -0.03em;
 }
-[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.22); }
+[data-world="tabletop"] [data-pcard="slot"] { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 
 /* Seats: the avatar sits in the felt with a rail ring; marigold rings you. */
 [data-world="tabletop"] [data-seat] { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--tt-felt-ink); }
@@ -442,10 +453,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-hand-fan] .hand-card:is(:hover, :focus-visible):not(:disabled) { --lift: -20px; z-index: 3; }
 [data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"] {
-  --lift: -14px; box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-shadow-card-play);
+  --lift: -14px; box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-hand-fan] .hand-card:focus-visible { box-shadow: var(--tt-focus-ring); }
-[data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-focus-ring); }
+[data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-focus-ring); }
 /* The played card stays readable: an outline with its value, lowered 8px. */
 [data-world="tabletop"] [data-hand-fan] .hand-card[data-played] {
   --lift: 8px; background: var(--tt-surface); color: var(--tt-ink-mute); box-shadow: none; opacity: 1;
@@ -593,7 +604,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-crumbs] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-crumbs] a, [data-world="tabletop"] [data-crumbs] [data-crumb-text] { padding: 4px 6px; border-radius: 6px; white-space: nowrap; color: inherit; text-decoration: none; }
 [data-world="tabletop"] [data-crumbs] a:hover { background: var(--tt-sunken); color: var(--tt-ink); }
-[data-world="tabletop"] [data-crumbs] [data-crumb-sep] { color: var(--tt-line-strong); }
+[data-world="tabletop"] [data-crumbs] [data-crumb-sep] { color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-crumbs] [data-back-icon] { display: none; }
 [data-world="tabletop"] [data-crumbs] :is(h1, [data-crumb-page]) { padding: 4px 6px; color: var(--tt-ink); font: 700 15px/20px var(--tt-font-display); letter-spacing: var(--tt-track-heading); }
 [data-world="tabletop"] [data-crumb-lead] > button { padding: 4px 6px 4px 8px; border: 0; border-radius: 7px; background: var(--tt-sunken); color: var(--tt-ink-soft); font: 600 var(--tt-t-small) var(--tt-font-sans); }
@@ -1440,7 +1451,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-history-tools] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-btn-group] { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--tt-r-control); background: var(--tt-sunken); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn { height: 32px; color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
 [data-world="tabletop"] [data-history-tools] [data-find] { width: 260px; }
 [data-world="tabletop"] [data-history-empty] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); padding: var(--tt-s8) var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); color: var(--tt-ink); }
 /* Empty space: Geist display heading, like the dead end. */
@@ -1719,7 +1730,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-band][data-danger] h2 svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-band][data-danger] .tt-card { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tt-stop) 55%, var(--tt-line)); }
 /* The edge is for the confirm dialog's action, not this button. */
-[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger { box-shadow: none; }
+[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible) { box-shadow: none; }
 @container settings (min-width: 900px) {
   [data-world="tabletop"] [data-band] { grid-template-columns: 240px minmax(0, 1fr); gap: var(--tt-s10); }
   [data-world="tabletop"] [data-band-h] { position: sticky; top: var(--tt-s6); align-self: start; }
@@ -1803,7 +1814,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-switch-row] label { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-days] { display: flex; flex-wrap: wrap; gap: 6px; }
 [data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
-[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); }
+[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); box-shadow: none; }
 /* Schedule off: the chosen days stay readable but stop looking pressed. */
 [data-world="tabletop"] [data-days][data-off] button { background: transparent; color: var(--tt-ink-mute); cursor: not-allowed; }
 [data-world="tabletop"] [data-days][data-off] button[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
@@ -1950,8 +1961,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-col[data-none] [data-pcard] { background: transparent; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tt-felt-ink-soft) 60%, transparent); color: var(--tt-felt-ink-soft); }
 /* The winning bin is ringed in felt ink; marigold marks only the viewer's own vote. */
 [data-world="tabletop"][data-present] .tt-p-col[data-win] [data-pcard] { box-shadow: 0 0 0 3px var(--tt-felt-ink), var(--tt-shadow-card-play); }
-[data-world="tabletop"][data-present] .tt-p-col[data-mine] [data-pcard] { box-shadow: inset 0 0 0 3px var(--tt-signal), var(--tt-shadow-card-play); }
-[data-world="tabletop"][data-present] .tt-p-col[data-win][data-mine] [data-pcard] { box-shadow: 0 0 0 3px var(--tt-felt-ink), inset 0 0 0 3px var(--tt-signal), var(--tt-shadow-card-play); }
+[data-world="tabletop"][data-present] .tt-p-col[data-mine] [data-pcard] { box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-shadow-card-play); }
+[data-world="tabletop"][data-present] .tt-p-col[data-win][data-mine] [data-pcard] { box-shadow: 0 0 0 3px var(--tt-felt-ink), inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-shadow-card-play); }
 [data-world="tabletop"][data-present] .tt-p-estimates { display: flex; flex-direction: column; gap: 0.75em; margin: 0 auto; padding: 0; list-style: none; width: min(100%, 60em); }
 [data-world="tabletop"][data-present] .tt-p-estimates li { display: flex; align-items: center; justify-content: space-between; gap: 1.5em; padding: 0.75em 1.25em; border-radius: 1em; background: rgb(0 0 0 / 0.16); }
 [data-world="tabletop"][data-present] .tt-p-est-title { font: 600 1.625em/1.25 var(--tt-font-sans); min-width: 0; overflow-wrap: anywhere; }

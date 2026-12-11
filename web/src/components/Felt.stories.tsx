@@ -10,6 +10,7 @@ const tabletop: Decorator = (Story) => (
 );
 
 const meta = {
+  parameters: { focusCheck: "no-controls" },
   component: Felt,
   decorators: [tabletop],
   args: {

@@ -27,7 +27,7 @@ const onFelt: Decorator = (Story, { parameters }) => (
 const meta = {
   component: VoteDistribution,
   decorators: [onFelt],
-  parameters: { layout: "fullscreen" },
+  parameters: { focusCheck: "no-controls", layout: "fullscreen" },
   args: {
     ...round({ carrie: "5", kyle: "5", yolanda: "5", derek: "3", meghan: "8" }),
     deck: DECK,
