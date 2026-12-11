@@ -37,7 +37,7 @@ func actions() map[string]session.Action {
 		"reveal":          {Verb: http.MethodPost, Do: reveal, FacilitatorOnly: true},
 		"reset":           {Verb: http.MethodPost, Do: reset, FacilitatorOnly: true},
 		"config":          {Verb: http.MethodPatch, Do: patchConfig, FacilitatorOnly: true},
-		"story":           {Verb: http.MethodPatch, Do: patchStory},
+		"story":           {Verb: http.MethodPatch, Do: patchStory, FacilitatorOnly: true},
 		"vote":            {Verb: http.MethodPost, Do: vote},
 	}
 }

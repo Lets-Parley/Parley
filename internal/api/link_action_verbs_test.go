@@ -63,13 +63,8 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		"reveal":          {facilitatorOnly: true, refused: true},
 		"reset":           {facilitatorOnly: true, refused: true},
 		"config":          {facilitatorOnly: true, refused: true, body: `{"autoReveal":true}`},
+		"story":           {facilitatorOnly: true, refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 		"vote":            {body: `{"storyId":"{storyId}","value":"5"}`},
-		// No dispatcher flag, and refused anyway: applyPatch asks
-		// store.WithActiveSession for the facilitator. Editing the backlog is
-		// the facilitator's, so the outcome is right — but the flag and the
-		// outcome disagree, and only a table that records both notices if
-		// either half is dropped.
-		"story": {refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 	},
 	"standup": {
 		"start": {facilitatorOnly: true, refused: true},
