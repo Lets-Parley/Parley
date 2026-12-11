@@ -275,7 +275,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
-[data-world="tabletop"] :is(.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
+[data-world="tabletop"] .tt-su-q[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
@@ -661,7 +661,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-tabbar] { display: none; }
 @media (max-width: 760px) {
   /* Header words that give way to the room's name; the icon stays, named. */
-  [data-world="tabletop"] [data-top] [data-wide-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* A phone header keeps the status as a dot; "Ended" keeps its word. */
   [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) { margin-left: 2px; }
   [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) [data-conn-word] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -813,7 +812,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-home] > [data-top] > [data-home-logo] { display: none; }
 [data-world="tabletop"] [data-home-head] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-home-head] h1 { margin-right: auto; }
-[data-world="tabletop"] [data-home-count] { font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
 [data-world="tabletop"] [data-home-now] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-tile][data-home-tile="locked"] { background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-line-strong); }
@@ -899,32 +897,15 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 /* /profile: "You" and "Preferences", hairline cards. */
 [data-world="tabletop"] [data-profile-sec] { display: flex; flex-direction: column; gap: var(--tt-s3); margin-top: var(--tt-s5); }
-[data-world="tabletop"] [data-profile-hint] { color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-profile-prefs] { border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
 [data-world="tabletop"] [data-profile-pref] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tt-s2) var(--tt-s4); min-height: 56px; padding: var(--tt-s3) var(--tt-s4); }
 [data-world="tabletop"] [data-profile-pref] + [data-profile-pref] { border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] [data-profile-pref-label] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
-[data-world="tabletop"] [data-profile-seg] { display: inline-flex; gap: 2px; padding: 3px; background: var(--tt-sunken); border-radius: 10px; }
-[data-world="tabletop"] [data-profile-seg] button { height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--tt-ink); font: 600 var(--tt-t-small) var(--tt-font-sans); display: inline-flex; align-items: center; gap: 6px; }
-[data-world="tabletop"] [data-profile-seg] [aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 1.5px var(--tt-ink); }
-[data-world="tabletop"] [data-profile-seg] button:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
 [data-world="tabletop"] [data-profile-pref-label] { display: inline-flex; align-items: center; gap: 10px; }
 [data-world="tabletop"] [data-profile-pref-label] svg { color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-profile-pref] [data-hint] { display: block; margin: 2px 0 0 30px; }
 [data-world="tabletop"] [data-profile-pref] > span { min-width: 0; }
 [data-world="tabletop"] :is([data-ro], [data-profile-pref-label]) { min-width: 0; overflow-wrap: anywhere; }
-/* Sounds: the checkbox drawn as the toolbar's switch. */
-[data-world="tabletop"] [data-profile-switch] {
-  appearance: none; position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 22px; background: var(--tt-line-strong);
-  transition: background var(--tt-dur-quick);
-}
-[data-world="tabletop"] [data-profile-switch]::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform var(--tt-dur-move) var(--tt-ease-out);
-}
-[data-world="tabletop"] [data-profile-switch]:checked { background: var(--tt-felt); }
-[data-world="tabletop"] [data-profile-switch]:checked::after { transform: translateX(14px); }
-[data-world="tabletop"] [data-profile-switch]:focus-visible { outline: 0; box-shadow: var(--tt-focus-ring); }
 [data-world="tabletop"] [data-profile-page] { display: flex; flex-direction: column; gap: var(--tt-s6); max-width: 1080px; }
 [data-world="tabletop"] [data-profile-page] h1 { font: 700 var(--tt-t-title) var(--tt-font-display); letter-spacing: -0.02em; color: var(--tt-ink); }
 [data-world="tabletop"] [data-profile-page] h2 { font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); color: var(--tt-ink); }
@@ -940,8 +921,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-stage-name] { font: 700 var(--tt-t-heading) var(--tt-font-display); color: var(--tt-ink); }
 [data-world="tabletop"] [data-fields] { display: flex; flex-direction: column; gap: var(--tt-s4); min-width: 0; }
 [data-world="tabletop"] [data-nameblock] { display: flex; flex-direction: column; gap: 6px; max-width: 420px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); }
-[data-world="tabletop"] [data-nameblock] input { height: 44px; padding: 0 12px; border: 0; border-radius: var(--tt-r-control); background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 1px var(--tt-line-strong); font: 400 var(--tt-t-body) var(--tt-font-sans); }
-[data-world="tabletop"] [data-nameblock] input:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 0; }
 [data-world="tabletop"] [data-ro] { font: 600 var(--tt-t-body) var(--tt-font-sans); }
 [data-world="tabletop"] [data-profile-page] [data-hint], [data-world="tabletop"] [data-face-strip] + [data-hint] { font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-prevrow] { display: flex; flex-wrap: wrap; gap: var(--tt-s3); align-items: stretch; }
@@ -954,11 +933,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-slab="row"] [data-nm] { font: 600 var(--tt-t-ui) var(--tt-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 200px; }
 [data-world="tabletop"] [data-you-tag] { font: 600 12px/16px var(--tt-font-sans); color: #14171F; background: var(--tt-signal); padding: 1px 7px; border-radius: 6px; flex: none; }
 [data-world="tabletop"] [data-pickcol] { padding: var(--tt-s6); display: flex; flex-direction: column; gap: var(--tt-s5); min-width: 0; }
-[data-world="tabletop"] [data-tabs] { display: inline-flex; gap: 2px; padding: 3px; background: var(--tt-sunken); border-radius: 10px; align-self: flex-start; max-width: 100%; }
-[data-world="tabletop"] [data-tabs] [role="tab"] { min-height: 44px; margin: -4px 0; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); display: inline-flex; align-items: center; gap: 6px; }
-[data-world="tabletop"] [data-tabs] [role="tab"][aria-selected="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 1.5px var(--tt-ink); }
 [data-world="tabletop"] [data-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
-[data-world="tabletop"] :is([data-face-grid], [data-opts], [data-strip], [data-tabs]) [role]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
+[data-world="tabletop"] :is([data-face-grid], [data-opts], [data-strip]) [role]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
 [data-world="tabletop"] [data-face-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: var(--tt-s2); }
 [data-world="tabletop"] [data-face-grid] > button { position: relative; display: grid; place-items: center; min-height: 60px; border: 0; border-radius: 12px; background: transparent; padding: 6px; }
 [data-world="tabletop"] [data-face-grid] > button:hover { background: var(--tt-sunken); }
@@ -1769,7 +1745,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-alert { color: var(--tt-stop); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] .tt-switch { appearance: none; position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 22px; background: var(--tt-line-strong); cursor: pointer; }
 [data-world="tabletop"] .tt-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--tt-dur-move) var(--tt-ease-out); }
-[data-world="tabletop"] .tt-switch:checked { background: var(--tt-felt); }
+[data-world="tabletop"] .tt-switch:checked { background: var(--tt-go); }
+[data-world="tabletop"] .tt-switch:checked::after { background: var(--tt-go-ink); }
 [data-world="tabletop"] .tt-switch:checked::after { transform: translateX(14px); }
 /* Catalog grid: fills any width, so 2560 carries more cards, not gutters. */
 [data-world="tabletop"] .tt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--tt-s4); }
@@ -2602,6 +2579,15 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 }
 [data-world="tabletop"] .tt-tabs [role="tab"]:hover { color: var(--tt-ink); }
 [data-world="tabletop"] .tt-tabs [role="tab"][aria-selected="true"] { color: var(--tt-ink); border-bottom-color: var(--tt-ink); }
+/* A tab's count sits after its label; the tab's own gap spaces them. */
+[data-world="tabletop"] .tt-tabs .tt-tab-count { font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
+/* A badge whose text may run long: it wraps instead of holding one line. */
+[data-world="tabletop"] .tt-badge.tt-badge-wrap { height: auto; min-height: 22px; max-width: 100%; padding-block: 3px; white-space: normal; overflow-wrap: anywhere; }
+/* A side panel's danger zone: a stop hairline around its destructive actions. */
+[data-world="tabletop"] .tt-danger-zone { margin-top: var(--tt-s8); padding: var(--tt-s4); border-radius: var(--tt-r-card); box-shadow: inset 0 0 0 1px var(--tt-stop); }
+[data-world="tabletop"] .tt-danger-zone > h3 { font: 700 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-stop); }
+/* A card link that lays its content out in a row. */
+[data-world="tabletop"] .tt-card-link.tt-card-row { display: flex; align-items: center; gap: var(--tt-s4); }
 /* The toast is ink: its icon button hovers a tint of the toast's own text. */
 [data-toast][data-world="tabletop"] .tt-btn-ghost:hover { background: color-mix(in oklab, var(--tt-ground) 18%, transparent); }
 /* The account chip keeps its hairline on the home bar. */

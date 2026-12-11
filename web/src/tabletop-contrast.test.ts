@@ -114,7 +114,19 @@ const pairs: [string, string, number, string][] = [
   ["go", "surface", UI, "go button edge"],
   ["ink-mute", "surface", UI, "away presence ring"],
   ["card-face", "felt", UI, "card edge on felt"],
+  ["go", "surface", UI, "checked switch track"],
+  ["go", "raised", UI, "checked switch track"],
+  ["go-ink", "go", UI, "checked switch thumb"],
+  ["signal-text", "surface", UI, "letter edge on a kudos row"],
 ];
+
+// The pairs above only hold if the rules draw with those tokens.
+it("checked switch track is --tt-go, and the letter edge is --tt-signal-text", () => {
+  expect(decl('[data-world="tabletop"] .tt-switch:checked', "background")).toBe("var(--tt-go)");
+  expect(decl('[data-world="tabletop"] .tt-switch:checked::after', "background")).toBe("var(--tt-go-ink)");
+  const kudos = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "components/Kudos.tsx"), "utf8");
+  expect(kudos).toContain("border-[var(--tt-signal-text)]");
+});
 
 describe.each(Object.entries(themes))("%s theme", (_, t) => {
   const hex = (name: string) => {
@@ -169,7 +181,7 @@ it.each([
 // A restated focus ring keeps the control's state layer under it.
 it.each([
   [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring)"],
-  ['.tt-su-q[aria-pressed="true"], [data-profile-seg] [aria-pressed="true"]):focus-visible', "inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)"],
+  ['.tt-su-q[aria-pressed="true"]:focus-visible', "inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)"],
   ['[data-nav-row][aria-current="true"]:focus-visible', "inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring)"],
 ])("%s keeps its state layer", (sel, shadow) => {
   expect(decl(sel, "box-shadow")).toBe(shadow);
@@ -217,7 +229,7 @@ it("seat avatar button keeps the felt focus ring", () => {
 
 // A pinned selector is only worth something if the markup still uses its hooks.
 it.each([
-  "data-btn-group", "data-days", "tt-su-q", "data-profile-seg", "data-nav-row", "data-logo", "data-home-logo",
+  "data-btn-group", "data-days", "tt-su-q", "data-nav-row", "data-logo", "data-home-logo",
   "data-crumb-sep", "data-pcard", "tt-p-col", "hand-card", "data-felt", "data-seat-av", "data-pressed",
 ])("markup still uses %s", (hook) => {
   const src = path.dirname(new URL(import.meta.url).pathname);

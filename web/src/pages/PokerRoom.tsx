@@ -766,7 +766,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="max-w-full rounded-full border border-(color:--tt-go) px-4 py-2 text-sm font-bold text-(color:--tt-go) wrap-anywhere">
+            <span className="tt-badge tt-badge-go tt-badge-wrap">
               Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
             {nextStoryButton}
