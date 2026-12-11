@@ -64,7 +64,7 @@ func TestAnUnenforceableEntrySaysSo(t *testing.T) {
 func TestEveryCapabilityIsDescribedByConsequence(t *testing.T) {
 	for _, capability := range []string{
 		CapabilityKV, CapabilityFetch, CapabilityLog, CapabilitySessionRead,
-		CapabilitySessionPatch, CapabilitySessionAct, CapabilityJobs, CapabilityEmit,
+		CapabilitySessionPatch, CapabilitySessionAct, CapabilitySessionHistory, CapabilityJobs, CapabilityEmit,
 		CapabilityEvents, CapabilitySecrets,
 	} {
 		d := Describe(Grant{Capability: capability, Scope: "example.com"})

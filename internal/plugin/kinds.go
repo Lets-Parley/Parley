@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lets-parley/parley/internal/principal"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -379,37 +380,57 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 	return k
 }
 
-// kindState asks the guest for the room's state payload.
-//
-// Whatever comes back is the plugin's own document and is treated as data: it
-// is checked for being JSON at all and is otherwise passed through to the
-// envelope, exactly as a core kind's StateFunc payload is. A plugin sees only
-// what the host functions let it see, so this cannot carry data the plugin
-// could not already read.
+// kindState builds the room's ordinary projection without history. A guest
+// holding the history grant can build a second projection for space members.
 func (h *Host) kindState(ctx context.Context, installID, kind string, sess store.Session) (any, error) {
-	in, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"session":  sess.ID,
 		"kind":     kind,
 		"phase":    sess.Phase,
 		"config":   json.RawMessage(sess.Config),
 		"spaceKey": spaceKey(installID, sess.SpaceID),
-	})
+	}
+	in, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
 	}
-	// ModeSync: this is on the path a room's broadcast waits on, so the fetch
-	// ban applies however the plugin has been granted.
+	// Both calls are on the room's state path, where fetch is forbidden.
 	out, err := h.Call(ctx, installID, ExportSessionState, in, ModeSync)
 	if err != nil {
 		return nil, fmt.Errorf("building the state of session %s: %w", sess.ID, err)
 	}
 	if len(out) == 0 {
-		return map[string]any{}, nil
+		out = []byte("{}")
 	}
 	if !json.Valid(out) {
 		return nil, fmt.Errorf("the plugin's state for session %s is not JSON", sess.ID)
 	}
-	return json.RawMessage(out), nil
+	public := json.RawMessage(out)
+
+	history, err := h.roomHistory(ctx, installID, sess)
+	if err != nil {
+		return nil, err
+	}
+	if history == nil {
+		return public, nil
+	}
+	input["spaceHistory"] = history
+	in, err = json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	historyReply, err := h.Call(ctx, installID, ExportSessionState, in, ModeSync)
+	if err == nil {
+		if member := memberStateFromHistory(historyReply); member != nil {
+			return spaceMemberState{Public: public, Member: member}, nil
+		}
+	}
+	// Any other reply may contain history. Drop it entirely and keep the
+	// independently built board available to both audiences.
+	if h.Log != nil {
+		h.Log.Warn("plugin room history did not provide a member projection", "install_id", installID, "session_id", sess.ID)
+	}
+	return public, nil
 }
 
 // runAction hands one action to the guest. The dispatcher has already run the
@@ -421,14 +442,27 @@ func (h *Host) runAction(w http.ResponseWriter, r *http.Request, installID, kind
 		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
 		return
 	}
-	in, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"session":  ac.Session.ID,
 		"kind":     kind,
 		"action":   action,
 		"user":     ac.UserID,
 		"body":     body,
 		"spaceKey": spaceKey(installID, ac.Session.SpaceID),
-	})
+	}
+	// Only the principal authorized for the space can act on history. In
+	// particular, the action body cannot claim space membership.
+	if p, ok := principal.From(r.Context()); ok && !p.IsLinkGuest() {
+		history, err := h.roomHistory(r.Context(), installID, ac.Session)
+		if err != nil {
+			http.Error(w, `{"error":"could not read session history"}`, http.StatusInternalServerError)
+			return
+		}
+		if history != nil {
+			input["spaceHistory"] = history
+		}
+	}
+	in, err := json.Marshal(input)
 	if err != nil {
 		http.Error(w, `{"error":"could not run that action"}`, http.StatusInternalServerError)
 		return
