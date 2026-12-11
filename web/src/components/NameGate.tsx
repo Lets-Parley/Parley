@@ -158,7 +158,7 @@ export function NameGate({
           />
         </div>
         {error && (
-          <p id={errorId} role="alert" className="text-sm font-bold text-stop">
+          <p id={errorId} role="alert" className="tt-alert">
             {error}
           </p>
         )}
@@ -168,7 +168,7 @@ export function NameGate({
         {lapsed && (
           <button
             type="button"
-            className="self-center text-sm font-bold text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="tt-link touch-hit self-center"
             onClick={() => {
               clearSessionMemory();
               setName("");

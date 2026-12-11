@@ -6,7 +6,7 @@ export function TtThemeToggle() {
   const { isDark, set } = useTheme();
   const next = isDark ? "light" : "dark";
   return (
-    <button type="button" data-theme-toggle="" data-tip={`Switch to ${next} theme`} aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
+    <button type="button" className="tt-btn tt-btn-ghost tt-btn-icon" data-theme-toggle="" data-tip={`Switch to ${next} theme`} aria-label={`Switch to ${next} theme`} onClick={() => set(next)}>
       <TtIcon name={isDark ? "sun" : "moon"} />
     </button>
   );

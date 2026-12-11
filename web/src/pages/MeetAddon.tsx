@@ -25,10 +25,12 @@ import { spaceApi, spacePath } from "../lib/paths";
 import { useSession } from "../lib/useSession";
 import { PresentPage } from "./PresentPage";
 import type { ConnectionStatus } from "../lib/socket";
-import { buttonPrimary, buttonQuiet } from "../components/Modal";
-
+// The Meet frames sit outside the Tabletop scope, where the tt-* bridge
+// constants in Modal.tsx draw nothing, so they keep their own pills.
+const buttonQuiet =
+  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 active:translate-y-px";
 const button =
-  buttonPrimary + " px-4 text-[13px]";
+  "touch-hit rounded-full bg-accent px-4 py-2 text-[13px] font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 active:translate-y-px active:shadow-none";
 const row = "touch-hit w-full rounded-chip border border-line-strong bg-surface px-3 py-2 text-left transition hover:bg-felt-deep active:bg-felt-deep";
 
 /**

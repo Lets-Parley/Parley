@@ -3567,15 +3567,15 @@ describe("StandupRoom audit polish (#879)", () => {
 
   it("D-041: I'm ready is the filled primary and Start waits for a ready signal", () => {
     renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" })} me={me} />);
-    expect(screen.getByRole("button", { name: "I'm ready" }).className).toMatch(/bg-accent/);
-    expect(startButton().className).not.toMatch(/bg-accent/);
+    expect(screen.getByRole("button", { name: "I'm ready" }).className).toMatch(/tt-btn-piece/);
+    expect(startButton().className).not.toMatch(/tt-btn-piece/);
   });
 
   it("D-041: Start fills once someone is ready", () => {
     renderApp(
       <StandupRoom env={gathering({ facilitatorId: "dana" }, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }])} me={dana} />,
     );
-    expect(startButton().className).toMatch(/bg-accent/);
+    expect(startButton().className).toMatch(/tt-btn-piece/);
   });
 
   it("D-041: a ready person sees the state as a state and a quiet Undo", async () => {
@@ -3590,8 +3590,8 @@ describe("StandupRoom audit polish (#879)", () => {
   it("D-042: the done phase leads with End standup for the facilitator and quiets Copy", async () => {
     renderApp(<StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={dana} />);
     const end = screen.getByRole("button", { name: "End standup" });
-    expect(end.className).toMatch(/bg-accent/);
-    expect(screen.getByRole("button", { name: "Copy summary" }).className).not.toMatch(/bg-accent/);
+    expect(end.className).toMatch(/tt-btn-piece/);
+    expect(screen.getByRole("button", { name: "Copy summary" }).className).not.toMatch(/tt-btn-piece/);
     await userEvent.click(end);
     expect(await screen.findByText("End this standup?")).toBeTruthy();
   });
@@ -3599,7 +3599,7 @@ describe("StandupRoom audit polish (#879)", () => {
   it("D-042: a member's done phase keeps Copy summary as the lead", () => {
     renderApp(<StandupRoom env={envelope({ phase: "done", state: filledState(null) })} me={me} />);
     expect(screen.queryByRole("button", { name: "End standup" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Copy summary" }).className).toMatch(/bg-accent/);
+    expect(screen.getByRole("button", { name: "Copy summary" }).className).toMatch(/tt-btn-piece/);
   });
 
   it("D-044: blockers get a rule in the stop hue and an empty one is not shown", () => {

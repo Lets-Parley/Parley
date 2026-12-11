@@ -189,19 +189,14 @@ export function CloseIcon() {
   );
 }
 
-/* Pills, not rectangles — every control on the table is a chip you could pick up.
-   The tt-btn classes carry no style of their own; tabletop.css maps them to
-   the Tabletop buttons inside the opt-in scope. */
-export const buttonPrimary =
-  "tt-btn tt-btn-piece touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const buttonQuiet =
-  "tt-btn tt-btn-quiet touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
-export const buttonDanger =
-  "tt-btn tt-btn-danger touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const buttonGo =
-  "tt-btn tt-btn-go touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const inputClass =
-  "min-h-11 w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
+/* Bridge constants: every call site that imports these draws the Tabletop
+   control (tabletop.css, inside the data-world scope). touch-hit keeps the
+   44px tap floor on phones. */
+export const buttonPrimary = "tt-btn tt-btn-piece touch-hit";
+export const buttonQuiet = "tt-btn tt-btn-quiet touch-hit";
+export const buttonDanger = "tt-btn tt-btn-danger touch-hit";
+export const buttonGo = "tt-btn tt-btn-go touch-hit";
+export const inputClass = "tt-input tt-input-lg";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
    a flex column where the stack, not the margin, owns the rhythm. */
 export const labelText = "font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint";
@@ -232,14 +227,14 @@ export function ErrorRow({
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (
-        <button onClick={onRetry} className="touch-hit -my-2 inline-flex shrink-0 items-center font-bold underline hover:no-underline">
+        <button onClick={onRetry} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
           Try again
         </button>
       )}
       <button
         onClick={onDismiss}
         aria-label="Dismiss error"
-        className="touch-hit -my-2 -mr-2 inline-flex shrink-0 items-center justify-center text-ink-faint hover:text-ink"
+        className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-2 -mr-2 shrink-0"
       >
         <CloseIcon />
       </button>

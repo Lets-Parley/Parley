@@ -25,7 +25,8 @@ import { catalogPath, orgPath, pluginsPath, spaceApi, spacePath } from "../lib/p
 import { kindLabel } from "../lib/kinds";
 import { useMe, useAuthMode, NameGate, clearSessionMemory } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
-import { Logo, ThemeToggle } from "../components/Brand";
+import { Logo } from "../components/Brand";
+import { TtThemeToggle } from "../components/TtThemeToggle";
 // Only an org with plugins renders anything here; keep it off the entry chunk.
 const PluginChrome = lazy(() =>
   import("../components/PluginChrome").then((m) => ({ default: m.PluginChrome })),
@@ -753,7 +754,7 @@ export function Landing() {
         <a className="hidden min-h-11 items-center px-2 text-sm font-semibold text-ink-soft hover:text-ink sm:inline-flex" href="https://github.com/lets-parley/parley">
           Source
         </a>
-        <ThemeToggle />
+        <TtThemeToggle />
       </header>
 
       {/* text-center used to cascade from here into every paragraph. Prose

@@ -25,6 +25,9 @@ export function ActionMenu({
   triggerTip,
   children,
   menu = false,
+  heading,
+  footer,
+  anchorRef,
 }: {
   /** Accessible name of the trigger and of the list. */
   label: string;
@@ -37,6 +40,12 @@ export function ActionMenu({
   children: (close: () => void) => ReactNode;
   /** A list of commands (no links, no fields): use the ARIA menu pattern. */
   menu?: boolean;
+  /** A line above the items (what the list is for). */
+  heading?: ReactNode;
+  /** A line below the items (a note, a hint). */
+  footer?: ReactNode;
+  /** Place the list against this element (a card) instead of the trigger. */
+  anchorRef?: RefObject<HTMLElement | null>;
 }) {
   const id = useId();
   const triggerId = `${id}-trigger`;
@@ -59,7 +68,7 @@ export function ActionMenu({
     if (!isOpen || !el || !button.current) return;
     if (canPopover() && !el.matches(":popover-open")) el.showPopover();
     // Positioned by hand until CSS anchor positioning ships in every engine.
-    const r = button.current.getBoundingClientRect();
+    const r = (anchorRef?.current ?? button.current).getBoundingClientRect();
     const w = el.offsetWidth;
     const below = Math.max(0, window.innerHeight - r.bottom - 14);
     const above = Math.max(0, r.top - 14);
@@ -190,9 +199,11 @@ export function ActionMenu({
             // The trigger toggles the list itself; closing here too would reopen it.
             if (next && !e.currentTarget.contains(next) && next.id !== triggerId) dismiss();
           }}
-          className="fixed z-[60] m-0 w-max min-w-56 max-w-[calc(100vw-16px)] rounded-card border border-line bg-surface-hi p-1.5 text-sm text-ink shadow-lift"
+          className="tt-menu fixed z-[60] m-0 w-max min-w-56 max-w-[calc(100vw-16px)]"
         >
+          {heading && <div className="tt-menu-head">{heading}</div>}
           {children(close)}
+          {footer && <div className="tt-menu-foot">{footer}</div>}
         </div>
       )}
     </>
@@ -204,8 +215,7 @@ function enabledItems(root: HTMLElement) {
   return [...root.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")].filter((el) => getComputedStyle(el).display !== "none");
 }
 
-export const menuItem =
-  "flex min-h-11 w-full items-center gap-2 rounded-chip px-3 text-left font-semibold text-ink-soft hover:bg-felt-deep hover:text-ink focus-visible:bg-felt-deep active:bg-felt-deep disabled:opacity-50 aria-disabled:opacity-50";
+export const menuItem = "tt-menu-item";
 
 export function MenuDivider() {
   return <hr role="separator" className="my-1 border-line" />;
