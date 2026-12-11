@@ -159,6 +159,7 @@ function ProfileEditor({ me }: { me: Me }) {
     <button
       type="button"
       role="tab"
+      className="gap-1.5"
       id={`${ids.panel}-${id}`}
       aria-controls={ids.panel}
       aria-selected={tab === id}
