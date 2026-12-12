@@ -261,7 +261,7 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
       </div>
       {error && <p role="alert" className="tt-alert">{error}</p>}
       <div>
-        <button type="submit" className="tt-btn tt-btn-piece" disabled={busy || !dirty}>
+        <button type="submit" className="tt-btn tt-btn-piece" data-lead="" disabled={busy || !dirty}>
           {busy ? "Saving schedule…" : "Save schedule"}
         </button>
       </div>

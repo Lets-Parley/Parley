@@ -188,3 +188,52 @@ export const IntegrationsRefused: Story = {
     await expect(await row.findByRole("alert")).toHaveTextContent(/STANDUP_WEBHOOK_HOSTS/);
   },
 };
+
+/** At rest the page has one lead, Copy invite link; every control keeps it the only edge, focused or not. */
+export const OneEdge: Story = {
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /Copy invite link/);
+  },
+};
+export const OneEdgePhone: Story = { ...OneEdge, globals: phone };
+export const OneEdgeWide: Story = { ...OneEdge, globals: wide };
+/** An unsaved schedule outranks Copy invite link, so Save schedule is the one edge. */
+export const OneEdgeDirtySchedule: Story = {
+  play: async ({ canvasElement }) => {
+    const panel = within(canvasElement);
+    await userEvent.click(await panel.findByRole("button", { name: /Sat/ }));
+    await expect(await panel.findByRole("button", { name: "Save schedule" })).toBeEnabled();
+    await oneEdge(canvasElement, /Save schedule/);
+  },
+};
+export const OneEdgeDirtySchedulePhone: Story = { ...OneEdgeDirtySchedule, globals: phone };
+export const OneEdgeDirtyScheduleWide: Story = { ...OneEdgeDirtySchedule, globals: wide };
+
+/** Each webhook confirm dialog has one primary, and it wears the edge. */
+const confirmEdge = (open: (canvasElement: HTMLElement) => Promise<void>, title: string, label: RegExp): Story["play"] => async ({ canvasElement }) => {
+  await open(canvasElement);
+  const dialog = await within(document.body).findByRole("dialog", { name: title });
+  await oneEdge(dialog, label);
+};
+const hookSet = {
+  parameters: { webhook: "https://hooks.example.com/standup" },
+  beforeEach: stubFetch(() => json(200, { url: "https://hooks.example.com/standup" })),
+};
+export const RotateWebhookOneEdge: Story = {
+  ...hookSet,
+  play: confirmEdge(async (el) => {
+    const row = integrations(el);
+    const url = await row.findByRole("textbox", { name: "Webhook URL" });
+    await userEvent.clear(url);
+    await userEvent.type(url, "https://hooks.example.com/other");
+    await userEvent.click(row.getByRole("button", { name: /Save, new secret/ }));
+  }, "Make a new signing secret?", /Save, new secret/),
+};
+export const RemoveWebhookOneEdge: Story = {
+  ...hookSet,
+  play: confirmEdge(async (el) => {
+    await userEvent.click(await integrations(el).findByRole("button", { name: /Remove/ }));
+  }, "Remove the standup webhook?", /Remove webhook/),
+};
+export const RotateWebhookOneEdgePhone: Story = { ...RotateWebhookOneEdge, globals: phone };
+export const RemoveWebhookOneEdgePhone: Story = { ...RemoveWebhookOneEdge, globals: phone };
