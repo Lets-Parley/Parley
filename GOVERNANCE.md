@@ -54,7 +54,6 @@ process](https://www.letsparley.io/security/supply-chain/). Security fixes may
 use a private fork or advisory until coordinated disclosure, but the resulting
 release still follows the normal integrity checks.
 
-
 ### Independent review coverage
 
 On **December 12, 2026**, the public main branch rules required a pull
@@ -70,12 +69,21 @@ independent coverage is unverified for identity and authorization, database
 migrations, plugins, and releases. Confirm coverage in each area, including
 who covers absences, before applying the approval requirement above.
 
-Once staffed, the project lead verifies the gates on a safe test pull
-request. Check that required CI and DCO success without approval leaves the
-change blocked. Confirm that an eligible approval lets the change enter the
-queue when all other gates pass. Confirm that a relevant edit invalidates
-the approval and that an unresolved required conversation blocks the
-change. Record the check links and outcomes in #1246.
+Confirm staffing separately from enforcement. Once the project lead has
+confirmed coverage and enabled the actual code-owner approval rule, use a safe
+test pull request that changes a CODEOWNERS-covered path. With the required
+CI and DCO checks passing, verify that the rules block entry to the merge queue
+in each of these cases:
+
+- The pull request has no approval.
+- The author attempts to approve their own pull request.
+- An independent reviewer outside the applicable CODEOWNERS team approves.
+
+Then confirm that approval from an eligible code owner who is independent of
+the author clears the review gate, and that the change can enter the queue when
+all other gates pass. Verify that a relevant edit invalidates the approval and
+that an unresolved required conversation blocks the change. Record the check
+links and outcomes in #1246.
 
 #### Rolling review measure
 
@@ -116,12 +124,13 @@ deadline and no dated confirmation of the continuity arrangement. The project
 lead owns the private verification and public status update in
 [#1245](https://github.com/Lets-Parley/Parley/issues/1245).
 
-Routine releases and organization-level settings changes pause when a second
-trusted owner is absent. Before proceeding with routine work, the project lead
-must confirm that the second owner has secured their access and can recover
-the repository, package publishing, domain, and private reporting channels.
-Emergency actions to contain an active incident or to recover project access
-remain allowed. Document them afterward when doing so is safe.
+If a second trusted owner is absent, routine releases and organization-level
+settings changes pause until the second owner is added. Before resuming those
+activities, the project lead privately confirms the ownership arrangement,
+secured access, and recovery coverage for the repository, package publishing,
+domain, and private reporting channels. Emergency actions to contain an active
+incident or to recover project access remain allowed. Document them afterward
+when doing so is safe.
 
 The project lead schedules a private recovery rehearsal with the authorized
 backup after confirming access. Use a disposable or otherwise isolated drill
