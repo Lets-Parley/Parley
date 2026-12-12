@@ -106,8 +106,7 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 	// removed member, a deleted room leaves no membership row whose absence
 	// the revalidation tick could notice.
 	if errors.Is(err, store.ErrNoSession) {
-		a.hub.DisconnectSession(sessionID)
-		return true
+		return a.hub.OfferRoomDisconnect(ctx, sessionID)
 	}
 	if err != nil {
 		slog.Error("could not build session state for broadcast", "session", sessionID, "error", err)
@@ -127,8 +126,7 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 		slog.Error("could not marshal redacted session state", "session", sessionID, "error", err)
 		return false
 	}
-	a.hub.BroadcastGuest(sessionID, payload, guestPayload)
-	return true
+	return a.hub.OfferRoomState(ctx, sessionID, payload, guestPayload)
 }
 
 // unknownKindMessage names the kinds the server actually has registered, so

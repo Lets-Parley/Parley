@@ -286,15 +286,14 @@ func (a *app) listenOnce(ctx context.Context) error {
 			slog.Warn("ignoring malformed notification", "channel", n.Channel)
 			continue
 		}
-		// This replica already did the work locally when it handled the
-		// request. Acting on the echo would double every update for everyone
-		// connected here, and re-run a disconnect that is already done.
+		// The originating replica delivers through its own local path.
+		// Acting on the echo would double its updates and disconnects.
 		if from == a.instanceID {
 			continue
 		}
 		switch n.Channel {
 		case notifyChannel:
-			a.deliverRoom(ctx, roomDelivery{room: rest})
+			a.deliverRoom(ctx, rest, roomSnapshot)
 		case pluginChannel:
 			a.requestPluginReconcile()
 		case revokeChannel:
@@ -415,7 +414,7 @@ const (
 // anything, this one did.
 func (a *app) resyncLocalSessions(ctx context.Context) {
 	for _, sessionID := range a.hub.Sessions() {
-		a.deliverRoom(ctx, roomDelivery{room: sessionID})
+		a.deliverRoom(ctx, sessionID, roomSnapshot)
 	}
 }
 

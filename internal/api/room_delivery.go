@@ -3,118 +3,137 @@ package api
 import (
 	"context"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
+
+	"github.com/lets-parley/parley/internal/recovery"
 )
 
 const (
-	roomDeliveryTimeout = time.Second
-	roomRetryInterval   = 100 * time.Millisecond
-	roomRetryLimit      = 3
-	roomRetryCapacity   = 256
+	roomDeliveryIOTimeout = time.Second
+	roomRetryInterval     = 100 * time.Millisecond
+	roomRetryLimit        = 3
+	roomRetryCapacity     = 128 // per delivery path
 )
 
-// A local snapshot and a Postgres notification can fail independently. Each
-// pending delivery holds only a room ID and its path. Recovery builds a fresh
-// snapshot through the same ordered, audience-aware broadcast as the first send.
-type roomDelivery struct {
-	room string
-	peer bool
-}
+type roomDeliveryPath uint8
 
-func (d roomDelivery) path() string {
-	if d.peer {
+const (
+	roomSnapshot roomDeliveryPath = iota
+	roomNotify
+	roomDeliveryPaths
+)
+
+func (p roomDeliveryPath) label() string {
+	if p == roomNotify {
 		return "notify"
 	}
 	return "local"
 }
 
+// A pending delivery holds only a room ID and its retry state. Recovery builds
+// a fresh snapshot through the same ordered, audience-aware broadcast as the
+// first send.
 type roomRetry struct {
 	due      time.Time
 	attempts int
-	episode  uint64
 	revision uint64
 }
 
 type roomRetries struct {
 	mu       sync.Mutex
 	sequence uint64
-	pending  map[roomDelivery]roomRetry
+	pending  map[string]roomRetry
 }
 
 // broadcastState runs after the mutation commits. Both paths get an independent
-// budget from the service lifetime, even when the requesting client has left.
+// budget from the service lifetime. A slow local snapshot cannot hold up
+// notification of a committed change to another replica.
 func (a *app) broadcastState(_ context.Context, sessionID string) {
-	a.deliverRoom(a.deliveryCtx, roomDelivery{room: sessionID})
-	a.deliverRoom(a.deliveryCtx, roomDelivery{room: sessionID, peer: true})
+	var notification sync.WaitGroup
+	notification.Go(func() {
+		defer recovery.Handle("room change notification")
+		a.deliverRoom(a.deliveryCtx, sessionID, roomNotify)
+	})
+	defer notification.Wait()
+	a.deliverRoom(a.deliveryCtx, sessionID, roomSnapshot)
 }
 
-func (a *app) deliverRoom(ctx context.Context, delivery roomDelivery) {
-	a.deliveryRetries.mu.Lock()
-	pending := a.deliveryRetries.pending[delivery]
-	a.deliveryRetries.mu.Unlock()
-	if a.tryRoomDelivery(ctx, delivery) {
-		a.completeRoomRetry(delivery, pending)
+func (a *app) deliverRoom(ctx context.Context, room string, path roomDeliveryPath) {
+	retries := &a.deliveryRetries[path]
+	retries.mu.Lock()
+	pending := retries.pending[room]
+	retries.mu.Unlock()
+	if a.tryRoomDelivery(ctx, room, path) {
+		a.completeRoomRetry(room, path, pending)
 	} else if ctx.Err() == nil {
-		a.queueRoomRetry(delivery)
+		a.queueRoomRetry(room, path)
 	}
 }
 
-func (a *app) tryRoomDelivery(ctx context.Context, delivery roomDelivery) bool {
+func (a *app) tryRoomDelivery(ctx context.Context, room string, path roomDeliveryPath) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	attempt, cancel := context.WithTimeout(ctx, roomDeliveryTimeout)
+	timeout := roomDeliveryIOTimeout
+	if path == roomSnapshot && a.pluginHost != nil {
+		// One I/O budget covers the gate and surrounding queries. A snapshot
+		// can also wait for a guest slot and run a synchronous state export.
+		timeout += min(a.pluginHost.StateCallBudget(), time.Duration(math.MaxInt64)-timeout)
+	}
+	attempt, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var sent bool
-	if delivery.peer {
-		sent = a.notify(attempt, delivery.room)
+	if path == roomNotify {
+		sent = a.notify(attempt, room)
 	} else {
-		sent = a.broadcastLocal(attempt, delivery.room)
+		sent = a.broadcastLocal(attempt, room)
 	}
 	if !sent && ctx.Err() == nil {
-		a.metrics.incRoomDeliveryFailure(delivery.path())
+		a.metrics.incRoomDeliveryFailure(path.label())
 	}
 	return sent
 }
 
-func (a *app) queueRoomRetry(delivery roomDelivery) {
-	retries := &a.deliveryRetries
+func (a *app) queueRoomRetry(room string, path roomDeliveryPath) {
+	retries := &a.deliveryRetries[path]
 	retries.mu.Lock()
 	defer retries.mu.Unlock()
 	if a.deliveryCtx.Err() != nil {
 		return
 	}
-	retry, exists := retries.pending[delivery]
-	if !exists && len(retries.pending) == roomRetryCapacity {
-		slog.Warn("room delivery retry queue full", "session", delivery.room, "path", delivery.path())
-		return
-	}
-	retries.sequence++
+	retry, exists := retries.pending[room]
 	if !exists {
-		retry = roomRetry{due: time.Now().Add(roomRetryInterval), episode: retries.sequence}
+		if len(retries.pending) == roomRetryCapacity {
+			slog.Warn("room delivery retry queue full", "session", room, "path", path.label())
+			return
+		}
+		retry.due = time.Now().Add(roomRetryInterval)
 	}
-	// A send that was already building a snapshot when this failure was
-	// recorded may not cover it. Only retire the revision that send saw.
+	// A send already in flight may not cover this failure. Give its revision
+	// a fresh budget, keeping the room's position in the pending queue.
+	retries.sequence++
 	retry.revision = retries.sequence
-	retries.pending[delivery] = retry
+	retry.attempts = 0
+	retries.pending[room] = retry
 }
 
-func (a *app) completeRoomRetry(delivery roomDelivery, sent roomRetry) {
-	if sent.episode == 0 {
+func (a *app) completeRoomRetry(room string, path roomDeliveryPath, sent roomRetry) {
+	if sent.revision == 0 {
 		return
 	}
-	retries := &a.deliveryRetries
+	retries := &a.deliveryRetries[path]
 	retries.mu.Lock()
 	defer retries.mu.Unlock()
-	if retries.pending[delivery].revision == sent.revision {
-		delete(retries.pending, delivery)
-		a.metrics.incRoomDeliveryRepair(delivery.path())
+	if retries.pending[room].revision == sent.revision {
+		delete(retries.pending, room)
+		a.metrics.incRoomDeliveryRepair(path.label())
 	}
 }
 
-func (a *app) runRoomRetries(ctx context.Context) {
-	retries := &a.deliveryRetries
+func (a *app) runRoomRetries(ctx context.Context, path roomDeliveryPath) {
+	retries := &a.deliveryRetries[path]
 	defer func() {
 		retries.mu.Lock()
 		clear(retries.pending)
@@ -123,11 +142,11 @@ func (a *app) runRoomRetries(ctx context.Context) {
 	ticker := time.NewTicker(roomRetryInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if delivery, retry := retries.next(time.Now()); retry.episode != 0 {
-			if a.tryRoomDelivery(ctx, delivery) {
-				a.completeRoomRetry(delivery, retry)
-			} else if ctx.Err() == nil {
-				retries.reschedule(delivery, retry)
+		if room, retry := retries.next(time.Now()); retry.revision != 0 {
+			if a.tryRoomDelivery(ctx, room, path) {
+				a.completeRoomRetry(room, path, retry)
+			} else if ctx.Err() == nil && retries.reschedule(room, retry) {
+				slog.Warn("room delivery retry limit reached", "session", room, "path", path.label())
 			}
 			continue
 		}
@@ -139,32 +158,33 @@ func (a *app) runRoomRetries(ctx context.Context) {
 	}
 }
 
-func (r *roomRetries) next(now time.Time) (roomDelivery, roomRetry) {
+func (r *roomRetries) next(now time.Time) (string, roomRetry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var delivery roomDelivery
+	var room string
 	var earliest roomRetry
 	for key, retry := range r.pending {
-		if !retry.due.After(now) && (earliest.episode == 0 || retry.due.Before(earliest.due)) {
-			delivery, earliest = key, retry
+		if !retry.due.After(now) && (earliest.revision == 0 || retry.due.Before(earliest.due)) {
+			room, earliest = key, retry
 		}
 	}
-	return delivery, earliest
+	return room, earliest
 }
 
-func (r *roomRetries) reschedule(delivery roomDelivery, failed roomRetry) {
+// reschedule reports whether a failed attempt exhausted this revision.
+func (r *roomRetries) reschedule(room string, failed roomRetry) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	retry := r.pending[delivery]
-	if retry.episode != failed.episode {
-		return
+	retry := r.pending[room]
+	if retry.revision != failed.revision {
+		return false
 	}
 	retry.attempts++
 	if retry.attempts == roomRetryLimit {
-		delete(r.pending, delivery)
-		slog.Warn("room delivery retry limit reached", "session", delivery.room, "path", delivery.path())
-		return
+		delete(r.pending, room)
+		return true
 	}
 	retry.due = time.Now().Add(time.Duration(retry.attempts+1) * roomRetryInterval)
-	r.pending[delivery] = retry
+	r.pending[room] = retry
+	return false
 }

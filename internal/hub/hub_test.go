@@ -1260,3 +1260,97 @@ func TestPanicInATrackedCallbackKeepsTheHubServing(t *testing.T) {
 		t.Fatalf("got %q, want %q", msg, "still-live")
 	}
 }
+
+func TestRoomOfferDeadlineLeavesNoLateSnapshot(t *testing.T) {
+	h := New()
+	t.Cleanup(h.Shutdown)
+	ws := attachTestConn(t, h, "room")
+	defer ws.Close()
+
+	// Hold the owner in an event response to make the next offer wait for
+	// admission. A timed-out sender must leave no old frame behind.
+	blocked := make(chan []string)
+	if !h.submit(connectedEvent{sessionID: "room", result: blocked}) {
+		t.Fatal("could not hold the room owner")
+	}
+	defer func() {
+		if blocked != nil {
+			<-blocked
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if h.OfferRoomState(ctx, "room", []byte("old"), nil) {
+		t.Fatal("the blocked owner accepted an expired snapshot")
+	}
+	if h.OfferRoomDisconnect(ctx, "room") {
+		t.Fatal("the blocked owner accepted an expired disconnect")
+	}
+	<-blocked
+	blocked = nil
+
+	next, cancelNext := context.WithTimeout(t.Context(), time.Second)
+	defer cancelNext()
+	if !h.OfferRoomState(next, "room", []byte("new"), nil) {
+		t.Fatal("an available owner could not accept the current snapshot")
+	}
+	ws.SetReadDeadline(time.Now().Add(time.Second))
+	if _, msg, err := ws.ReadMessage(); err != nil || string(msg) != "new" {
+		t.Fatalf("first frame after recovering admission = %q, %v", msg, err)
+	}
+}
+
+func TestRoomDisconnectAdmissionLeavesWriterDrainToShutdown(t *testing.T) {
+	h := New()
+	t.Cleanup(h.Shutdown)
+	ws := attachTestConn(t, h, "room")
+	defer ws.Close()
+	c := connFor(t, h, "room", "user")
+
+	writerStarted := make(chan struct{})
+	releaseWriter := make(chan struct{})
+	var released sync.Once
+	unblock := func() { released.Do(func() { close(releaseWriter) }) }
+	defer unblock()
+	write := c.writeMessage
+	c.writeMessage = func(typ int, data []byte) error {
+		if typ == websocket.TextMessage {
+			close(writerStarted)
+			<-releaseWriter
+		}
+		return write(typ, data)
+	}
+	h.Broadcast("room", []byte("in flight"))
+	select {
+	case <-writerStarted:
+	case <-time.After(time.Second):
+		t.Fatal("socket writer did not start")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if !h.OfferRoomDisconnect(ctx, "room") {
+		t.Fatal("admitting the disconnect waited for the blocked socket")
+	}
+	if len(h.Sessions()) != 0 {
+		t.Fatal("owner accepted the next event before removing the room")
+	}
+
+	shutdown := make(chan struct{})
+	go func() { h.Shutdown(); close(shutdown) }()
+	select {
+	case <-h.Done():
+	case <-time.After(time.Second):
+		t.Fatal("blocked writer prevented owner shutdown")
+	}
+	select {
+	case <-shutdown:
+		t.Fatal("shutdown returned while the removed room's writer was still blocked")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unblock()
+	select {
+	case <-shutdown:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not finish after the writer drained")
+	}
+}

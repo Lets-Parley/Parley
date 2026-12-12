@@ -164,11 +164,15 @@ the listener's reconnects and room delivery attempts also have counters.
   replica cannot re-establish its listen connection to Postgres.
   `parley_listener_reconnects_total` counts each of those drops.
 - **Room delivery retries** (`room_delivery.go`) — after a mutation commits,
-  this replica tries the local snapshot and peer notification with separate
-  one-second deadlines. It keeps at most 256 pending room/path pairs in
-  memory, coalesces repeated failures, and retries each up to three times.
-  A successful retry reads the current room state. A replica reconnecting
-  its listener resynchronizes the rooms it still holds.
+  the replica attempts the local snapshot and peer notification concurrently.
+  Notification has a one-second deadline. Snapshot delivery has one second for
+  I/O and admission to the WebSocket hub, plus the configured plugin slot and
+  invocation budget when a plugin host is present. Once the hub accepts an event,
+  it processes it in order. Socket writers have their own write deadlines.
+  Each path has a worker and at most 128 pending rooms. It retries a stable
+  failure up to three times. A newer failure for the same room gets its own retry
+  budget. Snapshot retries read current state. A replica reconnecting its
+  listener resynchronizes the rooms it still holds.
 - **Presence sweeper** (`router.go`, `a.sweepPresence`) — clears stale
   presence rows on a fixed interval. Stuck: `"could not sweep stale presence
   rows"` at `ERROR` on every tick.

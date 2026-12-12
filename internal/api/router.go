@@ -36,7 +36,7 @@ type app struct {
 	// casts orders each room's broadcasts; see broadcastLocal.
 	casts           roomCasts
 	deliveryCtx     context.Context
-	deliveryRetries roomRetries
+	deliveryRetries [roomDeliveryPaths]roomRetries
 	pool            *pgxpool.Pool
 	users           *store.Users
 	spaces          *store.Spaces
@@ -387,7 +387,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	bgCtx, stopBackground := context.WithCancel(listenCtx)
 	background := &sync.WaitGroup{}
 	a.deliveryCtx = bgCtx
-	a.deliveryRetries.pending = make(map[roomDelivery]roomRetry)
+	for path := range a.deliveryRetries {
+		a.deliveryRetries[path].pending = make(map[string]roomRetry)
+	}
 	if a.pluginReconcile != nil {
 		background.Go(func() { a.runPluginReconcile(bgCtx) })
 	}
@@ -461,7 +463,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	if pool != nil {
 		background.Go(func() { a.listen(bgCtx) })
 		background.Go(func() { a.sweepPresence(bgCtx) })
-		background.Go(func() { a.runRoomRetries(bgCtx) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomSnapshot) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomNotify) })
 	}
 
 	root := chi.NewRouter()

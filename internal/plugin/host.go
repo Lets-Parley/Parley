@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -468,6 +469,15 @@ func removeString(xs []string, want string) []string {
 	return out
 }
 
+const stateSlotWaitCalls = 2
+
+// StateCallBudget covers waiting for a synchronous state call's slot and running
+// the guest. Callers budgeting a room snapshot also allow for their own I/O.
+func (h *Host) StateCallBudget() time.Duration {
+	const callIntervals = stateSlotWaitCalls + 1
+	return min(h.cfg.CallTimeout, time.Duration(math.MaxInt64)/callIntervals) * callIntervals
+}
+
 // Call runs one exported function of one plugin, contained.
 func (h *Host) Call(ctx context.Context, installID, fn string, input []byte, mode CallMode) ([]byte, error) {
 	out, _, err := h.CallWithReport(ctx, installID, fn, input, mode)
@@ -492,7 +502,7 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 	// Events and jobs are refused at once, as they always were; they retry.
 	slotBy := info.lockBy
 	if fn == ExportSessionState {
-		slotBy = time.Now().Add(2 * h.cfg.CallTimeout)
+		slotBy = time.Now().Add(stateSlotWaitCalls * h.cfg.CallTimeout)
 	}
 	if !slotBy.IsZero() {
 		if !h.acquireBy(ctx, installID, slotBy) {
