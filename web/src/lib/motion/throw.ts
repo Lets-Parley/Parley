@@ -16,10 +16,8 @@ export const COLUMN_GAP = 22;
 export const MAX_COLUMN = 3;
 /** How long a disc rests on a head before it tips off, give or take 15% so a column never drains on a beat. */
 export const THROW_HOLD_MS = 1100;
-/** Reduced motion: placed in its slot, faded in, held, faded out. */
+/** Reduced motion: shown whole in its slot, held, then gone. */
 export const STILL_HOLD_MS = 1800;
-export const STILL_IN_MS = 140;
-export const STILL_OUT_MS = 90;
 const ABOVE = 2;
 /** Seat dish radius, Coulomb friction, rolling resistance per frame. */
 const RD = 60, MU = 0.9, RES = 0.9;
@@ -40,7 +38,8 @@ export type ThrowEvent = { id: string; from: string; to: string; emote: string }
 export type Disc = ThrowEvent & {
   seq: number;
   head: Head;
-  mode: "air" | "roll" | "free" | "still";
+  /** "wait": queued behind a full column, not yet thrown or shown. */
+  mode: "air" | "roll" | "free" | "still" | "wait";
   x: number; y: number; vx: number; vy: number; ang: number; va: number; sc: number;
   /** Opacity: 1 except on the reduced-motion path. */
   op: number;
@@ -56,7 +55,8 @@ export type Disc = ThrowEvent & {
   hit: { speed: number; vx: number } | null;
   th: number; w: number;
   stillAge: number;
-  stillOut: number;
+  /** A queued disc's launch, run once its column has room. */
+  launch: { from: Head; how: "fly" | "place"; rnd: () => number } | null;
   /** This disc's rest before it tips, in ms. */
   hold: number;
   /** Position and angle before the last step, to paint between steps. */
@@ -81,7 +81,7 @@ const dish = (sy: number, sx: number, x: number) => sy - Math.min(Math.abs(x - s
 function belowOf(world: World, b: Disc, ref = b.y): Disc | null {
   let best: Disc | null = null;
   for (const o of world.discs) {
-    if (o !== b && o.to === b.to && o.mode !== "still" && o.mode !== "free" && !o.dead && o.seq < b.seq
+    if (o !== b && o.to === b.to && (o.mode === "air" || o.mode === "roll") && !o.dead && o.seq < b.seq
       && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= ref - 2 && (!best || o.seq > best.seq)) best = o;
   }
   return best;
@@ -92,11 +92,6 @@ function support(world: World, b: Disc, ref?: number) {
   const u = belowOf(world, b, ref);
   return u ? { u, sy: u.y - COLUMN_GAP, sx: u.mode === "roll" ? b.x : u.x } : { u: null, sy: headTop(b.head), sx: b.head.cx };
 }
-
-const floorOf = (world: World, b: Disc, ref?: number) => {
-  const s = support(world, b, ref);
-  return dish(s.sy, s.sx, b.x);
-};
 
 /** Damped torque toward upright: no snap. */
 function settle(b: Disc) {
@@ -118,15 +113,9 @@ function startRoll(b: Disc) {
 function stepDisc(world: World, b: Disc) {
   if (b.dead) return;
   b.px = b.x; b.py = b.y; b.pa = b.ang;
+  if (b.mode === "wait") return;
   if (b.mode === "still") {
-    const age = (b.stillAge += THROW_DT);
-    if (!b.stillOut) {
-      b.op = Math.min(1, age / STILL_IN_MS);
-      if (b.wantLeave || age >= STILL_HOLD_MS) b.stillOut = age;
-    } else {
-      b.op = Math.max(0, 1 - (age - b.stillOut) / STILL_OUT_MS);
-      if (b.op <= 0) b.dead = true;
-    }
+    if (b.wantLeave || (b.stillAge += THROW_DT) >= STILL_HOLD_MS) b.dead = true;
     return;
   }
   b.contact = false;
@@ -154,46 +143,42 @@ function stepDisc(world: World, b: Disc) {
     b.ang += b.va;
     return;
   }
-  if (b.asleep) {
+  if (b.asleep || b.slide) {
     const s = support(world, b);
-    // Friction with a support rolling away carries this disc along with it.
+    // Friction with a support rolling away carries this disc along with it;
+    // off the middle the dish pulls it home; at rest it stays put.
     const carried = s.u?.mode === "roll";
-    if (carried) b.vx += (s.u!.x - s.u!.px - b.vx) * CARRY;
-    const x0 = b.x;
-    b.x += b.vx; rail(b);
-    const fl = floorOf(world, b), drop = fl - b.y;
-    // It stays on a floor that drops away no faster than gravity can follow.
-    if (drop <= Math.max(1.5, b.vy + THROW_G)) {
-      b.vy = drop; b.y = fl; b.contact = true; settle(b); b.sleepN++;
-      // Off the middle it slides back with the velocity it has; it tips only from the middle.
-      if (!carried && Math.abs(b.x - s.sx) >= TOP + 0.5) { b.asleep = false; b.slide = true; }
-      else if (!carried) {
-        b.vx = 0;
-        if (!s.u && (b.wantLeave || b.sleepN * THROW_DT >= b.hold)) startRoll(b);
-      }
+    const vx = carried ? b.vx + (s.u!.x - s.u!.px - b.vx) * CARRY : b.slide ? (b.vx - (THROW_G / RD) * (b.x - s.sx)) * RES : 0;
+    const fl = dish(s.sy, s.sx, b.x + vx);
+    // In contact only while the floor is no lower than free fall would take
+    // it: a floor dropping away faster lets go, and the disc falls from here.
+    if (b.y + b.vy + THROW_G >= fl - 0.05) {
+      b.vx = vx; b.x += vx; rail(b);
+      b.vy = fl - b.y; b.y = fl; b.contact = true; settle(b);
+      const mid = Math.abs(b.x - s.sx) < TOP + 0.5;
+      if (b.asleep) b.sleepN++;
+      if (carried) return;
+      if (!mid) { b.asleep = false; b.slide = true; return; }
+      if (b.slide && Math.abs(b.vx) < 0.12) { b.slide = false; b.asleep = true; b.vx = 0; }
+      if (b.asleep) b.vx = 0;
+      // On the head itself, in the middle: told to leave, or held long enough, it tips.
+      if (!s.u && (b.wantLeave || (b.asleep && b.sleepN * THROW_DT >= b.hold))) startRoll(b);
       return;
     }
-    b.x = x0; b.asleep = false; b.slide = false; // the floor went away: fall from exactly here
+    b.asleep = false; b.slide = false;
   }
   const py = b.y;
-  if (b.slide) {
-    const s = support(world, b, py);
-    // Told to leave while still sliding home on the head: it tips as it crosses the middle.
-    if (!s.u && b.wantLeave && Math.abs(b.x - s.sx) < TOP + 0.5) { startRoll(b); return stepDisc(world, b); }
-    if (dish(s.sy, s.sx, b.x) - b.y > Math.max(1.5, b.vy + THROW_G)) b.slide = false;
-    else {
-      b.vx = (b.vx - (THROW_G / RD) * (b.x - s.sx)) * RES; b.x += b.vx;
-      const fl = dish(s.sy, s.sx, b.x), prevY = b.y;
-      b.y = fl; b.vy = fl - prevY; b.contact = true; settle(b);
-      if (Math.abs(b.x - s.sx) < TOP && Math.abs(b.vx) < 0.12) { b.slide = false; b.asleep = true; b.vx = 0; b.vy = 0; }
-      return;
-    }
-  }
   b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va;
   const s = support(world, b, py), fl = dish(s.sy, s.sx, b.x);
-  // Impacts are relative to the floor's own fall: a support dropping away is not hit.
-  const fv = s.u?.landed ? Math.max(0, s.u.y - s.u.py) : 0;
-  if (b.y >= fl && b.vy > fv) {
+  // Impacts are relative to the contact surface's own motion.
+  const fv = s.u?.landed ? s.u.y - s.u.py : 0;
+  // Whether this disc came down onto the top of the one below (where it is now or sat last tick), not into its side.
+  const u = s.u, rx = (x: number) => (u!.mode === "roll" ? b.px : x);
+  const over = !u || py <= dish(u.y - COLUMN_GAP, rx(u.x), b.px) + 2 || py <= dish(u.py - COLUMN_GAP, rx(u.px), b.px) + 2;
+  if (!over && b.y >= fl && b.vy > fv) {
+    // It met a disc's side, well under its lip, not its top: it glances off sideways, never lifted onto it.
+    b.x -= b.vx; b.vx *= -E2; b.contact = true;
+  } else if (b.y >= fl && b.vy > fv) {
     const vn = b.vy - fv;
     b.y = fl; b.contact = true;
     if (!b.landed) { b.landed = true; b.hit = { speed: vn, vx: b.vx }; }
@@ -230,22 +215,26 @@ export function advance(world: World, clock: { last: number; acc: number }, now:
 export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y: d.py + (d.y - d.py) * a, ang: d.pa + (d.ang - d.pa) * a });
 
 export function stepWorld(world: World) {
+  // A queued disc is thrown once its column, counting a leaver still on the head, has room.
+  for (const b of world.discs) if (b.mode === "wait" && onHead(world, b.to) < (b.head.cap ?? MAX_COLUMN)) launch(world, b);
   for (const b of world.discs) stepDisc(world, b);
   // Two that came down side by side on one seat: the newer is pushed up, a
-  // little a frame, until it rides the older; never more than 2px a frame,
-  // and never through the felt's top rail: it waits there for the column to drop.
+  // little a frame, until it rides the older; never more than 2px a frame.
   for (const b of world.discs) {
     if (!b.landed || b.mode !== "air") continue;
     for (const o of world.discs) {
       if (o === b || o.to !== b.to || o.seq > b.seq || !o.landed || o.mode !== "air") continue;
-      const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y), ceil = (b.head.top ?? -Infinity) + DISC / 2;
-      if (gap > 0 && b.y > o.y - COLUMN_GAP && b.y > ceil) { b.y = Math.max(ceil, b.y - Math.min(2, gap + 0.5)); b.vy = 0; b.asleep = false; b.slide = false; }
+      const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y);
+      // It keeps the velocity it is pushed at, so it carries on from there when released.
+      if (gap > 0 && b.y > o.y - COLUMN_GAP) { const up = Math.min(2, gap + 0.5); b.y -= up; b.vy = -up; b.asleep = false; b.slide = false; }
     }
   }
   world.discs = world.discs.filter((b) => !b.dead);
 }
 
-const inColumn = (b: Disc) => !b.dead && b.mode !== "free" && !b.wantLeave && !b.stillOut;
+const inColumn = (b: Disc) => !b.dead && b.mode !== "free" && !b.wantLeave;
+/** Discs thrown at `to` that are on or over its head: flying, resting or rolling off. */
+const onHead = (world: World, to: string) => world.discs.filter((d) => d.to === to && !d.dead && (d.mode === "air" || d.mode === "roll")).length;
 export const columnOf = (world: World, to: string) => world.discs.filter((b) => b.to === to && inColumn(b)).sort((a, b) => a.seq - b.seq);
 
 /** The rest y of slot `n` (0 is on the head) for a disc at `x`. */
@@ -256,28 +245,48 @@ export const restY = (head: Head, n: number, x = head.cx) => dish(headTop(head),
  * emote). `how`: "fly" arcs from the thrower; "place" sets it landed and
  * asleep in its slot, to hold and roll off like any other (Calm for a throw
  * not involving you, or past the flight cap); "still" is reduced motion,
- * faded in and out in its slot. A full column makes its oldest disc let go.
+ * shown whole in its slot and then gone. A full column makes its oldest
+ * disc let go, and a disc that would overfill it waits until it has gone.
  */
 export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, how: "fly" | "place" | "still", rnd: () => number = Math.random): Disc {
   const col = columnOf(world, ev.to);
   if (col.length >= (head.cap ?? MAX_COLUMN)) col[0].wantLeave = true;
-  const now = columnOf(world, ev.to), air = now.filter((d) => !d.landed);
-  // A placed disc settles under any still in the air, so they land on it, not through it.
-  const under = how === "place" && air.length > 0;
-  const n = now.length, jx = (rnd() - 0.5) * 3;
-  // Placed on whatever has landed, at its real height, not at a slot index.
-  const top = Math.min(...now.filter((d) => d.landed).map((d) => d.y - COLUMN_GAP));
   const b: Disc = {
-    ...ev, seq: under ? air[0].seq - 1 + ++world.seq / 1e9 : ++world.seq, head, mode: "air", x: 0, y: 0, vx: 0, vy: 0, ang: 0, va: 0, sc: 0.5, op: 1, n: 0,
+    ...ev, seq: ++world.seq, head, mode: "air", x: from.cx, y: from.cy, vx: 0, vy: 0, ang: 0, va: 0, sc: 0.5, op: 1, n: 0,
     landed: false, asleep: false, slide: false, sleepN: 0, wantLeave: false, contact: false, dead: false, hit: null,
-    th: 0, w: 0, stillAge: 0, stillOut: 0, hold: THROW_HOLD_MS, px: 0, py: 0, pa: 0,
+    th: 0, w: 0, stillAge: 0, launch: null, hold: THROW_HOLD_MS, px: 0, py: 0, pa: 0,
   };
-  if (how === "fly") Object.assign(b, flightFor(from, head, ev.from === ev.to, n, jx, rnd));
-  else Object.assign(b, { x: head.cx + jx, y: how === "place" && top < Infinity ? top : restY(head, n, head.cx + jx), sc: 1 }, how === "still" ? { mode: "still", op: 0 } : { landed: true, asleep: true });
-  b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
+  if (how === "still") {
+    const jx = (rnd() - 0.5) * 3, n = columnOf(world, ev.to).length;
+    Object.assign(b, { mode: "still", x: head.cx + jx, y: restY(head, n, head.cx + jx), sc: 1 });
+    b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
+  } else {
+    b.launch = { from, how, rnd };
+    // Never more on a head than its column holds: the rest wait their turn, unseen.
+    if (onHead(world, ev.to) >= (head.cap ?? MAX_COLUMN)) Object.assign(b, { mode: "wait", op: 0 });
+    else launch(world, b);
+  }
   b.px = b.x; b.py = b.y; b.pa = b.ang;
   world.discs.push(b);
   return b;
+}
+
+/** Throws or places a disc on the column as it stands now. */
+function launch(world: World, b: Disc) {
+  const { from, how, rnd } = b.launch!, head = b.head;
+  const now = columnOf(world, b.to).filter((d) => d !== b && d.mode !== "wait"), air = now.filter((d) => !d.landed);
+  // A placed disc settles under any still in the air, so they land on it, not through it.
+  if (how === "place" && air.length > 0) b.seq = air[0].seq - 1 + b.seq / 1e9;
+  // Aimed over every disc still on the head, a leaver that has not gone included.
+  const there = world.discs.filter((d) => d !== b && d.to === b.to && !d.dead && (d.mode === "air" || d.mode === "roll"));
+  const n = there.length, jx = (rnd() - 0.5) * 3;
+  // Placed on whatever has landed, at its real height, not at a slot index.
+  const top = Math.min(...there.filter((d) => d.landed).map((d) => d.y - COLUMN_GAP));
+  b.mode = "air"; b.op = 1;
+  if (how === "fly") Object.assign(b, flightFor(from, head, b.from === b.to, n, jx, rnd));
+  else Object.assign(b, { x: head.cx + jx, y: top < Infinity ? top : restY(head, n, head.cx + jx), sc: 1, landed: true, asleep: true });
+  b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
+  b.px = b.x; b.py = b.y; b.pa = b.ang;
 }
 
 /** Launch velocity solved so the arc reaches the top of the target's column. */

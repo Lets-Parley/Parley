@@ -30,7 +30,7 @@ function Standup({ script, reduce = false }: { script: Script; reduce?: boolean 
   return (
     <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: 16, minHeight: "100vh" }}>
       <ThrowsProvider sessionId="story" meId="carrie" people={CAST} reactions={reactions} live>
-        <StandupCircle holder="kyle" seats={CAST.map((p) => ({ id: p.userId, name: p.name, hue: p.avatarHue, state: "ready", label: "Ready", me: p.userId === "carrie" }))} />
+        <StandupCircle holder="kyle" seats={CAST.map((p) => (p.userId === "kyle" ? { id: p.userId, name: p.name, hue: p.avatarHue, state: "speaking", label: "Speaking" } : { id: p.userId, name: p.name, hue: p.avatarHue, state: "ready", label: "Ready", me: p.userId === "carrie" }))} />
       </ThrowsProvider>
     </div>
   );

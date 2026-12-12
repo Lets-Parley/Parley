@@ -389,9 +389,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
 [data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
-/* A falling disc passes behind the seats: the name keeps a felt backing so it stays readable over one.
-   The backing's edge is hard: a blurred one fades felt into a cream disc as a grey smudge. */
-[data-world="tabletop"] [data-felt] [data-seat-name] { background: var(--tt-felt); box-shadow: 0 0 0 3px var(--tt-felt); border-radius: 4px; }
+/* A falling disc passes behind the seats: the name and the status line each keep a tight felt backing
+   so they stay readable over one. The edge is hard: a blurred one fades felt into a cream disc as a grey smudge. */
+[data-world="tabletop"] [data-felt] :is([data-seat-name], [data-seat-state]) { background: var(--tt-felt); box-shadow: 0 0 0 3px var(--tt-felt); border-radius: 4px; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 /* The reaction stage: fixed over the room, clipped to the felt by the stage
    itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
