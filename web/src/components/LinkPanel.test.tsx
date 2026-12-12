@@ -76,22 +76,25 @@ describe("LinkPanel", () => {
     expect(await screen.findByRole("button", { name: "Revoke link 1" })).toBeTruthy();
   });
 
-  it("allows retry after refusal and waits for the successful mint to refresh", async () => {
+  it.each(["hanging", "rejected"])("keeps a confirmed mint usable after a %s refresh", async (refresh) => {
     const { api } = await import("../lib/api");
     const mock = vi.mocked(api);
     const original = mock.getMockImplementation()!;
     let rejectMint!: (error: Error) => void;
     const refused = new Promise<never>((_, reject) => { rejectMint = reject; });
-    let finishRefresh!: (result: { links: SessionLink[] }) => void;
-    const refreshing = new Promise<{ links: SessionLink[] }>((resolve) => { finishRefresh = resolve; });
     let attempts = 0;
+    let refreshed = false;
     mock.mockImplementation((async (method: string, path: string) => {
       if (method === "POST" && ++attempts === 1) return refused;
-      if (method === "GET" && attempts === 2) return refreshing;
+      if (method === "GET" && attempts === 2 && !refreshed) {
+        refreshed = true;
+        if (refresh === "rejected") throw new Error("Could not refresh links");
+        return new Promise<never>(() => {});
+      }
       return original(method, path);
     }) as typeof api);
     try {
-      renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+      const { queryClient } = renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
       await screen.findByRole("button", { name: "Revoke link 1" });
       await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
       const waiting = await screen.findByRole<HTMLButtonElement>("button", { name: "Creating…" });
@@ -102,12 +105,17 @@ describe("LinkPanel", () => {
       await act(async () => rejectMint(new Error("Could not mint link")));
       expect((await screen.findByRole("alert")).textContent).toContain("Could not mint link");
       await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
-      await screen.findByLabelText("Guest link");
-      expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Creating…" }).disabled).toBe(true);
-
-      await act(async () => finishRefresh({ links }));
+      const credential = await screen.findByLabelText<HTMLInputElement>("Guest link");
+      expect(credential.value).toContain("tok-abc");
       expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Create another guest link" })).disabled).toBe(false);
+
+      if (refresh === "rejected") {
+        expect((await screen.findByRole("alert")).textContent).toContain("Could not refresh links");
+        await userEvent.click(screen.getByRole("button", { name: "Retry links" }));
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      } else {
+        expect(queryClient.getQueryState(["links", "sess-1"])?.fetchStatus).toBe("fetching");
+      }
       expect(attempts).toBe(2);
     } finally {
       mock.mockImplementation(original);

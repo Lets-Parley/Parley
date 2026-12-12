@@ -33,7 +33,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   });
   const live = (links.data?.links ?? []).filter((l) => !l.revokedAt);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["links", sessionId] });
+  const refresh = () => {
+    // Keep writes complete while the list reloads. The query displays read errors.
+    void qc.invalidateQueries({ queryKey: ["links", sessionId] }, { throwOnError: false });
+  };
 
   const create = useMutation({
     // The plain token comes back exactly once and is never stored: if this
@@ -42,7 +45,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
     onSuccess: (link) => {
       setError("");
       setMinted((current) => [...current, link]);
-      return refresh();
+      refresh();
     },
     onError: (e) => setError(errorText(e)),
   });
@@ -52,7 +55,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
     onSuccess: (_r, id) => {
       setError("");
       setMinted((current) => current.filter((link) => link.id !== id));
-      return refresh();
+      refresh();
     },
     onError: (e) => setError(errorText(e)),
   });

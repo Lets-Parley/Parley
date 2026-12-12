@@ -248,6 +248,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: node --test ../scripts/tests/check-changed-lint.test.mjs
       - name: Lint and check changed lines
         run: |
           case "$GITHUB_EVENT_NAME" in
@@ -257,7 +258,7 @@ jobs:
           esac
           lint_status=0
           npm run --silent lint -- --format json > "$RUNNER_TEMP/web-lint.json" || lint_status=$?
-          node scripts/check-changed-lint.mjs "$base" "$RUNNER_TEMP/web-lint.json"
+          node scripts/check-changed-lint.mjs "$base" HEAD "$RUNNER_TEMP/web-lint.json"
           exit "$lint_status"
       - name: Unit and behavior tests
         run: npm test
