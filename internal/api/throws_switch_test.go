@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,12 +142,15 @@ func TestTheThrowsSwitchIsRefusedAfterACloseCommits(t *testing.T) {
 	}
 }
 
-// A throw racing an uncommitted switch-off must wait for it, then be refused,
-// and publish nothing: no replica notice and no frame in the room.
-func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
+// raceThrow holds hold's uncommitted write on the session row, starts a
+// throw, waits until the throw's backend is blocked by that transaction,
+// commits, and checks the answer. A refused throw must publish nothing: no
+// replica notice and no frame in the room.
+func raceThrow(t *testing.T, name, hold string, wantCode int, wantBody string) {
+	t.Helper()
 	srv := testServer(t)
 	pool := testDBPool(t)
-	fac, member, id := setupSession(t, srv, "Throws Lock Space")
+	fac, member, id := setupSession(t, srv, name)
 	liveSeat(t, srv, id, member)
 	facID := userID(t, srv, fac)
 	witness, _, err := dialWS(t, srv, id, fac, testOrigin)
@@ -170,7 +174,11 @@ func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "update sessions set throws_enabled = false where id = $1", id); err != nil {
+	var holder int
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, hold, id); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
@@ -182,31 +190,58 @@ func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
 		code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member)
 		done <- result{code, body}
 	}()
-	select {
-	case r := <-done:
-		t.Fatalf("throw returned %d %s while the switch-off was uncommitted; want it to wait", r.code, r.body)
-	case <-time.After(700 * time.Millisecond):
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		select {
+		case r := <-done:
+			t.Fatalf("throw returned %d %s while the write was uncommitted; want it to wait", r.code, r.body)
+		default:
+		}
+		var blocked bool
+		if err := pool.QueryRow(ctx,
+			"select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", holder,
+		).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the throw never blocked on the uncommitted write")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 	r := <-done
-	if r.code != http.StatusForbidden || !strings.Contains(r.body, "throws are off") {
-		t.Fatalf("throw after the switch-off committed = %d %s, want 403", r.code, r.body)
+	if r.code != wantCode || !strings.Contains(r.body, wantBody) {
+		t.Fatalf("throw after the write committed = %d %s, want %d %s", r.code, r.body, wantCode, wantBody)
 	}
 	wctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	if n, err := listener.Conn().WaitForNotification(wctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a refused throw was published to replicas: %v %v", n, err)
 	}
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		frame, ok := readEnvelope(t, witness, time.Until(deadline))
-		if !ok {
-			break
+	witness.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	for {
+		_, msg, err := witness.ReadMessage()
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			return
 		}
-		if _, ok := frame["emote"]; ok {
-			t.Fatalf("a refused throw reached the room: %v", frame)
+		if err != nil {
+			t.Fatalf("the witness socket failed instead of timing out: %v", err)
+		}
+		if strings.Contains(string(msg), `"emote":{`) {
+			t.Fatalf("a refused throw reached the room: %s", msg)
 		}
 	}
+}
+
+func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
+	raceThrow(t, "Throws Lock Space", "update sessions set throws_enabled = false where id = $1", http.StatusForbidden, "throws are off")
+}
+
+func TestAThrowWaitsForAnInFlightCloseAndIsRefused(t *testing.T) {
+	raceThrow(t, "Throws Close Race Space", "update sessions set ended_at = now() where id = $1", http.StatusConflict, "this session has ended")
 }

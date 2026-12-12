@@ -208,11 +208,14 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 		// happens at commit. The toggle's UPDATE waits for the lock: a throw
 		// accepted before the toggle commits may still be delivered, and none
 		// is accepted after it.
-		off, err := a.acceptThrow(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+		off, ended, err := a.acceptThrow(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
 		switch {
 		case err != nil:
 			slog.Error("could not accept a throw", "session", sess.ID, "error", err)
 			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
+			return
+		case ended:
+			http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 			return
 		case off:
 			http.Error(w, throwsOff, http.StatusForbidden)
@@ -249,27 +252,29 @@ func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
 
 const throwsOff = `{"error":"throws are off in this room"}`
 
-// acceptThrow re-reads the room's switch under a share lock and, if throws
-// are on, sends the replica notice in the same transaction. off reports a
-// room whose switch is off; nothing is sent then.
-func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id string) (off bool, err error) {
+// acceptThrow re-reads the room's switch and whether it has ended under a
+// share lock and, if the throw may go ahead, sends the replica notice in the
+// same transaction. ended or off report a refusal; nothing is sent then.
+func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id string) (off, ended bool, err error) {
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer tx.Rollback(ctx)
 	var on bool
-	if err := tx.QueryRow(ctx, "select throws_enabled from sessions where id = $1 for share", sessionID).Scan(&on); err != nil {
-		return false, err
+	if err := tx.QueryRow(ctx,
+		"select throws_enabled, ended_at is not null from sessions where id = $1 for share", sessionID,
+	).Scan(&on, &ended); err != nil {
+		return false, false, err
 	}
-	if !on {
-		return true, nil
+	if ended || !on {
+		return !on, ended, nil
 	}
 	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
 	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return false, tx.Commit(ctx)
+	return false, false, tx.Commit(ctx)
 }
 
 // notifyEmote is best-effort like notify: a lost emote costs nothing. The id
