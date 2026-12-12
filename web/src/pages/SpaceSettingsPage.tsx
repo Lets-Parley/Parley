@@ -780,7 +780,7 @@ function GuestLinks({
               <label className="tt-field" htmlFor={urlId}>Guest link for {minted.title}</label>
               <div data-rowline="">
                 <input id={urlId} className="tt-input" readOnly value={minted.url} onFocus={(e) => e.target.select()} />
-                <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
+                <button type="button" className="tt-btn tt-btn-piece" data-lead="" onClick={() => void copyText(minted.url, "Guest link copied", onError).then((ok) => ok && setMinted(null))}>
                   <TtIcon name="copy" size={16} />Copy link
                 </button>
               </div>
@@ -932,8 +932,6 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
             <TtIcon name="info" />
             <span><b>Webhooks are off on this instance.</b> {hook.error.message}</span>
           </p>
-        ) : hook.error ? (
-          <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{errText(hook.error, "Could not load the webhook.")}</p>
         ) : (
           <>
             <form data-rowline="" onSubmit={(e) => void submit(e)}>
@@ -950,7 +948,8 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
                   onChange={(e) => setDraft(e.target.value)}
                 />
               </label>
-              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || hook.isFetching || !value.trim()}>
+              {/* No write until the server's answer is fresh: a stale "none set" would rotate without asking. */}
+              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || hook.isFetching || !!hook.error || !value.trim()}>
                 {current ? <><TtIcon name="refresh" size={16} />Save, new secret…</> : <><TtIcon name="plus" size={16} />Set webhook</>}
               </button>
               {current && (
@@ -959,13 +958,19 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
                 </button>
               )}
             </form>
+            {hook.error && (
+              <p role="alert" className="tt-alert">
+                <TtIcon name="alert" size={16} />{errText(hook.error, "Could not load the webhook.")}
+                <button type="button" className="tt-btn tt-btn-quiet" disabled={hook.isFetching} onClick={() => void hook.refetch()}>Retry</button>
+              </p>
+            )}
             {error && <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{error}</p>}
             {secret && (
               <div data-link-new="" data-secret-new="">
                 <label className="tt-field" htmlFor={secretId}>Signing secret</label>
                 <div data-rowline="">
                   <input id={secretId} className="tt-input" readOnly value={secret} onFocus={(e) => e.target.select()} />
-                  <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(secret, "Secret copied", say).then((ok) => ok && setSecret(""))}>
+                  <button type="button" className="tt-btn tt-btn-piece" data-lead="" onClick={() => void copyText(secret, "Secret copied", say).then((ok) => ok && setSecret(""))}>
                     <TtIcon name="copy" size={16} />Copy secret
                   </button>
                 </div>

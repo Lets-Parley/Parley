@@ -133,6 +133,7 @@ const stubFetch = (hook: (method: string) => Response) => () => {
     const method = init?.method ?? "GET";
     if (path === hookPath) return hook(method);
     if (method === "POST" && path.endsWith("/links")) return json(200, { id: "l9", token: "tok123", expiresAt: "2099-01-01T15:00:00.000Z" });
+    if (method === "GET" && path.endsWith("/links")) return json(200, { links: [] });
     return json(404, { error: "not stubbed" });
   };
   return () => { globalThis.fetch = real; };
@@ -162,7 +163,8 @@ export const IntegrationsSecret: Story = {
     await expect(await row.findByRole("textbox", { name: "Signing secret" })).toBeVisible();
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Create link" }));
     await within(canvasElement).findByRole("textbox", { name: /Guest link for/ });
-    await oneEdge(canvasElement, /Copy secret/, false);
+    // Walks every control too: a focused Copy secret keeps its edge under the ring.
+    await oneEdge(canvasElement, /Copy secret/);
   },
 };
 export const IntegrationsSecretPhone: Story = { ...IntegrationsSecret, globals: phone };

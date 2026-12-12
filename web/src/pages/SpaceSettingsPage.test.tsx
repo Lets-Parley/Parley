@@ -47,6 +47,9 @@ let webhook: string | null = null;
 let webhookOff = false;
 // When set, the next webhook PUT is refused with this 400 message.
 let refuseWebhook = "";
+// Webhook GETs to fail before answering again, and a GET held on a promise.
+let failHookGets = 0;
+let holdHookGet: Promise<void> | null = null;
 const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
 
 vi.mock("../lib/api", async () => {
@@ -74,6 +77,11 @@ vi.mock("../lib/api", async () => {
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
         if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
+        if (method === "GET" && holdHookGet) await holdHookGet;
+        if (method === "GET" && failHookGets > 0) {
+          failHookGets--;
+          throw new actual.ApiError(500, "could not load the standup webhook");
+        }
         if (method === "GET") return { url: webhook };
         if (method === "DELETE") return (webhook = null, undefined);
         if (refuseWebhook) throw new actual.ApiError(400, refuseWebhook);
@@ -145,6 +153,8 @@ beforeEach(() => {
   webhook = null;
   webhookOff = false;
   refuseWebhook = "";
+  failHookGets = 0;
+  holdHookGet = null;
 });
 
 afterEach(() => {
@@ -1354,5 +1364,39 @@ describe("SpaceSettingsPage standup webhook, round 2", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
     expect(await screen.findByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
     expect(hookWrites()).toEqual([]);
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 3", () => {
+  const puts = () => calls.filter(([m, p]) => p.endsWith("/standup-webhook") && m === "PUT");
+
+  it("keeps the form and draft when the freshness check fails, and retries it", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const field = await screen.findByRole("textbox", { name: "Webhook URL" });
+    await userEvent.type(field, "https://hooks.example.com/mine");
+    failHookGets = 1;
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("could not load the standup webhook");
+    expect(puts()).toEqual([]);
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("https://hooks.example.com/mine");
+    expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("https://hooks.example.com/mine");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    await waitFor(() => expect(puts()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/mine" }]]));
+  });
+
+  it("blocks Set webhook while a background read is in flight", async () => {
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    let release!: () => void;
+    holdHookGet = new Promise<void>((done) => { release = done; });
+    void queryClient.invalidateQueries({ queryKey: ["standup-webhook"] });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(true));
+    holdHookGet = null;
+    release();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(false));
   });
 });
