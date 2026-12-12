@@ -390,6 +390,10 @@ export function StandupRoom({
     }, 400);
   }, []);
   useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // The turn lock holds until the request has settled as well as the beat has
+  // passed, so a slow retry cannot race a second Done.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
   // carried across a handoff) is not a press of this bar.
@@ -424,8 +428,10 @@ export function StandupRoom({
     if (e.detail > 0 && began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
-    if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
+    if (lockedRef.current || busyRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
+    busyRef.current = true;
+    setBusy(true);
     const press = name === "next" && myTurn ? turnBtnKey : null;
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
@@ -440,21 +446,19 @@ export function StandupRoom({
         await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
       } catch (err) {
         if (mine !== turnReq.current) return;
-        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        const refused = err instanceof ApiError && err.status === 409;
-        if (moved || turnNow.current !== turn) {
-          // The advance's broadcast may have been lost: fetch the state afresh.
-          if (moved) {
-            setPressedKey(null);
-            void qc.invalidateQueries({ queryKey: ["session", env.id] });
-          }
-          return;
-        }
-        // The turn is still current: a Done that failed is not on its way out.
+        // The latest request owns the press, whatever became of the turn.
         setPressedKey(null);
-        // Who is next changed under us: fetch the room's state afresh.
-        if (refused) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
+        // The advance's broadcast may have been lost, or who is next changed
+        // under us: fetch the room's state afresh.
+        if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+        if (moved || turnNow.current !== turn) return;
         throw err;
+      } finally {
+        if (mine === turnReq.current) {
+          busyRef.current = false;
+          setBusy(false);
+        }
       }
     }, { turn, again: () => turnActionRef.current(name, { detail: 0 }) });
   };
@@ -744,6 +748,7 @@ export function StandupRoom({
         fail={fail}
         onDismiss={() => setFail(null)}
         onRetry={fail.retry ? () => void fail.retry!() : undefined}
+        retryLocked={fail.where === "round" && (busy || locked)}
       />
     ) : null;
 
@@ -959,7 +964,7 @@ export function StandupRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnBtnKey]);
   // Locked from the press until the catch.
-  const barLocked = turnBar.shown && (locked || inFlight);
+  const barLocked = turnBar.shown && (locked || busy || inFlight);
   const operable = turnBar.shown && !barLocked;
   useLayoutEffect(() => {
     if (operable) operableAt.current = performance.now();
