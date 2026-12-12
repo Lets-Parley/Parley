@@ -9,6 +9,23 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 version=$(read_version "$VERSION_FILE")
 
+workflow=.github/workflows/compose-install-smoke.yml
+action_refs=$(awk '$1 == "-" && $2 == "uses:" { print $3 }' "$workflow")
+if [[ -z "$action_refs" ]] || grep -Evq '^[^@[:space:]]+@[0-9a-f]{40}$' <<< "$action_refs"; then
+  echo "$workflow: pin every action to a full 40-character commit SHA" >&2
+  exit 1
+fi
+approved_checkout=$(awk '$1 == "-" && $2 == "uses:" && $3 ~ /^actions[/]checkout@/ { print $3; exit }' .github/workflows/ci.yml)
+if ! grep -Fxq "$approved_checkout" <<< "$action_refs"; then
+  echo "$workflow: use the checkout pin from ci.yml" >&2
+  exit 1
+fi
+entrypoint=$(awk '$1 == "run:" && $NF == "--live" { print $2 }' "$workflow")
+if [[ "$entrypoint" != scripts/tests/release-quickstart-test.sh || ! -x "$entrypoint" ]]; then
+  echo "$workflow: the live smoke must call the executable quickstart test" >&2
+  exit 1
+fi
+
 extract() {
   local path=$1 heading=$2
   awk -v heading="$heading" '

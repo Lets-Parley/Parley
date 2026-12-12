@@ -17,11 +17,11 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
    [tagged quickstart](/quickstart/#on-your-own-machine) with the desired
    `tag` and `export PARLEY_PREPARE_ONLY=1`. It checks the release checksum and
    rendered image digest, then prints the path to the verified manifest.
-3. Review local manifest customizations and reapply them to the staged copy.
-   Keep the verified app image reference and your current Postgres volume
-   mapping. Return to the existing Compose project directory for the commands
-   below. Keep its `.env`, project name, and any usual Compose override files.
-   Add your usual Compose flags to each command if you use those overrides.
+3. Return to the existing Compose project directory and keep its `.env` and
+   project name. The commands below apply to the tagged manifest with its
+   default named Postgres volume and no Compose overrides. For a customized
+   deployment, use your existing deployment procedure and verify the effective
+   app image digest and the existing Postgres mount before applying the update.
 
 ```sh
 (

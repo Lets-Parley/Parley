@@ -515,9 +515,10 @@ docker compose up -d
 
 **Compose:** follow the [verified upgrade procedure](https://www.letsparley.io/operations/upgrading/#upgrade-a-tagged-compose-install).
 Back up Postgres and your deployment files, verify the new release manifest, and
-replace it in the existing project directory. Keep your `.env` and Compose
-project name so the install continues using its current data volume. If the
-upgrade ran migrations and you need to roll back, restore the matching backup.
+replace it in the existing project directory. The example covers the default
+named Postgres volume with no Compose overrides. Keep the existing `.env` and
+project name. If the upgrade ran migrations and you need to roll back, restore
+the matching backup.
 
 **On Kubernetes:** re-run the install as an upgrade, pinning the new chart
 version and keeping the values you set the first time, then confirm the pods
