@@ -148,6 +148,12 @@ function stepDisc(world: World, b: Disc) {
     const fl = dish(s.sy, s.sx, b.x + vx);
     // In contact only while the floor is no lower than free fall would take
     // it: a floor dropping away faster lets go, and the disc falls from here.
+    if (s.u && fl < room(h)) {
+      // No room under the top rail on what it sits on: squeezed out, it falls away behind the seats.
+      b.asleep = false; b.slide = false; b.mode = "free";
+      b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va; rail(b);
+      return;
+    }
     // A floor well above it is not under it: its support went away, and it falls.
     if (b.y + b.vy + THROW_G >= fl - 0.05 && fl >= b.y - 3) {
       b.vx = vx; b.x += vx;
@@ -177,15 +183,12 @@ function stepDisc(world: World, b: Disc) {
   const u = s.u, rx = (x: number) => (u!.mode === "roll" ? b.px : x);
   const over = !u || py <= dish(u.y - COLUMN_GAP, rx(u.x), b.px) + 2 || py <= dish(u.py - COLUMN_GAP, rx(u.px), b.px) + 2;
   const uvx = u ? u.x - u.px : 0;
-  if (!u && b.y >= fl && b.vy > 0 && py > dish(s.sy, s.sx, b.px) + 2) {
-    // Falling beside the head, under its top (the disc it sat on went away): never lifted onto it, it falls away behind the seats.
-    b.mode = "free";
-  } else if (!over && b.y >= fl && b.vy > fv) {
+  if (!over && b.y >= fl && b.vy > fv) {
     // It met a disc's side, well under its lip, not its top: moving into it, it glances off sideways, never lifted onto it.
     // In the pair's own frame: the closing speed reverses at E2 of itself, so they part, and it moves on at that speed from where it was.
     if ((b.x - u!.x) * (b.vx - uvx) < 0) { b.vx = uvx - (b.vx - uvx) * E2; b.x = b.px + b.vx; b.contact = true; }
-  } else if (b.y >= fl && b.vy > fv && u && (stacked(world, b) >= (b.head.cap ?? MAX_COLUMN) || fl < ceiling(b.head))) {
-    // The column is full, or its top is past the top rail: it glances off the top disc along the contact normal and falls away behind the seats.
+  } else if (b.y >= fl && b.vy > fv && u && stacked(world, b) >= (b.head.cap ?? MAX_COLUMN)) {
+    // The column is full: it glances off the top disc along the contact normal and falls away behind the seats.
     const vn = b.vy - fv, nx = Math.max(-1, Math.min(1, (b.x - u.x) / (DISC / 2))) || (b.head.cx < b.head.w / 2 ? 0.3 : -0.3);
     b.y = fl; b.vy = fv - vn * E2; b.vx += (1 + E2) * vn * nx * 0.5; b.mode = "free"; b.contact = true;
   } else if (b.y >= fl && b.vy > fv) {
@@ -204,12 +207,14 @@ function stepDisc(world: World, b: Disc) {
 
 /** The highest a disc's center goes: its radius under the top clip. */
 const ceiling = (h: Head) => (h.top ?? -Infinity) + DISC / 2;
+/** A disc held less than 1px under the ceiling has no room to bounce: it is squeezed out, not pinned there. */
+const room = (h: Head) => ceiling(h) + 1;
 
 /** The side rails and the top: met in flight or at rest, it stops at the rail and bounces back off it. */
 function rail(b: Disc) {
   const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2, top = ceiling(b.head);
-  // It bounces within the step: the overshoot past the rail comes back at E2, so it never stops on the line.
-  if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = r + (r - b.x) * E2; b.contact = true; }
+  // It bounces within the step: the overshoot past the rail comes back at E2, so it never stops on the line (nor, at any speed, past the other rail).
+  if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, r + (r - b.x) * E2)); b.contact = true; }
   if (b.y < top) { b.vy = Math.abs(b.vy) * E2; b.y = top + (top - b.y) * E2; b.contact = true; }
 }
 
@@ -241,12 +246,12 @@ export function stepWorld(world: World) {
       const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y);
       if (gap <= 0 || b.y <= o.y - COLUMN_GAP) continue;
       const push = Math.min(2, gap + 0.5);
-      if (stacked(world, b) >= (b.head.cap ?? MAX_COLUMN) || b.y - push < ceiling(b.head)) {
+      if (stacked(world, b) >= (b.head.cap ?? MAX_COLUMN) || b.y - push < room(b.head)) {
         // No room above (the column is full, or the top rail is in the way): it lets go and falls away behind the seats with the speed it has.
         b.mode = "free"; break;
       }
       // Position only: an inelastic contact stops it moving into the older one and adds no lift.
-      b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false; rail(b);
+      b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
     }
   }
   world.discs = world.discs.filter((b) => !b.dead);
