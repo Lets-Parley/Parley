@@ -277,10 +277,14 @@ function SplitFanStage({
     trackerRefusalText(undoRefusal) || undoRefusal.charAt(0).toUpperCase() + undoRefusal.slice(1).replace(/\.$/, "") + ".";
   const isUndoPanelShown = isUndoOpen && fan.isAdopted && canWrite;
   const storyCount = fan.children.length;
+  const [removalAskId, setRemovalAskId] = useState<string | null>(null);
+  const askRemoval = useCallback((id: string, asking: boolean) => setRemovalAskId((was) => (asking ? id : was === id ? null : was)), []);
   const hasEnoughStories = storyCount >= 2;
   // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split, else (splitting the ticket on the table) its Add.
   const treeLead = isUndoPanelShown
     ? "undo"
+    : removalAskId
+      ? "remove"
     : canWrite && isComposerShown && (isRoundEndOpen || isCancelOpen || hasEnoughStories)
       ? "composer"
       : canWrite && isComposerShown && round.currentStoryId === fan.parent.id
@@ -849,6 +853,7 @@ function SplitFanStage({
               key={story.id}
               fan={fan}
               story={story}
+              onRemovalAsk={askRemoval}
               heirOf={`ghost:${storyIndex}`}
               phase={phase}
               ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}

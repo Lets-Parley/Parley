@@ -661,3 +661,46 @@ const addDropReady = (viewport: string): Story => ({
 });
 export const DropReadyQueueAdd = addDropReady("wide1440");
 export const DropReadyQueueAddPhone = addDropReady("phone");
+
+/** On a phone, the finished split's Add a story opens a composer you can see and use (#1270). */
+export const FinishedSplitAddOpensPhone: Story = {
+  ...finishedSplit("phone", "light"),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "Add a story" }));
+    const dialog = await waitFor(() => {
+      const d = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (!d) throw new Error("no open dialog");
+      return d;
+    });
+    await waitFor(() => expect(dialog.checkVisibility()).toBe(true));
+    const rect = dialog.getBoundingClientRect();
+    await expect(rect.width * rect.height).toBeGreaterThan(0);
+    await expect(within(dialog).getAllByRole("textbox").length).toBeGreaterThan(0);
+  },
+};
+
+// Removing a child from a committed split: the confirmation's Remove is the one lead (#1270).
+const threeChildEnv = () => {
+  const e = committedEnv();
+  const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0, estimate: null };
+  (e.state as unknown as { stories: unknown[] }).stories.push({ ...base, id: "c3", ref: "", title: "Receipts", parentId: "parent", planningRole: "planning", position: 4 });
+  return e;
+};
+const removeChild = (viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: threeChildEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "More for Cart" }));
+    await userEvent.click(await c.findByRole("button", { name: /^Remove/ }));
+    await c.findByRole("group", { name: "Remove Cart?" });
+    const lead = await oneEdge(canvasElement, /Remove$/, false);
+    await focusKeepsEdge(canvasElement, lead);
+  },
+});
+export const LeadRemoveChild = removeChild("wide1440", "light");
+export const LeadRemoveChildDark = removeChild("wide1440", "dark");
+export const LeadRemoveChildPhone = removeChild("phone", "light");
+export const LeadRemoveChildPhoneDark = removeChild("phone", "dark");

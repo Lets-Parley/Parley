@@ -1356,7 +1356,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Every story has an estimate</p>
-              <button data-lead="" className={buttonLead} onClick={() => setComposingStory(true)}>
+              <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
                 Add a story
               </button>
             </div>
