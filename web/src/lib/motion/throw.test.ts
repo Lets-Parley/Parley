@@ -16,7 +16,7 @@ const meghan: Head = { cx: 300, cy: 200, r: 24, w: 800, fall: 330 };
 const kyle: Head = { cx: 120, cy: 210, r: 24, w: 800, fall: 330 };
 const ev = (id: string, from: string, to: string) => ({ id, from, to, emote: "heart" });
 
-type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"] };
+type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean };
 
 /** Steps the world, logging every disc each frame, plus the minimum center distance between landed discs on one head. */
 function run(world: World, frames: number, at: Record<number, () => void> = {}) {
@@ -29,7 +29,7 @@ function run(world: World, frames: number, at: Record<number, () => void> = {}) 
     for (let i = 0; i < landed.length; i++) for (let j = i + 1; j < landed.length; j++) {
       if (landed[i].to === landed[j].to) minPair = Math.min(minPair, Math.hypot(landed[i].x - landed[j].x, landed[i].y - landed[j].y));
     }
-    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode });
+    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide });
   }
   return { rows, minPair };
 }
@@ -328,17 +328,56 @@ describe("throw engine", () => {
    * Four discs at `to` from `from`, the i-th on tick `ticks[i]` (a sender equal to `to` is a self
    * emote; "?" is another seat drawn from the seed's stream up front, as the sweep above does).
    */
-  function burst(seed: number, to: string, from: string[], ticks: number[]) {
+  function burst(seed: number, to: string, from: string[], ticks: number[], how: ("fly" | "place")[] = ["fly", "fly", "fly", "fly"]) {
     const world = createWorld(), rnd = mulberry(seed), at: Record<number, () => void> = {};
     const others = Object.keys(SEATS).filter((o) => o !== to);
     from.map((f) => (f === "?" ? others[Math.floor(rnd() * others.length)] : f)).forEach((f, i) => {
       const prev = at[ticks[i]];
-      at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat(to), seat(f), "fly", rnd); };
+      at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat(to), seat(f), how[i], rnd); };
     });
     const { rows } = run(world, 900, at);
     expect(world.discs, `seed ${seed} at ${to}`).toHaveLength(0);
     return rows;
   }
+
+  /**
+   * The painted path, cheaply: a paint runs from a step's start (px, py; on the first
+   * step, where the disc was received) to its end, so both ends inside the clip keep every
+   * paint inside it. And nothing is pinned to the top rail: a disc on the ceiling line with
+   * no speed for more than two ticks is held there, not bounced off it.
+   */
+  function clipped(rows: Row[]) {
+    const pinned: Record<string, number> = {};
+    for (const r of rows) {
+      for (const [x, y] of [[r.px, r.py], [r.x, r.y]]) if (x < 41 - 1e-9 || x > 349 + 1e-9 || y < 41 - 1e-9) return `${r.id}@${r.f} ${x.toFixed(2)},${y.toFixed(2)}`;
+      pinned[r.id] = r.y < 41 + 1e-6 && Math.abs(r.vy) < 0.05 ? (pinned[r.id] ?? 0) + 1 : 0;
+      if (pinned[r.id] > 2) return `${r.id}@${r.f} pinned to the top rail`;
+    }
+    return null;
+  }
+
+  it("Calm overflow: a disc placed on a full column is received inside the clip", () => {
+    expect(clipped(burst(1, "kyle", ["carrie", "carrie", "carrie"], [0, 1, 2], ["place", "place", "place"]))).toBeNull();
+  });
+
+  it("an overlap correction never pins a disc to the top rail", () => {
+    expect(clipped(burst(2998, "kyle", ["meghan", "carrie", "meghan", "carrie"], [3, 3, 3, 4]))).toBeNull();
+  });
+
+  it("a disc on one still in flight is not carried up by it", () => {
+    // Only a support in sustained contact holds a disc: riding a rising flight pins it to the top rail.
+    expect(clipped(burst(609, "yolanda", ["kyle", "carrie", "kyle", "carrie"], [2, 5, 5, 7]))).toBeNull();
+  });
+
+  it("a rider keeps riding when its own support's surface jumps up", () => {
+    const d2 = burst(2815, "derek", ["carrie", "carrie", "derek", "derek"], [2, 3, 6, 7]).filter((r) => r.id === "d2" && r.f >= 31 && r.f <= 35);
+    // Sliding on the same disc the whole time, it loses only rolling resistance (10%) and the
+    // dish pull (at most 0.45 / 60 * 38 = 0.29px a tick): never an impact's friction.
+    for (let i = 1; i < d2.length; i++) {
+      expect(d2[i].rest, `d2@${d2[i].f}`).toBe(true);
+      expect(Math.abs(d2[i].vx - d2[i - 1].vx), `d2@${d2[i].f} vx`).toBeLessThanOrEqual(0.1 * Math.abs(d2[i - 1].vx) + 0.29);
+    }
+  });
 
   it.each([
     // Kyle's disc rode rising supports through the top rail.
@@ -351,7 +390,7 @@ describe("throw engine", () => {
     inBounds(burst(seed, to, [...from], [...ticks]), `seed ${seed}`);
   });
 
-  it("5,000 seeded four-disc bursts at 390 paint nothing outside the top or side clip", () => {
+  it("5,000 seeded four-disc bursts at 390 flown and placed, paint nothing outside the top or side clip", () => {
     const ids = Object.keys(SEATS), bad: string[] = [];
     for (let seed = 1; seed <= 1000; seed++) {
       const pick = mulberry(seed * 7919);
@@ -359,9 +398,10 @@ describe("throw engine", () => {
         const from = [0, 1, 2, 3].map(() => ids[Math.floor(pick() * ids.length)]);
         let t = 0;
         const ticks = from.map(() => (t += Math.floor(pick() * 4)));
-        for (const r of burst(seed, to, from, ticks)) {
-          if (r.x < 41 - 1e-9 || r.x > 349 + 1e-9 || r.y < 41 - 1e-9) { bad.push(`${seed} ${to} ${from} ${ticks} ${r.id}@${r.f} ${r.x.toFixed(2)},${r.y.toFixed(2)}`); break; }
-        }
+        // One burst in four is Calm: placed, not flown.
+        const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
+        const err = clipped(burst(seed, to, from, ticks, how));
+        if (err) bad.push(`${seed} ${to} ${from} ${ticks} ${how} ${err}`);
       }
     }
     expect(bad).toEqual([]);
