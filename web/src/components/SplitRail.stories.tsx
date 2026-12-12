@@ -39,5 +39,5 @@ const onFelt = (w: number) => (S: () => React.JSX.Element) => (
   </main>
 );
 // Present is a shared display: no Deal and no Story details, so nothing to focus.
-export const PresentAt1440: Story = { args: { canEdit: false, onDeal: undefined }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(1440)] };
-export const PresentAt2560: Story = { args: { canEdit: false, onDeal: undefined }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(2560)] };
+export const PresentAt1440: Story = { args: { canEdit: false, onDeal: undefined, showDetails: false }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(1440)] };
+export const PresentAt2560: Story = { args: { canEdit: false, onDeal: undefined, showDetails: false }, parameters: { focusCheck: "no-controls" }, decorators: [onFelt(2560)] };
