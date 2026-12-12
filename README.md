@@ -582,7 +582,8 @@ accepted, actionable work. Pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
-For a first contribution, see the [open starter issues](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+For a first contribution, browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+A label can outlast a claim or pull request. Ask a maintainer to confirm an issue is available before starting.
 
 A few things that make review quick:
 

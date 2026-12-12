@@ -16,9 +16,10 @@ contributors cannot infer from the code are in [AGENTS.md](AGENTS.md) and
 
 ## Find a first issue
 
-Browse the [open starter issues](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
-Check the issue’s comments and linked pull requests before choosing a task.
-If you need help reproducing it, ask in the issue before you start.
+Browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Some tagged issues already have work in progress. Read the issue comments and
+search open pull requests by issue number, including references in PR descriptions.
+Ask a maintainer to confirm the issue is available before starting.
 
 ## Before you start on something large
 
