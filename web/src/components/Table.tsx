@@ -662,52 +662,100 @@ export function Table({
 
   // On the ring (tabletop.css, lg and tall) the result sits in the middle of
   // the ellipse: the field takes the height at which the result's measured box
-  // clears every seat's measured box, at any seat count. Off the ring the
-  // result flows under the ranks and the field keeps its own height.
-  useLayoutEffect(() => {
+  // clears every seat's measured box, at any seat count. When the seats alone
+  // need more height than the room has above the hand, the table leaves the
+  // ring for the wrapped ranks (data-ring="compact"). Off the ring the result
+  // flows under the ranks and the field keeps its own height.
+  const ringSizes = useRef(new Map<string, { w: number; h: number }>());
+  const fitRef = useRef(() => {});
+  fitRef.current = () => {
     const field = fieldRef.current;
     const ranks = ranksRef.current;
-    const box = field?.querySelector<HTMLElement>("[data-table-center]");
     if (!field || !ranks) return;
-    const fit = () => {
-      if (getComputedStyle(ranks).position !== "absolute") {
-        for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) field.style.removeProperty(v);
-        return;
-      }
-      const seats = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
-        deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
-        w: s.offsetWidth,
-        h: s.offsetHeight,
-      }));
-      // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
-      const ix = ringInsetX(seats);
-      field.style.setProperty("--ring-ix", `${ix}px`);
-      // Many seats on a short field would meet: it grows until no two do.
-      const W = field.offsetWidth;
-      const apart = ringSeatsHeight(W, seats, ix);
-      if (!box) {
-        field.style.removeProperty("--ring-cw");
-        return field.style.setProperty("--ring-h", `${apart}px`);
-      }
-      // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
-      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix);
-      field.style.setProperty("--ring-cw", `${w}px`);
-      field.style.setProperty("--ring-h", `${Math.max(apart, ringHeight(W, seats, { w, h: box.offsetHeight }, ix))}px`);
+    const put = (k: string, v: string | null) => {
+      if (v === null) field.style.removeProperty(k);
+      else if (field.style.getPropertyValue(k) !== v) field.style.setProperty(k, v);
     };
-    fit();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(field);
-    if (box) ro.observe(box);
-    ranks.querySelectorAll("[data-seat-user]").forEach((s) => ro.observe(s));
-    return () => ro.disconnect();
+    const ring = (on: boolean) => {
+      if (on) delete field.dataset.ring;
+      else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
+    };
+    if (getComputedStyle(field).getPropertyValue("--ring-on").trim() !== "1") {
+      for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
+      return ring(true);
+    }
+    // Reads first. Seats are sized on the ring; in the compact ranks they keep
+    // their last ring size, so the choice does not flip on its own layout.
+    const compact = field.dataset.ring === "compact";
+    const els = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")];
+    if (!compact) for (const s of els) ringSizes.current.set(s.dataset.seatUser!, { w: s.offsetWidth, h: s.offsetHeight });
+    const known = [...ringSizes.current.values()];
+    const biggest = { w: Math.max(0, ...known.map((k) => k.w)), h: Math.max(0, ...known.map((k) => k.h)) };
+    const seats = els.map((s) => ({
+      deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
+      ...(ringSizes.current.get(s.dataset.seatUser!) ?? biggest),
+    }));
+    const box = field.querySelector<HTMLElement>("[data-table-center]");
+    const boxH = box?.offsetHeight ?? 0;
+    const W = field.offsetWidth;
+    const hand = document.querySelector<HTMLElement>("[data-poker-hand]");
+    let top = field.getBoundingClientRect().top + window.scrollY;
+    for (let el = field.parentElement; el; el = el.parentElement) top += el.scrollTop;
+    // The room above the hand, from the field's top at rest.
+    const budget = window.innerHeight - top - (hand?.offsetHeight ?? 0);
+    // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
+    const ix = ringInsetX(seats);
+    const apart = ringSeatsHeight(W, seats, ix);
+    if (apart > budget) {
+      for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
+      return ring(false);
+    }
+    ring(true);
+    put("--ring-ix", `${ix}px`);
+    if (!box) {
+      put("--ring-cw", null);
+      return put("--ring-h", `${apart}px`);
+    }
+    // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
+    const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix);
+    put("--ring-cw", `${w}px`);
+    put("--ring-h", `${Math.max(apart, ringHeight(W, seats, { w, h: boxH }, ix))}px`);
+  };
+  // One observer for the table's life. A notice that only the field's height
+  // changed is the fit's own write, not a reason to fit again.
+  const observer = useRef<ResizeObserver | null>(null);
+  const fieldW = useRef(-1);
+  useLayoutEffect(() => {
+    fitRef.current();
+    const field = fieldRef.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    observer.current ??= new ResizeObserver((entries = []) => {
+      const f = entries.find((e) => e.target === fieldRef.current);
+      const onlyHeight = entries.length === 1 && f && f.contentRect.width === fieldW.current;
+      if (f) fieldW.current = f.contentRect.width;
+      if (!onlyHeight) fitRef.current();
+    });
+    observer.current.observe(field);
+    field.querySelectorAll("[data-table-center], [data-seat-user]").forEach((s) => observer.current!.observe(s));
   });
+  useEffect(() => {
+    const refit = () => fitRef.current();
+    window.addEventListener("resize", refit);
+    return () => {
+      window.removeEventListener("resize", refit);
+      observer.current?.disconnect();
+    };
+  }, []);
 
   // The field grows to hold the center once the hand has gone. Measured in px
   // and animated here, so every engine eases it (CSS cannot transition to auto
   // outside Chromium); the old height holds through the delay. Ahead of the
-  // seat FLIP below, so it measures the seats at the held height.
+  // seat FLIP below, so it measures the seats at the held height. The height
+  // is read every render, so a seat that joined mid-round grows from where
+  // the voting field last stood, never from a stale, shorter one.
   const fieldHeight = useRef(0);
+  const hadCenter = useRef(false);
+  const grow = useRef<Animation | null>(null);
   const hasCenter = !!center;
   useLayoutEffect(() => {
     const el = fieldRef.current;
@@ -715,13 +763,16 @@ export function Table({
     const from = fieldHeight.current;
     const to = el.getBoundingClientRect().height;
     fieldHeight.current = to;
-    if (!hasCenter || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
-    const grow = el.animate(
+    const revealing = hasCenter && !hadCenter.current;
+    hadCenter.current = hasCenter;
+    if (!hasCenter) grow.current?.cancel();
+    if (!revealing || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
+    grow.current = el.animate(
       { height: [`${from}px`, `${to}px`] },
       { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
     );
-    return () => grow.cancel();
-  }, [hasCenter]);
+  });
+  useEffect(() => () => grow.current?.cancel(), []);
 
   // FLIP, every render: the row has already re-laid-out by the time this runs,
   // so the seats that moved are pushed back to where they were and released.

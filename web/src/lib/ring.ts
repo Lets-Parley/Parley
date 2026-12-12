@@ -54,7 +54,8 @@ export function ringHeight(width: number, seats: RingSeat[], box: { w: number; h
 /**
  * The shortest field in which no two seat boxes meet: a pair too close
  * across (x) to clear side by side pushes the y radius out until they clear
- * one above the other. A pair level with each other is left to the x inset.
+ * one above the other. A level pair that meets has no such height: Infinity,
+ * and the table leaves the ring for the wrapped ranks.
  */
 export function ringSeatsHeight(width: number, seats: RingSeat[], ix = RING_INSET.x): number {
   const ax = width / 2 - ix;
@@ -64,7 +65,7 @@ export function ringSeatsHeight(width: number, seats: RingSeat[], ix = RING_INSE
     for (const b of seats.slice(i + 1)) {
       if (Math.abs(Math.cos(rad(a)) - Math.cos(rad(b))) * ax >= (a.w + b.w) / 2) continue;
       const dsin = Math.abs(Math.sin(rad(a)) - Math.sin(rad(b)));
-      if (dsin < 1e-6) continue;
+      if (dsin < 1e-6) return Infinity;
       h = Math.max(h, 2 * (RING_INSET.y + (a.h + b.h) / 2 / dsin));
     }
   }

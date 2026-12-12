@@ -91,6 +91,35 @@ describe("felt growth", () => {
   it("jumps straight to the new height under reduced motion", () => {
     expect(grow(true)).toEqual([]);
   });
+
+  it("grows from the voting height a mid-round joiner made, not the round's first one", () => {
+    // 375px with three seats, 520px once a fourth joins, 708px with the result.
+    const animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid !== "table-field") return { height: 0 } as DOMRect;
+      if (this.querySelector("[data-table-center]")) return { height: 708 } as DOMRect;
+      return { height: this.querySelectorAll("[data-seat-user]").length > 3 ? 520 : 375 } as DOMRect;
+    });
+    Object.defineProperty(Element.prototype, "animate", { value: animate, configurable: true, writable: true });
+    const kai = makePerson({ userId: "kai", name: "Kai Moreno" });
+    const ui = (revealed: boolean, seated = [dana, marcus, priya, kai]) => (
+      <Table seated={seated} spectators={[]} online={new Set(seated.map((p) => p.userId))}
+        votedUserIds={[]} votes={new Map()} revealed={revealed} consensus={false} facilitatorId="dana" meId="dana"
+        center={revealed ? <p>result</p> : undefined} />
+    );
+    try {
+      const r = render(ui(false, [dana, marcus, priya]));
+      r.rerender(ui(false));
+      r.rerender(ui(true));
+      const heights = animate.mock.contexts.flatMap((el, i) =>
+        el === field() && "height" in (animate.mock.calls[i] as unknown as [object])[0] ? [(animate.mock.calls[i] as unknown as [{ height: string[] }])[0].height] : [],
+      );
+      expect(heights).toEqual([["520px", "708px"]]);
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
 });
 
 describe("faceOf", () => {

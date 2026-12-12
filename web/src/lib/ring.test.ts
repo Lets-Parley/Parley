@@ -58,4 +58,8 @@ describe("ringSeatsHeight", () => {
     // Seats at 0 and 180deg sit 856px apart across, past their 172px.
     expect(ringSeatsHeight(1000, [0, 180].map((deg) => ({ deg, w: 172, h: 100 })))).toBe(0);
   });
+  it("has no height for a level pair that meets", () => {
+    // 580px felt, ax = 290 - 112 = 178. 207px seats at 60 and 120deg sit 178px apart across, under 207, at equal sines.
+    expect(ringSeatsHeight(580, [60, 120].map((deg) => ({ deg, w: 207, h: 100 })), 112)).toBe(Infinity);
+  });
 });
