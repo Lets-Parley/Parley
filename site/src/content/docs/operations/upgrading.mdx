@@ -9,8 +9,15 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
 ## Parley
 
-Pull the new tag and `docker compose up -d`. Migrations run automatically at
-boot.
+For an install from a digest-qualified Compose asset, save the current
+manifest and configuration and take a
+[database backup](/operations/backups-and-recovery/). Download and verify the
+new manifest in a separate directory using the
+[tagged quickstart](/quickstart/#on-your-own-machine) through the asset
+checksum step. Compare the image with the new release receipt and review
+settings and volume changes. Replace the original manifest in its existing
+project directory, keep its `.env`, and run `docker compose up -d --wait`.
+Confirm `/readyz` and `/version`. Migrations run at boot.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually
