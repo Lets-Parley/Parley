@@ -258,10 +258,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
-  transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
+  transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
 }
-/* Next story handing its edge to the split panel drops it at once, so two leads never paint together (#1265). */
-[data-world="tabletop"] .tt-btn[data-edge-drop] { transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick); }
 [data-world="tabletop"] .tt-btn-piece { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
 [data-world="tabletop"] .tt-btn-go { background: var(--tt-go); color: var(--tt-go-ink); box-shadow: var(--tt-edge-piece); }
@@ -1246,7 +1244,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* A button that changes tone in a shown bar (a facilitator's Next becoming
    their own Done) is a new node: it fades in rather than popping. No fill
    tween: the label's color snaps, so a tweening fill would pass under it. */
-[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { opacity: 0; } }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
@@ -1944,8 +1942,6 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece,
 [data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece {
   background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none;
-  /* The edge drops at once, so the outgoing lead never overlaps the incoming one. */
-  transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
 }
 /* Quieted, it still draws the focus ring. */
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"]:focus-visible,
@@ -2629,11 +2625,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* The piece edge is for the one primary of a view (buttonLead); every other
    filled button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
-/* A modal dialog is the view's one lead while it is open: nothing behind it keeps an edge,
-   and what it had drops at once rather than fading under the scrim. */
-[data-world="tabletop"]:has(dialog[data-modal][open]) .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *) {
-  box-shadow: none; transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
-}
+/* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
+   (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
+:root:has(dialog[data-modal][open]) .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *) { box-shadow: none; }
 /* A compact button for dense rows; phones keep the tap height. */
 [data-world="tabletop"] .tt-btn.tt-btn-sm { height: 32px; padding: 0 10px; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
 /* A full-width, left-aligned row: an avatar and a name, a queue entry. */

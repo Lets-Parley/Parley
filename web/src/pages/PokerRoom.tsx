@@ -768,7 +768,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       key="next-story"
       data-after-reveal=""
       data-lead={verdictLeads || undefined}
-      data-edge-drop={!verdictLeads || undefined}
       className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || status !== "live" || undefined}

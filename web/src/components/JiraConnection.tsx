@@ -143,7 +143,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     </div>
   );
   const connectBtn = (label: string) => (
-    <button type="button" className="tt-btn tt-btn-go" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
+    <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
       {connecting ? "Connecting…" : label}
     </button>
   );

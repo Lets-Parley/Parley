@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, userEvent, within } from "storybook/test";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
-import { edgedControls, oneEdge } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, pressEscape, oneEdge } from "../test/oneEdge";
 import { ToastProvider } from "../lib/ui";
 import type { SpaceView } from "../lib/api";
 
@@ -197,7 +197,7 @@ const edged = () => edgedControls(document.body).map((b) => b.textContent);
 /** At rest the page has one lead, Copy invite link; every control keeps it the only edge, focused or not. */
 export const OneEdge: Story = {
   play: async ({ canvasElement }) => {
-    await oneEdge(canvasElement, /Copy invite link/, [/Copy invite link/, /Save schedule|Copy join code/]);
+    await oneEdge(canvasElement, /Copy invite link/);
   },
 };
 export const OneEdgePhone: Story = { ...OneEdge, globals: phone };
@@ -220,7 +220,7 @@ export const OneEdgeDirtySchedule: Story = {
     await userEvent.click(await panel.findByRole("button", { name: /Sat/ }));
     await expect(await panel.findByRole("button", { name: "Save schedule" })).toBeEnabled();
     await expect(edged()).not.toContain("Copy invite link");
-    await oneEdge(canvasElement, /Save schedule/, [/Save schedule/, /Copy invite link/]);
+    await oneEdge(canvasElement, /Save schedule/);
   },
 };
 export const OneEdgeDirtySchedulePhone: Story = { ...OneEdgeDirtySchedule, globals: phone };
@@ -247,11 +247,11 @@ export const OneEdgeSavingSchedulePhone: Story = { ...OneEdgeSavingSchedule, glo
 export const OneEdgeSavingScheduleDesktop: Story = { ...OneEdgeSavingSchedule, globals: desktop };
 
 /** A confirm dialog is the document's one lead: sampled on the first frame, so the page's lead has dropped at once, then walked. */
-const confirmEdge = (open: (canvasElement: HTMLElement) => Promise<void>, title: string, label: RegExp, named: RegExp[] = [/Cancel/, label]): Story["play"] => async ({ canvasElement }) => {
+const confirmEdge = (open: (canvasElement: HTMLElement) => Promise<void>, title: string, label: RegExp, order: RegExp[] = [/Close/, /Cancel/, label]): Story["play"] => async ({ canvasElement }) => {
   await open(canvasElement);
   await within(document.body).findByRole("dialog", { name: title });
   await expect(edged()).toHaveLength(1);
-  await oneEdge(document.body, label, named);
+  await oneEdge(document.body, label, order);
 };
 const hookSet = {
   parameters: { webhook: "https://hooks.example.com/standup" },
@@ -281,6 +281,21 @@ export const RemoveWebhookOneEdgeDesktop: Story = { ...RemoveWebhookOneEdge, glo
 export const RotateCodeOneEdge: Story = {
   play: confirmEdge(async (el) => { await userEvent.click(within(el).getByRole("button", { name: "New code…" })); }, "Make a new join code?", /New join code/),
 };
+/** Dismissed, the dialog leaves the page's lead back at full strength on the first frame, by Cancel and by Escape. */
+const dismissed = (how: "cancel" | "escape"): Story => ({
+  play: async ({ canvasElement }) => {
+    await expect(edged()).toEqual(["Copy invite link"]);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "New code…" }));
+    await within(document.body).findByRole("dialog", { name: "Make a new join code?" });
+    const dialog = within(document.body).getByRole("dialog");
+    const back = await edgesAfterDismiss(() => (how === "cancel" ? userEvent.click(within(dialog).getByRole("button", { name: "Cancel" })) : pressEscape()));
+    await expect(back).toEqual(["Copy invite link"]);
+  },
+});
+export const DismissCancel: Story = dismissed("cancel");
+export const DismissEscape: Story = dismissed("escape");
+export const DismissCancelPhone: Story = { ...dismissed("cancel"), globals: phone };
+export const DismissEscapeDesktop: Story = { ...dismissed("escape"), globals: desktop };
 export const DeleteSpaceOneEdge: Story = {
   /* Untyped, the disabled Delete space reads disabled and holds no edge (a disabled control never paints one); typed, it is the one edge, focused or not. */
   play: async ({ canvasElement }) => {
@@ -290,7 +305,7 @@ export const DeleteSpaceOneEdge: Story = {
     await expect(within(dialog).getByRole("button", { name: "Delete space" })).toBeDisabled();
     await expect(edged()).toEqual([]);
     await userEvent.type(within(dialog).getByRole("textbox"), "Platform Team");
-    await oneEdge(document.body, /Delete space/, [/Cancel/, /Delete space/]);
+    await oneEdge(document.body, /Delete space/, [/Close/, /Type .*Platform Team.* to confirm/, /Cancel/, /Delete space/]);
   },
 };
 export const DeleteSpaceOneEdgePhone: Story = { ...DeleteSpaceOneEdge, globals: phone };

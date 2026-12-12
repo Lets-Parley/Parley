@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import type { ComponentProps } from "react";
-import { edgedControls, focusKeepsEdge, oneEdge } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -351,9 +351,19 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
     await userEvent.click(within(canvasElement).getByRole("button", { name: open }));
     await within(document.body).findByRole("dialog");
     await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
-    await oneEdge(document.body, action, [/Keep/, action]);
+    await oneEdge(document.body, action, [/Close/, /Keep/, action]);
   },
 });
+/** Escape returns the page's lead at full strength on the first frame. */
+export const DismissEndSession: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme: "light" },
+  args: { env: tableEnv("last") },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End session$/ }));
+    await within(document.body).findByRole("dialog");
+    await expect(await edgesAfterDismiss(() => pressEscape())).toEqual(["End session"]);
+  },
+};
 export const ConfirmEndSession = confirms("last", "wide1440", "light", /^End session$/, /^End session$/);
 export const ConfirmEndSessionDark = confirms("last", "wide1440", "dark", /^End session$/, /^End session$/);
 export const ConfirmEndSessionPhone = confirms("last", "phone", "light", /^End session$/, /^End session$/);

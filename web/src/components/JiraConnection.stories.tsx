@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
-import { edgedControls } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, oneEdge } from "../test/oneEdge";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 
 const sites = [
@@ -34,7 +34,7 @@ const meta = {
   parameters: {
     layout: "fullscreen",
     status: { acme: off },
-    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+    viewport: { options: { desktop: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" }, phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
   },
   args: { orgs: [{ slug: "acme", name: "Acme", role: "member" }] },
 } satisfies Meta<typeof JiraConnection>;
@@ -79,6 +79,7 @@ export const MultiOrg: Story = {
   },
   parameters: { status: { acme: connected, guild: off } },
 };
+const desktop = { viewport: { value: "desktop", isRotated: false } };
 const phone = { viewport: { value: "phone", isRotated: false } };
 export const Narrow: Story = { ...NeedsReconnect, globals: phone };
 export const NarrowMultiOrg: Story = { ...MultiOrg, globals: phone };
@@ -95,9 +96,27 @@ const confirmDisconnect = (globals: Story["globals"]): Story => ({
     await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
     await expect(edgedControls(document.body)[0]).toHaveAttribute("data-lead");
     await expect(dialog.contains(edgedControls(document.body)[0])).toBe(true);
+    await oneEdge(document.body, /^Disconnect$/, [/Close/, /Cancel/, /^Disconnect$/]);
   },
 });
 export const ConfirmDisconnect: Story = confirmDisconnect(undefined);
 export const ConfirmDisconnectDark: Story = confirmDisconnect({ theme: "dark" });
 export const ConfirmDisconnectPhone: Story = confirmDisconnect(phone);
 export const ConfirmDisconnectPhoneDark: Story = confirmDisconnect({ ...phone, theme: "dark" });
+export const ConfirmDisconnectDesktop: Story = confirmDisconnect(desktop);
+export const ConfirmDisconnectDesktopDark: Story = confirmDisconnect({ ...desktop, theme: "dark" });
+
+/** Cancel puts Reconnect Jira back as the one lead, at full strength on the first frame. */
+const cancelDisconnect = (globals: Story["globals"]): Story => ({
+  ...NeedsReconnect,
+  globals,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Disconnect" }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "Disconnect Jira?" });
+    await expect(await edgesAfterDismiss(() => userEvent.click(within(dialog).getByRole("button", { name: "Cancel" })))).toEqual(["Reconnect Jira"]);
+    await expect(edgedControls(document.body)[0]).toHaveAttribute("data-lead");
+  },
+});
+export const CancelDisconnect: Story = cancelDisconnect(undefined);
+export const CancelDisconnectDesktop: Story = cancelDisconnect(desktop);
+export const CancelDisconnectPhoneDark: Story = cancelDisconnect({ ...phone, theme: "dark" });

@@ -6,7 +6,7 @@ import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
 import { useEffect, useState } from "react";
-import { edgedControls, focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
 
 const people: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
@@ -182,9 +182,19 @@ const confirmEnd = (globals: Story["globals"]): Story => ({
     await userEvent.click(within(canvasElement).getByRole("button", { name: /End standup/ }));
     await within(document.body).findByRole("dialog", { name: "End this standup?" });
     await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
-    await leadOne(document.body, /End standup/, [/Keep going/, /End standup/]);
+    await leadOne(document.body, /End standup/, [/Close/, /Keep going/, /End standup/]);
   },
 });
+/** Keep going returns the page's lead at full strength on the first frame. */
+export const DismissEnd: Story = {
+  globals: wide,
+  args: { env: room({ phase: "done" }) },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /End standup/ }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "End this standup?" });
+    await expect(await edgesAfterDismiss(() => userEvent.click(within(dialog).getByRole("button", { name: "Keep going" })))).toEqual(["End standup"]);
+  },
+};
 export const ConfirmEnd: Story = confirmEnd(wide);
 export const ConfirmEndDark: Story = confirmEnd({ ...wide, theme: "dark" });
 export const ConfirmEndPhone: Story = confirmEnd(phone);
