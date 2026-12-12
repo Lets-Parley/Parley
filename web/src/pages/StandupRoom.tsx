@@ -698,7 +698,7 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ?? (() => run(fn, { where, retry, turn }))) : undefined });
+      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined });
       return false;
     }
   }
