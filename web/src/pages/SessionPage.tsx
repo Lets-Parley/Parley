@@ -341,6 +341,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           people={env.participants}
           reactions={session.reactions}
           live={session.status === "live" && env.endedAt === null}
+          throwsOn={env.throwsEnabled !== false}
+          canSwitch={env.facilitatorId === identity.id && !guest}
         >
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is

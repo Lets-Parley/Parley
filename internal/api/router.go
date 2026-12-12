@@ -921,6 +921,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Use(rejectLinkPrincipal)
 				r.Use(requireFacilitator)
 				r.Post("/facilitator", a.handleTransferFacilitator)
+				// The room's throws switch. A link guest is never the
+				// facilitator, and an embedded client is refused like the
+				// other facilitator controls.
+				r.Put("/throws", a.handleThrowsEnabled)
 				// Ejection from this meeting only. It is the facilitator's
 				// hammer, and a much smaller one than the space-level
 				// removal, which is the owner's.
