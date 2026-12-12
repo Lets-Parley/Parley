@@ -739,6 +739,30 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
+  web-notice-assets:
+    needs: [validate, publish, publish-fips]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
+      - name: Package matching web notices from all published variants and platforms
+        env:
+          IMAGE: ${{ needs.validate.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: scripts/package-release-notices.sh "$IMAGE" "$DIGEST" "$FIPS_DIGEST" "parley-$TAG-web-notices.tar.gz"
+      - name: Attach the web notices
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          gh release upload "$TAG" "parley-$TAG-web-notices.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
+
   # An operator's first signal about a release is `gh release list` and the
   # workflow badge, and those look identical whether the run failed before
   # publishing anything, failed after publishing everything, or succeeded.

@@ -250,6 +250,7 @@ jobs:
       - name: Unit and behavior tests
         run: npm test
       - run: npm run build
+      - run: node scripts/test-third-party-notices.mjs
       - run: npm run typecheck:stories
       - run: npm run build-storybook
       - run: npx playwright install --with-deps chromium-headless-shell
@@ -373,6 +374,8 @@ jobs:
         run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
+      - name: Test release notice packaging
+        run: scripts/tests/package-release-notices-test.sh
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
@@ -448,8 +451,16 @@ jobs:
           done
 
   docker:
-    name: docker build and smoke
-    runs-on: ubuntu-24.04
+    name: docker build and smoke (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image
@@ -488,9 +499,16 @@ jobs:
           docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml logs app > /tmp/parley-ci-boot.txt 2>&1
           grep -q '"fips140":"off"' /tmp/parley-ci-boot.txt \
             || { echo "default image boot line is missing fips140=off"; cat /tmp/parley-ci-boot.txt >&2; exit 1; }
-      - name: Export image
+          notice_dir=$(mktemp -d)
+          trap 'rm -rf "$notice_dir"; docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml down -v >/dev/null 2>&1 || true' EXIT
+          app=$(docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml ps -q app)
+          docker cp "$app:/third-party-notices" "$notice_dir/"
+          python3 scripts/verify-web-notices.py "$notice_dir/third-party-notices" --http http://127.0.0.1:8080
+      - name: Export image for the container scan
+        if: matrix.architecture == 'amd64'
         run: docker save parley:ci | gzip > parley-ci.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: matrix.architecture == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parley-ci-image
           path: parley-ci.tar.gz
@@ -498,8 +516,16 @@ jobs:
           if-no-files-found: error
 
   docker-fips:
-    name: docker fips build and smoke
-    runs-on: ubuntu-24.04
+    name: docker fips build and smoke (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build FIPS image
@@ -516,7 +542,7 @@ jobs:
             docker exec parley-ci-fips-db pg_isready -U parley && break
             sleep 1
           done
-          docker run -d --name parley-ci-fips-app --network parley-ci-fips -p 8081:8080 \
+          docker run -d --read-only --name parley-ci-fips-app --network parley-ci-fips -p 8081:8080 \
             -e DATABASE_URL=postgres://parley:smoke@parley-ci-fips-db:5432/parley \
             -e DATABASE_ALLOW_PLAINTEXT=true parley:ci-fips
           for _ in $(seq 1 30); do
@@ -534,6 +560,10 @@ jobs:
           docker logs parley-ci-fips-app > /tmp/parley-ci-fips-boot.txt 2>&1
           grep -q '"fips140":"on"' /tmp/parley-ci-fips-boot.txt \
             || { echo "FIPS image boot line is missing fips140=on"; cat /tmp/parley-ci-fips-boot.txt >&2; exit 1; }
+          notice_dir=$(mktemp -d)
+          trap 'rm -rf "$notice_dir"; docker rm -f parley-ci-fips-app parley-ci-fips-db >/dev/null 2>&1 || true; docker network rm parley-ci-fips >/dev/null 2>&1 || true' EXIT
+          docker cp parley-ci-fips-app:/third-party-notices "$notice_dir/"
+          python3 scripts/verify-web-notices.py "$notice_dir/third-party-notices" --http http://127.0.0.1:8081
 
   buildx-arg-passthrough:
     name: build-push-action arg passthrough

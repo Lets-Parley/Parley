@@ -69,7 +69,7 @@ grep -Fq 'release_commit: ${{ steps.release.outputs.release_commit }}' "$workflo
 # out some other ref leaves the count untouched. chart deliberately checks out
 # the tag, so a blanket per-job assertion would need an allow-list.
 checkout_count=$(grep -Fc 'ref: ${{ needs.validate.outputs.release_commit }}' "$workflow")
-test "$checkout_count" -eq 8
+test "$checkout_count" -eq 9
 tag_resolution_count=$(grep -Fc 'git rev-parse "$TAG^{commit}"' "$workflow")
 test "$tag_resolution_count" -eq 3
 grep -Fq 'STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}' "$workflow"
