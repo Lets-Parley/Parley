@@ -144,6 +144,7 @@ export function StoryQueue({
   onContinueSplit,
   isFacilitator,
   leadDeal: leads = false,
+  leadAdd = false,
   onQuickRound,
   onDeal,
   fail,
@@ -164,6 +165,8 @@ export function StoryQueue({
   isFacilitator: boolean;
   /** The room's lead (PokerRoom's pokerLead) is a Deal in this queue. */
   leadDeal?: boolean;
+  /** A fresh room's phone Queue pane has no Deal: its Add story leads. */
+  leadAdd?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -265,7 +268,8 @@ export function StoryQueue({
         {isFacilitator && (
           <button
             onClick={() => setComposing(true)}
-            className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}
+            data-lead={leadAdd || undefined}
+            className={`${TOUCH_HIT} tt-btn ${leadAdd ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
           >
             + Add story
           </button>

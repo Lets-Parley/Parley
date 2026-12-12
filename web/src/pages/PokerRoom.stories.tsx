@@ -286,6 +286,29 @@ export const LeadSplitCommittedDark = lone(committedEnv, /^Next story/, "dark");
 export const LeadFreshRoom = lone(() => castEnv([]), /^Add a story$/, "light");
 export const LeadFreshRoomDark = lone(() => castEnv([]), /^Add a story$/, "dark");
 
+/** Reconnecting on a phone, Next story is unavailable and wears no edge (#1265). */
+export const LeadSplitCommittedReconnectingPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: { env: committedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 }, status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole("button", { name: /^Next story/ });
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
+
+/** A fresh room's phone Queue pane has no Deal: its Add story leads (#1265). */
+export const LeadFreshRoomPhoneQueue: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: castEnv([]), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /Add story$/);
+  },
+};
+
 /** Reconnecting, Next story cannot deal: it gains no edge on desktop (#1265). */
 export const LeadSplitCommittedReconnecting: Story = {
   ...lone(committedEnv, /^Next story/, "light"),
@@ -302,9 +325,11 @@ export const LeadSplitCommittedUndo: Story = {
   ...lone(committedEnv, /^Next story/, "light"),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await oneEdge(canvasElement, /^Next story/, false);
+    const next = await oneEdge(canvasElement, /^Next story/, false);
     await userEvent.click(c.getByRole("button", { name: "Undo split" }));
     await c.findByRole("group", { name: "Undo this split?" });
+    // The outgoing edge is gone at once, not fading out under the incoming one.
+    await expect(next.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
     await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
     await oneEdge(canvasElement, /^Undo split$/);
   },
