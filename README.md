@@ -571,8 +571,10 @@ Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
 direction — Now, Next, Later, and what is still only being explored — and the
 [project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
 
-Next up is making session kinds a real extension point, so the ceremonies after
-poker and standup are code someone adds rather than surgery on the core.
+The session-kind extension point is in use. The retrospective ships as a
+WebAssembly plugin in a signed release bundle. See the
+[plugin installation guide](https://www.letsparley.io/operations/plugins/) for
+how operators verify and install it.
 
 ## Contributing
 

@@ -9,9 +9,24 @@ are actually using the thing.
 For implementation status, see the GitHub Project:
 [Parley Roadmap](https://github.com/orgs/Lets-Parley/projects/1)
 
+Project maintainers update this file when priorities change and reconcile the
+Now section with the project board during weekly backlog review. Each current
+entry needs one tracking issue. The scheduled roadmap status check reports
+closed issues and reports unavailable GitHub data separately. The docs build
+generates the site summary from this file without querying project data.
+Edits to this file alone publish on the next scheduled daily site build.
+
 ## Now
 
 Work in progress or expected in the current development cycle.
+
+### Open-source readiness and live meeting reliability
+
+Make tagged installs reproducible, keep meeting views in sync after committed
+changes, and publish evidence that maintainers, operators, and contributors
+can verify.
+
+- Tracking: [#1239](https://github.com/lets-parley/parley/issues/1239)
 
 ### Interface audit fixes
 
