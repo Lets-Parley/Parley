@@ -3208,14 +3208,14 @@ describe("StandupRoom async follow-through and mentions", () => {
     new Response(JSON.stringify({ needsYou, asked, revision }), { status: 200 });
 
   function serveRoom(
-    readMentions = () => Promise.resolve(mentionJSON(["dana"], ["priya"])),
+    readMentions: (signal?: AbortSignal | null) => Promise<Response> = () => Promise.resolve(mentionJSON(["dana"], ["priya"])),
     writeMention = () => Promise.resolve(new Response(null, { status: 204 })),
   ) {
-    return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+    return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       if (url.includes("/plugins/panels")) return json([]);
-      if (url === "/api/sessions/sess-1/mentions") return readMentions();
+      if (url === "/api/sessions/sess-1/mentions") return readMentions(init?.signal);
       if (url === "/api/sessions/sess-1/actions/mention") return writeMention();
       if (url === "/api/orgs/acme/spaces/platform-team") {
         return json({
@@ -3372,6 +3372,90 @@ describe("StandupRoom async follow-through and mentions", () => {
     await act(async () => finishRead(mentionJSON([], ["dana"], 1)));
     await waitFor(() => expect(box.checked).toBe(true));
     expect(mentionReads(f)).toBe(2);
+  });
+
+  it("aborts a past confirmed read for a newer revision and ignores its late reply", async () => {
+    let finishOld!: (response: Response) => void;
+    const slowRead = new Promise<Response>((resolve) => { finishOld = resolve; });
+    let staleSignal: AbortSignal | null | undefined;
+    let reads = 0;
+    const f = serveRoom((signal) => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve(mentionJSON([], [], 0));
+      if (reads === 2) {
+        staleSignal = signal;
+        return slowRead;
+      }
+      return Promise.resolve(mentionJSON([], ["dana"], 2));
+    });
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    await waitFor(() => expect(mentionReads(f)).toBe(2));
+    await act(async () => view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />));
+    expect(mentionReads(f)).toBe(2);
+
+    view.rerender(<StandupRoom env={asyncRoom({ version: 3 }, [], 2)} me={me} />);
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(staleSignal?.aborted).toBe(true);
+    await act(async () => finishOld(mentionJSON(["dana"], [], 1)));
+    expect(box.checked).toBe(true);
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+    expect(mentionReads(f)).toBe(3);
+    expect(writes(f)).toHaveLength(1);
+  });
+
+  it("times out a never-replying read and refreshes its waiting revision", async () => {
+    const deadlines = [new AbortController(), new AbortController(), new AbortController()];
+    let deadline = 0;
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => deadlines[deadline++].signal);
+    let reads = 0;
+    let stalled: AbortSignal | null | undefined;
+    const f = serveRoom((signal) => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve(mentionJSON([], [], 0));
+      if (reads === 2) {
+        stalled = signal;
+        return new Promise<Response>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      }
+      return Promise.resolve(mentionJSON([], ["dana"], 1));
+    });
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    await waitFor(() => expect(mentionReads(f)).toBe(2));
+    await act(async () => view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />));
+    expect(mentionReads(f)).toBe(2);
+    await act(async () => deadlines[1].abort());
+    expect(stalled?.aborted).toBe(true);
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(mentionReads(f)).toBe(3);
+    expect(writes(f)).toHaveLength(1);
+  });
+
+  it("offers a read-only refresh when the post-204 read fails and no frame arrives", async () => {
+    let reads = 0;
+    const f = serveRoom(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve(mentionJSON([], [], 0));
+      if (reads === 2) return Promise.resolve(new Response('{"error":"unable to load"}', { status: 503 }));
+      return Promise.resolve(mentionJSON([], ["dana"], 1));
+    });
+    renderApp(<StandupRoom env={asyncRoom()} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    expect(await screen.findByText("Help requests may be out of date.")).toBeTruthy();
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh help requests" }));
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(screen.queryByText("Help requests may be out of date.")).toBeNull();
+    expect(mentionReads(f)).toBe(3);
+    expect(writes(f)).toHaveLength(1);
   });
 
   it("leaves the private list alone when the mention write is refused", async () => {
