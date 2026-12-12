@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "postbuild": "node scripts/check-skip-link.mjs"
+    "postbuild": "node scripts/check-skip-link.mjs && node scripts/check-internal-links.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
@@ -16,6 +16,7 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "parse5": "7.3.0",
     "starlight-llms-txt": "^0.12.0"
   }
 }
