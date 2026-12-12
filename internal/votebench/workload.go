@@ -24,12 +24,14 @@ type member struct {
 }
 
 type envelope struct {
-	ID       string
-	Kind     string
-	Revealed bool
-	Version  int64
-	Presence []string
-	State    struct {
+	SpaceSlug string
+	OrgSlug   string
+	ID        string
+	Kind      string
+	Revealed  bool
+	Version   int64
+	Presence  []string
+	State     struct {
 		CurrentStoryID string
 		RoundVersion   int64
 		AutoReveal     bool
