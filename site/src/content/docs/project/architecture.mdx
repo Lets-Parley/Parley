@@ -43,11 +43,12 @@ and the [registry rules](https://github.com/lets-parley/parley/blob/main/docs/ag
    and advances the room version together. See
    [the store transaction](https://github.com/lets-parley/parley/blob/main/internal/store/sessions.go).
 3. **Publish the current state.** After commit, the API's
-   [broadcast callback](https://github.com/lets-parley/parley/blob/main/internal/api/sessions.go)
-   rebuilds the room envelope and sends it to its hub. It then publishes a
-   PostgreSQL notification with the room ID. Other replicas use that ID to
-   read current state and broadcast from their own hubs. The room mutex on
-   each replica covers both building and sending. Requests queued behind a
+   broadcast callback rebuilds the room envelope for its local hub and publishes a
+   [PostgreSQL notification](https://github.com/lets-parley/parley/blob/main/internal/api/fanout.go)
+   with the origin replica ID and the room ID. The
+   origin skips its own notification. Peers read current state by room ID
+   and send it through their local hubs. Each replica serializes envelope
+   builds and sends for the same room. Requests queued behind a
    successful build can share its result. See the
    [broadcast rule](https://github.com/lets-parley/parley/blob/main/docs/agents/plugins.md#broadcast)
    and the [listener](https://github.com/lets-parley/parley/blob/main/internal/api/fanout.go).
@@ -60,7 +61,7 @@ Browser A      Replica A / hub       PostgreSQL         Replica B / hub      Bro
     |                  |<---- COMMIT -----|                    |                |
     |                  |-- read state --->|                    |                |
     |<- WS snapshot ---|                  |                    |                |
-    |                  |--- NOTIFY ------>|---- room ID ------>|                |
+    |                  |--- NOTIFY ------>|--- origin + room ->|                |
     |<----- 204 -------|                  |<--- read state ----|                |
     |                  |                  |                    |-- WS snapshot->|
     |                  |                  |                    |                |
@@ -92,7 +93,9 @@ snapshot and invalidates its room query. The
 [client cache](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.ts)
 ignores REST responses and frames older than the version it already holds.
 A failed notification can leave viewers stale until a fresh broadcast or
-resync. Follow [post-commit cancellation](https://github.com/lets-parley/parley/issues/1240),
+resync. [Post-commit delivery](https://github.com/lets-parley/parley/issues/1240)
+tracks service-scoped delivery attempts and bounded retries.
+Follow
 [hidden-vote delivery cost](https://github.com/lets-parley/parley/issues/1247),
 and [replicas without viewers](https://github.com/lets-parley/parley/issues/1248)
 for changes to this path.
@@ -101,7 +104,8 @@ for changes to this path.
 
 | Check | Start here |
 | --- | --- |
-| A guarded vote persists and a socket receives the update | [API session integration tests](https://github.com/lets-parley/parley/blob/main/internal/api/sessions_test.go) |
+| A vote updates the API and socket state while vote values stay hidden until reveal | [Poker vote serialization tests](https://github.com/lets-parley/parley/blob/main/internal/api/poker_test.go) |
+| Ending a room sends the new version to both connected clients | [Room-end broadcast test](https://github.com/lets-parley/parley/blob/main/internal/api/sessions_test.go) |
 | A second replica receives the update, the origin skips its own echo, and a dropped listener resyncs | [Fan-out integration tests](https://github.com/lets-parley/parley/blob/main/internal/api/fanout_test.go) |
 | A guest sees their seat in the first frame and gets the guest projection | [Guest roster tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_roster_test.go) and [guest socket tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_redeem_test.go) |
 | A delayed GET or frame cannot overwrite newer state | [Client cache tests](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.test.tsx) |
