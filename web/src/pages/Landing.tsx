@@ -1057,7 +1057,7 @@ export function Landing() {
                     </button>
                     {checkedSpaces && createUncertain.org && createUncertain.accountId && createUncertain.accountId === me.data?.id && !createUncertain.conflict && (
                       <button type="button" className={buttonQuiet + " font-bold"} disabled={busy || mine.isFetching}
-                        onClick={() => doCreate(createUncertain.name, createUncertain.org, createUncertain)}>
+                        onClick={() => void doCreate(createUncertain.name, createUncertain.org, createUncertain)}>
                         Retry the same create
                       </button>
                     )}
