@@ -21,12 +21,13 @@ export type SplitRailProps = {
 function revealInRail(card: HTMLElement) {
   const rail = card.parentElement;
   if (!rail?.clientWidth) return false;
-  const start = rail.getBoundingClientRect().left + rail.clientLeft;
-  const box = card.getBoundingClientRect();
-  if (box.left >= start && box.right <= start + rail.clientWidth) return true;
+  // Layout offsets, not the box: a FLIP transform mid-flight would put the card where it is leaving from.
+  // The rail is position: relative, so offsetLeft is the card's start in the rail's scroll content.
+  const left = card.offsetLeft;
+  if (left >= rail.scrollLeft && left + card.offsetWidth <= rail.scrollLeft + rail.clientWidth) return true;
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The card's own start is one of the rail's snap points, so the scroll ends where the snap would put it.
-  rail.scrollTo({ left: rail.scrollLeft + box.left - start, behavior: smooth ? "smooth" : "auto" });
+  rail.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
   return true;
 }
 

@@ -2518,6 +2518,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-csub { font-size: 1.0625em; line-height: 1.4; }
 @media (max-width: 760px) {
   [data-world="tabletop"][data-present] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 13.75em; grid-template-columns: none; overflow-x: auto; }
+  /* The wider on-table card is the room's; Present cards fill their 13.75em tracks. */
+  [data-world="tabletop"][data-present] [data-split-rail] > [data-rail-item],
+  [data-world="tabletop"][data-present] [data-split-rail] > [data-rail-item][data-on-table] { width: auto; }
 }
 
 /* Old-palette panels (the queue, the round rows) read as Tabletop surfaces beside the split. */

@@ -215,3 +215,17 @@ export const LastOnTableAt390: Story = {
     await pressEscape();
   },
 };
+// Present at 390 keeps its 13.75em tracks: the on-table card must not spill into the next one.
+export const PresentAt390: Story = {
+  args: { canEdit: false, onDeal: undefined, showDetails: false },
+  // A wall display nobody scrolls by keyboard; this story pins layout, not Present's scroll access.
+  parameters: { ...phone, focusCheck: "no-controls", a11y: { config: { rules: [{ id: "scrollable-region-focusable", enabled: false }] } } },
+  globals: { viewport: { value: "phone390" } },
+  decorators: [onFelt(390)],
+  play: async ({ canvasElement }) => {
+    await expect(window.innerWidth).toBe(390);
+    const items = [...railOf(canvasElement).querySelectorAll("[data-rail-item]")].map((el) => el.getBoundingClientRect());
+    await expect(items.length).toBeGreaterThan(1);
+    for (let i = 1; i < items.length; i++) await expect(items[i - 1].right).toBeLessThanOrEqual(items[i].left);
+  },
+};
