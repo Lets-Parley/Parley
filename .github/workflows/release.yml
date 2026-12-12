@@ -749,35 +749,13 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
           persist-credentials: false
-      - name: Package matching web notices from both published images
+      - name: Package matching web notices from all published variants and platforms
         env:
           IMAGE: ${{ needs.validate.outputs.image }}
           DIGEST: ${{ needs.publish.outputs.digest }}
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
           TAG: ${{ needs.validate.outputs.tag }}
-        run: |
-          set -euo pipefail
-          tmp=$(mktemp -d)
-          containers=()
-          cleanup() {
-            for container in "${containers[@]}"; do
-              docker rm "$container" >/dev/null || true
-            done
-            rm -rf "$tmp"
-          }
-          trap cleanup EXIT
-          for variant in standard fips; do
-            digest=$DIGEST
-            if [ "$variant" = fips ]; then digest=$FIPS_DIGEST; fi
-            docker pull --platform linux/amd64 "$IMAGE@$digest"
-            container=$(docker create --read-only --platform linux/amd64 "$IMAGE@$digest")
-            containers+=("$container")
-            mkdir "$tmp/$variant"
-            docker cp "$container:/third-party-notices" "$tmp/$variant/"
-          done
-          archive="parley-$TAG-web-notices.tar.gz"
-          tar -C "$tmp/standard" -czf "$archive" third-party-notices
-          python3 scripts/verify-web-notices.py "$archive" --compare "$tmp/fips/third-party-notices"
+        run: scripts/package-release-notices.sh "$IMAGE" "$DIGEST" "$FIPS_DIGEST" "parley-$TAG-web-notices.tar.gz"
       - name: Attach the web notices
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

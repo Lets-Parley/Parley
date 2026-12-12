@@ -40,7 +40,9 @@ asset tree as the app. On a running install, open
 `/third-party-notices/javascript-licenses.md` for bundled dependencies.
 The font inventory names the accompanying full license texts. These
 files are also available in the container at `/third-party-notices` and
-in the release attachment named `parley-vX.Y.Z-web-notices.tar.gz`.
+in the release attachment named `parley-vX.Y.Z-web-notices.tar.gz`. The release
+job compares the archive with the notices in both standard and FIPS images
+for `linux/amd64` and `linux/arm64` before attaching it.
 
 The inventory includes the two fonts copied from `public/embed-fonts/`
 as well as fonts emitted by Vite. Instrument Sans is used by the embeds.

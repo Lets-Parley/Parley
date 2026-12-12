@@ -374,6 +374,8 @@ jobs:
         run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
+      - name: Test release notice packaging
+        run: scripts/tests/package-release-notices-test.sh
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
@@ -449,8 +451,16 @@ jobs:
           done
 
   docker:
-    name: docker build and smoke
-    runs-on: ubuntu-24.04
+    name: docker build and smoke (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image
@@ -494,9 +504,11 @@ jobs:
           app=$(docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml ps -q app)
           docker cp "$app:/third-party-notices" "$notice_dir/"
           python3 scripts/verify-web-notices.py "$notice_dir/third-party-notices" --http http://127.0.0.1:8080
-      - name: Export image
+      - name: Export image for the container scan
+        if: matrix.architecture == 'amd64'
         run: docker save parley:ci | gzip > parley-ci.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: matrix.architecture == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parley-ci-image
           path: parley-ci.tar.gz
@@ -504,8 +516,16 @@ jobs:
           if-no-files-found: error
 
   docker-fips:
-    name: docker fips build and smoke
-    runs-on: ubuntu-24.04
+    name: docker fips build and smoke (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build FIPS image
