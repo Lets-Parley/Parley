@@ -159,7 +159,7 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 		to = ""
 	}
 	if to != "" && !sess.ThrowsEnabled {
-		http.Error(w, `{"error":"throws are off in this room"}`, http.StatusForbidden)
+		http.Error(w, throwsOff, http.StatusForbidden)
 		return
 	}
 	if to != "" {
@@ -201,6 +201,27 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	var raw [8]byte
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
+	if to != "" {
+		// The flag above is the middleware's snapshot. A throw is accepted
+		// only under a share lock on the room's row, re-reading the switch,
+		// and its replica notice is sent in that transaction, so delivery
+		// happens at commit. The toggle's UPDATE waits for the lock: a throw
+		// accepted before the toggle commits may still be delivered, and none
+		// is accepted after it.
+		off, err := a.acceptThrow(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+		switch {
+		case err != nil:
+			slog.Error("could not accept a throw", "session", sess.ID, "error", err)
+			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
+			return
+		case off:
+			http.Error(w, throwsOff, http.StatusForbidden)
+			return
+		}
+		a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
 	a.notifyEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
 	w.WriteHeader(http.StatusNoContent)
@@ -224,6 +245,31 @@ func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
 		return
 	}
 	a.hub.Broadcast(sessionID, msg)
+}
+
+const throwsOff = `{"error":"throws are off in this room"}`
+
+// acceptThrow re-reads the room's switch under a share lock and, if throws
+// are on, sends the replica notice in the same transaction. off reports a
+// room whose switch is off; nothing is sent then.
+func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id string) (off bool, err error) {
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	var on bool
+	if err := tx.QueryRow(ctx, "select throws_enabled from sessions where id = $1 for share", sessionID).Scan(&on); err != nil {
+		return false, err
+	}
+	if !on {
+		return true, nil
+	}
+	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
+	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
+		return false, err
+	}
+	return false, tx.Commit(ctx)
 }
 
 // notifyEmote is best-effort like notify: a lost emote costs nothing. The id
