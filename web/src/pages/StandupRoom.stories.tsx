@@ -150,6 +150,17 @@ const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasEl
 };
 const yolanda = { id: "yolanda", name: "Yolanda Pierce", avatarHue: 120 };
 export const LeadNext: Story = { globals: wide, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+/** A non-lead button keeps the shared edge transition: the instant drop is scoped to handoffs (#1270). */
+export const NonLeadTransition: Story = {
+  globals: wide,
+  args: { env: room() },
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /^Next|^Finish Kyle/, false);
+    const skip = canvasElement.querySelector<HTMLElement>(".tt-btn:not([data-lead])")!;
+    // Main's shared rule: a global instant drop would take box-shadow off this list.
+    await expect(getComputedStyle(skip).transitionProperty.split(", ")).toContain("box-shadow");
+  },
+};
 export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhone: Story = { globals: phone, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };

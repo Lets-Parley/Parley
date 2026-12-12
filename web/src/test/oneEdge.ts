@@ -10,14 +10,13 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", 
   return out;
 }
 
-/** Visible, operable controls that wear the theme's piece edge. Hand cards are pieces, not controls. */
+/** Visible, enabled controls that wear the theme's piece edge, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
   return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
     (b) =>
       b.checkVisibility() &&
-      !b.closest("[inert]") &&
-      !b.matches(':disabled, [aria-disabled="true"], .hand-card') &&
+      !b.matches(":disabled, .hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
 }
