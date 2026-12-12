@@ -3458,6 +3458,43 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(writes(f)).toHaveLength(1);
   });
 
+  it.each([
+    ["missing fields", {}],
+    ["non-string incoming ID", { needsYou: [12], asked: [], revision: 1 }],
+    ["non-string outgoing ID", { needsYou: [], asked: [null], revision: 1 }],
+    ["non-array outgoing list", { needsYou: [], asked: "dana", revision: 1 }],
+    ["negative revision", { needsYou: [], asked: ["dana"], revision: -1 }],
+    ["fractional revision", { needsYou: [], asked: ["dana"], revision: 1.5 }],
+    ["unsafe revision", { needsYou: [], asked: ["dana"], revision: Number.MAX_SAFE_INTEGER + 1 }],
+    ["non-numeric revision", { needsYou: [], asked: ["dana"], revision: "1" }],
+    ["null revision", { needsYou: [], asked: ["dana"], revision: null }],
+  ])("retains the prior private lists on %s after a confirmed write", async (_, malformed) => {
+    let reads = 0;
+    const f = serveRoom(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve(mentionJSON(["dana"], ["priya"], 0));
+      if (reads === 2) return Promise.resolve(new Response(JSON.stringify(malformed)));
+      // Older servers still send both lists without a revision.
+      return Promise.resolve(mentionJSON([], ["dana"]));
+    });
+    renderApp(<StandupRoom env={asyncRoom()} me={me} />);
+    const box = await danaCheckbox();
+    const prior = screen.getByRole("checkbox", { name: "Priya Raman" }) as HTMLInputElement;
+    await userEvent.click(box);
+    expect(await screen.findByText("Help requests may be out of date.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeTruthy();
+    expect(prior.checked).toBe(true);
+    expect(box.checked).toBe(false);
+    expect(mentionReads(f)).toBe(2);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh help requests" }));
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+    expect(screen.queryByText("Help requests may be out of date.")).toBeNull();
+    expect(mentionReads(f)).toBe(3);
+    expect(writes(f)).toHaveLength(1);
+  });
+
   it("leaves the private list alone when the mention write is refused", async () => {
     const f = serveRoom(
       () => Promise.resolve(mentionJSON([], [], 0)),

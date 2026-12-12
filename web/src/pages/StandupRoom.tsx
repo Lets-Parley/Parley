@@ -90,6 +90,15 @@ type StandupState = {
 };
 
 type PrivateMentions = { needsYou: string[]; asked: string[]; revision?: number };
+
+function isPrivateMentions(value: unknown): value is PrivateMentions {
+  if (value === null || typeof value !== "object") return false;
+  const { needsYou, asked, revision } = value as Record<string, unknown>;
+  return Array.isArray(needsYou) && needsYou.every((id: unknown) => typeof id === "string") &&
+    Array.isArray(asked) && asked.every((id: unknown) => typeof id === "string") &&
+    (revision === undefined || (typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0));
+}
+
 type EntryDraft = { yesterday: string; today: string; blockers: string };
 const entryDrafts = new Map<string, EntryDraft>();
 const entrySaves = new Map<string, Promise<void>>();
@@ -495,10 +504,10 @@ export function StandupRoom({
     queryKey: mentionKey,
     queryFn: async ({ signal }) => {
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-      const result = await api<PrivateMentions>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, requestSignal);
+      const result = await api<unknown>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, requestSignal);
       requestSignal.throwIfAborted();
       const latest = latestMentionRevision.current;
-      if (!result || (latest?.room === env.id && latest.viewer === me.id &&
+      if (!isPrivateMentions(result) || (latest?.room === env.id && latest.viewer === me.id &&
           latest.revision !== undefined && result.revision !== undefined && result.revision < latest.revision)) {
         throw new Error("The current help requests could not be loaded.");
       }
