@@ -600,7 +600,9 @@ describe("Landing", () => {
   // the body, changing route — is about showing the space, and a stumble there
   // must not offer a button press that buys a second one. The latch stays shut
   // for that case alone: the space already exists on the server.
-  it("does not re-run a create whose POST already succeeded", async () => {
+  it("does not re-run a create whose POST already succeeded", async ({ onTestFinished }) => {
+    const logged = vi.spyOn(console, "error");
+    onTestFinished(() => logged.mockRestore());
     createResult = undefined;
 
     renderApp(<Landing />);
@@ -616,6 +618,7 @@ describe("Landing", () => {
     // What the reader is told is that the space was made and is in their list —
     // the exception names a field, which is for the console, not for them.
     await screen.findByText(/couldn't open it/i);
+    expect(logged).toHaveBeenCalledWith(expect.any(TypeError));
     expect(screen.queryByText(/slug/)).toBeNull();
     expect(spaceCalls()).toHaveLength(1);
     expect(navigate).not.toHaveBeenCalled();

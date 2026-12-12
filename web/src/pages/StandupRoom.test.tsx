@@ -9,6 +9,10 @@ import type { StandupEntry } from "./StandupRoom";
 import type { Commitment } from "../components/Commitments";
 import { expectNoViolations } from "../test/axe";
 import { clearSessionMemory } from "../lib/sessionMemory";
+import { noPluginPanels } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 // Away days fetches on mount, which would count against every test that
 // counts the room's requests. Only the away-days suite gets the real panel.
@@ -43,9 +47,9 @@ function roomCalls(spy: { mock: { calls: unknown[][] } }) {
 
 function answering(response: Response) {
   return (input: RequestInfo | URL) => {
-    if (String(input).includes("/plugins/panels")) {
-      return Promise.resolve(new Response("[]", { status: 200 }));
-    }
+    const path = String(input);
+    if (path.endsWith("/plugins/panels")) return Promise.resolve(Response.json(noPluginPanels));
+    if (path.endsWith("/standup-trend")) return Promise.resolve(Response.json({ weeks: [] }));
     return Promise.resolve(response.clone());
   };
 }
@@ -1453,7 +1457,7 @@ describe("StandupRoom turn controls per role", () => {
   // The server takes next from the facilitator or the current speaker, and
   // skip from the facilitator only (internal/standup/routes.go).
   it("shows Done, and nothing else, to a speaker who does not facilitate", async () => {
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     const bar = screen.getByTestId("speaker-bar");
     expect(bar.querySelectorAll("button").length).toBe(1);
@@ -1481,7 +1485,7 @@ describe("StandupRoom turn controls per role", () => {
   });
 
   it("lets the last link guest Finish round and land in the recap", async () => {
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} guest />);
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Finish round" }));
@@ -1528,7 +1532,7 @@ describe("StandupRoom turn controls per role", () => {
   it("locks the facilitator's Next and Skip from the click to the catch, then brings Done in live", () => {
     vi.useFakeTimers();
     circleThrow.ms = 700;
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");
     Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })], turnEndsRound: false, nextSpeakerId: "dana" });
@@ -1559,7 +1563,7 @@ describe("StandupRoom turn controls per role", () => {
 
   // No silent guard: a deliberate click the moment Done rises is sent.
   it("sends the first click on the new speaker's Done", () => {
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
     rerender(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     const done = screen.getByRole("button", { name: "Done" });
@@ -1570,7 +1574,7 @@ describe("StandupRoom turn controls per role", () => {
   });
 
   it("sends nothing for an Enter held across the handoff", async () => {
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const user = userEvent.setup();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
@@ -1593,7 +1597,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("drops a click whose press began while the bar was locked", () => {
     vi.useFakeTimers();
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
@@ -1629,7 +1633,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("sends an assistive-tech click after a touch cancelled while locked", () => {
     vi.useFakeTimers();
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
@@ -1648,7 +1652,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("sends an assistive-tech click after a stray Escape pressed while locked", () => {
     vi.useFakeTimers();
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={dana} />);
@@ -1667,7 +1671,7 @@ describe("StandupRoom turn controls per role", () => {
   it("holds a pressed Done in its pressed look, never disabled, through the exit", () => {
     vi.useFakeTimers();
     circleThrow.ms = 700;
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
       const done = screen.getByRole("button", { name: "Done" });
@@ -1754,7 +1758,7 @@ describe("StandupRoom turn controls per role", () => {
   });
 
   it("sends the speaker whose turn it ends with next and skip", async () => {
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Skip turn" }));
@@ -1795,7 +1799,7 @@ describe("StandupRoom turn controls per role", () => {
   it("holds the new speaker's Done back until the piece is caught", () => {
     vi.useFakeTimers();
     circleThrow.ms = 700;
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
       rerender(<StandupRoom env={envelope({ state: midState() })} me={me} />);
@@ -3208,6 +3212,7 @@ describe("StandupRoom async follow-through and mentions", () => {
       const url = String(input);
       const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       if (url.includes("/plugins/panels")) return json([]);
+      if (url === "/api/sessions/sess-1/standup-suggestion") return json({ yesterday: "" });
       if (url === "/api/sessions/sess-1/mentions") return json({ needsYou: ["dana"], asked: ["priya"] });
       if (url === "/api/orgs/acme/spaces/platform-team") {
         return json({
@@ -3831,6 +3836,7 @@ describe("StandupRoom Tabletop rebuild", () => {
 
   it("charts participation with dates, a 0 to 100 scale and a legend once the round is done", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/plugins/panels") ? Response.json(noPluginPanels) :
       String(url).endsWith("/standup-trend")
         ? new Response(JSON.stringify({ weeks: [{ weekStart: "2026-07-27", ratio: 0.6 }, { weekStart: "2026-08-03", suppressed: true }, { weekStart: "2026-08-10", ratio: 0.9 }] }), { status: 200, headers: { "Content-Type": "application/json" } })
         : new Response(null, { status: 204 }),
@@ -4135,7 +4141,7 @@ describe("StandupRoom Done edge cases (#1125)", () => {
   it("brings Your turn and Done together on a self-handoff, without spending a second turn", () => {
     vi.useFakeTimers();
     document.documentElement.classList.add("reduce");
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const send = mockFetch();
     const advances = () => send.mock.calls.filter((c) => String(c[0]).endsWith("/actions/next")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");

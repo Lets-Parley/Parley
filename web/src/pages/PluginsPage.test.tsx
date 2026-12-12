@@ -7,6 +7,10 @@ import { expectNoViolations } from "../test/axe";
 import type { Catalog, DescribedGrant, PluginPreview, PluginRegistry, PluginSettings } from "../lib/plugins";
 import { api, ApiError } from "../lib/api";
 import { PluginsPage } from "./PluginsPage";
+import { noOrgMemberships } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 /**
  * These are page-level: nothing is handed straight to a card. The registry and
@@ -42,6 +46,7 @@ vi.mock("../lib/api", async () => {
     ...actual,
     api: vi.fn(async (method: string, path: string, body?: unknown) => {
       calls.push([method, path, body]);
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
       if (method === "GET" && path === "/api/orgs/acme/admin/plugins") return registry;
       if (method === "POST" && path.endsWith("/preview")) return preview;
       if (method === "GET" && path === "/api/catalog") return catalog;
