@@ -1189,6 +1189,7 @@ export function StandupRoom({
       type="button"
       data-testid="ready-state"
       aria-pressed={iAmReady}
+      data-lead={readyLeads || undefined}
       className={(readyLeads ? buttonLead : buttonQuiet) + " tt-su-ready"}
       onClick={() => {
         noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
@@ -1227,7 +1228,7 @@ export function StandupRoom({
           </div>
           {gatheringPhase && isFacilitator && (
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
-              <button type="button" className={startLeads ? buttonLead : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+              <button type="button" data-lead={startLeads || undefined} className={startLeads ? buttonLead : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
                 {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>
@@ -1264,7 +1265,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
@@ -1273,13 +1274,13 @@ export function StandupRoom({
           {done && !isAsync && (blockersText || updateRows.length > 0 || closing) && (
             <div className="tt-su-acts">
               {!guest && (blockersText || updateRows.length > 0) && (
-                <button type="button" className={closing || claimable || ended ? buttonQuiet : buttonLead} onClick={() => void copy("summary", summaryText)}>
+                <button type="button" data-lead={!(closing || claimable || ended) || undefined} className={closing || claimable || ended ? buttonQuiet : buttonLead} onClick={() => void copy("summary", summaryText)}>
                   <CopyIcon />
                   {copied === "summary" ? "Copied!" : "Copy summary"}
                 </button>
               )}
               {closing && (
-                <button type="button" className={buttonLead} disabled={ending} onClick={() => setConfirmEnd(true)}>
+                <button type="button" data-lead="" className={buttonLead} disabled={ending} onClick={() => setConfirmEnd(true)}>
                   <FlagIcon />
                   End standup
                 </button>

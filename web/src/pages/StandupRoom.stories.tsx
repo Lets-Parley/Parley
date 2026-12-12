@@ -195,7 +195,7 @@ export const LeadLiveToEnded: Story = {
   args: { env: room({ phase: "done" }), me: kyle },
   render: (args) => <EndsLive {...args} />,
   play: async ({ canvasElement }) => {
-    await leadOne(canvasElement, /^Copy summary/);
+    await leadOne(canvasElement, /^Copy summary/, false);
     await waitFor(() => expect(canvasElement.textContent).toContain("This session has ended"), { timeout: 3000 });
     await leadOne(canvasElement, /^Back to the space/);
   },

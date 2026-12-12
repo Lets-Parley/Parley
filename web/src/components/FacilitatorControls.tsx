@@ -138,6 +138,7 @@ export function FacilitatorClaim({
       // the grace period has run out.
       disabled={claimLeft === null || claimLeft > 0}
       onClick={onClaim}
+      data-lead={claimable || undefined}
       className={
         "tt-btn touch-hit " +
         (claimable ? "tt-btn-piece" : "tt-btn-quiet cursor-default")

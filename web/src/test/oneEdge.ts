@@ -1,4 +1,4 @@
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 
 /** A token's computed value, read off a probe inside the room's world. */
 export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", value: string) {
@@ -30,7 +30,7 @@ async function settle() {
 }
 
 /** Exactly one control per view wears the piece edge (#1151, #1225); at a phone width nothing of it is clipped. */
-export async function oneEdge(root: HTMLElement, label: RegExp) {
+export async function oneEdge(root: HTMLElement, label: RegExp, walk = true) {
   const lead = await waitFor(
     async () => {
       const lit = edgedControls(root);
@@ -50,7 +50,28 @@ export async function oneEdge(root: HTMLElement, label: RegExp) {
     await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
   }
+  if (walk) await tabWalk(root, label);
   return lead;
+}
+
+const finishTransitions = () => document.getAnimations().forEach((a) => a instanceof CSSTransition && a.finish());
+
+/** Tabs through every control: after each press there is still one edge, on the lead, and the focused control draws the ring. */
+async function tabWalk(root: HTMLElement, label: RegExp) {
+  const ring = probe(root, "boxShadow", "var(--tt-focus-ring)");
+  const stops = [...root.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => el.checkVisibility() && !el.closest("[inert]"),
+  ).length;
+  (document.activeElement as HTMLElement | null)?.blur();
+  for (let i = 0; i < stops; i++) {
+    await userEvent.tab();
+    finishTransitions();
+    const focused = document.activeElement as HTMLElement;
+    const lit = edgedControls(root);
+    await expect(lit.map((b) => b.textContent)).toHaveLength(1);
+    await expect(lit[0].textContent).toMatch(label);
+    if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
+  }
 }
 
 /** Focused from the keyboard, the lead draws the ring and keeps its edge. */
