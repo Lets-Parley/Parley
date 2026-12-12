@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import type { ComponentProps } from "react";
-import { focusKeepsEdge, oneEdge } from "../test/oneEdge";
+import { edgedControls, focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -377,5 +377,89 @@ export const LeadQueuePanePhone: Story = {
     await oneEdge(canvasElement, /^Deal/);
     await userEvent.click(c.getByRole("button", { name: "Table" }));
     await oneEdge(canvasElement, /^Reveal$/);
+  },
+};
+
+// Two desktop states that had no edged lead (#1265): a split just committed with nothing else
+// queued, so the queue draws no Deal and Next story leads; and a fresh room, where Add a story does.
+function castEnv(stories: Record<string, unknown>[]): Envelope {
+  const e = env();
+  Object.assign(e, {
+    facilitatorId: "carrie", presence: ["carrie", "kyle"],
+    participants: [
+      { userId: "carrie", name: "Carrie Lawson", avatarHue: 40, spectator: false },
+      { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, spectator: false },
+    ],
+  });
+  (e.state as unknown as { stories: unknown[] }).stories = stories;
+  return e;
+}
+const committedEnv = () => {
+  const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0, estimate: null };
+  return castEnv([
+    { ...base, id: "parent", ref: "PAR-150", title: "Checkout", position: 1, planningRole: "context", splitRevision: 3, coverage: "full" },
+    { ...base, id: "a", ref: "", title: "Cart", parentId: "parent", planningRole: "planning", position: 2 },
+    { ...base, id: "b", ref: "", title: "Payment", parentId: "parent", planningRole: "planning", position: 3 },
+  ]);
+};
+const lone = (makeEnv: () => Envelope, label: RegExp, theme: string): Story => ({
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: makeEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, label);
+  },
+});
+export const LeadSplitCommitted = lone(committedEnv, /^Next story/, "light");
+export const LeadSplitCommittedDark = lone(committedEnv, /^Next story/, "dark");
+export const LeadFreshRoom = lone(() => castEnv([]), /^Add a story$/, "light");
+export const LeadFreshRoomDark = lone(() => castEnv([]), /^Add a story$/, "dark");
+
+/** Reconnecting on a phone, Next story is unavailable and wears no edge (#1265). */
+export const LeadSplitCommittedReconnectingPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: { env: committedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 }, status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole("button", { name: /^Next story/ });
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
+
+/** A fresh room's phone Queue pane has no Deal: its Add story leads (#1265). */
+export const LeadFreshRoomPhoneQueue: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: castEnv([]), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /Add story$/);
+  },
+};
+
+/** Reconnecting, Next story cannot deal: it gains no edge on desktop (#1265). */
+export const LeadSplitCommittedReconnecting: Story = {
+  ...lone(committedEnv, /^Next story/, "light"),
+  args: { env: committedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 }, status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: /^Next story/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
+
+/** Opening Undo split hands the edge over without a frame that paints both (#1265). */
+export const LeadSplitCommittedUndo: Story = {
+  ...lone(committedEnv, /^Next story/, "light"),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const next = await oneEdge(canvasElement, /^Next story/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await c.findByRole("group", { name: "Undo this split?" });
+    // The outgoing edge is gone at once, not fading out under the incoming one.
+    await expect(next.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await oneEdge(canvasElement, /^Undo split$/);
   },
 };
