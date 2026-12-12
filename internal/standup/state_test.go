@@ -264,3 +264,25 @@ func TestBuildStateIgnoresAnotherSessionsEntries(t *testing.T) {
 		t.Fatalf("leaked %d entries from another session: %+v", len(st.Entries), st.Entries)
 	}
 }
+
+// An author who leaves the space mid-round keeps their entry but is marked
+// departed, the same roster advance uses, so the client's "Finish round"
+// agrees with where the server sends the turn.
+func TestBuildStateMarksADepartedAuthor(t *testing.T) {
+	pool := testPool(t)
+	sess, ids := seed(t, pool, `{}`, "Dana Whitfield", "Ruth Okafor")
+	ctx := context.Background()
+	for i, id := range ids {
+		if _, err := pool.Exec(ctx,
+			"insert into standup_entries (session_id, user_id, position) values ($1, $2, $3)", sess.ID, id, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "delete from members where space_id = $1 and user_id = $2", sess.SpaceID, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	st := buildStandupState(t, pool, sess)
+	if len(st.Entries) != 2 || st.Entries[0].Departed || !st.Entries[1].Departed {
+		t.Fatalf("entries %+v: want Dana present and Ruth departed", st.Entries)
+	}
+}

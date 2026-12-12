@@ -39,6 +39,8 @@ export type StandupEntry = {
   blockers: string;
   position: number;
   skipped: boolean;
+  /** Off the round's roster (left mid-round): the server never hands it the turn. */
+  departed?: boolean;
   /** Advisory "I've finished writing" signal, shown only while gathering. */
   ready: boolean;
   /** When the entry was last written, RFC 3339. Shown as "posted HH:MM". */
@@ -553,17 +555,23 @@ export function StandupRoom({
     catchMs.current = 0;
   });
   const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
-  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped && !e.departed);
   const prevCaught = useRef(caughtId);
   // The turn bar's shown state as of the last commit, read before it updates.
   const turnBarWasShown = useRef(false);
-  // The bar follows the piece too, so the lock starts on the catch.
-  useEffect(() => {
+  // The bar follows the piece too, so the lock starts on the catch. A layout
+  // effect, so "Your turn" and the live Done it names paint in the same frame.
+  useLayoutEffect(() => {
     if (prevCaught.current === caughtId) return;
     prevCaught.current = caughtId;
-    // A bar rising from hidden has nothing to mis-click yet: a press begun
-    // before it rose is refused by its start time instead.
-    if (turnBarWasShown.current && caughtId !== me.id) lockBriefly();
+    // A turn caught by me drops the lock my own Next left (a facilitator
+    // handing to themselves). A bar rising from hidden has nothing to
+    // mis-click yet: a press begun before it rose is refused by its start time.
+    if (caughtId === me.id) {
+      clearTimeout(lockTimer.current);
+      lockedRef.current = false;
+      setLocked(false);
+    } else if (turnBarWasShown.current) lockBriefly();
   }, [caughtId, lockBriefly, me.id]);
   // Your own row stays writable for as long as the session accepts writes. It
   // used to render only during your own turn, so a blocker remembered while
@@ -877,7 +885,7 @@ export function StandupRoom({
   // Label order: ending someone else's turn while viewing another seat names
   // them; the facilitator's last turn finishes the round; the speaker's own
   // turn is Done, in marigold while someone follows.
-  const turnBarNow = caught && (isFacilitator || myTurn)
+  const turnBarNow = speaking && caught && (isFacilitator || myTurn)
     ? {
         shown: true,
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
@@ -887,6 +895,20 @@ export function StandupRoom({
         signal: mineCaught && !!caughtNext,
       }
     : null;
+  // The bar stays mounted, hidden, for its exit when the round ends, so the
+  // recap does not cut it off mid-fall. 220ms is the longest exit (phone).
+  const roundBar = speaking && !!current;
+  const [barLeaving, setBarLeaving] = useState(false);
+  const [prevRoundBar, setPrevRoundBar] = useState(roundBar);
+  if (prevRoundBar !== roundBar) {
+    setPrevRoundBar(roundBar);
+    setBarLeaving(!roundBar);
+  }
+  useEffect(() => {
+    if (!barLeaving) return;
+    const t = setTimeout(() => setBarLeaving(false), 220);
+    return () => clearTimeout(t);
+  }, [barLeaving]);
   const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
@@ -1206,7 +1228,7 @@ export function StandupRoom({
               {readyButton}
             </div>
           )}
-          {speaking && current && (
+          {(roundBar || barLeaving) && (
             // Mounted for the whole round so it can rise and drop away rather
             // than pop; hidden, it keeps the labels it was last shown with.
             <div

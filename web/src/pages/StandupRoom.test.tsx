@@ -4066,3 +4066,81 @@ describe("useRemaining", () => {
     expect(read).toBe(-5);
   });
 });
+
+describe("StandupRoom Done edge cases (#1125)", () => {
+  it("reads Finish round when everyone scheduled after the speaker has left", () => {
+    const st = standupState("marcus") as unknown as { entries: StandupEntry[] };
+    st.entries[2] = { ...st.entries[2], skipped: false, departed: true };
+    const env = envelope({ state: st as unknown as Envelope["state"] });
+    env.participants = env.participants.filter((p) => p.userId !== "priya");
+    renderApp(<StandupRoom env={env} me={me} />);
+    expect(screen.getByTestId("speaker-bar").textContent).toBe("Finish round");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("keeps the last Done mounted through its exit into the recap", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      const done = screen.getByRole("button", { name: "Finish round" });
+      rerender(<StandupRoom env={envelope({ phase: "done", version: 2, state: standupState(null) })} me={me} />);
+      const bar = screen.getByTestId("speaker-bar");
+      expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+      expect(bar.querySelector("button")).toBe(done);
+      act(() => void vi.advanceTimersByTime(219));
+      expect(screen.getByTestId("speaker-bar").querySelector("button")).toBe(done);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(screen.queryByTestId("speaker-bar")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("brings Your turn and a live Done together when a facilitator hands the turn to themselves", () => {
+    vi.useFakeTimers();
+    document.documentElement.classList.add("reduce");
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const st = standupState("marcus");
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      act(() => void vi.advanceTimersByTime(100));
+      rerender(<StandupRoom env={envelope({ version: 2, state: { ...st, currentSpeakerId: "dana" } as Envelope["state"] })} me={dana} />);
+      expect(announcer().textContent).toBe("Your turn, 1 of 3.");
+      expect(screen.getByRole("button", { name: "Done" }).hasAttribute("aria-disabled")).toBe(false);
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // A class-only reduce (no OS media query): the piece lands in one frame and
+  // the class survives the handoff. The control throws without the class, so
+  // the layout stubs do reach the flight path.
+  it.each([
+    ["with html.reduce", true],
+    ["without it (control)", false],
+  ])("lands the handoff %s", (_, reduce) => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const x = ({ dana: 100, marcus: 200, priya: 300 } as Record<string, number>)[this.dataset.anchor ?? ""] ?? 0;
+      return { x, y: 50, left: x, top: 50, right: x, bottom: 50, width: 0, height: 0, toJSON() {} } as DOMRect;
+    });
+    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel() {} }) as unknown as Animation);
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      document.documentElement.classList.toggle("reduce", reduce);
+      rerender(<StandupRoom env={envelope({ version: 2, state: standupState("marcus") })} me={me} />);
+      expect(document.documentElement.classList.contains("reduce")).toBe(reduce);
+      expect(animate.mock.calls.length > 0).toBe(!reduce);
+      if (reduce) expect(announcer().textContent).toBe("Your turn, 2 of 3.");
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+      rect.mockRestore();
+    }
+  });
+});
