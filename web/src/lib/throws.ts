@@ -20,6 +20,10 @@ export type Throws = {
   muted: Set<string>;
   toggleMute: (id: string) => void;
   optedOut: boolean;
+  /** The room's throws switch, and whether you may flip it (the facilitator). */
+  throwsOn: boolean;
+  canSwitch: boolean;
+  setThrowsOn: (on: boolean) => void;
   setOptedOut: (on: boolean) => void;
   lastEmote: SeatEmote | null;
   /** Throw at `to` (yourself for a self emote). Resolves null when sent, else what to say. */

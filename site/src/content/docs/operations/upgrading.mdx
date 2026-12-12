@@ -30,6 +30,13 @@ migrations. If it did, Parley refuses to start and says so, rather than running
 against a schema it doesn't understand. Restore from a
 [backup](/operations/backups-and-recovery/) instead.
 
+## Upgrading to the release that adds the throws switch
+
+A facilitator can turn throws off for a room. Replicas on the previous
+version do not check the switch, so during a rolling deploy a throw sent
+through an old replica can still land in a room where throws are off. The
+switch is only reliable once every serving replica runs this version.
+
 ## Upgrading to the release that adds Poker splits
 
 Take and restore-check a database backup before the upgrade. The additive split,
