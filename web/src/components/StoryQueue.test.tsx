@@ -17,6 +17,7 @@ function renderQueue() {
       sessionId="sess-1"
       stories={stories}
       currentStoryId={null}
+      leadDeal
       isFacilitator
       onQuickRound={vi.fn()}
       fail={null}

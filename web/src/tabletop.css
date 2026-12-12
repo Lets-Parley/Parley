@@ -284,6 +284,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
+/* A focused lead keeps its piece edge under the ring; every other control draws the ring alone. */
+[data-world="tabletop"] .tt-btn[data-lead]:not(:disabled, [aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }

@@ -143,6 +143,7 @@ export function StoryQueue({
   onShowSplit,
   onContinueSplit,
   isFacilitator,
+  leadDeal: leads = false,
   onQuickRound,
   onDeal,
   fail,
@@ -161,6 +162,8 @@ export function StoryQueue({
   onShowSplit?: (parent: Story) => void;
   onContinueSplit?: (parent: Story) => void;
   isFacilitator: boolean;
+  /** The room's lead (PokerRoom's pokerLead) is a Deal in this queue. */
+  leadDeal?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -218,7 +221,15 @@ export function StoryQueue({
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
-  const leadDeal = isFacilitator ? nextDeal(stories, allStories, currentStoryId)?.id : undefined;
+  // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
+  const dealIds = isFacilitator
+    ? [
+        ...groups.filter((p) => p.planningRole !== "context" && p.id !== currentStoryId).map((p) => p.id),
+        ...standalone.filter((s) => (!s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0) && s.id !== currentStoryId).map((s) => s.id),
+      ]
+    : [];
+  const next = nextDeal(stories, allStories, currentStoryId)?.id;
+  const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -333,7 +344,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
@@ -408,6 +419,7 @@ export function StoryQueue({
               s.id !== currentStoryId && (
                 <button
                   data-queue-deal
+                  data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
