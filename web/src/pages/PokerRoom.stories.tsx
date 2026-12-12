@@ -1,0 +1,128 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { PokerRoom } from "./PokerRoom";
+import { ToastProvider } from "../lib/ui";
+import type { Envelope } from "../lib/api";
+
+const now = new Date().toISOString();
+const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
+
+function env(): Envelope {
+  return {
+    id: "sess-1", kind: "poker", title: "Sprint 34 planning", phase: "voting", revealed: false, version: 1,
+    facilitatorId: "marcus", facilitatorConnected: true, endedAt: null, presence: ["marcus"],
+    orgSlug: "acme", spaceSlug: "platform-team",
+    participants: [{ userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false }],
+    serverTime: now,
+    state: {
+      deck: { name: "fibonacci", values: ["1", "2", "3", "5", "8"], ordinal: false },
+      autoReveal: false, openVoting: false, currentStoryId: null,
+      stories: [story("a", "Set up CI", 1), story("b", "Ship the deck", 2)],
+    },
+  } as unknown as Envelope;
+}
+
+const providers: Decorator = (Story, { globals }) => {
+  localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  return (
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <ToastProvider>
+          <div data-world="tabletop" style={{ minHeight: "100vh", background: "var(--tt-ground)" }}>
+            <Story />
+          </div>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+const meta = {
+  component: PokerRoom,
+  decorators: [providers],
+  parameters: {
+    layout: "fullscreen",
+    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+  },
+  args: { env: env(), me: { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 } },
+} satisfies Meta<typeof PokerRoom>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const edged = (el: HTMLElement) => / 0px 2px 0px 0px/.test(getComputedStyle(el).boxShadow);
+
+/**
+ * Nothing on the table at 390 (#1183): the next Deal leads from the table
+ * header inside the first screen, the queue pane leads with the same story,
+ * and a failed deal says so in the pane that started it.
+ */
+export const PhoneEmptyTable: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const lead = await c.findByRole("button", { name: "Deal Set up CI" });
+    await waitFor(() => expect(edged(lead)).toBe(true));
+    await expect(lead.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+
+    await userEvent.click(c.getByRole("button", { name: "Queue" }));
+    const queued = c.getByRole("button", { name: "Deal Set up CI" });
+    await waitFor(() => expect(edged(queued)).toBe(true));
+    await userEvent.click(c.getByRole("button", { name: "Table" }));
+
+    const real = window.fetch;
+    window.fetch = (input) =>
+      String(input).includes("/plugins/panels")
+        ? Promise.resolve(new Response("[]", { status: 200 }))
+        : Promise.resolve(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 }));
+    try {
+      await userEvent.click(c.getByRole("button", { name: "Deal Set up CI" }));
+      const alert = await c.findByText(/deal refused/);
+      await expect(alert.closest("[hidden]")).toBeNull();
+      await expect(alert).toBeVisible();
+      await userEvent.click(c.getByRole("button", { name: "Queue" }));
+      const kept = c.getByText(/deal refused/);
+      await expect(kept.closest("[hidden]")).toBeNull();
+      await expect(kept).toBeVisible();
+    } finally {
+      window.fetch = real;
+    }
+  },
+};
+
+function refusing() {
+  const real = window.fetch;
+  window.fetch = (input) =>
+    String(input).includes("/plugins/panels")
+      ? Promise.resolve(new Response("[]", { status: 200 }))
+      : Promise.resolve(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 }));
+  return () => { window.fetch = real; };
+}
+
+function votedEnv(): Envelope {
+  const e = env();
+  const s = (e.state as unknown as { stories: Record<string, unknown>[] }).stories[0];
+  Object.assign(s, { splitRevision: 1, votedUserIds: ["marcus"] });
+  return e;
+}
+
+/** A refused fresh-round deal at 390 reports inside the dialog that asked (#1183). */
+export const PhoneDealReviewFails: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: votedEnv() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "Deal Set up CI" }));
+    const dialog = await within(document.body).findByRole("dialog");
+    const restore = refusing();
+    try {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Start fresh round" }));
+      const alert = await within(dialog).findByText(/deal refused/);
+      await expect(alert).toBeVisible();
+    } finally {
+      restore();
+    }
+  },
+};

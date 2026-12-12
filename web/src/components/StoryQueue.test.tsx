@@ -68,6 +68,39 @@ describe("StoryQueue add flow", () => {
   });
 });
 
+describe("StoryQueue deal primary", () => {
+  it("leads with the next story to deal when nothing is on the table", () => {
+    renderQueue();
+    const deals = [...document.querySelectorAll("[data-queue-deal]")];
+    expect(deals.map((b) => [b.getAttribute("aria-label"), b.classList.contains("tt-btn-piece")])).toEqual([
+      ["Deal Set up CI", true],
+      ["Deal Ship the deck", false],
+    ]);
+  });
+
+  it("leaves every Deal quiet while a story is on the table", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId="s1" isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelectorAll("[data-queue-deal].tt-btn-piece")).toHaveLength(0);
+  });
+});
+
+it("sets a split's label words in Geist and only its ticket ref in mono", () => {
+  const split = [
+    { id: "p", title: "Checkout redesign", ref: "PAR-150", position: 1, estimate: null, planningRole: "planning" },
+    { id: "a", title: "Cart API", ref: "", position: 2, estimate: null, parentId: "p", planningRole: "planning" },
+  ] as unknown as Story[];
+  renderApp(
+    <StoryQueue sessionId="sess-1" stories={split} allStories={split} currentStoryId={null} isFacilitator
+      onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+  );
+  const label = screen.getByText(/· splitting/);
+  expect(label.closest(".font-mono")).toBeNull();
+  expect(within(label).getByText("PAR-150").className).toContain("font-mono");
+});
+
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();
@@ -412,7 +445,7 @@ describe("StoryQueue", () => {
           onDismiss={vi.fn()}
         />,
       );
-      expect(screen.getByText(/PAR-150 · splitting/)).toBeTruthy();
+      expect(screen.getByText(/· splitting/).textContent).toBe("PAR-150 · splitting");
       expect(screen.getByText("2 drafted · not counted until the split")).toBeTruthy();
     });
 

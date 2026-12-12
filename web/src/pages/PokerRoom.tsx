@@ -13,7 +13,7 @@ import {
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
-import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
+import { ErrorRow, Modal, buttonDanger, buttonGo, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
@@ -92,6 +92,7 @@ import {
   focusedParentId,
   hasParkedDrafts,
   parkedDraftsOf,
+  nextDeal,
   splitFanOf,
   splitParents,
   undoneSentence,
@@ -174,7 +175,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [selected, setSelected] = useState<string | null>(null);
   // Tagged with where it happened: an error belongs beside the control that
   // raised it, not in one shared line in the middle of the page.
-  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" }) | null>(null);
+  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" | "deal" | "review" }) | null>(null);
   useEffect(() => {
     if (status === "live" && !wasLive.current) setFail(null);
     wasLive.current = status === "live";
@@ -477,6 +478,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // A phone shows the table or the queue, one at a time, so the felt and your
   // seat fit above the hand; the room's primary moves down into the hand dock.
   const phone = useMediaQuery("(max-width: 760px)");
+  const dealNext = isFacilitator && !ended && !overlap && status === "live" ? nextDeal(planningStories, st.stories, st.currentStoryId) : undefined;
   const [pane, setPane] = useState<"table" | "queue">("table");
   const measureHand = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -513,7 +515,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   async function run(
     fn: () => Promise<unknown>,
-    opts: { where?: "room" | "queue"; retry?: boolean; refreshOnConflict?: boolean } = {},
+    opts: { where?: "room" | "queue" | "deal" | "review"; retry?: boolean; refreshOnConflict?: boolean } = {},
   ) {
     try {
       setFail(null);
@@ -741,7 +743,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
-      className={buttonPrimary + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
+      className={(phone && !current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
@@ -1162,6 +1164,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ))}
         </div>
       )}
+      {phone && fail?.where === "deal" && (
+        <div className="w-full">
+          <ErrorRow fail={fail} onDismiss={() => setFail(null)} />
+        </div>
+      )}
       <div ref={stage} hidden={phone && !ended && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
@@ -1174,6 +1181,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
           <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}
+            {/* A phone shows the table pane, not the queue: the next Deal leads
+                here, at the top, unless a split's own Next story already does. */}
+            {phone && !current && !fan && dealNext && (
+              <button type="button" className={buttonLead + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+                <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
+              </button>
+            )}
             {!fan && roundVerdict && !phone && (
               // On a phone the verdict takes its own row before and after the
               // reveal, so Reveal turning into Save never re-wraps the header.
@@ -1257,7 +1271,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           />
         )}
 
-        {fail?.where === "room" && (
+        {(fail?.where === "room" || (!phone && fail?.where === "deal")) && (
           <ErrorRow
             fail={fail}
             onDismiss={() => setFail(null)}
@@ -1438,7 +1452,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Only this child is dealt; sibling estimates and parent history stay independent.
             </p>
           )}
-          {fail?.where === "queue" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
+          {fail?.where === "review" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
           <div className="mt-5 flex flex-wrap gap-2">
             <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
@@ -1670,7 +1684,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (isAnswerInFlight.current) return false;
     let isDealt = false;
     await answerOnce(async () => {
-      isDealt = await run(() => action(env.id,"select",body),{where:"queue"});
+      // A reviewed deal answers in its dialog; any other deal above both phone
+      // panes, so switching panes never hides it (#1183).
+      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal"});
     });
     if (isDealt && !story.parentId && !hasRetainedDraft) {
       setDraftingParentId(null);

@@ -360,6 +360,13 @@ describe("SpacePage live, open and logbook groups", () => {
     expect(field.value).toBe("a/b");
   });
 
+  it("leads a populated space with New room as its one edged action", async () => {
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await screen.findByRole("button", { name: "New room" });
+    const edged = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)")];
+    expect(edged.map((e) => e.textContent?.trim())).toEqual(["New room"]);
+  });
+
   it("does not steal / from a field in an open dialog", async () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await userEvent.click(await screen.findByRole("button", { name: "New room" }));

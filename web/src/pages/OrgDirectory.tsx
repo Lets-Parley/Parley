@@ -292,32 +292,35 @@ export function OrgDirectory() {
                   </div>
                 </>
               )}
-              {tab === "yours" && live.length > 0 && (
-                <>
-                  <h2 data-home-section="">Live now</h2>
-                  <ul aria-label="Live now" data-home-rows="">
-                    {live.map(({ s: room, sp }) => (
-                      <li key={room.id}>
-                        <LiveRow room={room} space={sp.name} />
-                      </li>
-                    ))}
-                  </ul>
-                  <h2 data-home-section="">Your spaces</h2>
-                </>
-              )}
-              {tab === "yours" && joined.length === 0 && (
-                <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
-              )}
-
-              {shown.length > 0 && (
-                <ul aria-label={`Spaces in ${org}`} data-home-rows="">
-                  {shown.map((sp) => (
-                    <li key={sp.slug}>
-                      <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div data-home-cols="">
+                {tab === "yours" && live.length > 0 && (
+                  <div data-home-col="">
+                    <h2 data-home-section="">Live now</h2>
+                    <ul aria-label="Live now" data-home-rows="">
+                      {live.map(({ s: room, sp }) => (
+                        <li key={room.id}>
+                          <LiveRow room={room} sp={sp} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div data-home-col="">
+                  {tab === "yours" && live.length > 0 && <h2 data-home-section="">Joined spaces</h2>}
+                  {tab === "yours" && joined.length === 0 && (
+                    <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
+                  )}
+                  {shown.length > 0 && (
+                    <ul aria-label={`Spaces in ${org}`} data-home-rows="">
+                      {shown.map((sp) => (
+                        <li key={sp.slug}>
+                          <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
 
               {tab === "browse" && spaces.hasNextPage && (
                 <div className="flex flex-wrap items-center gap-3">
@@ -369,15 +372,16 @@ function tileFor(kind: string | undefined) {
 }
 
 /** One open room the caller can walk into. The whole row is the way in. */
-function LiveRow({ room, space }: { room: Room; space: string }) {
+function LiveRow({ room, sp }: { room: Room; sp: OrgSpace }) {
   const progress = progressText(room.progress);
+  const space = sp.name;
   return (
     <Link to={`/session/${room.id}`} data-home-row="" data-home-live="">
       <span className="sr-only">Join </span>
       <span aria-hidden data-home-tile={room.kind === "poker" ? "ink" : ""}>
         <TtIcon name={tileFor(room.kind)!} />
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0" data-home-body="">
         <span data-home-live-title="">
           <span data-home-name="" title={room.title}>{room.title}</span>
           <span data-home-sub="" title={space}>{space}</span>
@@ -388,7 +392,7 @@ function LiveRow({ room, space }: { room: Room; space: string }) {
           {room.here > 0 && <span>· {room.here} here</span>}
         </span>
       </span>
-      <span aria-hidden data-home-join="" className="tt-btn tt-btn-signal">
+      <span aria-hidden data-home-join="" className="tt-btn tt-btn-quiet">
         Join
         <TtIcon name="arrow-r" size={16} />
       </span>
@@ -409,7 +413,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
       </span>
       {/* The name ellipsizes; the status under it wraps, so a long name
           never pushes the badges off a phone. */}
-      <span className="min-w-0">
+      <span className="min-w-0" data-home-body="">
         <span data-home-name="" title={sp.name}>{sp.name}</span>
         {(sp.member || sp.protected) && (
           <span data-home-status="">

@@ -487,7 +487,8 @@ export function SpacePage() {
             {offered.length > 0 && (
               <button
                 type="button"
-                className="tt-btn tt-btn-quiet"
+                // A populated space leads with New room; an empty one with its own start (#1183).
+                className={all.length > 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
                   setStartKind(undefined);
                   setStartTitle(undefined);
@@ -660,7 +661,7 @@ function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person
             {more > 0 && <span data-live-more="">{`+${more}`}</span>}
           </span>
           {who && <span className="sr-only">{who}</span>}
-          <span className="tt-btn tt-btn-signal" data-live-join="">
+          <span className="tt-btn tt-btn-quiet" data-live-join="">
             Join
             <TtIcon name="arrow-r" size={16} />
           </span>

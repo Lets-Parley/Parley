@@ -23,6 +23,54 @@ it("counts and deals only retained planning stories from a split", () => {
   expect(screen.queryByRole("button", { name: "Deal Parent context" })).toBeNull();
 });
 
+// Nothing on the table: one edged Deal, on whichever pane is showing (#1183).
+const visibleEdged = () =>
+  Array.from(document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)"))
+    .filter((b) => !b.closest("[hidden]"))
+    .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+const emptyTable = (rows: Partial<Envelope["state"]["stories"][number]>[]) => {
+  const env = envelope({ facilitatorId: me.id });
+  env.state.currentStoryId = null;
+  env.state.stories = rows.map((s, i) => ({ ref: "", notes: "", position: i, status: "pending", votedUserIds: [], estimate: null, ...s })) as Envelope["state"]["stories"];
+  return env;
+};
+const phoneView = (on: boolean) =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q) => ({ matches: on && q.includes("max-width: 760px"), media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+it.each([
+  ["desktop", false],
+  ["phone", true],
+])("leads an empty table with one Deal on the visible pane: %s", (_, phone) => {
+  phoneView(phone);
+  renderApp(<PokerRoom env={emptyTable([{ id: "a", title: "Set up CI" }, { id: "b", title: "Ship the deck" }])} me={me} />);
+  expect(visibleEdged()).toEqual(["Deal Set up CI"]);
+});
+it("puts the phone's Deal lead in the table header and reports a failed deal there", async () => {
+  phoneView(true);
+  vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 })));
+  renderApp(<PokerRoom env={emptyTable([{ id: "a", title: "Set up CI" }])} me={me} />);
+  const lead = screen.getByRole("button", { name: "Deal Set up CI" });
+  expect(lead.closest("[data-strip-acts]")).not.toBeNull();
+  await userEvent.click(lead);
+  const alert = await screen.findByText(/deal refused/);
+  expect(alert.closest("[hidden]")).toBeNull();
+});
+
+it("leads with a split's Deal when the queue holds only splits", () => {
+  phoneView(false);
+  renderApp(
+    <PokerRoom
+      env={emptyTable([
+        { id: "p", title: "Checkout redesign", planningRole: "planning" },
+        { id: "c", title: "Cart API", parentId: "p", planningRole: "planning" },
+      ])}
+      me={me}
+    />,
+  );
+  expect(visibleEdged()).toEqual(["Deal Checkout redesign"]);
+});
+
 /**
  * A fetch stub that answers the plugin-panel list itself.
  *

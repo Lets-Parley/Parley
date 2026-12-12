@@ -315,6 +315,14 @@ export function AppShell({
   // trigger when it closes; closed, it is inert. Only a real open or close
   // moves focus: narrowing the window closes it without touching focus.
   const drawerOpen = !wide && sideOpen;
+  // The phone drawer starts where the header ends; a long title wraps it taller.
+  useEffect(() => {
+    const h = header.current, d = drawer.current;
+    if (!h || !d || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => d.style.setProperty("--tt-drawer-top", `${h.getBoundingClientRect().bottom}px`));
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, []);
   const wasOpen = useRef(sideOpen);
   const wasWide = useRef(wide);
   // Runs before the width effect below, so a narrowing that closes the

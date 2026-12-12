@@ -5,14 +5,15 @@ import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, ty
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
-import { useMediaQuery, useToast } from "../lib/ui";
+import { useCountdown, useMediaQuery, useToast } from "../lib/ui";
+import { claimState } from "../lib/derive";
 import { Avatar } from "../components/Avatar";
 import {
   FacilitatorClaim,
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
@@ -487,6 +488,8 @@ export function StandupRoom({
     .sort((a, b) => a.name.localeCompare(b.name));
   const asked = new Set(mentions.data?.asked ?? []);
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
+  const claim = claimState(env, isFacilitator || guest);
+  const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
   // Ending never moves the phase, so a room ended mid-round would keep its
   // turn controls and clock while the server refuses every one of them.
   const ended = Boolean(env.endedAt);
@@ -858,7 +861,9 @@ export function StandupRoom({
   const composerId = "standup-today";
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
-  const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const hasReadyAction = gatheringPhase && !spectating;
+  const memberBar = hasReadyAction && !isFacilitator && showComposer && phone;
   // The speaker ends their own turn; skipping or finishing anyone else's is the
   // facilitator's, which is all the server accepts.
   // Turn controls follow the piece: Done waits for the catch, like the seats.
@@ -1136,13 +1141,19 @@ export function StandupRoom({
         ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
         : "";
 
+  // One edged primary per gathering view (#1151): a claimable chair, else your
+  // own I'm ready, else Start round for a facilitator with nothing to ready.
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const claimLeads = claimable;
+  const readyLeads = !claimLeads && hasReadyAction && !iAmReady;
+  const startLeads = !claimLeads && isFacilitator && (hasReadyAction ? iAmReady : true);
   const readyButton = (
     <button
       ref={readyBtn}
       type="button"
       data-testid="ready-state"
       aria-pressed={iAmReady}
-      className={(iAmReady ? buttonQuiet : buttonPrimary) + " tt-su-ready"}
+      className={(readyLeads ? buttonLead : buttonQuiet) + " tt-su-ready"}
       onClick={() => {
         noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
         void run(() => action(env.id, "ready", { ready: !iAmReady }), { where: "gathering" });
@@ -1180,7 +1191,7 @@ export function StandupRoom({
           </div>
           {gatheringPhase && isFacilitator && (
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
-              <button type="button" className={readyCount > 0 ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+              <button type="button" className={startLeads ? buttonLead : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
                 {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>
@@ -1714,7 +1725,7 @@ export function StandupRoom({
           {showComposer && (
             <section className="tt-su-aside-sec tt-su-composer">
               {entryForm}
-              {gatheringPhase && !(phone && !isFacilitator) && readyButton}
+              {hasReadyAction && !(phone && !isFacilitator) && readyButton}
               {gatheringPhase && failRow("gathering")}
             </section>
           )}
@@ -2030,7 +2041,7 @@ function DaybreakArt() {
           line rather than sitting on top of it. Filled, not outlined — an
           unfilled disc on a surface-colored panel is just an arc. */}
       <span className="absolute inset-x-0 top-4 bottom-10 overflow-hidden">
-        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-signal)] bg-[var(--tt-signal-wash)]" />
+        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-line-strong)] bg-[var(--tt-sunken)]" />
       </span>
       <span className="absolute inset-x-0 bottom-10 h-px bg-[var(--tt-line)]" />
       <span className="absolute inset-x-6 bottom-6 h-px bg-[var(--tt-line)] opacity-70" />

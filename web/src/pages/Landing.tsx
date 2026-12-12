@@ -475,7 +475,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
 
       {open.length > 0 && (
         <ul aria-label="Rounds open now" className="mt-5 flex flex-col gap-2">
-          {open.map((s) => (
+          {open.map((s, i) => (
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
@@ -497,7 +497,8 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                 </span>
                 {/* An empty round is a door, not an invitation: nobody is
                     waiting on you, so it does not get the accent's weight. */}
-                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-signal-text)" : "text-(color:--tt-ink-soft)")}>
+                {/* The first open round is the view's one edged lead (#1183). */}
+                <span className={i === 0 ? "tt-btn tt-btn-piece shrink-0 pointer-events-none" : "shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-ink)" : "text-(color:--tt-ink-soft)")}>
                   {s.here > 0 ? "Join" : "Open"}
                 </span>
               </Link>

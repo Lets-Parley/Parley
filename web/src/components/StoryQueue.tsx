@@ -5,8 +5,8 @@ import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueParts } from "../lib/splitFan";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
 import { cardNumber } from "../lib/tally";
@@ -189,9 +189,7 @@ export function StoryQueue({
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
-  const groups = allStories.filter(s =>
-    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
-  );
+  const { groups, standalone } = queueParts(stories, allStories);
   const removedCountOf = (story: Story) =>
     groups.some(parent => parent.id === story.id)
       ? 0
@@ -200,9 +198,6 @@ export function StoryQueue({
     hasParkedDrafts(story) && story.id !== currentStoryId
       ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
       : 0;
-  const standalone = stories.filter(s =>
-    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
-  );
 
   // Points only when every estimate is a number: a sum over T-shirt sizes
   // would be a lie, and a partial one worse.
@@ -223,6 +218,7 @@ export function StoryQueue({
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
+  const leadDeal = isFacilitator ? nextDeal(stories, allStories, currentStoryId)?.id : undefined;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -325,8 +321,8 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">
-                {parent.ref || "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
+              <span className="block text-[11px] text-(color:--tt-ink-mute)">
+                {parent.ref ? <span className="font-mono">{parent.ref}</span> : "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
             </button>
@@ -337,7 +333,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={buttonQuiet + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
@@ -413,7 +409,7 @@ export function StoryQueue({
                 <button
                   data-queue-deal
                   aria-label={`Deal ${nameOf(s)}`}
-                  className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm shrink-0`}
+                  className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
                 >
                   Deal

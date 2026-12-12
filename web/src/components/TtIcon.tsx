@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
-const signal = { fill: "var(--tt-signal)", stroke: "none" };
+// Marigold is me/now only (DESIGN.md); a kind icon is neither, so its accent is ink.
+// The poker icon is a card back, and a card back keeps its marigold frame.
+const signal = { fill: "currentColor", stroke: "none" };
+const face = { fill: "var(--tt-card-face)", stroke: "none" };
 
 /** The prototype's icon set (design/tabletop/js/proto.js), as far as the shell needs it. */
 const PATHS = {
@@ -74,11 +77,11 @@ const PATHS = {
       <path d="M4.5 16.5c.7-3 3-4.6 5.5-4.6s4.8 1.6 5.5 4.6" />
     </>
   ),
-  mark: <path d="M10 5.2 13.4 10 10 14.8 6.6 10z" style={signal} />,
+  mark: <path d="M10 5.2 13.4 10 10 14.8 6.6 10z" style={face} />,
   "k-poker": (
     <>
       <rect x="5" y="2.5" width="10" height="15" rx="2.2" style={{ fill: "var(--tt-card-back)", stroke: "var(--tt-signal)" }} strokeWidth="1.5" />
-      <path d="M10 6.6 12.6 10 10 13.4 7.4 10z" style={signal} />
+      <path d="M10 6.6 12.6 10 10 13.4 7.4 10z" style={{ fill: "var(--tt-signal)", stroke: "none" }} />
     </>
   ),
   "k-standup": (
