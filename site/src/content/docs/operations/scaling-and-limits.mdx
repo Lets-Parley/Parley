@@ -143,13 +143,12 @@ is in [Limits and defaults](/reference/limits-and-defaults/).
 
 ## How far does it go?
 
-There is no published benchmark, and inventing one here would be dishonest, nor
-has any of this been exercised on a real multi-node cluster. What can be said
-from the design: state is in Postgres, broadcasts are whole-session payloads
-sent to every connection in a room, and the hub holds one goroutine pair per
-connection.
+Parley stores room state in Postgres. Each mutation broadcasts a full session
+snapshot to every connection in the room, and the hub runs a pair of goroutines
+per connection.
 
-The scaling pressure is therefore **rooms × people × mutation rate**, and the
-first thing to watch is the database, not the Go process — adding replicas adds
-connections and fanout traffic to the same Postgres. For a team, or several
-teams, on modest hardware, none of this is a concern.
+Database load and delivery traffic grow with the number of active rooms, the
+number of participants in each room, and how often room state changes. Replicas
+share the database and add connections and fanout traffic. A sustained
+deployment benchmark is tracked in
+[#1264](https://github.com/Lets-Parley/Parley/issues/1264).

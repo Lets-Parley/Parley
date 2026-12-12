@@ -14,11 +14,8 @@ step, follow the link rather than reading it twice here.
 
 ## What the box needs
 
-Parley is one process and a Postgres database. A small cloud instance with 1 GB
-of memory runs both comfortably for a team of a few dozen; the connection pool
-and every timeout are listed under
-[Scaling and limits](/operations/scaling-and-limits/). What you actually need is
-less about size and more about these three:
+See [Scaling and limits](/operations/scaling-and-limits/) for connection pool
+settings and timeouts. To follow this guide you need:
 
 - A domain name pointed at the machine
 - Ports 80 and 443 reachable, for TLS certificates and for your team
