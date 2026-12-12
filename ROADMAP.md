@@ -10,9 +10,10 @@ For implementation status, see the GitHub Project:
 [Parley Roadmap](https://github.com/orgs/Lets-Parley/projects/1)
 
 Project maintainers update this file when priorities change and reconcile the
-Now section with the project board during weekly backlog review. Each current
-entry needs one tracking issue. The scheduled roadmap status check reports
-closed issues and reports unavailable GitHub data separately. The docs build
+published priorities with the project board during weekly backlog review. Entries
+under Now and entries with an explicit Status need at least one Tracking issue.
+The scheduled check reviews tracked entries across the published roadmap and
+reports closed issues and unavailable GitHub data separately. The docs build
 generates the site summary from this file without querying project data.
 Edits to this file alone publish on the next scheduled daily site build.
 
@@ -68,48 +69,8 @@ Preserve security invariants when CI is reduced. Build a factual procurement
 packet before commissioning buyer-driven assurance for a defined operated
 service or organizational scope.
 
-- Status: Evidence baseline codified; assessments, named owners, and
-  deployment-specific operating evidence remain backlog
-
-### Honest ceremonies
-
-Two changes that make ceremonies tell the truth without turning facilitation
-into a scoreboard.
-
-#### Yesterday's promise
-
-Standup already carries what you said you would do today into tomorrow's
-"yesterday". It then asks nothing about it. A day's work is never falsified, so
-a stuck item can quietly stay stuck for two weeks while every individual
-morning feels fine.
-
-A commitment is a line you add beside the narrative. It carries into the next
-session and opens with one question: did that land? Two sessions running without
-landing, and the commitment is flagged as stuck — the commitment, not the
-person, which is why it is a thing with its own identity rather than a mark
-against a name. No streaks, no percentages, nothing that turns a facilitation
-aid into a performance record.
-
-- Status: Backlog
-- Tracking: [#479](https://github.com/lets-parley/parley/issues/479)
-
-#### A meeting that ends
-
-A session can be given a limit, and when it runs out the room says so and
-publishes what it did not get to. The unfinished list is the artifact, and it is
-meant to be uncomfortable: a refinement backlog written from evidence rather
-than from memory.
-
-No tool that sells seats will ever ship this, which is reason enough.
-
-The limit itself is not scoped yet: there is no session clock, no way to
-broadcast a purely time-based event, and no facilitator control for it in
-standup. The half that needs none of those — a poker session listing the stories
-it never reached — is separated out and ready to build.
-
-- Status: Backlog
-- Tracking: [#482](https://github.com/lets-parley/parley/issues/482) for the
-  poker half; the limit is unscoped
+The evidence baseline is codified. Assessments, named owners, and
+deployment-specific operating evidence are planned.
 
 ### Take the whole instance with you
 
@@ -120,8 +81,6 @@ host. Data ownership is a claim until it is a file you are holding.
 A database dump is not portability, it is coupling. This is also the backup
 story for the many people whose backup story is currently nothing at all.
 Export lands first and on its own — it is half the work and most of the trust.
-
-- Status: Backlog
 
 ### The estimate lands on the ticket
 
@@ -138,26 +97,6 @@ boring.
 - Tracking: [#391](https://github.com/lets-parley/parley/issues/391), under [#378](https://github.com/lets-parley/parley/issues/378)
 - Also proposed: **Connect your own Jira** — a facilitator connects their own Jira Cloud account and imports issues into the poker queue, so nobody retypes keys and titles. Opt-in per deployment. ([#1187](https://github.com/lets-parley/parley/issues/1187))
 
-
-### Async standup
-
-A standup that opens on a schedule, in the team's timezone, and stays open for a
-window instead of a meeting. Each person answers when they can. Blockers come
-first in what everyone reads, and yesterday's commitments come back as done,
-still on it, or dropped.
-
-It carries the honest-ceremonies rule over. An open standup shows who has
-answered. Across days, a team sees only its own aggregate trend, and only once
-at least four people are counted. There is no per-person rate, no late badge
-and no nagging. People hear that a standup is open through a calendar feed and
-a signed webhook, not email.
-
-- Status: Backlog
-- Tracking: [#388](https://github.com/lets-parley/parley/issues/388)
-
-- **Org creation** — operators create an org from the app; members still join through their identity-provider group. ([#1174](https://github.com/Lets-Parley/Parley/issues/1174))
-
-
 ## Later
 
 Accepted direction, not currently scheduled.
@@ -173,8 +112,6 @@ This is the first thing Parley would store that belongs to a team rather than to
 a single session, which makes it a fair test of whether the extension boundary
 drawn by the extensible core is in the right place.
 
-- Status: Backlog
-
 ### Azure Marketplace
 
 An Azure Marketplace Container offer, BYOL. This is a distribution channel for
@@ -184,8 +121,6 @@ deployment to look like the rest of their Azure estate.
 This is a customer-tenant install via Helm/CNAB. They run the container in their
 own subscription, under their own policies. That is not Hosted / Cloud Parley:
 Cloud is us operating the instance; Marketplace is them installing it.
-
-- Status: Backlog
 
 ### Hosted / Cloud Parley
 
@@ -197,8 +132,6 @@ Hosted Parley is accepted long-term direction, but it is not part of the first
 slices. A self-hosted tool should be excellent on its own terms before it grows
 an operational footprint that can drown out product work.
 
-- Status: Backlog
-
 ### Postgres becomes optional
 
 One binary and one file on disk, with Postgres an opt-in for teams that outgrow
@@ -209,8 +142,6 @@ Cheap once storage sits behind an interface, and expensive until it does — so
 this follows the plugin and storage-boundary work rather than racing it. Both
 backends would have to run the whole test suite in CI, or the two dialects drift
 and the less-used one quietly rots.
-
-- Status: Backlog
 
 ### The rest of the ceremonies
 
@@ -226,8 +157,6 @@ the point of the plugin system
 Several of the Exploring ideas below — issue sync, chat integrations, meeting
 recaps — are likely to become plugins too.
 
-- Status: Backlog
-
 ### A collaborative whiteboard
 
 An infinite canvas with sticky notes, shapes, connectors, frames, live cursors,
@@ -236,8 +165,6 @@ and comments — and every ceremony above able to run on it.
 This is the largest single bet on this page and deserves an explicit decision
 before anyone starts: the document engine underneath it is infrastructure, not a
 feature, and Parley either grows into a whiteboard or deliberately declines to.
-
-- Status: Backlog
 
 ## Exploring
 
@@ -256,6 +183,8 @@ Ideas under consideration, not committed to.
   that otherwise requires an identity provider
 - Vote with the work — estimate from the ticket itself, not a copied title
 - Stance, not a number — confidence or risk alongside points
+- Time limits that end a session and publish remaining work. The ended-poker
+  list of unestimated stories has shipped.
 - A room that dies with the meeting — the session ends when the calendar event does
 - Audit logging, retention policies, and SSO group-to-role mapping
 - White-label theming, for anyone hosting Parley on someone else's behalf
@@ -278,6 +207,11 @@ Ideas under consideration, not committed to.
   ([#727](https://github.com/lets-parley/parley/issues/727))
 
 ## Completed
+
+### v0.27.0
+
+- Instance operators can create organizations from the org switcher on
+  OIDC instances ([#1174](https://github.com/Lets-Parley/Parley/issues/1174)).
 
 ### v0.15.0
 
@@ -306,6 +240,7 @@ Ideas under consideration, not committed to.
 - Async standups: a standup can run as a window people post into when they
   can, on a recurring schedule, with late posts accepted and marked, a
   personal calendar feed, away days, and commitment follow-through
+  ([#388](https://github.com/lets-parley/parley/issues/388)).
 - Parley runs inside Google Meet as an add-on, turned on by the operator:
   people vote in a poker room from the side panel and the facilitator puts the
   room on the main stage ([#632](https://github.com/lets-parley/parley/issues/632))
@@ -334,6 +269,9 @@ Ideas under consideration, not committed to.
   nobody can edit one, and signed-link guests neither send nor receive
   ([#386](https://github.com/lets-parley/parley/issues/386))
 - Standup commitments carry until they are answered, and say when one is stuck
+  ([#479](https://github.com/lets-parley/parley/issues/479)).
+- An ended poker room lists unestimated stories in queue order
+  ([#482](https://github.com/lets-parley/parley/issues/482)).
 - A facilitator can hand the role to a named participant from the roster, in
   poker and in standup alike, instead of the role only moving by going quiet for
   a minute ([#392](https://github.com/lets-parley/parley/issues/392))

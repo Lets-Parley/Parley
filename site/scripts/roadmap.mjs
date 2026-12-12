@@ -48,25 +48,43 @@ export async function syncRoadmap() {
   if (previous !== generated) await writeFile(outputPath, generated);
 }
 
-export async function verifyCurrentIssues(source, lookup) {
-  const now = section(source, "Now", "Next");
-  const entries = now.split(/^### /m).slice(1);
-  if (!entries.length) throw new Error("The Now section has no tracked entries.");
-  const issues = new Set();
-  for (const entry of entries) {
-    const tracking = entry.match(/^- Tracking: \[#(\d+)\]\(https:\/\/github\.com\/lets-parley\/parley\/issues\/\1\)\s*$/im);
-    if (!tracking) throw new Error("Current roadmap entry needs a Tracking issue: " + entry.split("\n", 1)[0]);
-    issues.add(Number(tracking[1]));
+export async function verifyRoadmapIssues(source, lookup) {
+  const published = section(source, "Now", "Completed");
+  const headings = [...published.matchAll(/^(#{2,6}) (.+)$/gm)];
+  const issues = new Map();
+  let area;
+  let hasCurrentEntry = false;
+  for (const [index, heading] of headings.entries()) {
+    const [line, level, title] = heading;
+    if (level === "##") area = title;
+    const isCurrentEntry = area === "Now" && level === "###";
+    hasCurrentEntry ||= isCurrentEntry;
+    const entry = published.slice(heading.index + line.length, headings[index + 1]?.index);
+    const tracking = entry.match(/^- Tracking:[^\n]*(?:\n {2,}\S[^\n]*)*/m)?.[0];
+    if (!tracking) {
+      if (isCurrentEntry || /^- Status:/m.test(entry)) {
+        throw new Error("Status needs a Tracking issue under " + area + ": " + title);
+      }
+      continue;
+    }
+    const links = [...tracking.matchAll(/\[#(\d+)\]\(https:\/\/github\.com\/lets-parley\/parley\/issues\/\1\)/gi)];
+    if (!links.length || links.length !== (tracking.match(/\[#/g) ?? []).length) {
+      throw new Error("Invalid Tracking issue link under " + area + ": " + title);
+    }
+    for (const [, number] of links) {
+      if (!issues.has(Number(number))) issues.set(Number(number), area);
+    }
   }
+  if (!hasCurrentEntry) throw new Error("The Now section has no tracked entries.");
 
   const problems = [];
-  for (const number of issues) {
+  for (const [number, area] of issues) {
     try {
       const issue = await lookup(number);
       if (issue?.number !== number || issue.pull_request || !["open", "closed"].includes(issue.state)) {
         throw new Error("unexpected issue response");
       }
-      if (issue.state === "closed") problems.push("#" + number + " is closed but still listed under Now");
+      if (issue.state === "closed") problems.push("#" + number + " is closed but still tracked under " + area);
     } catch (error) {
       problems.push("Could not verify #" + number + " against GitHub: " + error.message);
     }
@@ -84,10 +102,10 @@ async function githubIssue(number) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (process.argv[2] === "--check-current") {
+  if (process.argv[2] === "--check-issues") {
     try {
-      const count = await verifyCurrentIssues(await readFile(sourcePath, "utf8"), githubIssue);
-      console.log("Current roadmap issues are open (" + count + ")");
+      const count = await verifyRoadmapIssues(await readFile(sourcePath, "utf8"), githubIssue);
+      console.log("Tracked roadmap issues are open (" + count + ")");
     } catch (error) {
       console.error(error.message);
       process.exitCode = 1;

@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 26
       - run: node --test site/scripts/roadmap.test.mjs
-      - name: Verify current issues against GitHub
+      - name: Verify published roadmap trackers against GitHub
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node site/scripts/roadmap.mjs --check-current
+        run: node site/scripts/roadmap.mjs --check-issues
