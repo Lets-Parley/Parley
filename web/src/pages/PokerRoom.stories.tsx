@@ -423,6 +423,8 @@ export const LeadSplitCommittedReconnectingPhone: Story = {
   play: async ({ canvasElement }) => {
     const next = await within(canvasElement).findByRole("button", { name: /^Next story/ });
     await expect(next).toHaveAttribute("aria-disabled", "true");
+    // An aria-disabled button paints no edge, so the lead is read off the attribute (#1270).
+    await expect(next).not.toHaveAttribute("data-lead");
     await new Promise((r) => setTimeout(r, 300));
     await expect(edgedControls(canvasElement)).toHaveLength(0);
   },
@@ -460,6 +462,53 @@ export const LeadSplitCommittedUndo: Story = {
     // The outgoing edge is gone at once, not fading out under the incoming one.
     await expect(next.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
     await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await oneEdge(canvasElement, /^Undo split$/);
+  },
+};
+
+// #1270: the phone Queue pane with stories but no Deal to draw. Add story leads.
+const doneBase = { notes: "", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+const estimatedEnv = () => castEnv([{ ...doneBase, id: "e", ref: "", title: "Set up CI", position: 1, estimate: "3", status: "estimated" }]);
+const queueNoDeal = (makeEnv: () => Envelope, theme: string): Story => ({
+  globals: { viewport: { value: "phone", isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: makeEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /Add story$/);
+  },
+});
+export const LeadQueueEstimatedPhone = queueNoDeal(estimatedEnv, "light");
+export const LeadQueueEstimatedPhoneDark = queueNoDeal(estimatedEnv, "dark");
+export const LeadQueueSplitAwaitingPhone = queueNoDeal(committedEnv, "light");
+
+// #1270: the ended summary gives its facilitator one edged primary.
+const endedEnv = () => Object.assign(estimatedEnv(), { endedAt: now });
+const ended = (viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  args: { env: endedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /Download CSV$/);
+  },
+});
+export const LeadEnded = ended("wide1440", "light");
+export const LeadEndedDark = ended("wide1440", "dark");
+export const LeadEndedPhone = ended("phone", "light");
+export const LeadEndedPhoneDark = ended("phone", "dark");
+
+/** A queued Deal handing its edge to Undo split drops it at once (#1270). */
+export const LeadQueuedDealUndo: Story = {
+  ...lone(() => {
+    const e = committedEnv();
+    (e.state as unknown as { stories: unknown[] }).stories.push(story("c", "Refunds", 4));
+    return e;
+  }, /^Deal/, "light"),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const deal = await oneEdge(canvasElement, /^Deal/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await c.findByRole("group", { name: "Undo this split?" });
+    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };

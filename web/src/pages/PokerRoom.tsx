@@ -109,8 +109,9 @@ const FINISH_RENAMING = "Save or cancel the rename first";
  * an open split panel, the parent-estimate question, the round verdict, then a
  * Deal. Nothing else wears the piece edge; each candidate takes its `lead`.
  */
-function pokerLead(view: { facilitator: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
+function pokerLead(view: { facilitator: boolean; ended: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
   if (!view.facilitator) return null;
+  if (view.ended) return "summary";
   if (view.queuePane) return "deal";
   if (view.splitPanel) return "split";
   if (view.question) return "question";
@@ -752,7 +753,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const lead = pokerLead({
-    facilitator: isFacilitator && !ended,
+    facilitator: isFacilitator,
+    ended,
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
@@ -1325,6 +1327,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
+            lead={lead === "summary"}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
           </div>
@@ -1449,7 +1452,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
         leadDeal={lead === "deal" && (!phone || pane === "queue")}
-        leadAdd={lead === "deal" && phone && pane === "queue" && st.stories.length === 0}
+        leadAdd={lead === "deal" && phone && pane === "queue"}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {

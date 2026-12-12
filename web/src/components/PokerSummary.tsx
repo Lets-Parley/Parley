@@ -8,7 +8,7 @@ import { cardNumber, resultStats, tally } from "../lib/tally";
 import { Avatar } from "./Avatar";
 import { endedAtText } from "./EndedBanner";
 import { Felt } from "./Felt";
-import { buttonPrimary, buttonQuiet } from "./Modal";
+import { buttonLead, buttonPrimary, buttonQuiet } from "./Modal";
 import { PlayingCard } from "./PlayingCard";
 import { TtIcon } from "./TtIcon";
 import { FRAME_MS, motionReduced, springSettle } from "../lib/motion";
@@ -40,6 +40,7 @@ export function PokerSummary({
   announce = false,
   enter = false,
   ready = true,
+  lead = false,
   onReopen,
 }: {
   env: Envelope;
@@ -52,6 +53,8 @@ export function PokerSummary({
   enter?: boolean;
   /** False while the live table is still leaving over it: focus waits for this. */
   ready?: boolean;
+  /** The facilitator's view: Download CSV is the room's one lead. */
+  lead?: boolean;
   onReopen: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -110,7 +113,7 @@ export function PokerSummary({
           </p>
         </div>
         {!guest && (
-          <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+          <a href={`/api/sessions/${env.id}/export.csv`} download data-lead={lead || undefined} className={(lead ? buttonLead : buttonPrimary) + " inline-flex items-center gap-1.5"}>
             <TtIcon name="download" size={16} />Download CSV
           </a>
         )}

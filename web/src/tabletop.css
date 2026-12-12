@@ -260,7 +260,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
   transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
 }
-/* Next story handing its edge to the split panel drops it at once, so two leads never paint together (#1265). */
+/* A lead handing its edge on (Next story, a queued Deal) drops it at once, so two leads never paint together (#1265, #1270). */
 [data-world="tabletop"] .tt-btn[data-edge-drop] { transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick); }
 [data-world="tabletop"] .tt-btn-piece { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }

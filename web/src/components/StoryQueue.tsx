@@ -165,7 +165,7 @@ export function StoryQueue({
   isFacilitator: boolean;
   /** The room's lead (PokerRoom's pokerLead) is a Deal in this queue. */
   leadDeal?: boolean;
-  /** A fresh room's phone Queue pane has no Deal: its Add story leads. */
+  /** The phone Queue pane leads; with no Deal drawn, its Add story does. */
   leadAdd?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
@@ -233,6 +233,7 @@ export function StoryQueue({
     : [];
   const next = nextDeal(stories, allStories, currentStoryId)?.id;
   const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
+  const addLeads = leadAdd && dealIds.length === 0;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -268,8 +269,8 @@ export function StoryQueue({
         {isFacilitator && (
           <button
             onClick={() => setComposing(true)}
-            data-lead={leadAdd || undefined}
-            className={`${TOUCH_HIT} tt-btn ${leadAdd ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
+            data-lead={addLeads || undefined}
+            className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
           >
             + Add story
           </button>
@@ -424,6 +425,7 @@ export function StoryQueue({
                 <button
                   data-queue-deal
                   data-lead={s.id === leadDeal || undefined}
+                  data-edge-drop={s.id !== leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
