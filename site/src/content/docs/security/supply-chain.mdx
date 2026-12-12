@@ -164,3 +164,36 @@ Report anything new through
 [private vulnerability reporting](https://github.com/lets-parley/parley/security/advisories/new)
 (enabled on this repository) or email
 [security@letsparley.io](mailto:security@letsparley.io).
+
+## Release inventory and plugin trust
+
+For releases that run the inventory verifier, open the final
+`verify-release-inventory` job summary in the release workflow run. It records
+both image digests, the chart version, the downloaded deployment and SBOM
+assets, the verified image provenance, and the retrospective plugin version and
+signing result. The release publication receipt records registry availability.
+Use the inventory job to confirm the additional checks.
+
+From a clean machine, start with the release commit recorded by the project and
+the repository's independently reviewed [security policy](https://github.com/Lets-Parley/Parley/security/policy).
+Verify the tag points to that commit. With current GitHub CLI, Docker, Helm,
+and jq, run `scripts/verify-release-inventory.sh OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE`
+from that checkout. Use the two digests in the release's publication receipt and
+the pinned Skopeo image listed in the tagged workflow. The verifier hashes the
+registry manifests, checks both attestations against the release workflow and
+tag commit, and checks the downloaded plugin with the verified image's CLI.
+
+For the retrospective plugin, confirm the public key through the policy or a
+previously trusted project channel before using the release attachment. Compare
+the SHA-256 of the decoded 32-byte key with the release inventory fingerprint.
+A release marked **unsigned** supplies no publisher signature. The default
+plugin installation policy refuses unsigned bundles.
+
+The project lead publishes and confirms a new key and fingerprint in the
+security policy before signing a release with it. During planned rollover,
+operators can trust both confirmed public keys while migrating their installed
+plugins, then remove the previous key once those plugins have moved. After
+loss or suspected compromise, stop trusting the affected key, consult the
+project's advisory, and reinstall only from a clean release signed by the
+independently confirmed replacement. Keep previously pinned fingerprints and
+release digests for historical checks.

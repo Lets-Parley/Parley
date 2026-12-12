@@ -876,3 +876,25 @@ jobs:
             printf 'Checked by resolving both from the registry, not by trusting the jobs that made them. If this block is absent from a release, do not deploy it without checking by hand — a red run means the artifacts may be missing, incomplete, or fine, and the badge alone does not say which.\n'
           } > /tmp/body.md
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/body.md
+
+  verify-release-inventory:
+    needs: [validate, publish, publish-fips, chart, release-assets, attestation-assets, attestation-assets-fips, retrospective-bundle, sbom-assets, sbom-assets-fips, publish-receipt]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
+      - name: Check published inventory, provenance, and plugin status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          SOURCE: ${{ needs.validate.outputs.release_commit }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
+        run: |
+          scripts/verify-release-inventory.sh "$GITHUB_REPOSITORY" "$TAG" "$SOURCE" \
+            "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" >> "$GITHUB_STEP_SUMMARY"

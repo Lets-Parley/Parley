@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Run from the independently reviewed release checkout. Writes a report to stdout.
+set -euo pipefail
+
+fail() { printf '%s\n' "release inventory: $*" >&2; exit 1; }
+
+[ "$#" -eq 6 ] || fail "usage: $0 OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE"
+repo=$1
+tag=$2
+commit=$3
+digest=$4
+fips_digest=$5
+skopeo=$6
+semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+[[ "$tag" =~ ^v$semver$ ]] || fail "invalid version tag"
+[[ "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || fail "invalid repository"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "invalid commit"
+for expected in "$digest" "$fips_digest"; do
+  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid image digest"
+done
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || fail "checkout must match the verified tag commit"
+version=${tag#v}
+image="ghcr.io/${repo,,}"
+chart="oci://ghcr.io/${repo%%/*}/charts/parley"
+chart=${chart,,}
+plugin_version=$(jq -er .version "$root/plugins/retrospective/manifest.json")
+[[ "$plugin_version" =~ ^$semver$ ]] || fail "invalid plugin version"
+plugin="retrospective-$plugin_version.parley"
+unsigned="retrospective-$plugin_version-UNSIGNED.parley"
+key="parley-plugin-signing.pub"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+metadata="$tmp/release.json"
+gh api "repos/$repo/releases/tags/$tag" >"$metadata"
+jq -e --arg tag "$tag" '(.tag_name == $tag) and (.draft == false) and (.prerelease == false) and (.published_at != null)' "$metadata" >/dev/null ||
+  fail "expected published stable release $tag"
+
+assets=("parley-$tag-compose.yml" "parley-$tag-kubernetes.yml")
+for suffix in '' '-fips'; do
+  for source in '' '-source'; do
+    assets+=("parley-$tag$suffix$source.spdx.json" "parley-$tag$suffix$source.cdx.json")
+  done
+  assets+=("parley-$tag$suffix.sigstore.json")
+done
+
+signing=signed
+if jq -e --arg name "$unsigned" 'any(.assets[]; .name == $name)' "$metadata" >/dev/null; then
+  signing=unsigned
+  plugin=$unsigned
+  assets+=("$unsigned")
+else
+  assets+=("$plugin" "$key")
+fi
+
+download=(gh release download "$tag" --repo "$repo" --dir "$tmp/assets")
+mkdir "$tmp/assets"
+chmod 755 "$tmp/assets"
+for asset in "${assets[@]}"; do
+  download+=(--pattern "$asset")
+  jq -er --arg name "$asset" '
+    [.assets[] | select(.name == $name)] |
+    if length == 1 and .[0].size > 0 and (.[0].digest | type == "string") and
+        (.[0].digest | test("^sha256:[0-9a-f]{64}$")) then
+      .[0] | "\(.digest[7:])  \(.name)"
+    else error("missing, empty, duplicate or unhashed asset: " + $name) end
+  ' "$metadata" >>"$tmp/checksums"
+done
+# Reject an alternative or stale plugin attachment alongside the expected one.
+jq -e --arg name "$plugin" --arg signing "$signing" --arg key "$key" '
+  ([.assets[] | select(.name | endswith(".parley")) | .name] == [$name]) and
+  ([.assets[] | select(.name == $key)] | length == (if $signing == "signed" then 1 else 0 end))
+' "$metadata" >/dev/null || fail "ambiguous plugin inventory"
+
+"${download[@]}" >&2
+(cd "$tmp/assets" && sha256sum --strict -c "$tmp/checksums") >&2
+for asset in "${assets[@]}"; do
+  size=$(wc -c <"$tmp/assets/$asset")
+  jq -e --arg name "$asset" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size)' "$metadata" >/dev/null ||
+    fail "incorrect byte size for $asset"
+  case "$asset" in
+    *.spdx.json) jq -e '.spdxVersion and (.packages | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
+    *.cdx.json) jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
+    *.yml) grep -qF "$image@$digest" "$tmp/assets/$asset" || fail "wrong deployment image in $asset" ;;
+  esac
+done
+
+verify_image() {
+  local image_tag=$1 expected=$2 bundle=$3
+  docker run --rm "$skopeo" inspect --raw "docker://$image:$image_tag" >"$tmp/manifest.json"
+  printf '%s  %s\n' "${expected#sha256:}" "$tmp/manifest.json" | sha256sum --strict -c >&2
+  gh attestation verify "$tmp/manifest.json" --bundle "$tmp/assets/$bundle" \
+    --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$tag" --source-digest "$commit" \
+    --predicate-type https://slsa.dev/provenance/v1 --format json >"$tmp/provenance.json"
+  jq -e --arg image "$image" --arg hash "${expected#sha256:}" '
+    any(.[]; any(.verificationResult.statement.subject[]; .name == $image and .digest.sha256 == $hash))
+  ' "$tmp/provenance.json" >/dev/null || fail "wrong provenance subject for $image:$image_tag"
+}
+verify_image "$version" "$digest" "parley-$tag.sigstore.json"
+verify_image "$version-fips" "$fips_digest" "parley-$tag-fips.sigstore.json"
+
+helm show chart "$chart" --version "$version" >"$tmp/chart.yaml"
+grep -Eq "^version: \"?${version//./\\.}\"?$" "$tmp/chart.yaml" || fail "chart version is incorrect"
+grep -Eq "^appVersion: \"?${version//./\\.}\"?$" "$tmp/chart.yaml" || fail "chart appVersion is incorrect"
+
+# Use the already-attested runtime's real bundle verifier. It rejects an
+# unexpected signer, malformed tar entries and bad payload checksums.
+verify_plugin=(docker run --rm --network none --volume "$tmp/assets:/inventory:ro" "$image@$digest" plugin verify)
+if [ "$signing" = signed ]; then
+  trusted_key=$(sed -n 's/^- public key (for `PLUGIN_TRUSTED_KEYS`): `\([^\x60]*\)`$/\1/p' "$root/SECURITY.md")
+  [[ "$trusted_key" =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "missing published trusted plugin key"
+  [ "$(cat "$tmp/assets/$key")" = "$trusted_key" ] || fail "plugin key differs from the reviewed source key"
+  fingerprint=$(printf '%s' "$trusted_key" | base64 -d | sha256sum)
+  fingerprint=${fingerprint%% *}
+  verify_plugin+=(-key "$trusted_key")
+  signing_result="Verified signed plugin (key SHA-256 \`$fingerprint\`)"
+else
+  verify_plugin+=(-allow-unsigned)
+  signing_result="**Unsigned plugin**. Bundle checksums passed. Publisher signature is absent."
+fi
+verify_output=$("${verify_plugin[@]}" "/inventory/$plugin")
+if [ "$signing" = unsigned ]; then
+  grep -qxF 'key id: (unsigned)' <<<"$verify_output" || fail "an unsigned filename did not match bundle contents"
+fi
+tar -xzOf "$tmp/assets/$plugin" manifest.json |
+  jq -e --arg version "$plugin_version" '.name == "retrospective" and .version == $version' >/dev/null ||
+  fail "plugin identity or version differs from the reviewed manifest"
+
+printf '## Verified inventory for `%s`\n\n' "$tag"
+printf 'Source commit `%s`\n\n' "$commit"
+printf -- '- Standard image `%s:%s@%s`\n' "$image" "$version" "$digest"
+printf -- '- FIPS image `%s:%s-fips@%s`\n' "$image" "$version" "$fips_digest"
+printf -- '- Chart `%s` version `%s`\n' "$chart" "$version"
+printf -- '- %s\n\n' "$signing_result"
+printf '| Release asset | SHA-256 |\n| --- | --- |\n'
+while read -r hash asset; do
+  printf '| `%s` | `%s` |\n' "$asset" "$hash"
+done <"$tmp/checksums"
