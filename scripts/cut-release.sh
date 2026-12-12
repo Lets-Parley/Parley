@@ -76,9 +76,53 @@ if ! (cd "$tree" && ./scripts/check-release-pins.sh) >&2; then
   exit 1
 fi
 
+notes_path="docs/releases/$tag.md"
+if [ ! -s "$tree/$notes_path" ]; then
+  echo "origin/main ($sha) is missing operator notes at $notes_path" >&2
+  exit 1
+fi
+if ! awk '
+  BEGIN {
+    required["Highlights"] = 1
+    required["Upgrade notes"] = 1
+    required["Compatibility"] = 1
+    required["Security"] = 1
+    required["Backup and rollback"] = 1
+    required["Known issues"] = 1
+    required["Verification"] = 1
+  }
+  /^## / {
+    section = substr($0, 4)
+    headings[section]++
+    next
+  }
+  {
+    line = $0
+    sub(/^[[:space:]]+/, "", line)
+    sub(/[[:space:]]+$/, "", line)
+    value = tolower(line)
+    if (value ~ /^(todo|tbd|fill in|placeholder)([[:space:][:punct:]]|$)/) {
+      placeholder = 1
+    } else if (value ~ /[a-z]/ && line !~ /^<!--/ &&
+        (section != "Highlights" || value !~ /^(none|n\/a|no changes)[.!]?$/)) {
+      content[section] = 1
+    }
+  }
+  END {
+    for (section in required) {
+      if (headings[section] != 1 || !content[section]) failed = 1
+    }
+    if (failed || placeholder) exit 1
+  }
+' "$tree/$notes_path"; then
+  echo "operator notes at $notes_path are empty, incomplete, or contain a placeholder" >&2
+  echo "see docs/releases/README.md for the required sections" >&2
+  exit 1
+fi
+
 cmd=(gh release create "$tag" --repo "$gh_repo" --target "$sha" --generate-notes)
 if [ "$dry_run" -eq 1 ]; then
-  echo "dry run: ${cmd[*]}"
+  echo "dry run: ${cmd[*]} --notes-file $notes_path"
   exit 0
 fi
-"${cmd[@]}"
+"${cmd[@]}" --notes-file "$tree/$notes_path"

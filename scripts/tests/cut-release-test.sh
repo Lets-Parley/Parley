@@ -83,7 +83,7 @@ expect_command() {
     cat "$work/out.log" >&2
     exit 1
   fi
-  if ! grep -qF "gh release create v1.2.3 --repo Example-Org/Example --target $sha --generate-notes" "$work/out.log"; then
+  if ! grep -qF "gh release create v1.2.3 --repo Example-Org/Example --target $sha --generate-notes --notes-file docs/releases/v1.2.3.md" "$work/out.log"; then
     echo "FAIL: $name did not print the gh command against origin/main ($sha)" >&2
     cat "$work/out.log" >&2
     exit 1
@@ -113,6 +113,47 @@ git -C "$clone" checkout -q HEAD~1 -- README.md
 expect_refusal "a stale pin" "README.md" --dry-run 1.2.3
 git -C "$clone" checkout -q HEAD -- README.md
 git -C "$clone" revert --no-edit HEAD >/dev/null
+git -C "$clone" push -q origin HEAD:main
+
+# A release needs operator notes from the exact target commit.
+expect_refusal "missing operator notes" "docs/releases/v1.2.3.md" --dry-run 1.2.3
+notes="$clone/docs/releases/v1.2.3.md"
+mkdir -p "$(dirname "$notes")"
+cat >"$notes" <<'EOF'
+## Highlights
+
+TODO
+
+## Upgrade notes
+
+Check the deployment configuration against the tagged docs.
+
+## Compatibility
+
+The minimum Postgres version is unchanged.
+
+## Security
+
+No publicly disclosed advisories are listed for this release.
+
+## Backup and rollback
+
+Restore a backup captured before upgrading if a database rollback is required.
+
+## Known issues
+
+None recorded.
+
+## Verification
+
+Check the health endpoint and run a voting round.
+EOF
+git -C "$clone" add docs
+git -C "$clone" commit -q -m "add placeholder notes"
+git -C "$clone" push -q origin HEAD:main
+expect_refusal "placeholder summary" "operator notes" --dry-run 1.2.3
+sed -i 's/^TODO$/Teams can export the full round history./' "$notes"
+git -C "$clone" commit -q -am "write operator notes"
 git -C "$clone" push -q origin HEAD:main
 
 # Equal at origin/main: prints the gh command, pinned to origin/main's exact
