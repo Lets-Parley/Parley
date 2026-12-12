@@ -413,6 +413,7 @@ export function StandupRoom({
   const nextNow = useRef<string | undefined>(undefined);
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
+  const turnReq = useRef(0);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -422,21 +423,37 @@ export function StandupRoom({
     // turn before it.
     if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
-    if (name === "next" && myTurn) setPressedKey(turnBtnKey);
+    const press = name === "next" && myTurn ? turnBtnKey : null;
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
     void run(async () => {
+      // Only the latest request may clear the press or speak; a retry is a new one.
+      const mine = ++turnReq.current;
+      if (press) setPressedKey(press);
       try {
         await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
       } catch (err) {
+        if (mine !== turnReq.current) return;
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        if (moved || speakerNow.current !== expected) return;
-        // The turn is still current: a Done that failed is not on its way out.
+        const refused = err instanceof ApiError && err.status === 409;
+        if (moved || speakerNow.current !== expected) {
+          // The advance's broadcast may have been lost: fetch the state afresh.
+          if (moved) {
+            setPressedKey(null);
+            void qc.invalidateQueries({ queryKey: ["session", env.id] });
+          }
+          return;
+        }
+        // The turn is still current: a Done that failed is not on its way out,
+        // and a click in the rest of the guard window should go through.
         setPressedKey(null);
+        clearTimeout(lockTimer.current);
+        lockedRef.current = false;
+        setLocked(false);
         // Who is next changed under us: fetch the room's state afresh.
-        if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+        if (refused) void qc.invalidateQueries({ queryKey: ["session", env.id] });
         throw err;
       }
     }, { turn: expected });

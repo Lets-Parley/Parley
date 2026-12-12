@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -1719,6 +1720,60 @@ describe("StandupRoom turn controls per role", () => {
     await userEvent.click(done);
     expect((await screen.findByRole("alert")).textContent).toMatch(/who is next has changed/);
     expect(done.hasAttribute("data-pressed")).toBe(false);
+    send.mockRestore();
+  });
+
+  it("lets a stale failure neither clear a newer press nor speak", async () => {
+    vi.useFakeTimers();
+    const pending: ((r: Response) => void)[] = [];
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).includes("/plugins/panels")
+        ? Promise.resolve(new Response("[]", { status: 200 }))
+        : new Promise<Response>((res) => void pending.push(res)),
+    );
+    try {
+      renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+      const done = screen.getByRole("button", { name: "Done" });
+      fireEvent.click(done);
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(done);
+      expect(pending.length).toBe(2);
+      await act(async () => pending[0](new Response(JSON.stringify({ error: "stale boom" }), { status: 500 })));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(done.getAttribute("data-pressed")).toBe("true");
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a retried Done pressed while the retry is pending", async () => {
+    let calls = 0;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input).includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      return ++calls === 1 ? Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })) : new Promise<Response>(() => {});
+    });
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    await userEvent.click(done);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(done.getAttribute("data-pressed")).toBe("true");
+    send.mockRestore();
+  });
+
+  it("clears the pressed Done and refetches when the turn already moved on, silently", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "the turn has already moved on" }), { status: 409 })),
+    );
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    await userEvent.click(done);
+    await act(async () => {});
+    expect(done.hasAttribute("data-pressed")).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+    invalidate.mockRestore();
     send.mockRestore();
   });
 
