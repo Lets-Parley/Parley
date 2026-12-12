@@ -333,8 +333,11 @@ func (a *app) handleThrowPref(w http.ResponseWriter, r *http.Request) {
 
 // handleThrowsEnabled is the facilitator's switch for throws in the whole
 // room. Self emotes are unaffected; the emote route refuses throws while off.
+// Authority and the room's state are re-checked under the row lock, so a
+// request authorized before a transfer or a close commits writes nothing.
 func (a *app) handleThrowsEnabled(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -346,9 +349,24 @@ func (a *app) handleThrowsEnabled(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"enabled is required"}`, http.StatusBadRequest)
 		return
 	}
-	if _, err := a.pool.Exec(r.Context(),
-		"update sessions set throws_enabled = $2, version = version + 1 where id = $1 and ended_at is null",
-		sess.ID, *body.Enabled); err != nil {
+	err := a.sessions.WithActiveSession(r.Context(), sess.ID, p.UserID, true,
+		func(tx pgx.Tx, locked store.Session) error {
+			_, err := tx.Exec(r.Context(),
+				"update sessions set throws_enabled = $2, version = version + 1 where id = $1",
+				locked.ID, *body.Enabled)
+			return err
+		})
+	switch {
+	case errors.Is(err, store.ErrNotFacilitator):
+		http.Error(w, `{"error":"only the facilitator can do that"}`, http.StatusForbidden)
+		return
+	case errors.Is(err, store.ErrSessionEnded):
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+		return
+	case errors.Is(err, store.ErrNoSession):
+		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+		return
+	case err != nil:
 		slog.Error("could not set throws", "session", sess.ID, "error", err)
 		http.Error(w, `{"error":"could not update throws"}`, http.StatusInternalServerError)
 		return

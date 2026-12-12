@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lets-parley/parley/internal/hub"
 	"github.com/lets-parley/parley/internal/principal"
@@ -88,5 +90,123 @@ func TestTheThrowsSwitchRefusesACrossSiteRequest(t *testing.T) {
 	var on bool
 	if err := pool.QueryRow(context.Background(), "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil || !on {
 		t.Fatalf("throws_enabled = %v %v, want still on", on, err)
+	}
+}
+
+// staleSwitch calls the switch handler as fac with the session as it was
+// before change ran: the middleware's snapshot outlived a committed write.
+func staleSwitch(t *testing.T, name string, change func(srv *httptest.Server, id string, fac, member *http.Cookie)) (int, string, bool) {
+	t.Helper()
+	srv := testServer(t)
+	pool := testDBPool(t)
+	fac, member, id := setupSession(t, srv, name)
+	ctx := context.Background()
+	stale, err := (&store.Sessions{Pool: pool}).ByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(srv, id, fac, member)
+	a := &app{pool: pool, sessions: &store.Sessions{Pool: pool}, hub: hub.New()}
+	rctx := context.WithValue(principal.With(ctx, Principal{UserID: userID(t, srv, fac)}), sessionKey{}, stale)
+	req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"enabled":false}`)).WithContext(rctx)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	a.handleThrowsEnabled(rec, req)
+	var on bool
+	if err := pool.QueryRow(ctx, "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil {
+		t.Fatal(err)
+	}
+	return rec.Code, rec.Body.String(), on
+}
+
+func TestTheThrowsSwitchIsRefusedAfterATransferCommits(t *testing.T) {
+	code, body, on := staleSwitch(t, "Throws Transfer Space", func(srv *httptest.Server, id string, fac, member *http.Cookie) {
+		if c, _, b := throwReq(t, srv, "POST", "/api/sessions/"+id+"/facilitator", `{"userId":"`+userID(t, srv, member)+`"}`, fac); c != http.StatusNoContent && c != http.StatusOK {
+			t.Fatalf("transfer = %d %s", c, b)
+		}
+	})
+	if code != http.StatusForbidden || !on {
+		t.Fatalf("former facilitator's switch = %d %s (on=%v), want 403 and still on", code, body, on)
+	}
+}
+
+func TestTheThrowsSwitchIsRefusedAfterACloseCommits(t *testing.T) {
+	code, body, on := staleSwitch(t, "Throws Close Space", func(srv *httptest.Server, id string, fac, _ *http.Cookie) {
+		if c, _, b := throwReq(t, srv, "DELETE", "/api/sessions/"+id, ``, fac); c != http.StatusNoContent {
+			t.Fatalf("close = %d %s", c, b)
+		}
+	})
+	if code != http.StatusConflict || !on {
+		t.Fatalf("switch after close = %d %s (on=%v), want 409 and still on", code, body, on)
+	}
+}
+
+// A throw racing an uncommitted switch-off must wait for it, then be refused,
+// and publish nothing: no replica notice and no frame in the room.
+func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
+	srv := testServer(t)
+	pool := testDBPool(t)
+	fac, member, id := setupSession(t, srv, "Throws Lock Space")
+	liveSeat(t, srv, id, member)
+	facID := userID(t, srv, fac)
+	witness, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer witness.Close()
+	consumePresenceFrames(t, witness)
+	ctx := context.Background()
+	listener, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Release()
+	if _, err := listener.Exec(ctx, "listen "+emoteChannel); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "update sessions set throws_enabled = false where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		code int
+		body string
+	}
+	done := make(chan result, 1)
+	go func() {
+		code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member)
+		done <- result{code, body}
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("throw returned %d %s while the switch-off was uncommitted; want it to wait", r.code, r.body)
+	case <-time.After(700 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := <-done
+	if r.code != http.StatusForbidden || !strings.Contains(r.body, "throws are off") {
+		t.Fatalf("throw after the switch-off committed = %d %s, want 403", r.code, r.body)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	if n, err := listener.Conn().WaitForNotification(wctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a refused throw was published to replicas: %v %v", n, err)
+	}
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		frame, ok := readEnvelope(t, witness, time.Until(deadline))
+		if !ok {
+			break
+		}
+		if _, ok := frame["emote"]; ok {
+			t.Fatalf("a refused throw reached the room: %v", frame)
+		}
 	}
 }
