@@ -142,7 +142,7 @@ func (a *app) runRoomRetries(ctx context.Context, path roomDeliveryPath) {
 	ticker := time.NewTicker(roomRetryInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if room, retry := retries.next(time.Now()); retry.revision != 0 {
+		if room, retry := retries.startNext(time.Now()); retry.revision != 0 {
 			if a.tryRoomDelivery(ctx, room, path) {
 				a.completeRoomRetry(room, path, retry)
 			} else if ctx.Err() == nil && retries.reschedule(room, retry) {
@@ -158,7 +158,7 @@ func (a *app) runRoomRetries(ctx context.Context, path roomDeliveryPath) {
 	}
 }
 
-func (r *roomRetries) next(now time.Time) (string, roomRetry) {
+func (r *roomRetries) startNext(now time.Time) (string, roomRetry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var room string
@@ -167,6 +167,12 @@ func (r *roomRetries) next(now time.Time) (string, roomRetry) {
 		if !retry.due.After(now) && (earliest.revision == 0 || retry.due.Before(earliest.due)) {
 			room, earliest = key, retry
 		}
+	}
+	if earliest.revision != 0 {
+		// Advance at the start. A newer failure can replace this revision
+		// while the send is in flight and inherits the advanced position.
+		earliest.due = now.Add(roomRetryInterval)
+		r.pending[room] = earliest
 	}
 	return room, earliest
 }

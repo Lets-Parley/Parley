@@ -158,7 +158,7 @@ func TestRoomRetryExhaustionKeepsANewerFailure(t *testing.T) {
 	retries.pending = map[string]roomRetry{
 		room: {revision: 1, attempts: roomRetryLimit - 1, due: now},
 	}
-	_, lastAttempt := retries.next(now)
+	_, lastAttempt := retries.startNext(now)
 	// A new send fails while the final retry for the older state is still
 	// in flight. Its failure cannot count against the new revision.
 	a.queueRoomRetry(room, roomSnapshot)
@@ -168,7 +168,7 @@ func TestRoomRetryExhaustionKeepsANewerFailure(t *testing.T) {
 		t.Fatalf("the last retry retired or charged a newer failure: %+v", newer)
 	}
 	for i := 0; i < roomRetryLimit; i++ {
-		retryRoom, retry := retries.next(time.Now().Add(time.Second))
+		retryRoom, retry := retries.startNext(time.Now().Add(time.Second))
 		if retryRoom != room || retry.revision != newer.revision {
 			t.Fatalf("newer delivery lost after %d failures: %+v", i, retry)
 		}
@@ -267,5 +267,44 @@ func TestHandlerShutdownCancelsActiveRoomRetry(t *testing.T) {
 	}
 	if count := tr.count.Load(); count != 2 {
 		t.Fatalf("expected one initial notification and one retry, got %d attempts", count)
+	}
+}
+
+func TestRoomRetrySupersessionLetsAnotherRoomGoFirst(t *testing.T) {
+	for _, outcome := range []string{"failed", "succeeded"} {
+		t.Run(outcome, func(t *testing.T) {
+			const busy, waiting = "busy room", "waiting room"
+			now := time.Unix(1000, 0)
+			a := &app{deliveryCtx: t.Context()}
+			retries := &a.deliveryRetries[roomSnapshot]
+			retries.sequence = 2
+			retries.pending = map[string]roomRetry{
+				busy:    {revision: 1, due: now.Add(-2 * time.Second)},
+				waiting: {revision: 2, due: now.Add(-time.Second)},
+			}
+			first, inFlight := retries.startNext(now)
+			if first != busy {
+				t.Fatalf("first attempt = %q, want oldest due room %q", first, busy)
+			}
+			// A direct delivery fails for the busy room while the worker
+			// is still handling that room's older retry.
+			a.queueRoomRetry(busy, roomSnapshot)
+			if outcome == "succeeded" {
+				a.completeRoomRetry(busy, roomSnapshot, inFlight)
+			} else {
+				retries.reschedule(busy, inFlight)
+			}
+
+			nextTime := now.Add(roomRetryInterval)
+			next, other := retries.startNext(nextTime)
+			if next != waiting {
+				t.Fatalf("next attempt = %q, want waiting room %q before the busy room", next, waiting)
+			}
+			a.completeRoomRetry(waiting, roomSnapshot, other)
+			last, newer := retries.startNext(nextTime)
+			if last != busy || newer.revision <= inFlight.revision || newer.attempts != 0 {
+				t.Fatalf("superseding failure lost a fresh retry: room=%q retry=%+v", last, newer)
+			}
+		})
 	}
 }

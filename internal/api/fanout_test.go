@@ -4,10 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/jackc/pgx/v5"
 )
 
 // secondInstance stands up another Router against the SAME database, the way a
@@ -195,4 +198,81 @@ func waitReady(t *testing.T, srv *httptest.Server, want bool, within time.Durati
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatalf("/readyz never reported ready=%v within %s (last status %d)", want, within, last)
+}
+
+type holdListenerReconnect struct {
+	pid       atomic.Uint32
+	pause     atomic.Bool
+	trying    chan struct{}
+	resume    chan struct{}
+	reconnect sync.Once
+}
+
+func (tr *holdListenerReconnect) TraceQueryStart(ctx context.Context, conn *pgx.Conn, query pgx.TraceQueryStartData) context.Context {
+	if query.SQL != "listen "+notifyChannel {
+		return ctx
+	}
+	tr.pid.Store(conn.PgConn().PID())
+	if tr.pause.Load() {
+		tr.reconnect.Do(func() { close(tr.trying) })
+		select {
+		case <-ctx.Done():
+		case <-tr.resume:
+		}
+	}
+	return ctx
+}
+
+func (*holdListenerReconnect) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Postgres drops notifications sent between subscriptions. A socket already
+// held by the peer must pick up the missed mutation without another write.
+func TestListenerResyncsMutationCommittedDuringReconnect(t *testing.T) {
+	tr := &holdListenerReconnect{trying: make(chan struct{}), resume: make(chan struct{})}
+	poolA, poolB := testPool(t), tracedTestPool(t, tr)
+	a := testServerWith(t, poolA, Options{AllowedOrigin: testOrigin})
+	b := testServerWith(t, poolB, Options{AllowedOrigin: testOrigin})
+	waitReady(t, a, true, 5*time.Second)
+	waitReady(t, b, true, 5*time.Second)
+	fac, member, room := setupSession(t, a, "Listener Gap")
+	ws, _, err := dialWS(t, b, room, member, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	consumePresenceFrames(t, ws)
+
+	tr.pause.Store(true)
+	var resume sync.Once
+	unblock := func() { resume.Do(func() { close(tr.resume) }) }
+	defer unblock()
+	var killed bool
+	err = poolA.QueryRow(t.Context(), `select pg_terminate_backend(pid)
+		from pg_stat_activity
+		where pid = $1 and datname = current_database() and usename = current_user
+		and query like 'listen %'`, int32(tr.pid.Load())).Scan(&killed)
+	if err != nil || !killed {
+		t.Fatalf("terminate peer listener: killed=%v err=%v", killed, err)
+	}
+	select {
+	case <-tr.trying:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the peer listener did not try to reconnect")
+	}
+	waitReady(t, b, false, 5*time.Second)
+	if resp, _ := doJSON(t, a, http.MethodDelete, "/api/sessions/"+room, "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("close during peer listener outage: %d", resp.StatusCode)
+	}
+	unblock()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		env, ok := readEnvelope(t, ws, time.Until(deadline))
+		if !ok {
+			t.Fatal("the socket missed the state committed during its listener outage")
+		}
+		if env["endedAt"] != nil {
+			return
+		}
+	}
 }

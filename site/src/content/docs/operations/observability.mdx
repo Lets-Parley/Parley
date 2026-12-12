@@ -171,8 +171,9 @@ the listener's reconnects and room delivery attempts also have counters.
   it processes it in order. Socket writers have their own write deadlines.
   Each path has a worker and at most 128 pending rooms. It retries a stable
   failure up to three times. A newer failure for the same room gets its own retry
-  budget. Snapshot retries read current state. A replica reconnecting its
-  listener resynchronizes the rooms it still holds.
+  budget. Starting an attempt moves the room behind other rooms that are already
+  due. Snapshot retries read current state. A replica reconnecting its listener
+  resynchronizes the rooms it still holds.
 - **Presence sweeper** (`router.go`, `a.sweepPresence`) — clears stale
   presence rows on a fixed interval. Stuck: `"could not sweep stale presence
   rows"` at `ERROR` on every tick.
