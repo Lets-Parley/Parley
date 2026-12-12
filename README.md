@@ -582,6 +582,8 @@ accepted, actionable work. Pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
+For a first contribution, see the [open starter issues](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+
 A few things that make review quick:
 
 - Open an issue before a large change, so nobody builds the wrong thing twice.
