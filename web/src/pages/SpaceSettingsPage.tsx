@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
+import { api, ApiError, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
 import { useAuthMode, useMe } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { Avatar } from "../components/Avatar";
@@ -22,6 +22,7 @@ const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
   ["access", "Access", "lock"],
   ["people", "People", "users"],
   ["rooms", "Rooms", "shuffle"],
+  ["integrations", "Integrations", "plug"],
   ["danger", "Danger zone", "alert"],
 ];
 
@@ -204,6 +205,11 @@ export function SpaceSettingsPage() {
                       </Link>
                     </div>
                   )}
+                </div>
+              </Band>
+              <Band id="integrations" title="Integrations" purpose="Where this space's standups are sent once they end.">
+                <div className="tt-card">
+                  <StandupWebhook org={org} slug={sp.slug} />
                 </div>
               </Band>
               <DangerBand
@@ -843,6 +849,138 @@ function GuestLinks({
 }
 
 /** What deleting removes, said with the counts the page actually has. */
+/**
+ * The space's standup webhook. Owner-only on the server, so it is only ever
+ * rendered for an owner. Saving mints a new signing secret, shown once.
+ */
+function StandupWebhook({ org, slug }: { org: string; slug: string }) {
+  const qc = useQueryClient();
+  const say = useToast();
+  const copyText = useCopy();
+  const key = ["standup-webhook", org, slug];
+  const url = `${spaceApi(org, slug)}/standup-webhook`;
+  const hook = useQuery({ queryKey: key, queryFn: () => api<{ url: string | null }>("GET", url), retry: false });
+  const current = hook.data?.url ?? null;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const [asking, setAsking] = useState<"rotate" | "remove" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fieldId = useId();
+  const secretId = useId();
+  const value = draft ?? current ?? "";
+
+  async function save() {
+    setAsking(null);
+    setBusy(true);
+    setError("");
+    try {
+      const out = await api<{ url: string; secret: string }>("PUT", url, { url: value.trim() });
+      qc.setQueryData(key, { url: out.url });
+      setDraft(null);
+      setSecret(out.secret);
+    } catch (e) {
+      setError(errText(e, "Could not save the webhook."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setAsking(null);
+    setBusy(true);
+    setError("");
+    try {
+      await api("DELETE", url);
+      qc.setQueryData(key, { url: null });
+      setDraft(null);
+      setSecret("");
+      say("Webhook removed");
+    } catch (e) {
+      setError(errText(e, "Could not remove the webhook."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    // Saving over a live webhook rotates its secret; the receiver must learn the new one.
+    if (current) setAsking("rotate");
+    else void save();
+  }
+
+  return (
+    <div data-row="">
+      <div data-row-head="">
+        <h3>Standup webhook</h3>
+        <p className="tt-hint">Parley posts each standup to one HTTPS address, signed with a secret only you see, once.</p>
+      </div>
+      <div data-row-body="">
+        {hook.isLoading ? (
+          <p className="tt-hint">Loading…</p>
+        ) : hook.error instanceof ApiError && hook.error.status === 503 ? (
+          <p className="tt-note" data-webhook-off="">
+            <TtIcon name="info" />
+            <span><b>Webhooks are off on this instance.</b> {hook.error.message}</span>
+          </p>
+        ) : hook.error ? (
+          <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{errText(hook.error, "Could not load the webhook.")}</p>
+        ) : (
+          <>
+            <form data-rowline="" onSubmit={submit}>
+              <label className="tt-field" htmlFor={fieldId}>
+                Webhook URL
+                <input
+                  id={fieldId}
+                  className="tt-input"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://hooks.example.com/standup"
+                  value={value}
+                  required
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+              </label>
+              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || !value.trim()}>
+                {current ? <><TtIcon name="refresh" size={16} />Save, new secret…</> : <><TtIcon name="plus" size={16} />Set webhook</>}
+              </button>
+              {current && (
+                <button type="button" className="tt-btn" disabled={busy} onClick={() => setAsking("remove")}>
+                  <TtIcon name="trash" size={16} />Remove…
+                </button>
+              )}
+            </form>
+            {error && <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{error}</p>}
+            {secret && (
+              <div data-link-new="">
+                <label className="tt-field" htmlFor={secretId}>Signing secret</label>
+                <div data-rowline="">
+                  <input id={secretId} className="tt-input" readOnly value={secret} onFocus={(e) => e.target.select()} />
+                  <button type="button" className="tt-btn tt-btn-piece" onClick={() => void copyText(secret, "Secret copied", say).then((ok) => ok && setSecret(""))}>
+                    <TtIcon name="copy" size={16} />Copy secret
+                  </button>
+                </div>
+                <span className="tt-hint">Shown once: Parley cannot show it again. Saving the webhook again makes a new one.</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {asking === "rotate" && (
+        <ConfirmDialog title="Make a new signing secret?" action="Save, new secret" danger={false} onConfirm={() => void save()} onCancel={() => setAsking(null)}>
+          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old secret stops working at once. Deliveries fail the receiver's check until it has the new one." }]} />
+        </ConfirmDialog>
+      )}
+      {asking === "remove" && (
+        <ConfirmDialog title="Remove the standup webhook?" action="Remove webhook" onConfirm={() => void remove()} onCancel={() => setAsking(null)}>
+          <Impact rows={[{ icon: "trash", tone: "warn", text: "Parley stops posting standups to it. You can set one again any time." }]} />
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
 function deleteImpact(rooms: number, members: number): string {
   const people = `${members} ${members === 1 ? "member" : "members"}`;
   if (rooms === 0) return `Removes it for ${people}. It has no rooms or results yet. This cannot be undone.`;

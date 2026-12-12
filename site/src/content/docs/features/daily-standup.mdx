@@ -11,7 +11,7 @@ import roundDark from "../../../assets/standup-round-dark.png";
 import blockersLight from "../../../assets/blockers-roundup-light.png";
 import blockersDark from "../../../assets/blockers-roundup-dark.png";
 
-<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
+<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
 
 A standup session is three text fields per person — yesterday, today, blockers —
 and an order to speak in.
@@ -440,12 +440,17 @@ as before, so they are unaffected.
 
 ### Standup webhooks
 
-A space owner can point the space at one HTTPS webhook, through the API only
-for now (`PUT /api/orgs/{org}/spaces/{slug}/standup-webhook` with `{"url"}`).
-The URL's host must be on the operator's
+A space owner can point the space at one HTTPS webhook from **Integrations**
+on the space's settings page, or through the API
+(`PUT /api/orgs/{org}/spaces/{slug}/standup-webhook` with `{"url"}`). Members
+never see the row; the API answers them 403. The URL's host must be on the
+operator's
 [`STANDUP_WEBHOOK_HOSTS`](/reference/configuration/#standup-webhooks) allowlist,
-and the instance needs `PLUGIN_SECRET_KEY`. The response carries a signing
-secret, **shown once**; saving the webhook again mints a new one.
+or the save is refused with that reason. The instance needs `PLUGIN_SECRET_KEY`;
+without it the row says webhooks are off and offers no form. Saving shows a
+signing secret **once**, until you copy it or leave; saving again, after a
+confirmation, mints a new one and the old one stops working. **Remove** stops
+the deliveries.
 
 Parley then posts three events for every standup in the space, live and async
 alike:
@@ -514,7 +519,7 @@ it lists only the spaces they still belong to.
   { name: "Configurable timer length", status: "built", detail: "The New room dialog sets Minutes per person for a live standup, from 30 seconds to 10 minutes in half-minute steps; 90 seconds is the default." },
   { name: "Async standup", status: "built", detail: "Answer on your own time and read a blockers-first digest. See Async standups above." },
   { name: "Scheduled async standups", status: "built", detail: "Set on the space's settings page or through the API. See Scheduled async standups above." },
-  { name: "A webhook editor", status: "not-built", detail: "The standup webhook is set through the API only; nothing in the UI sets it yet." },
+  { name: "A webhook editor", status: "built", detail: "Set, rotate and remove the standup webhook under Integrations on the space's settings page. See Standup webhooks above." },
   { name: "A calendar feed on the profile", status: "not-built", detail: "Mint, copy and revoke the personal feed through the API. Nothing in the profile dialog does it yet." },
   { name: "Reordering the speaking order", status: "not-built", detail: "Fixed once the round starts. Skip moves past anyone who is not ready." },
   { name: "Editing a kudo", status: "not-built", detail: "The sender can withdraw one from the space's wall. Nobody can rewrite text somebody has already read." },

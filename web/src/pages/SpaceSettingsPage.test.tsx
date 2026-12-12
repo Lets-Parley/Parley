@@ -41,6 +41,13 @@ let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
 let refuseSchedule = "";
 const scheduleUrl = "/api/orgs/acme/spaces/platform-team/standup-schedule";
+// The space's standup webhook as the server holds it; null is "none set".
+let webhook: string | null = null;
+// "off" answers every verb 503, as an instance without PLUGIN_SECRET_KEY does.
+let webhookOff = false;
+// When set, the next webhook PUT is refused with this 400 message.
+let refuseWebhook = "";
+const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -63,6 +70,15 @@ vi.mock("../lib/api", async () => {
         if (refuseSchedule) throw new actual.ApiError(400, refuseSchedule);
         schedule = body;
         return { schedule: body };
+      }
+      if (path === webhookUrl) {
+        calls.push([method, path, body]);
+        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
+        if (method === "GET") return { url: webhook };
+        if (method === "DELETE") return (webhook = null, undefined);
+        if (refuseWebhook) throw new actual.ApiError(400, refuseWebhook);
+        webhook = (body as { url: string }).url;
+        return { url: webhook, secret: "s3cr3t-once" };
       }
       // The space page's kudos wall reads two lists, the wall and the letters
       // waiting for the viewer; answering either with the space view crashes
@@ -121,6 +137,9 @@ beforeEach(() => {
   holdMint = null;
   schedule = null;
   refuseSchedule = "";
+  webhook = null;
+  webhookOff = false;
+  refuseWebhook = "";
 });
 
 afterEach(() => {
@@ -288,21 +307,21 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#access", "#people", "#rooms", "#danger",
+      "#access", "#people", "#rooms", "#integrations", "#danger",
     ]);
     // The index replaces the rooms list, and drops the footer link to the page
     // you are already on.
     expect(nav.queryByRole("button", { name: "New room" })).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["access", "people", "rooms", "danger"]) {
+    for (const id of ["access", "people", "rooms", "integrations", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Access", "People", "Rooms", "Danger zone",
+      "Access", "People", "Rooms", "Integrations", "Danger zone",
     ]);
     expect(main.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Delete this space",
+      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
     ]);
   });
 
@@ -1210,5 +1229,76 @@ describe("SpaceSettingsPage round 3", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
     expect(screen.queryByDisplayValue(/stale1/)).toBeNull();
+  });
+});
+
+describe("SpaceSettingsPage standup webhook", () => {
+  const open = () => renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+  const hookWrites = () => calls.filter(([m, p]) => p === webhookUrl && m !== "GET");
+
+  it("sets a webhook and shows the secret once, gone after copying", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    open();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/a");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect(hookWrites()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/a" }]]);
+    expect((await screen.findByRole("textbox", { name: "Signing secret" }) as HTMLInputElement).value).toBe("s3cr3t-once");
+    await userEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    expect(writeText).toHaveBeenCalledWith("s3cr3t-once");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull());
+    expect(screen.queryByText("s3cr3t-once")).toBeNull();
+  });
+
+  it("rotates the secret only after the dialog is confirmed", async () => {
+    webhook = "https://hooks.example.com/a";
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Save, new secret…" }));
+    expect(hookWrites()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Make a new signing secret?" })).getByRole("button", { name: "Save, new secret" }));
+    await waitFor(() => expect(hookWrites()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/a" }]]));
+    expect((await screen.findByRole("textbox", { name: "Signing secret" }) as HTMLInputElement).value).toBe("s3cr3t-once");
+  });
+
+  it("removes the webhook only after the dialog is confirmed", async () => {
+    webhook = "https://hooks.example.com/a";
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    expect(hookWrites()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Remove the standup webhook?" })).getByRole("button", { name: "Remove webhook" }));
+    await waitFor(() => expect(hookWrites()).toEqual([["DELETE", webhookUrl, undefined]]));
+    expect((await screen.findByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Set webhook" })).toBeTruthy();
+  });
+
+  it("says webhooks are off when the instance is not configured, with no form", async () => {
+    webhookOff = true;
+    open();
+    expect(await screen.findByText(/Webhooks are off on this instance/)).toBeTruthy();
+    expect(screen.getByText(/PLUGIN_SECRET_KEY/)).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
+  });
+
+  it("shows the allowlist refusal inline and no secret", async () => {
+    refuseWebhook = "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS";
+    open();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://evil.example.net/x");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("STANDUP_WEBHOOK_HOSTS");
+    expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull();
+  });
+
+  it("hides the row from a non-owner and never asks the owner-only API", async () => {
+    view = {
+      ...base,
+      members: [
+        { userId: "ada", name: "Ada", avatarHue: 1, spectator: false, role: "member" },
+        { userId: "bob", name: "Bob", avatarHue: 2, spectator: false, role: "owner" },
+      ],
+    } as unknown as SpaceView;
+    open();
+    expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Standup webhook" })).toBeNull();
+    expect(calls.some(([, p]) => p === webhookUrl)).toBe(false);
   });
 });
