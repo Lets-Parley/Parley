@@ -14,6 +14,13 @@ Style, testing philosophy, and lint policy are in
 contributors cannot infer from the code are in [AGENTS.md](AGENTS.md) and
 `docs/agents/`.
 
+## Find a first issue
+
+Browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Some tagged issues already have work in progress. Read the issue comments and
+search open pull requests by issue number, including references in PR descriptions.
+Ask a maintainer to confirm the issue is available before starting.
+
 ## Before you start on something large
 
 Open an issue first. The [roadmap](ROADMAP.md) has the direction, and a
