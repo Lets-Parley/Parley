@@ -598,9 +598,12 @@ export function Landing() {
   const refreshSpaces = mine.refetch;
   const checkCreatedSpace = useCallback(async (attempt: PendingCreate) => {
     setCheckedSpaces(false);
+    // A resumed create may finish while the initial list is still loading.
+    await qc.cancelQueries({ queryKey: ["my-spaces"], exact: true });
+    if (pendingCreate.current !== attempt) return;
     const result = await refreshSpaces();
     if (pendingCreate.current === attempt) setCheckedSpaces(result.isSuccess);
-  }, [refreshSpaces]);
+  }, [qc, refreshSpaces]);
   const fieldId = useId();
   const inviteHelpId = useId();
   const orgFieldId = useId();

@@ -724,6 +724,31 @@ describe("Landing", () => {
     }
   });
 
+  it("replaces a list read that started before a resumed create finished", async () => {
+    stash("Platform Team");
+    useRealList = true;
+    createReply = true;
+    let firstSignal: AbortSignal | null | undefined;
+    let reads = 0;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
+      if (init?.method === "POST") return Promise.resolve(new Response("broken response", { status: 201 }));
+      if (++reads > 1) return Promise.resolve(new Response(JSON.stringify([createdSpace])));
+      firstSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason), { once: true });
+      });
+    });
+    try {
+      renderApp(<Landing />);
+      await screen.findByRole("button", { name: "Done checking" });
+      expect(firstSignal?.aborted).toBe(true);
+      expect(reads).toBe(2);
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   it("retries only the original name and org by hand and reconciles a slug conflict", async () => {
     createReply = true;
     const posts: unknown[] = [];
