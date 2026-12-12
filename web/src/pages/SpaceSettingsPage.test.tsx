@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { Route, Routes, useNavigate } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
@@ -77,7 +78,12 @@ vi.mock("../lib/api", async () => {
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
         if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
-        if (method === "GET" && holdHookGet) await holdHookGet;
+        // A held read answers with what the server had when it was asked.
+        const asked = webhook;
+        if (method === "GET" && holdHookGet) {
+          await holdHookGet;
+          return { url: asked };
+        }
         if (method === "GET" && failHookGets > 0) {
           failHookGets--;
           throw new actual.ApiError(500, "could not load the standup webhook");
@@ -1398,5 +1404,47 @@ describe("SpaceSettingsPage standup webhook, round 3", () => {
     holdHookGet = null;
     release();
     await waitFor(() => expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 4", () => {
+  const setBtn = () => screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement;
+
+  it("does not let a read started before a remove land after it", async () => {
+    webhook = "https://hooks.example.com/old";
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    let release!: () => void;
+    holdHookGet = new Promise<void>((done) => { release = done; });
+    void queryClient.invalidateQueries({ queryKey: ["standup-webhook"] });
+    holdHookGet = null;
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Remove the standup webhook?" })).getByRole("button", { name: "Remove webhook" }));
+    await screen.findByRole("button", { name: "Set webhook" });
+    release();
+    await new Promise((done) => setTimeout(done, 50));
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Save, new secret…" })).toBeNull();
+  });
+
+  it("keeps Set disabled through an offline retry after a failed first load, then rotates once the read lands", async () => {
+    failHookGets = 1;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const alert = await screen.findByRole("alert");
+    await userEvent.type(screen.getByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    expect(setBtn().disabled).toBe(true);
+    // Another owner already has a webhook set; the first read never saw it.
+    webhook = "https://hooks.example.com/theirs";
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(setBtn().disabled).toBe(true);
+      expect(calls.filter(([m, p]) => p === webhookUrl && m === "PUT")).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await userEvent.click(await screen.findByRole("button", { name: "Save, new secret…" }));
+    expect(screen.getByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
+    expect(calls.filter(([m, p]) => p === webhookUrl && m === "PUT")).toEqual([]);
   });
 });

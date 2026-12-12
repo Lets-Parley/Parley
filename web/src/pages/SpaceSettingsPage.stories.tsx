@@ -163,6 +163,8 @@ export const IntegrationsSecret: Story = {
     await expect(await row.findByRole("textbox", { name: "Signing secret" })).toBeVisible();
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Create link" }));
     await within(canvasElement).findByRole("textbox", { name: /Guest link for/ });
+    // The refetched list comes from the stub: no live links.
+    await expect(await within(canvasElement).findByText("No guest links yet")).toBeVisible();
     // Walks every control too: a focused Copy secret keeps its edge under the ring.
     await oneEdge(canvasElement, /Copy secret/);
   },

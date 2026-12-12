@@ -877,6 +877,8 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
     setError("");
     try {
       const out = await api<{ url: string; secret: string }>("PUT", url, { url: value.trim() });
+      // A read started before the write must not land after it.
+      await qc.cancelQueries({ queryKey: key });
       qc.setQueryData(key, { url: out.url });
       setDraft(null);
       setSecret(out.secret);
@@ -893,6 +895,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
     setError("");
     try {
       await api("DELETE", url);
+      await qc.cancelQueries({ queryKey: key });
       qc.setQueryData(key, { url: null });
       setDraft(null);
       setSecret("");
@@ -914,8 +917,9 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
     setBusy(true);
     const fresh = await hook.refetch();
     setBusy(false);
+    if (fresh.status !== "success") return;
     if (fresh.data?.url) setAsking("rotate");
-    else if (!fresh.error) void save();
+    else void save();
   }
 
   return (
@@ -949,7 +953,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
                 />
               </label>
               {/* No write until the server's answer is fresh: a stale "none set" would rotate without asking. */}
-              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || hook.isFetching || !!hook.error || !value.trim()}>
+              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || hook.status !== "success" || hook.fetchStatus !== "idle" || !value.trim()}>
                 {current ? <><TtIcon name="refresh" size={16} />Save, new secret…</> : <><TtIcon name="plus" size={16} />Set webhook</>}
               </button>
               {current && (
@@ -961,7 +965,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
             {hook.error && (
               <p role="alert" className="tt-alert">
                 <TtIcon name="alert" size={16} />{errText(hook.error, "Could not load the webhook.")}
-                <button type="button" className="tt-btn tt-btn-quiet" disabled={hook.isFetching} onClick={() => void hook.refetch()}>Retry</button>
+                <button type="button" className="tt-btn tt-btn-quiet" disabled={hook.fetchStatus !== "idle"} onClick={() => void hook.refetch()}>Retry</button>
               </p>
             )}
             {error && <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{error}</p>}
