@@ -14,6 +14,8 @@ Style, testing philosophy, and lint policy are in
 contributors cannot infer from the code are in [AGENTS.md](AGENTS.md) and
 `docs/agents/`.
 
+See [Contributor architecture](https://www.letsparley.io/project/architecture/) for the package map, request flow, and room delivery across replicas.
+
 ## Before you start on something large
 
 Open an issue first. The [roadmap](ROADMAP.md) has the direction, and a
