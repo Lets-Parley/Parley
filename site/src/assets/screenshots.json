@@ -232,7 +232,7 @@
         "site/src/assets/async-answer-light.png",
         "site/src/assets/async-answer-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/Commitments.tsx",
@@ -250,7 +250,7 @@
         "site/src/assets/async-digest-light.png",
         "site/src/assets/async-digest-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/components/AsyncDigest.tsx",
         "web/src/pages/StandupRoom.tsx",
@@ -262,7 +262,7 @@
         "site/src/assets/standup-trend-light.png",
         "site/src/assets/standup-trend-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/components/StandupTrend.tsx",
         "web/src/components/AwayDays.tsx",
