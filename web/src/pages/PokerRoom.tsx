@@ -743,6 +743,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
+      data-verdict=""
       className={(phone || current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
@@ -756,6 +757,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {!env.revealed ? (
         <button
           key="reveal"
+          data-verdict=""
           className={buttonLead}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current || (current.votedUserIds.length === 0)}
@@ -783,6 +785,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <button
               key="save"
               data-after-reveal=""
+              data-verdict=""
               className={buttonGo.replace(" tt-btn-flat", "")}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               aria-disabled={isAnswerPending || undefined}
@@ -811,7 +814,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" data-after-reveal="" className={buttonLead} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" data-verdict="" className={buttonLead} onClick={() => setConfirmReset(true)}>
               Vote again
             </button>
           ))}
@@ -1058,7 +1061,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           {questionTotal !== null && (
             <button
               type="button"
-              className={buttonQuiet + " min-h-[44px]"}
+              className={buttonLead + " min-h-[44px]"}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => void recordTotalFor(questionFan)}
             >
@@ -1067,7 +1070,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
           <button
             type="button"
-            className={buttonQuiet + " min-h-[44px]"}
+            className={(questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
               if (isAnswerInFlight.current) return;
@@ -1412,6 +1415,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         stories={planningStories}
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
+        leadAnyDeal={phone && pane === "queue"}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {

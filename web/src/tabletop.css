@@ -284,6 +284,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
+/* A focused lead keeps its piece edge under the ring. */
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-signal, .tt-btn-danger):not(.tt-btn-flat, :disabled, [aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
+/* An open Undo split confirmation is the view's lead; the round verdict waits. */
+[data-world="tabletop"]:has([data-split-panel="undo"]) [data-verdict].tt-btn:not(:focus-visible) { box-shadow: none; }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }

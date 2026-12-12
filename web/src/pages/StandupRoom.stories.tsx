@@ -5,6 +5,8 @@ import { expect, userEvent, waitFor } from "storybook/test";
 import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
+import { useEffect, useState } from "react";
+import { focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
 
 const people: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
@@ -132,25 +134,69 @@ export const Ended: Story = { args: { env: env("done") }, play: endedChart };
 // The speaking and round-complete states, both themes, 390 and 1440 (#1225).
 const wide = { viewport: { value: "wide1440", isRotated: false } };
 const phone = { viewport: { value: "phone", isRotated: false } };
-const turnLead = (label: RegExp): Story["play"] => async (ctx) => {
-  await waitFor(() => expect(ctx.canvasElement.querySelector('[data-turn-bar="shown"]')).not.toBeNull(), { timeout: 4000 });
-  await oneEdge(label)!(ctx);
-};
 const kyle = { id: "kyle", name: "Kyle Brennan", avatarHue: 200 };
-export const LeadNext: Story = { globals: wide, play: turnLead(/^Next|^Finish/) };
-export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, play: turnLead(/^Next|^Finish/) };
-export const LeadNextPhone: Story = { globals: phone, play: turnLead(/^Next|^Finish/) };
-export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, play: turnLead(/^Next|^Finish/) };
-export const LeadDone: Story = { globals: wide, args: { me: kyle }, play: turnLead(/^Done/) };
-export const LeadDoneDark: Story = { globals: { ...wide, theme: "dark" }, args: { me: kyle }, play: turnLead(/^Done/) };
-export const LeadDonePhone: Story = { globals: phone, args: { me: kyle }, play: turnLead(/^Done/) };
-export const LeadDonePhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { me: kyle }, play: turnLead(/^Done/) };
-export const LeadEnd: Story = { globals: wide, args: { env: env("done") }, play: oneEdge(/End standup/) };
-export const LeadEndDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: env("done") }, play: oneEdge(/End standup/) };
-export const LeadEndPhone: Story = { globals: phone, args: { env: env("done") }, play: oneEdge(/End standup/) };
-export const LeadEndPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: env("done") }, play: oneEdge(/End standup/) };
-export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
-export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
-export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: endedChart };
-export const PhoneGathering: Story = { ...Phone, args: { env: env("lobby") }, play: noSidewaysScroll };
-export const Empty: Story = { args: { env: env("lobby", 0) }, play: noSidewaysScroll };
+const room = (over: Partial<Envelope> & { speaker?: string; turnEndsRound?: boolean; phase?: "speaking" | "done" } = {}): Envelope => {
+  const { speaker, turnEndsRound, phase = "speaking", ...rest } = over;
+  const e = { ...env(phase), ...rest };
+  Object.assign(e.state as object, { turnEndsRound: turnEndsRound ?? false }, speaker ? { currentSpeakerId: speaker } : {});
+  return e;
+};
+const offline = { facilitatorConnected: false, facilitatorOfflineSince: new Date(Date.now() - 120_000).toISOString() };
+/** The lead, alone in its view; the marigold Done resolves to the signal fill. */
+const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasElement }) => {
+  const btn = await leadOne(canvasElement, label);
+  if (signal) await expect(getComputedStyle(btn).backgroundColor).toBe(probe(canvasElement, "backgroundColor", "var(--tt-signal)"));
+  await focusKeepsEdge(canvasElement, btn);
+};
+const yolanda = { id: "yolanda", name: "Yolanda Pierce", avatarHue: 120 };
+export const LeadNext: Story = { globals: wide, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+export const LeadNextPhone: Story = { globals: phone, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+export const LeadFinishRound: Story = { globals: wide, args: { env: room({ turnEndsRound: true }) }, play: lead(/^Finish round/) };
+export const LeadFinishRoundDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ turnEndsRound: true }) }, play: lead(/^Finish round/) };
+export const LeadFinishRoundPhone: Story = { globals: phone, args: { env: room({ turnEndsRound: true }) }, play: lead(/^Finish round/) };
+export const LeadFinishRoundPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room({ turnEndsRound: true }) }, play: lead(/^Finish round/) };
+export const LeadDone: Story = { globals: wide, args: { env: room(), me: kyle }, play: lead(/^Done/, true) };
+export const LeadDoneDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(), me: kyle }, play: lead(/^Done/, true) };
+export const LeadDonePhone: Story = { globals: phone, args: { env: room(), me: kyle }, play: lead(/^Done/, true) };
+export const LeadDonePhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(), me: kyle }, play: lead(/^Done/, true) };
+export const LeadDoneFacilitator: Story = { globals: wide, args: { env: room({ speaker: "carrie" }) }, play: lead(/^Done/, true) };
+export const LeadDoneFacilitatorDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ speaker: "carrie" }) }, play: lead(/^Done/, true) };
+export const LeadDoneFacilitatorPhone: Story = { globals: phone, args: { env: room({ speaker: "carrie" }) }, play: lead(/^Done/, true) };
+export const LeadDoneFacilitatorPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room({ speaker: "carrie" }) }, play: lead(/^Done/, true) };
+export const LeadDoneGuest: Story = { globals: wide, args: { env: room(), me: kyle, guest: true }, play: lead(/^Done/, true) };
+export const LeadDoneGuestDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(), me: kyle, guest: true }, play: lead(/^Done/, true) };
+export const LeadDoneGuestPhone: Story = { globals: phone, args: { env: room(), me: kyle, guest: true }, play: lead(/^Done/, true) };
+export const LeadDoneGuestPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(), me: kyle, guest: true }, play: lead(/^Done/, true) };
+export const LeadClaim: Story = { globals: wide, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+export const LeadClaimDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+export const LeadClaimPhone: Story = { globals: phone, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+export const LeadClaimPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+export const LeadEnd: Story = { globals: wide, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
+export const LeadEndDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
+export const LeadEndPhone: Story = { globals: phone, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
+export const LeadEndPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
+export const LeadRecapClaim: Story = { globals: wide, args: { env: room({ phase: "done", ...offline }), me: kyle }, play: lead(/^Claim facilitator/) };
+export const LeadRecapClaimDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ phase: "done", ...offline }), me: kyle }, play: lead(/^Claim facilitator/) };
+export const LeadRecapClaimPhone: Story = { globals: phone, args: { env: room({ phase: "done", ...offline }), me: kyle }, play: lead(/^Claim facilitator/) };
+export const LeadRecapClaimPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room({ phase: "done", ...offline }), me: kyle }, play: lead(/^Claim facilitator/) };
+export const LeadEnded: Story = { globals: wide, args: { env: room({ phase: "done", endedAt: now }), me: kyle }, play: lead(/^Back to the space/) };
+export const LeadEndedDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ phase: "done", endedAt: now }), me: kyle }, play: lead(/^Back to the space/) };
+export const LeadEndedPhone: Story = { globals: phone, args: { env: room({ phase: "done", endedAt: now }), me: kyle }, play: lead(/^Back to the space/) };
+export const LeadEndedPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room({ phase: "done", endedAt: now }), me: kyle }, play: lead(/^Back to the space/) };
+/** The room ends while it is open: the recap's lead hands over to Back to the space. */
+function EndsLive(props: React.ComponentProps<typeof StandupRoom>) {
+  const [ended, setEnded] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setEnded(true), 400); return () => clearTimeout(t); }, []);
+  return <StandupRoom {...props} env={ended ? { ...props.env, endedAt: now } : props.env} />;
+}
+export const LeadLiveToEnded: Story = {
+  args: { env: room({ phase: "done" }), me: kyle },
+  render: (args) => <EndsLive {...args} />,
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /^Copy summary/);
+    await waitFor(() => expect(canvasElement.textContent).toContain("This session has ended"), { timeout: 3000 });
+    await leadOne(canvasElement, /^Back to the space/);
+  },
+};

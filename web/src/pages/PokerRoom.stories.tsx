@@ -5,6 +5,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PokerRoom } from "./PokerRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
+import { focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -131,30 +132,55 @@ export const PhoneDealReviewFails: Story = {
 };
 
 // A story on the table: exactly one control wears the piece edge (#1225).
-// The cards in the hand are pieces, not controls, and keep theirs.
-const oneEdge = (label: RegExp): Story["play"] => async ({ canvasElement }) => {
-  await waitFor(async () => {
-    const lit = [...canvasElement.querySelectorAll<HTMLElement>("button, a")].filter((b) => !b.closest("[data-hand-fan]") && edged(b));
-    await expect(lit.map((b) => b.textContent)).toHaveLength(1);
-    await expect(lit[0].textContent).toMatch(label);
-  });
-};
-function tableEnv(round: "voting" | "revealed" | "saved"): Envelope {
+type Round = "voting" | "revealed" | "saved" | "again" | "undo" | "question";
+const ROUND = 7;
+function tableEnv(round: Round): Envelope {
   const e = env();
   const st = e.state as unknown as { currentStoryId: string; roundVersion: number; stories: Record<string, unknown>[] };
-  Object.assign(e, { revealed: round !== "voting", phase: round === "voting" ? "voting" : "revealed" });
+  Object.assign(e, { revealed: !["voting", "undo"].includes(round), phase: ["voting", "undo"].includes(round) ? "voting" : "revealed" });
+  st.roundVersion = ROUND;
+  const consensus = (value: string) => ({ histogram: [{ value, count: 1 }], consensus: true });
+  if (round === "undo" || round === "question") {
+    const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+    st.stories = [
+      { ...base, id: "other", ref: "PLAT-1", title: "Other ticket", position: 0, estimate: null },
+      { ...base, id: "parent", ref: "PAR-150", title: "Checkout", position: 1, planningRole: "context", estimate: null, splitRevision: 3, coverage: "full" },
+      { ...base, id: "a", ref: "", title: "Cart", parentId: "parent", planningRole: "planning", position: 2, estimate: "3", acceptedRoundVersion: ROUND },
+      { ...base, id: "b", ref: "", title: "Payment", parentId: "parent", planningRole: "planning", position: 3, estimate: round === "question" ? "5" : null },
+      { ...base, id: "c", ref: "", title: "Address", parentId: "parent", planningRole: "planning", position: 4, estimate: null },
+    ];
+    const c = st.stories[4];
+    st.currentStoryId = round === "undo" ? "b" : "c";
+    if (round === "undo") Object.assign(st.stories[3], { votedUserIds: ["marcus"] });
+    else Object.assign(c, { estimate: "5", acceptedRoundVersion: ROUND, votedUserIds: ["marcus"], results: consensus("5") });
+    return e;
+  }
   st.currentStoryId = "a";
-  st.roundVersion = 1;
   Object.assign(st.stories[0], { status: "current", votedUserIds: ["marcus"] });
-  if (round !== "voting") st.stories[0].results = { histogram: [{ value: "5", count: 1 }], consensus: true, median: 5, average: 5, mode: "5" };
-  if (round === "saved") Object.assign(st.stories[0], { estimate: "5", acceptedRoundVersion: 1 });
+  if (round === "again") st.stories.splice(1);
+  if (round !== "voting") st.stories[0].results = consensus(round === "again" ? "?" : "5");
+  if (round === "saved") Object.assign(st.stories[0], { estimate: "5", acceptedRoundVersion: ROUND });
   return e;
 }
-const leads = { voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/ } as const;
-const at = (round: keyof typeof leads, viewport: string, theme: string): Story => ({
+const leads: Record<Round, RegExp> = {
+  voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/, again: /^Vote again$/,
+  undo: /^Undo split$/, question: /^Use the total: 13$/,
+};
+// The split queue row's name/label mismatch predates #1225 and is out of its scope.
+const splitA11y = { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } };
+const at = (round: Round, viewport: string, theme: string): Story => ({
   globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: round === "undo" || round === "question" ? splitA11y : {},
   args: { env: tableEnv(round) },
-  play: oneEdge(leads[round]),
+  play: async ({ canvasElement }) => {
+    if (round === "undo") {
+      const c = within(canvasElement);
+      await userEvent.click(await c.findByRole("button", { name: "Undo split" }));
+      await c.findByRole("group", { name: "Undo this split?" });
+    }
+    const lead = await oneEdge(canvasElement, leads[round]);
+    await focusKeepsEdge(canvasElement, lead);
+  },
 });
 export const LeadReveal = at("voting", "wide1440", "light");
 export const LeadRevealDark = at("voting", "wide1440", "dark");
@@ -168,3 +194,22 @@ export const LeadNext = at("saved", "wide1440", "light");
 export const LeadNextDark = at("saved", "wide1440", "dark");
 export const LeadNextPhone = at("saved", "phone", "light");
 export const LeadNextPhoneDark = at("saved", "phone", "dark");
+export const LeadVoteAgain = at("again", "wide1440", "light");
+export const LeadVoteAgainPhoneDark = at("again", "phone", "dark");
+export const LeadUndoSplit = at("undo", "wide1440", "light");
+export const LeadUndoSplitPhoneDark = at("undo", "phone", "dark");
+export const LeadParentQuestion = at("question", "wide1440", "light");
+export const LeadParentQuestionPhoneDark = at("question", "phone", "dark");
+/** At 390 the Queue pane hides the verdict, so the next Deal leads there; back on the table, Reveal does. */
+export const LeadQueuePanePhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await oneEdge(canvasElement, /^Reveal$/);
+    await userEvent.click(c.getByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /^Deal/);
+    await userEvent.click(c.getByRole("button", { name: "Table" }));
+    await oneEdge(canvasElement, /^Reveal$/);
+  },
+};

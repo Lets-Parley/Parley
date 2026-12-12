@@ -143,6 +143,7 @@ export function StoryQueue({
   onShowSplit,
   onContinueSplit,
   isFacilitator,
+  leadAnyDeal = false,
   onQuickRound,
   onDeal,
   fail,
@@ -161,6 +162,8 @@ export function StoryQueue({
   onShowSplit?: (parent: Story) => void;
   onContinueSplit?: (parent: Story) => void;
   isFacilitator: boolean;
+  /** The phone Queue pane hides the table's verdict, so a Deal leads even with a story on the table. */
+  leadAnyDeal?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -218,7 +221,9 @@ export function StoryQueue({
     count("skip") && `${count("skip")} left unestimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
-  const leadDeal = isFacilitator ? nextDeal(stories, allStories, currentStoryId)?.id : undefined;
+  const leadDeal = isFacilitator ? (leadAnyDeal
+    ? nextDeal(stories.filter((s) => s.id !== currentStoryId), allStories, null)
+    : nextDeal(stories, allStories, currentStoryId))?.id : undefined;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
