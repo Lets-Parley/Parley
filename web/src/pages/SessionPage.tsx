@@ -284,7 +284,7 @@ function SessionRoom({ id }: { id: string }) {
         guest={!!guest}
         status={session.status}
         ended={env.endedAt !== null}
-        onRetry={() => qc.invalidateQueries({ queryKey: ["session", id] })}
+        onRetry={session.retryConnection}
         // In a room the roster is the room's, not the space's. Handing the
         // shell every space member put people in the header who had never
         // opened the meeting — the same confusion the table just stopped

@@ -6,10 +6,11 @@ import type { ConnectionStatus } from "./socket";
 import { useSession } from "./useSession";
 
 const hub = {
-  onState: (_: unknown) => {},
+  onState: (_: unknown): boolean | void => {},
   onStatus: (_: ConnectionStatus) => {},
   onEmote: (_: { id: string; from: string; to: string; emote: string }) => {},
   stopped: 0,
+  retry: vi.fn(),
 };
 
 vi.mock("./socket", () => ({
@@ -18,15 +19,16 @@ vi.mock("./socket", () => ({
     onStatus,
     onEmote,
   }: {
-    onState: (s: unknown) => void;
+    onState: (s: unknown) => boolean | void;
     onStatus: (s: ConnectionStatus) => void;
     onEmote: (r: { id: string; from: string; to: string; emote: string }) => void;
   }) => {
     hub.onState = onState;
     hub.onStatus = onStatus;
     hub.onEmote = onEmote;
-    return () => {
-      hub.stopped += 1;
+    return {
+      stop: () => { hub.stopped += 1; },
+      retry: hub.retry,
     };
   },
 }));
@@ -63,6 +65,7 @@ function mount(initial = envelope(5), onTransition?: (prev: unknown, next: unkno
 
 beforeEach(() => {
   hub.stopped = 0;
+  hub.retry.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -97,7 +100,7 @@ describe("useSession", () => {
   it("drops a frame older than the board already shows", async () => {
     const { result } = mount();
     await waitFor(() => expect(result.current.data).toBeTruthy());
-    hub.onState(envelope(3, "stale"));
+    expect(hub.onState(envelope(3, "stale"))).toBe(false);
     await waitFor(() => expect(result.current.data).toMatchObject({ version: 5 }));
     expect(result.current.data).not.toMatchObject({ title: "stale" });
   });
@@ -188,6 +191,15 @@ describe("useSession", () => {
     hub.onStatus("reconnecting");
     hub.onStatus("live");
     expect(refetch).toHaveBeenCalledWith({ queryKey: ["me"], exact: true, type: "active" });
+  });
+
+  it("retries the socket and refreshes the cached room on request", async () => {
+    const { result, qc } = mount();
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    result.current.retryConnection();
+    expect(hub.retry).toHaveBeenCalledOnce();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
   });
 
   it("lets go of the socket on unmount", async () => {
