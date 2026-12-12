@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope, Story } from "../lib/api";
-import { deckLabel } from "../lib/derive";
+import { deckLabel, isSettledStory, sessionTally } from "../lib/derive";
 import { safeDisplayName } from "../lib/displayName";
 import { spacePath } from "../lib/paths";
-import { cardNumber, resultStats, tally } from "../lib/tally";
+import { resultStats, tally } from "../lib/tally";
 import { Avatar } from "./Avatar";
 import { endedAtText } from "./EndedBanner";
 import { Felt } from "./Felt";
@@ -17,11 +17,10 @@ import { FRAME_MS, motionReduced, springSettle } from "../lib/motion";
 const ENTER_SPRING = springSettle(260, 24);
 
 const nameOf = (s: Story) => s.title || s.ref || "ad hoc round";
-const estimated = (s: Story) => Boolean(s.estimate) && !s.estimateNeedsReview;
 type Fate = "estimated" | "review" | "skipped" | "never";
 /** From the story's own status, never by elimination. */
 const fateOf = (s: Story): Fate =>
-  estimated(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
+  isSettledStory(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
 const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "unestimated", never: "not dealt" };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -34,7 +33,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function PokerSummary({
   env,
-  stories,
+  stories: allStories,
   guest,
   isFacilitator,
   announce = false,
@@ -76,13 +75,10 @@ export function PokerSummary({
   const person = (id: string) => env.participants.find((p) => p.userId === id);
   const personName = (id: string) => safeDisplayName(person(id)?.name ?? "someone");
   const deck = env.state.deck;
-  const done = stories.filter(estimated);
+  const { planning: stories, estimated: done, points } = sessionTally(allStories);
   const count = (f: Fate) => stories.filter((s) => fateOf(s) === f).length;
-  // A sum over T-shirt sizes or "?" would be a lie, so points only when every estimate is a number.
-  const nums = done.map((s) => cardNumber(s.estimate!));
-  const points = Math.round(nums.reduce((a, b) => a + b, 0) * 10) / 10;
   const headline = !done.length ? "Nothing was estimated"
-    : nums.every(Number.isFinite) ? `${plural(points, "point", "points")} across ${plural(done.length, "story", "stories")}`
+    : points !== null ? `${plural(points, "point", "points")} across ${plural(done.length, "story", "stories")}`
     : `${plural(done.length, "story", "stories")} estimated`;
   const parts = [
     count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,

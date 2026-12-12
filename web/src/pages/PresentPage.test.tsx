@@ -232,6 +232,19 @@ describe("PresentPage", () => {
     expect(items.map((li) => li.textContent)).toEqual(["First5", "Second3"]);
   });
 
+  it.each([["M", "L"], ["5", "L"]])("counts %s and %s without a points total on the display", (first, second) => {
+    const env = poker(false);
+    env.endedAt = "2026-08-18T10:30:00.000Z";
+    const [story] = env.state.stories;
+    env.state.currentStoryId = null;
+    env.state.stories = [
+      { ...story, estimate: first, status: "estimated" },
+      { ...story, id: "second", estimate: second, status: "estimated" },
+    ];
+    show(env);
+    expect(screen.getByRole("heading", { name: "2 of 2 estimated" })).toBeTruthy();
+  });
+
   it("shows the standup speaker and timer but no entry text", async () => {
     const { container } = show({
       ...base,

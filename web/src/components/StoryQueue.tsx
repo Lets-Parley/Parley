@@ -9,7 +9,7 @@ import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, 
 import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
-import { cardNumber } from "../lib/tally";
+import { isSettledStory, sessionTally } from "../lib/derive";
 import { ActionMenu, menuItem } from "./ActionMenu";
 import { FRAME_MS, flipDeltas, motionReduced, springSettle, type Box } from "../lib/motion";
 
@@ -202,15 +202,10 @@ export function StoryQueue({
       ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
       : 0;
 
-  // Points only when every estimate is a number: a sum over T-shirt sizes
-  // would be a lie, and a partial one worse.
-  const estimatedStories = stories.filter((s) => s.estimate && !s.estimateNeedsReview);
-  const points = estimatedStories.map((s) => cardNumber(s.estimate!));
-  const showPoints = estimatedStories.length > 0 && points.every(Number.isFinite);
-  const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
-  // One segment per story, in queue order (prototype .segbar).
-  const segs = stories.map((s) =>
-    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
+  const { planning, estimated, points } = sessionTally(stories);
+  // One segment per planning story, in queue order (prototype .segbar).
+  const segs = planning.map((s) =>
+    s.id === currentStoryId ? "current" : isSettledStory(s) ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
   const todo = ended ? "Not dealt" : "To go";
@@ -276,14 +271,14 @@ export function StoryQueue({
           </button>
         )}
       </div>
-      {stories.length > 0 && (
+      {planning.length > 0 && (
         <div data-queue-meta className="flex flex-col gap-2 px-1.5">
           <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-(color:--tt-ink-soft)">
-            <span><b className="font-bold text-(color:--tt-ink)">{estimatedStories.length} of {stories.length}</b> estimated</span>
-            {showPoints && <span><b className="font-bold text-(color:--tt-ink)">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
+            <span><b className="font-bold text-(color:--tt-ink)">{estimated.length} of {planning.length}</b> estimated</span>
+            {points !== null && <span><b className="font-bold text-(color:--tt-ink)">{points}</b> {points === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
           </p>
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
-            {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
+            {segs.map((c, i) => <i key={planning[i].id} data-flip-id={`seg-${planning[i].id}`} data-seg={c || "todo"} />)}
           </div>
           <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-(color:--tt-ink-mute)">
             <span><i data-seg="done" />Estimated</span>

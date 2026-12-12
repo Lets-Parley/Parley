@@ -58,6 +58,15 @@ describe("PokerSummary", () => {
     expect(screen.queryByText(/points/)).toBeNull();
   });
 
+  it("rounds the total after summing and leaves removed estimates out", () => {
+    show([
+      row("1", "First", "0.14", "estimated"),
+      row("2", "Second", "0.14", "estimated"),
+      row("3", "Removed", "3", "estimated", { removedAt: "2026-12-08T16:45:00Z" }),
+    ]);
+    expect(screen.getByRole("heading", { name: "0.3 points across 2 stories" })).toBeTruthy();
+  });
+
   it("shows the last round only on the story that kept its votes, as labeled stats", () => {
     show([
       row("1", "Audit log", "5", "estimated", { votes: [{ userId: "carrie", value: "3" }, { userId: "kyle", value: "5" }, { userId: "levi", value: "8" }] }),

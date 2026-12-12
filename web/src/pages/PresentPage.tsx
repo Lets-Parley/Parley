@@ -274,12 +274,13 @@ function Arc({ seats, facilitatorId, arcRef, children }: { seats: ArcSeat[]; fac
 }
 
 function PokerEnded({ env, exit }: { env: Envelope; exit: ReactNode }) {
-  const { planning, estimated, line } = sessionTally(env.state.stories);
+  const { planning, estimated, points } = sessionTally(env.state.stories);
   const left = planning.length - estimated.length;
+  const total = points === null ? "" : ` · ${points} ${points === 1 ? "point" : "points"}`;
   return (
     <>
       <Head exit={exit} sub={left > 0 ? `${left} not estimated` : "Every story was estimated"}>
-        {line}
+        {estimated.length} of {planning.length} estimated{total}
       </Head>
       <section className="tt-p-table" aria-label="Room">
         {estimated.length > 0 && (

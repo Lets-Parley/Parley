@@ -164,8 +164,28 @@ describe("voteTally away", () => {
 });
 
 describe("sessionTally points", () => {
-  it("counts a half estimate as 0.5", () => {
-    const story = (id: string, estimate: string) => ({ id, estimate }) as unknown as Story;
-    expect(sessionTally([story("a", "½"), story("b", "3")]).points).toBe(3.5);
+  it.each([
+    { cards: ["M", "L"], points: null },
+    { cards: ["5", "?"], points: null },
+    { cards: ["0"], points: 0 },
+    { cards: ["½", "3"], points: 3.5 },
+    { cards: ["0.14", "0.14"], points: 0.3 },
+    { cards: [], points: null },
+  ])("totals $cards as $points and applies the planning and review rules", ({ cards, points }) => {
+    const story = (id: string, estimate: string | null, overrides: Partial<Story> = {}): Story => ({
+      id, ref: "", title: id, notes: "", position: 1, estimate, status: "pending", votedUserIds: [], ...overrides,
+    });
+    const settled = cards.map((card, index) => story(String(index), card));
+    const review = story("review", "8", { estimateNeedsReview: true });
+    const pending = story("pending", null);
+    const result = sessionTally([
+      ...settled, review, pending,
+      story("removed", "13", { removedAt: "2026-12-12" }),
+      story("draft", "21", { planningRole: "proposed" }),
+      story("context", "34", { planningRole: "context" }),
+    ]);
+    expect(result.planning).toEqual([...settled, review, pending]);
+    expect(result.estimated).toEqual(settled);
+    expect(result.points).toBe(points);
   });
 });

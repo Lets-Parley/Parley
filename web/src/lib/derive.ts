@@ -79,14 +79,17 @@ export function isPlanningStory(story: Story): boolean {
   return (!story.planningRole || story.planningRole === "planning") && !story.removedAt;
 }
 
-/** What an ended poker room got through, for the room and its presenter view. */
+export function isSettledStory(story: Story): boolean {
+  return Boolean(story.estimate) && !story.estimateNeedsReview;
+}
+
+/** A room has a points total only when all of its settled estimates are numeric. */
 export function sessionTally(stories: Story[]) {
   const planning = stories.filter(isPlanningStory);
-  const estimated = planning.filter((s) => s.estimate && !s.estimateNeedsReview);
-  // ponytail: non-numeric cards (?, coffee, T-shirt sizes) count as estimated but add no points.
-  const points = estimated.reduce((sum, s) => sum + (cardNumber(s.estimate as string) || 0), 0);
-  const line = `${estimated.length} of ${planning.length} estimated · ${points} ${points === 1 ? "point" : "points"}`;
-  return { planning, estimated, points, line };
+  const estimated = planning.filter(isSettledStory);
+  const sum = estimated.reduce((total, story) => total + cardNumber(story.estimate!), 0);
+  const points = estimated.length > 0 && Number.isFinite(sum) ? Number(sum.toFixed(1)) : null;
+  return { planning, estimated, points };
 }
 
 export function estimateLabel(story: Story): string {
