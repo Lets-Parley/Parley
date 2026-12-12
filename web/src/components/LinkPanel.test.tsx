@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import type { SessionLink } from "../lib/links";
@@ -74,6 +74,44 @@ describe("LinkPanel", () => {
     expect(screen.queryByText("No guest links for this room yet.")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Retry links" }));
     expect(await screen.findByRole("button", { name: "Revoke link 1" })).toBeTruthy();
+  });
+
+  it("allows retry after refusal and waits for the successful mint to refresh", async () => {
+    const { api } = await import("../lib/api");
+    const mock = vi.mocked(api);
+    const original = mock.getMockImplementation()!;
+    let rejectMint!: (error: Error) => void;
+    const refused = new Promise<never>((_, reject) => { rejectMint = reject; });
+    let finishRefresh!: (result: { links: SessionLink[] }) => void;
+    const refreshing = new Promise<{ links: SessionLink[] }>((resolve) => { finishRefresh = resolve; });
+    let attempts = 0;
+    mock.mockImplementation((async (method: string, path: string) => {
+      if (method === "POST" && ++attempts === 1) return refused;
+      if (method === "GET" && attempts === 2) return refreshing;
+      return original(method, path);
+    }) as typeof api);
+    try {
+      renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+      await screen.findByRole("button", { name: "Revoke link 1" });
+      await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
+      const waiting = await screen.findByRole<HTMLButtonElement>("button", { name: "Creating…" });
+      expect(waiting.disabled).toBe(true);
+      await userEvent.click(waiting);
+      expect(attempts).toBe(1);
+
+      await act(async () => rejectMint(new Error("Could not mint link")));
+      expect((await screen.findByRole("alert")).textContent).toContain("Could not mint link");
+      await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
+      await screen.findByLabelText("Guest link");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Creating…" }).disabled).toBe(true);
+
+      await act(async () => finishRefresh({ links }));
+      expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Create another guest link" })).disabled).toBe(false);
+      expect(attempts).toBe(2);
+    } finally {
+      mock.mockImplementation(original);
+    }
   });
 
   it("keeps each newly created credential available until the panel closes", async () => {

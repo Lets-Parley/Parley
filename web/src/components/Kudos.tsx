@@ -316,8 +316,7 @@ export function Kudos({
   const folds = folded.size > 0;
   const who = (id: string, you: string) => (id === meId ? you : nameOf(id));
 
-  async function give(e: FormEvent) {
-    e.preventDefault();
+  async function give() {
     const t = text.trim();
     if (!to || !t || left < 0 || busy) return;
     setBusy(true);
@@ -816,7 +815,10 @@ export function Kudos({
           id={formId}
           aria-label="Thank someone"
           className="mt-4 flex flex-col gap-3 border-t border-[var(--tt-line)] pt-4"
-          onSubmit={give}
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void give();
+          }}
           onKeyDown={onFormKey}
         >
           {/* Real radios, one tab stop and arrow keys from the platform; the

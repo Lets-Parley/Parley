@@ -42,7 +42,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
     onSuccess: (link) => {
       setError("");
       setMinted((current) => [...current, link]);
-      refresh();
+      return refresh();
     },
     onError: (e) => setError(errorText(e)),
   });
@@ -52,7 +52,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
     onSuccess: (_r, id) => {
       setError("");
       setMinted((current) => current.filter((link) => link.id !== id));
-      refresh();
+      return refresh();
     },
     onError: (e) => setError(errorText(e)),
   });
@@ -97,7 +97,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
             <button
               className={index === minted.length - 1 ? buttonPrimary : buttonQuiet}
               onClick={() =>
-                copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
+                void copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
               }
             >
               Copy link

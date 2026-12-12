@@ -879,7 +879,7 @@ function SettingsEditor({
   data: PluginSettings;
   base: string;
   onSay: (m: string) => void;
-  onSaved: () => void;
+  onSaved: () => Promise<unknown>;
   readError: unknown;
 }) {
   const idBase = useId();
@@ -910,7 +910,7 @@ function SettingsEditor({
       setClearing({});
       setErrors({});
       onSay("Settings saved.");
-      onSaved();
+      return onSaved();
     },
     onError: (e) => {
       setErrors(e instanceof ApiError && e.fields ? e.fields : {});
@@ -930,7 +930,7 @@ function SettingsEditor({
     >
       {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
-        <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
+        <button type="button" className={buttonQuiet} onClick={() => void onSaved()}>Retry settings</button>
       </div>}
       {props.map(([name, f]) => {
         const id = `${idBase}-${name}`;

@@ -207,7 +207,7 @@ export function OrgDirectory() {
         {spaces.isError && !needsIdentity && (
           <p role="alert" data-home-error="" className="flex flex-wrap items-center gap-3">
             <span>{errorText(spaces.error)}</span>
-            <button type="button" className={buttonQuiet} onClick={() => spaces.refetch()}>
+            <button type="button" className={buttonQuiet} onClick={() => void spaces.refetch()}>
               Try again
             </button>
           </p>
