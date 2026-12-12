@@ -45,7 +45,10 @@ const meta = {
   decorators: [providers],
   parameters: {
     layout: "fullscreen",
-    viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } },
+    viewport: { options: {
+      phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+      wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
+    } },
   },
   args: { env: env(), me: { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 } },
 } satisfies Meta<typeof PokerRoom>;
@@ -126,3 +129,42 @@ export const PhoneDealReviewFails: Story = {
     }
   },
 };
+
+// A story on the table: exactly one control wears the piece edge (#1225).
+// The cards in the hand are pieces, not controls, and keep theirs.
+const oneEdge = (label: RegExp): Story["play"] => async ({ canvasElement }) => {
+  await waitFor(async () => {
+    const lit = [...canvasElement.querySelectorAll<HTMLElement>("button, a")].filter((b) => !b.closest("[data-hand-fan]") && edged(b));
+    await expect(lit.map((b) => b.textContent)).toHaveLength(1);
+    await expect(lit[0].textContent).toMatch(label);
+  });
+};
+function tableEnv(round: "voting" | "revealed" | "saved"): Envelope {
+  const e = env();
+  const st = e.state as unknown as { currentStoryId: string; roundVersion: number; stories: Record<string, unknown>[] };
+  Object.assign(e, { revealed: round !== "voting", phase: round === "voting" ? "voting" : "revealed" });
+  st.currentStoryId = "a";
+  st.roundVersion = 1;
+  Object.assign(st.stories[0], { status: "current", votedUserIds: ["marcus"] });
+  if (round !== "voting") st.stories[0].results = { histogram: [{ value: "5", count: 1 }], consensus: true, median: 5, average: 5, mode: "5" };
+  if (round === "saved") Object.assign(st.stories[0], { estimate: "5", acceptedRoundVersion: 1 });
+  return e;
+}
+const leads = { voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/ } as const;
+const at = (round: keyof typeof leads, viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  args: { env: tableEnv(round) },
+  play: oneEdge(leads[round]),
+});
+export const LeadReveal = at("voting", "wide1440", "light");
+export const LeadRevealDark = at("voting", "wide1440", "dark");
+export const LeadRevealPhone = at("voting", "phone", "light");
+export const LeadRevealPhoneDark = at("voting", "phone", "dark");
+export const LeadSave = at("revealed", "wide1440", "light");
+export const LeadSaveDark = at("revealed", "wide1440", "dark");
+export const LeadSavePhone = at("revealed", "phone", "light");
+export const LeadSavePhoneDark = at("revealed", "phone", "dark");
+export const LeadNext = at("saved", "wide1440", "light");
+export const LeadNextDark = at("saved", "wide1440", "dark");
+export const LeadNextPhone = at("saved", "phone", "light");
+export const LeadNextPhoneDark = at("saved", "phone", "dark");

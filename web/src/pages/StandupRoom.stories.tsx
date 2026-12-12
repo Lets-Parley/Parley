@@ -65,6 +65,7 @@ const meta = {
     viewport: {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
       },
     },
@@ -128,6 +129,26 @@ export const Gathering: Story = { args: { env: env("lobby") }, play: async (ctx)
 export const GatheringNobodyReady: Story = { args: { env: env("lobby", people.length, () => false) }, play: oneEdge(/I'm ready/) };
 export const GatheringOthersReady: Story = { args: { env: env("lobby", people.length, (i) => i === 1 || i === 2) }, play: oneEdge(/I'm ready/) };
 export const Ended: Story = { args: { env: env("done") }, play: endedChart };
+// The speaking and round-complete states, both themes, 390 and 1440 (#1225).
+const wide = { viewport: { value: "wide1440", isRotated: false } };
+const phone = { viewport: { value: "phone", isRotated: false } };
+const turnLead = (label: RegExp): Story["play"] => async (ctx) => {
+  await waitFor(() => expect(ctx.canvasElement.querySelector('[data-turn-bar="shown"]')).not.toBeNull(), { timeout: 4000 });
+  await oneEdge(label)!(ctx);
+};
+const kyle = { id: "kyle", name: "Kyle Brennan", avatarHue: 200 };
+export const LeadNext: Story = { globals: wide, play: turnLead(/^Next|^Finish/) };
+export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, play: turnLead(/^Next|^Finish/) };
+export const LeadNextPhone: Story = { globals: phone, play: turnLead(/^Next|^Finish/) };
+export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, play: turnLead(/^Next|^Finish/) };
+export const LeadDone: Story = { globals: wide, args: { me: kyle }, play: turnLead(/^Done/) };
+export const LeadDoneDark: Story = { globals: { ...wide, theme: "dark" }, args: { me: kyle }, play: turnLead(/^Done/) };
+export const LeadDonePhone: Story = { globals: phone, args: { me: kyle }, play: turnLead(/^Done/) };
+export const LeadDonePhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { me: kyle }, play: turnLead(/^Done/) };
+export const LeadEnd: Story = { globals: wide, args: { env: env("done") }, play: oneEdge(/End standup/) };
+export const LeadEndDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: env("done") }, play: oneEdge(/End standup/) };
+export const LeadEndPhone: Story = { globals: phone, args: { env: env("done") }, play: oneEdge(/End standup/) };
+export const LeadEndPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: env("done") }, play: oneEdge(/End standup/) };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 export const PhoneEnded: Story = { ...Phone, args: { env: env("done") }, play: endedChart };

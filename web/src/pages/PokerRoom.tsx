@@ -743,7 +743,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <button
       key="next-story"
       data-after-reveal=""
-      className={(phone && !current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
+      className={(phone || current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
@@ -756,7 +756,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {!env.revealed ? (
         <button
           key="reveal"
-          className={buttonPrimary}
+          className={buttonLead}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current || (current.votedUserIds.length === 0)}
           aria-disabled={isAnswerPending || undefined}
@@ -783,7 +783,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <button
               key="save"
               data-after-reveal=""
-              className={buttonGo}
+              className={buttonGo.replace(" tt-btn-flat", "")}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => {
@@ -811,7 +811,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" data-after-reveal="" className={buttonPrimary} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" className={buttonLead} onClick={() => setConfirmReset(true)}>
               Vote again
             </button>
           ))}

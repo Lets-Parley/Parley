@@ -30,7 +30,7 @@ import { ParticipationChart, type TrendWeek } from "../components/ParticipationC
 import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../lib/motion";
 
 // Marigold is "me, now": the speaker ending their own turn.
-const buttonSignal = buttonPrimary.replace("tt-btn-piece", "tt-btn-signal");
+const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
 
 export type StandupEntry = {
   userId: string;
@@ -1264,7 +1264,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
@@ -1273,13 +1273,13 @@ export function StandupRoom({
           {done && !isAsync && (blockersText || updateRows.length > 0 || closing) && (
             <div className="tt-su-acts">
               {!guest && (blockersText || updateRows.length > 0) && (
-                <button type="button" className={closing ? buttonQuiet : buttonPrimary} onClick={() => void copy("summary", summaryText)}>
+                <button type="button" className={closing ? buttonQuiet : buttonLead} onClick={() => void copy("summary", summaryText)}>
                   <CopyIcon />
                   {copied === "summary" ? "Copied!" : "Copy summary"}
                 </button>
               )}
               {closing && (
-                <button type="button" className={buttonPrimary} disabled={ending} onClick={() => setConfirmEnd(true)}>
+                <button type="button" className={buttonLead} disabled={ending} onClick={() => setConfirmEnd(true)}>
                   <FlagIcon />
                   End standup
                 </button>
