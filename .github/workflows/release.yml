@@ -740,28 +740,44 @@ jobs:
             --clobber
 
   web-notice-assets:
-    needs: [validate, publish]
+    needs: [validate, publish, publish-fips]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Package web notices from the published image
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
+      - name: Package matching web notices from both published images
         env:
           IMAGE: ${{ needs.validate.outputs.image }}
           DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
           TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
           tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
-          container=$(docker create --platform linux/amd64 "$IMAGE@$DIGEST")
-          trap 'docker rm "$container" >/dev/null; rm -rf "$tmp"' EXIT
-          docker cp "$container:/third-party-notices" "$tmp/"
-          test -s "$tmp/third-party-notices/fonts.tsv"
-          test -s "$tmp/third-party-notices/javascript-licenses.md"
-          tar -C "$tmp" -czf "$tmp/parley-$TAG-web-notices.tar.gz" third-party-notices
-          mv "$tmp/parley-$TAG-web-notices.tar.gz" .
+          containers=()
+          cleanup() {
+            for container in "${containers[@]}"; do
+              docker rm "$container" >/dev/null || true
+            done
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          for variant in standard fips; do
+            digest=$DIGEST
+            if [ "$variant" = fips ]; then digest=$FIPS_DIGEST; fi
+            docker pull --platform linux/amd64 "$IMAGE@$digest"
+            container=$(docker create --read-only --platform linux/amd64 "$IMAGE@$digest")
+            containers+=("$container")
+            mkdir "$tmp/$variant"
+            docker cp "$container:/third-party-notices" "$tmp/$variant/"
+          done
+          archive="parley-$TAG-web-notices.tar.gz"
+          tar -C "$tmp/standard" -czf "$archive" third-party-notices
+          python3 scripts/verify-web-notices.py "$archive" --compare "$tmp/fips/third-party-notices"
       - name: Attach the web notices
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
