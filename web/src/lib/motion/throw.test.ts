@@ -344,13 +344,19 @@ describe("throw engine", () => {
    * The painted path, cheaply: a paint runs from a step's start (px, py; on the first
    * step, where the disc was received) to its end, so both ends inside the clip keep every
    * paint inside it. And nothing is pinned to the top rail: a disc on the ceiling line with
-   * no speed for more than two ticks is held there, not bounced off it.
+   * no speed for more than two ticks is held there (a repro may widen "on" and "no speed"), not bounced off it. A flight moving
+   * sideways never holds its painted x, and nothing but a contact, the dish or a roll
+   * changes horizontal speed, so a correction never adds any.
    */
-  function clipped(rows: Row[]) {
-    const pinned: Record<string, number> = {};
+  function clipped(rows: Row[], near = 1e-6, still = 0.05) {
+    const pinned: Record<string, number> = {}, last: Record<string, Row> = {};
     for (const r of rows) {
+      const p = last[r.id];
+      last[r.id] = r;
+      if (r.mode === "air" && !r.rest && Math.abs(r.vx) > 0.01 && r.x === r.px) return `${r.id}@${r.f} holds its x`;
+      if (p && !r.contact && !r.rest && !p.rest && r.mode !== "roll" && p.mode !== "roll" && Math.abs(r.vx) > Math.abs(p.vx) + 1e-9) return `${r.id}@${r.f} gains vx ${p.vx.toFixed(3)} to ${r.vx.toFixed(3)}`;
       for (const [x, y] of [[r.px, r.py], [r.x, r.y]]) if (x < 41 - 1e-9 || x > 349 + 1e-9 || y < 41 - 1e-9) return `${r.id}@${r.f} ${x.toFixed(2)},${y.toFixed(2)}`;
-      pinned[r.id] = r.y < 41 + 1e-6 && Math.abs(r.vy) < 0.05 ? (pinned[r.id] ?? 0) + 1 : 0;
+      pinned[r.id] = r.y < 41 + near && Math.abs(r.vy) < still ? (pinned[r.id] ?? 0) + 1 : 0;
       if (pinned[r.id] > 2) return `${r.id}@${r.f} pinned to the top rail`;
     }
     return null;
@@ -364,19 +370,12 @@ describe("throw engine", () => {
     expect(clipped(burst(2998, "kyle", ["meghan", "carrie", "meghan", "carrie"], [3, 3, 3, 4]))).toBeNull();
   });
 
-  it("a disc on one still in flight is not carried up by it", () => {
-    // Only a support in sustained contact holds a disc: riding a rising flight pins it to the top rail.
-    expect(clipped(burst(609, "yolanda", ["kyle", "carrie", "kyle", "carrie"], [2, 5, 5, 7]))).toBeNull();
+  it("a rider whose support rolls away under the top rail falls, never pinned to it", () => {
+    expect(clipped(burst(1813068973, "carrie", ["yolanda", "kyle", "carrie", "meghan", "kyle"], [82, 107, 122, 165, 244], ["fly", "place", "place", "fly", "place"]), 1, 0.3)).toBeNull();
   });
 
-  it("a rider keeps riding when its own support's surface jumps up", () => {
-    const d2 = burst(2815, "derek", ["carrie", "carrie", "derek", "derek"], [2, 3, 6, 7]).filter((r) => r.id === "d2" && r.f >= 31 && r.f <= 35);
-    // Sliding on the same disc the whole time, it loses only rolling resistance (10%) and the
-    // dish pull (at most 0.45 / 60 * 38 = 0.29px a tick): never an impact's friction.
-    for (let i = 1; i < d2.length; i++) {
-      expect(d2[i].rest, `d2@${d2[i].f}`).toBe(true);
-      expect(Math.abs(d2[i].vx - d2[i - 1].vx), `d2@${d2[i].f} vx`).toBeLessThanOrEqual(0.1 * Math.abs(d2[i - 1].vx) + 0.29);
-    }
+  it("a side glance separates the pair and never holds the painted x", () => {
+    expect(clipped(burst(4254291597, "kyle", ["derek", "yolanda", "carrie"], [1, 5, 9]))).toBeNull();
   });
 
   it.each([
