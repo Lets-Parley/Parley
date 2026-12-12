@@ -175,13 +175,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [selected, setSelected] = useState<string | null>(null);
   // Tagged with where it happened: an error belongs beside the control that
   // raised it, not in one shared line in the middle of the page.
-  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" }) | null>(null);
+  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" | "deal" | "review" }) | null>(null);
   useEffect(() => {
     if (status === "live" && !wasLive.current) setFail(null);
     wasLive.current = status === "live";
   }, [status]);
   const [confirmReset, setConfirmReset] = useState(false);
-  const dealWhere = useRef<"room" | "queue">("queue");
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
@@ -516,7 +515,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   async function run(
     fn: () => Promise<unknown>,
-    opts: { where?: "room" | "queue"; retry?: boolean; refreshOnConflict?: boolean } = {},
+    opts: { where?: "room" | "queue" | "deal" | "review"; retry?: boolean; refreshOnConflict?: boolean } = {},
   ) {
     try {
       setFail(null);
@@ -747,7 +746,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       className={(phone && !current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
-      onClick={() => requestDeal(nextStory, "room")}
+      onClick={() => requestDeal(nextStory)}
     >
       <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
@@ -1165,6 +1164,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ))}
         </div>
       )}
+      {phone && fail?.where === "deal" && (
+        <div className="w-full">
+          <ErrorRow fail={fail} onDismiss={() => setFail(null)} />
+        </div>
+      )}
       <div ref={stage} hidden={phone && !ended && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
@@ -1180,7 +1184,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {/* A phone shows the table pane, not the queue: the next Deal leads
                 here, at the top, unless a split's own Next story already does. */}
             {phone && !current && !fan && dealNext && (
-              <button type="button" className={buttonLead + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext, "room")}>
+              <button type="button" className={buttonLead + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
                 <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
               </button>
             )}
@@ -1267,7 +1271,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           />
         )}
 
-        {fail?.where === "room" && (
+        {(fail?.where === "room" || (!phone && fail?.where === "deal")) && (
           <ErrorRow
             fail={fail}
             onDismiss={() => setFail(null)}
@@ -1447,7 +1451,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Only this child is dealt; sibling estimates and parent history stay independent.
             </p>
           )}
-          {fail?.where === "queue" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
+          {fail?.where === "review" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
           <div className="mt-5 flex flex-wrap gap-2">
             <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
@@ -1664,9 +1668,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  function requestDeal(story: Story, where: "room" | "queue" = "queue") {
-    // A failed deal reports in the pane that started it (#1183).
-    dealWhere.current = where;
+  function requestDeal(story: Story) {
     if (!isFacilitator || ended || status !== "live" || isAnswerInFlight.current) return;
     const switchingParent = story.parentId === current?.id && (!env.revealed || current?.acceptedRoundVersion !== st.roundVersion);
     const isTicketThatWasSplit = !story.parentId && (story.planningRole === "context" || (story.splitRevision ?? 0) > 0);
@@ -1681,7 +1683,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (isAnswerInFlight.current) return false;
     let isDealt = false;
     await answerOnce(async () => {
-      isDealt = await run(() => action(env.id,"select",body),{where:dealWhere.current});
+      // A reviewed deal answers in its dialog; any other deal above both phone
+      // panes, so switching panes never hides it (#1183).
+      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal"});
     });
     if (isDealt && !story.parentId && !hasRetainedDraft) {
       setDraftingParentId(null);

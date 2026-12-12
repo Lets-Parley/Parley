@@ -82,8 +82,16 @@ const oneEdge: Story["play"] = async ({ canvasElement }) => {
   await expect(canvasElement.querySelectorAll("[data-home-live] [data-avatar-disc]")).toHaveLength(0);
 };
 export const Default: Story = { play: oneEdge };
-export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } }, play: oneEdge };
-export const WideEmpty: Story = { ...Wide, play: undefined, parameters: { spaces: [] } };
+// Live rooms take the same left-aligned card track as the spaces under them (#1183).
+export const Wide: Story = {
+  globals: { viewport: { value: "wide", isRotated: false } },
+  play: async (ctx) => {
+    await oneEdge(ctx);
+    const width = (sel: string) => ctx.canvasElement.querySelector<HTMLElement>(sel)!.getBoundingClientRect().width;
+    await expect(Math.round(width('[aria-label="Live now"] > li'))).toBe(Math.round(width('[aria-label^="Spaces in"] > li')));
+  },
+};
+export const WideEmpty: Story = { globals: Wide.globals, parameters: { spaces: [] } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
 /** At 390 a long name wraps in full, the status wraps under it, and nothing scrolls sideways. */

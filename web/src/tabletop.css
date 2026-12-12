@@ -676,7 +676,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-top] > [data-nav-toggle] { display: grid; }
   [data-world="tabletop"] [data-top] > :is([data-nav-toggle], [data-theme-toggle]) { width: var(--tt-tap); height: var(--tt-tap); }
   [data-world="tabletop"][data-shell] > [data-space-nav], [data-world="tabletop"][data-shell][data-nav="closed"] > [data-space-nav] {
-    display: flex; position: fixed; inset: 52px 0 calc(60px + env(safe-area-inset-bottom)) 0; z-index: 30; transform: translateX(-100%); visibility: hidden;
+    display: flex; position: fixed; inset: var(--tt-drawer-top, 52px) 0 calc(60px + env(safe-area-inset-bottom)) 0; z-index: 30; transform: translateX(-100%); visibility: hidden;
     transition: transform var(--tt-dur-move) var(--tt-ease-out), visibility 0s linear var(--tt-dur-move);
   }
   [data-world="tabletop"][data-shell][data-nav="open"] > [data-space-nav] { transform: none; visibility: visible; transition-delay: 0s; }
@@ -821,9 +821,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
     overflow: visible; border-radius: 0; background: transparent; box-shadow: none;
   }
   [data-world="tabletop"] [data-home-cols] [data-home-rows] > li { display: flex; }
-  /* Live rooms fill the row, at least a quarter each, so the group ends where
-     the header's Start a space does. */
-  [data-world="tabletop"] [data-home-cols] [data-home-rows][aria-label="Live now"] { grid-template-columns: repeat(auto-fit, minmax(max(380px, calc((100% - 3 * var(--tt-s4)) / 4)), 1fr)); }
   [data-world="tabletop"] [data-home-cols] [data-home-rows] > li + li { border-top: 0; }
   [data-world="tabletop"] [data-home-cols] [data-home-row] {
     flex: 1; min-height: 176px; grid-template-columns: 52px minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto;

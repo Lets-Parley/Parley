@@ -82,8 +82,47 @@ export const PhoneEmptyTable: Story = {
       const alert = await c.findByText(/deal refused/);
       await expect(alert.closest("[hidden]")).toBeNull();
       await expect(alert).toBeVisible();
+      await userEvent.click(c.getByRole("button", { name: "Queue" }));
+      const kept = c.getByText(/deal refused/);
+      await expect(kept.closest("[hidden]")).toBeNull();
+      await expect(kept).toBeVisible();
     } finally {
       window.fetch = real;
+    }
+  },
+};
+
+function refusing() {
+  const real = window.fetch;
+  window.fetch = (input) =>
+    String(input).includes("/plugins/panels")
+      ? Promise.resolve(new Response("[]", { status: 200 }))
+      : Promise.resolve(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 }));
+  return () => { window.fetch = real; };
+}
+
+function votedEnv(): Envelope {
+  const e = env();
+  const s = (e.state as unknown as { stories: Record<string, unknown>[] }).stories[0];
+  Object.assign(s, { splitRevision: 1, votedUserIds: ["marcus"] });
+  return e;
+}
+
+/** A refused fresh-round deal at 390 reports inside the dialog that asked (#1183). */
+export const PhoneDealReviewFails: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: votedEnv() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "Deal Set up CI" }));
+    const dialog = await within(document.body).findByRole("dialog");
+    const restore = refusing();
+    try {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Start fresh round" }));
+      const alert = await within(dialog).findByText(/deal refused/);
+      await expect(alert).toBeVisible();
+    } finally {
+      restore();
     }
   },
 };

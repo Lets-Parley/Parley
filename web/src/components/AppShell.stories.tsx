@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { AppShell } from "./AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
@@ -187,5 +187,20 @@ export const RoomInteraction: Story = {
     await expect(nav).not.toHaveAttribute("inert");
     await expect(within(nav as HTMLElement).getByRole("link", { name: /Sprint 34 planning/ })).toHaveAttribute("aria-current", "page");
     await expect(within(nav as HTMLElement).getByText("In this room · 2")).toBeVisible();
+  },
+};
+
+/** A long title wraps the phone header; the open drawer starts below it (#1183). */
+export const PhoneLongTitleDrawer: Story = {
+  ...Phone,
+  args: { title: "Quarterly roadmap negotiation with the platform, payments and growth teams" },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const head = canvasElement.querySelector<HTMLElement>("[data-top]")!;
+    await expect(head.getBoundingClientRect().height).toBeGreaterThan(52);
+    await userEvent.click(page.getByRole("button", { name: "Rooms and people" }));
+    const nav = canvasElement.querySelector<HTMLElement>("#space-nav")!;
+    await waitFor(() => expect(nav.getBoundingClientRect().top).toBeGreaterThanOrEqual(Math.floor(head.getBoundingClientRect().bottom)));
+    await userEvent.keyboard("{Escape}");
   },
 };
