@@ -520,6 +520,9 @@ const tableNoDeal = (viewport: string, theme: string, label: RegExp): Story => (
   args: { env: estimatedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, label);
+    // Nothing is left to deal, so the copy does not point at the queue.
+    await expect(canvasElement).not.toHaveTextContent(/Pick a story from the queue/);
+    await expect(canvasElement).toHaveTextContent(/Every story has an estimate\. Add a story to keep going\./);
   },
 });
 export const LeadTableNoDeal = tableNoDeal("wide1440", "light", /Add story$/);
@@ -571,3 +574,90 @@ export const EdgedControlsCountsHidden: Story = {
     }
   },
 };
+
+// #1270 round 3. A finished split, nothing queued: the phone Table leads with Add a story.
+const finishedSplitEnv = () => {
+  const e = committedEnv();
+  const [parent, a, b] = (e.state as unknown as { stories: Record<string, unknown>[] }).stories;
+  Object.assign(parent, { estimate: "8" });
+  Object.assign(a, { estimate: "3", status: "estimated" });
+  Object.assign(b, { estimate: "5", status: "estimated" });
+  return e;
+};
+const finishedSplit = (viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: finishedSplitEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /Add (a )?story$/);
+  },
+});
+export const LeadFinishedSplit = finishedSplit("wide1440", "light");
+export const LeadFinishedSplitDark = finishedSplit("wide1440", "dark");
+export const LeadFinishedSplitPhone = finishedSplit("phone", "light");
+export const LeadFinishedSplitPhoneDark = finishedSplit("phone", "dark");
+
+/** Editing a child of a committed split: its Save stays flat, Next story keeps the one edge (#1270). */
+const editChild = (viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: committedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "More for Cart" }));
+    await userEvent.click(await c.findByRole("button", { name: "Rename or add notes" }));
+    await c.findByRole("button", { name: "Save changes to Cart" });
+    await oneEdge(canvasElement, /^Next story/, false);
+  },
+});
+export const LeadEditChild = editChild("wide1440", "light");
+export const LeadEditChildDark = editChild("wide1440", "dark");
+export const LeadEditChildPhone = editChild("phone", "light");
+export const LeadEditChildPhoneDark = editChild("phone", "dark");
+
+/** Splitting the current ticket with fewer than two drafts: the composer's Add leads (#1270). */
+const splitCurrent = (viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  args: { env: tableEnv("voting") },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("button", { name: "Split this story" }));
+    await oneEdge(canvasElement, /^Add$/, false);
+    // The composer rises in; axe reads contrast once it rests.
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+});
+export const LeadSplitCurrent = splitCurrent("wide1440", "light");
+export const LeadSplitCurrentDark = splitCurrent("wide1440", "dark");
+export const LeadSplitCurrentPhone = splitCurrent("phone", "light");
+export const LeadSplitCurrentPhoneDark = splitCurrent("phone", "dark");
+
+/** Opening Undo on an open parent question: Use the total drops its edge at once (#1270). */
+export const LeadParentQuestionUndoInstant: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false } },
+  parameters: splitA11y,
+  args: { env: tableEnv("questionUndo") },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const use = await oneEdge(canvasElement, /^Use the total/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await expect(use.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+  },
+};
+
+/** Add story, idle beside a leading Deal, drops any edge at once when it hands one on (#1270). */
+const addDropReady = (viewport: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false } },
+  parameters: splitA11y,
+  args: { env: castEnv([story("c", "Refunds", 1)]), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    if (viewport === "phone") await userEvent.click(await c.findByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /^Deal/, false);
+    const add = c.getByRole("button", { name: "+ Add story" });
+    await expect(getComputedStyle(add).transitionProperty).not.toMatch(/box-shadow/);
+  },
+});
+export const DropReadyQueueAdd = addDropReady("wide1440");
+export const DropReadyQueueAddPhone = addDropReady("phone");

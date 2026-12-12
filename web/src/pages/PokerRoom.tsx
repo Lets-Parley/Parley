@@ -1104,6 +1104,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <button
             type="button"
             data-lead={(lead === "question" && questionTotal === null) || undefined}
+            data-edge-drop={!(lead === "question" && questionTotal === null) || undefined}
             className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
@@ -1350,6 +1351,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
         {parentQuestion}
 
+        {/* A finished split with nothing queued: a phone has no queue beside it, so Add a story leads here (#1270). */}
+        {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
+          <section aria-label="On the table" data-fan-item="now" data-split-now="">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Every story has an estimate</p>
+              <button data-lead="" className={buttonLead} onClick={() => setComposingStory(true)}>
+                Add a story
+              </button>
+            </div>
+          </section>
+        )}
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
           <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
@@ -1375,7 +1387,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
                   : st.stories.length === 0
                   ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
-                  : "Pick a story from the queue and the table opens for votes."
+                  : dealNext
+                  ? "Pick a story from the queue and the table opens for votes."
+                  : "Every story has an estimate. Add a story to keep going."
               }
               footnote={
                 isFacilitator && st.stories.length === 0
