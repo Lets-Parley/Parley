@@ -158,6 +158,10 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	if to == p.UserID {
 		to = ""
 	}
+	if to != "" && !sess.ThrowsEnabled {
+		http.Error(w, `{"error":"throws are off in this room"}`, http.StatusForbidden)
+		return
+	}
 	if to != "" {
 		// A throw comes from a live seat: someone with no seat here (absent,
 		// spectating) cannot aim at anyone, and learns nothing about the target.
@@ -274,6 +278,32 @@ func (a *app) handleThrowPref(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"join the room first"}`, http.StatusConflict)
 		return
 	case err != nil:
+		http.Error(w, `{"error":"could not update throws"}`, http.StatusInternalServerError)
+		return
+	}
+	a.broadcastState(r.Context(), sess.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleThrowsEnabled is the facilitator's switch for throws in the whole
+// room. Self emotes are unaffected; the emote route refuses throws while off.
+func (a *app) handleThrowsEnabled(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	if body.Enabled == nil {
+		http.Error(w, `{"error":"enabled is required"}`, http.StatusBadRequest)
+		return
+	}
+	if _, err := a.pool.Exec(r.Context(),
+		"update sessions set throws_enabled = $2, version = version + 1 where id = $1 and ended_at is null",
+		sess.ID, *body.Enabled); err != nil {
+		slog.Error("could not set throws", "session", sess.ID, "error", err)
 		http.Error(w, `{"error":"could not update throws"}`, http.StatusInternalServerError)
 		return
 	}

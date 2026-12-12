@@ -192,6 +192,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"GET /api/sessions/{id}/export.csv":                    embedRefused,
 	"POST /api/sessions/{id}/facilitator/claim":            embedRefused,
 	"POST /api/sessions/{id}/facilitator":                  embedRefused,
+	"PUT /api/sessions/{id}/throws":                        embedRefused,
 	"POST /api/sessions/{id}/participants/{userId}/remove": embedRefused,
 	"DELETE /api/sessions/{id}/":                           embedRefused,
 	"POST /api/sessions/{id}/reopen":                       embedRefused,
