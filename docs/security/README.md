@@ -15,6 +15,9 @@ the security and operations pages, backed by source and tests.
 
 ## Evidence register
 
+See the [open-source practices checklist](open-source-practices.md) for dated
+public evidence and the OpenSSF Best Practices application decision.
+
 [control-register.csv](control-register.csv) is the initial risk and control
 register. Owners are responsible roles awaiting a named assignee; they are not
 evidence that someone has accepted an exception. The initial source inventory
