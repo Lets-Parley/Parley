@@ -1,12 +1,12 @@
 {
-  "$schema-note": "Every shipped screenshot, the commit it was last shot against, and the web/src files whose UI it depicts. scripts/check-screenshot-freshness.sh reads this to report, per asset, how many commits since `shot_at` touched what it depicts. After a re-shoot, move `shot_at` to the commit the new frames land in. `depicts` is a list of literal paths, matched exactly \u2014 no globs, and a path that no longer exists at HEAD is reported rather than counted clean: keep it broad enough that a real visual change lands in it, and narrow enough that it is not every asset every time.",
+  "$schema-note": "Every shipped screenshot, the commit it was last shot against, and the web/src files whose UI it depicts. scripts/check-screenshot-freshness.sh reads this to report, per asset, how many commits since `shot_at` touched what it depicts. After a re-shoot, move `shot_at` to the commit the new frames land in. `depicts` is a list of literal paths, matched exactly — no globs, and a path that no longer exists at HEAD is reported rather than counted clean: keep it broad enough that a real visual change lands in it, and narrow enough that it is not every asset every time.",
   "assets": [
     {
       "files": [
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
@@ -20,7 +20,7 @@
         "docs/screenshot-poker.png",
         "docs/screenshot-poker-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -43,7 +43,7 @@
       "files": [
         "site/src/assets/themes-side-by-side.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -60,7 +60,7 @@
         "site/src/assets/story-queue-light.png",
         "site/src/assets/story-queue-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -73,7 +73,7 @@
         "site/src/assets/hidden-votes-light.png",
         "site/src/assets/hidden-votes-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/Table.tsx",
@@ -87,7 +87,7 @@
         "site/src/assets/tshirt-results-light.png",
         "site/src/assets/tshirt-results-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ResultsPanel.tsx",
@@ -99,7 +99,7 @@
         "site/src/assets/guest-links-light.png",
         "site/src/assets/guest-links-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/components/LinkPanel.tsx",
         "web/src/components/Modal.tsx",
