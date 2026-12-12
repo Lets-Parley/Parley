@@ -1221,7 +1221,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {/* A phone shows the table pane, not the queue: the next Deal leads
                 here, at the top, unless a split's own Next story already does. */}
             {phone && !current && !fan && dealNext && (
-              <button type="button" data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+              <button type="button" data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
                 <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
               </button>
             )}
@@ -1383,8 +1383,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   : undefined
               }
               actions={
-                isFacilitator && !ended && st.stories.length === 0 ? (
-                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
+                // A phone Table with no Deal to draw leads with Add a story too (#1270).
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
+                  <button data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
                     Add a story
                   </button>
                 ) : undefined
@@ -1452,7 +1453,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
         leadDeal={lead === "deal" && (!phone || pane === "queue")}
-        leadAdd={lead === "deal" && phone && pane === "queue"}
+        // With no Deal drawn, the queue's Add story leads; a desktop's empty table has its own.
+        leadAdd={lead === "deal" && (phone ? pane === "queue" : st.stories.length > 0)}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {

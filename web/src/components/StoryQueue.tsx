@@ -165,7 +165,7 @@ export function StoryQueue({
   isFacilitator: boolean;
   /** The room's lead (PokerRoom's pokerLead) is a Deal in this queue. */
   leadDeal?: boolean;
-  /** The phone Queue pane leads; with no Deal drawn, its Add story does. */
+  /** The queue leads; with no Deal drawn, its Add story does. */
   leadAdd?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
@@ -270,6 +270,7 @@ export function StoryQueue({
           <button
             onClick={() => setComposing(true)}
             data-lead={addLeads || undefined}
+            data-edge-drop={!addLeads || undefined}
             className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
           >
             + Add story
@@ -349,7 +350,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} data-edge-drop={parent.id !== leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}

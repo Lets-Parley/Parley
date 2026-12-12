@@ -512,3 +512,62 @@ export const LeadQueuedDealUndo: Story = {
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };
+
+// #1270 round 2: a live Table with only estimated stories draws no Deal: Add story leads in the visible pane.
+const tableNoDeal = (viewport: string, theme: string, label: RegExp): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: estimatedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, label);
+  },
+});
+export const LeadTableNoDeal = tableNoDeal("wide1440", "light", /Add story$/);
+export const LeadTableNoDealDark = tableNoDeal("wide1440", "dark", /Add story$/);
+export const LeadTableNoDealPhone = tableNoDeal("phone", "light", /^Add a story$/);
+export const LeadTableNoDealPhoneDark = tableNoDeal("phone", "dark", /^Add a story$/);
+
+/** A grouped parent's Deal handing its edge to Undo split drops it at once (#1270). */
+export const LeadGroupedDealUndo: Story = {
+  ...lone(() => {
+    const e = committedEnv();
+    const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0, estimate: null };
+    (e.state as unknown as { stories: unknown[] }).stories.push(
+      { ...base, id: "p2", ref: "PAR-151", title: "Refunds", position: 4 },
+      { ...base, id: "r1", ref: "", title: "Partial refund", parentId: "p2", planningRole: "proposed", position: 5 },
+    );
+    return e;
+  }, /^Deal/, "light"),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const deal = await oneEdge(canvasElement, /^Deal/, false);
+    await expect(deal).toHaveAccessibleName("Deal Refunds");
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await c.findByRole("group", { name: "Undo this split?" });
+    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await oneEdge(canvasElement, /^Undo split$/);
+  },
+};
+
+/** edgedControls counts a painted edge on inert and aria-disabled controls: both are seen (#1270). */
+export const EdgedControlsCountsHidden: Story = {
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Queue" }).catch(() => null);
+    const before = edgedControls(canvasElement).length;
+    const host = canvasElement.querySelector("[data-world]")!;
+    const inert = document.createElement("div");
+    inert.inert = true;
+    inert.innerHTML = '<button class="tt-btn tt-btn-piece">Inert piece</button>';
+    const seat = document.createElement("button");
+    Object.assign(seat, { className: "tt-btn", textContent: "Held seat" });
+    seat.setAttribute("data-seat-btn", "");
+    seat.setAttribute("aria-disabled", "true");
+    host.append(inert, seat);
+    try {
+      await expect(edgedControls(canvasElement).length).toBe(before + 2);
+    } finally {
+      inert.remove();
+      seat.remove();
+    }
+  },
+};

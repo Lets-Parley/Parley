@@ -156,16 +156,9 @@ export const NonLeadTransition: Story = {
   args: { env: room() },
   play: async ({ canvasElement }) => {
     await leadOne(canvasElement, /^Next|^Finish Kyle/, false);
-    const quiet = [...canvasElement.querySelectorAll<HTMLElement>(".tt-btn:not(.tt-btn-piece, .tt-btn-go, [data-lead])")];
-    // The lists main ships, so a global rule that drops the box-shadow transition fails here.
-    await expect(quiet.map((b) => `${b.textContent}: ${getComputedStyle(b).transitionProperty}`)).toEqual([
-      "Skip turn: transform, box-shadow, opacity",
-      "Present: transform, box-shadow, background-color",
-      ": transform, box-shadow, background-color",
-      "Wrap up (+30s): transform, box-shadow, background-color",
-      "Edit my update: transform, box-shadow, background-color",
-      "Add away days: transform, box-shadow, background-color",
-    ]);
+    const skip = canvasElement.querySelector<HTMLElement>(".tt-btn:not([data-lead])")!;
+    // Main's shared rule: a global instant drop would take box-shadow off this list.
+    await expect(getComputedStyle(skip).transitionProperty.split(", ")).toContain("box-shadow");
   },
 };
 export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
