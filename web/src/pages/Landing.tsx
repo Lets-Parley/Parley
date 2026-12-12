@@ -14,7 +14,10 @@ import { Link, matchPath, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
+  ApiProtocolError,
   errorText,
+  NetworkError,
   type Membership,
   type OrgMembership,
   type Person,
@@ -587,6 +590,7 @@ export function Landing() {
   // navigate fails after a successful create, the latch stays shut and a retry
   // button would be inert next to an error — the list link is the way on.
   const [canRetry, setCanRetry] = useState(false);
+  const [createUncertain, setCreateUncertain] = useState(false);
   const fieldId = useId();
   const inviteHelpId = useId();
   const orgFieldId = useId();
@@ -616,12 +620,25 @@ export function Landing() {
       setBusy(true);
       setError("");
       setCanRetry(false);
-      let sp: SpaceView;
+      let address: string;
       try {
-        sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const slug = /^[a-z0-9-]+$/;
+        if (typeof sp?.slug !== "string" || !slug.test(sp.slug) ||
+            typeof sp.orgSlug !== "string" || !slug.test(sp.orgSlug)) {
+          throw new ApiProtocolError();
+        }
+        address = spacePath(sp.orgSlug, sp.slug);
       } catch (e) {
-        creating.current = false;
         setBusy(false);
+        if (e instanceof ApiProtocolError || e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
+          setCreateUncertain(true);
+          setFind("");
+          setOrgFilter("");
+          void qc.invalidateQueries({ queryKey: ["my-spaces"] });
+          return;
+        }
+        creating.current = false;
         setCanRetry(true);
         setError(errorText(e));
         return;
@@ -630,7 +647,7 @@ export function Landing() {
       // wrong from here is a problem with showing it, not with making it, so
       // the latch stays shut: a second press must never buy a second space.
       try {
-        navigate(spacePath(sp.orgSlug ?? "", sp.slug));
+        navigate(address);
       } catch (e) {
         // The space is real but we could not go there. Refresh the list so it
         // shows up as a link rather than leaving the visitor on a dead page
@@ -993,7 +1010,7 @@ export function Landing() {
                     <button
                       type="submit"
                       className={buttonPrimary + " shrink-0"}
-                      disabled={!name.trim() || busy}
+                      disabled={!name.trim() || busy || (createUncertain && !ownPath)}
                     >
                       {busy ? "Creating…" : ownPath ? "Open that space" : "Create a space"}
                     </button>
@@ -1005,6 +1022,14 @@ export function Landing() {
                   </form>
                 )}
 
+                {createUncertain && (
+                  <p role="alert" className="tt-alert flex items-center gap-3">
+                    <span>Your space may have been created. Check your spaces for it.</span>
+                    <button type="button" className={buttonQuiet + " font-bold"} onClick={() => void mine.refetch()} disabled={mine.isFetching}>
+                      Refresh your spaces
+                    </button>
+                  </p>
+                )}
                 {error && (
                   <p id={errorId} role="alert" className="tt-alert flex items-center gap-3">
                     <span>{error}</span>

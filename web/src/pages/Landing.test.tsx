@@ -55,6 +55,7 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/spaces") {
         if (holdCreate) await holdCreate;
         if (createFails) throw new Error("Could not create the space.");
+        if (createReply) return actual.api(method, path, { name: "Platform Team" });
         return createResult;
       }
       if (path.includes("/plugins/panels")) return [];
@@ -96,10 +97,9 @@ const createdSpace = {
   orgSlug: "acme",
   protected: false,
 };
-// What POST /api/spaces resolves with. Normally the new space; a test sets it
-// to undefined to stand in for a 2xx with an empty or unparseable body, which
-// lib/api resolves as undefined.
+// What the mock POST /api/spaces resolves with, including missing fields.
 let createResult: unknown = createdSpace;
+let createReply = false;
 
 const pendingKey = "parley:pending-space";
 const stash = (name: string, at = Date.now()) =>
@@ -141,6 +141,7 @@ beforeEach(() => {
   holdList = null;
   spaceDetail = { slug: "platform-team", name: "Platform Team", protected: true, members: [], sessions: [] };
   createResult = createdSpace;
+  createReply = false;
   myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
   mySpaces = [];
   sessionStorage.clear();
@@ -490,7 +491,7 @@ describe("Landing", () => {
     createResult = undefined;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await screen.findByText(/couldn't open it/i);
+    await screen.findByText(/may have been created/i);
     expect(spaceCalls()).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -612,10 +613,8 @@ describe("Landing", () => {
     const open = screen.getByRole("button", { name: "Create a space" });
     await userEvent.click(open);
 
-    // The space exists; only the navigate blew up, on a body with no slug.
-    // What the reader is told is that the space was made and is in their list —
-    // the exception names a field, which is for the console, not for them.
-    await screen.findByText(/couldn't open it/i);
+    // A response missing the address leaves the result uncertain.
+    await screen.findByText(/may have been created/i);
     expect(screen.queryByText(/slug/)).toBeNull();
     expect(spaceCalls()).toHaveLength(1);
     expect(navigate).not.toHaveBeenCalled();
@@ -627,6 +626,28 @@ describe("Landing", () => {
     // The space is real, so it must not be stranded: the list refreshes and
     // offers it as a link rather than leaving an error and an inert button.
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+  });
+
+  it("refreshes spaces after a committed create with an unreadable HTTP response", async () => {
+    createReply = true;
+    const post = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      mySpaces = [createdSpace];
+      return new Response("<html>private upstream page</html>", { status: 201, headers: { "Content-Type": "text/html" } });
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/may have been created/i);
+      expect(screen.queryByText(/private upstream page/i)).toBeNull();
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Refresh your spaces" }));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(spaceCalls()).toHaveLength(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      post.mockRestore();
+    }
   });
 
   // The latch is an in-flight guard, not a permanent seal: after a successful
