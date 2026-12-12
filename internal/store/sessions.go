@@ -44,7 +44,8 @@ type Session struct {
 }
 
 type Sessions struct {
-	Pool *pgxpool.Pool
+	Pool          *pgxpool.Pool
+	ObserveCommit func(time.Duration, error)
 }
 
 const sessionCols = "id, space_id, kind, title, config, phase, revealed, version, facilitator_id, facilitator_seen_at, created_at, ended_at"
@@ -259,7 +260,13 @@ func (s *Sessions) withLockedSession(ctx context.Context, id, actorID string, fa
 	if err := fn(tx, sess); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if s.ObserveCommit == nil {
+		return tx.Commit(ctx)
+	}
+	start := time.Now()
+	err = tx.Commit(ctx)
+	s.ObserveCommit(time.Since(start), err)
+	return err
 }
 
 // WithActiveSession locks the session row, revalidates current facilitator
