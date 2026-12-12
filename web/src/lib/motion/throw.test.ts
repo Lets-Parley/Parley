@@ -47,8 +47,7 @@ function flags(rows: Row[]) {
   for (const id in by) {
     const a = by[id];
     for (let i = 3; i < a.length; i++) {
-      // Unpainted until thrown: a queued disc's first frames are like any disc's first frames.
-      if (a[i].mode === "still" || a.slice(i - 3, i + 1).some((r) => r.mode === "wait")) continue;
+      if (a[i].mode === "still") continue;
       const vx0 = a[i - 1].x - a[i - 2].x, vy0 = a[i - 1].y - a[i - 2].y, vx1 = a[i].x - a[i - 1].x, vy1 = a[i].y - a[i - 1].y;
       const sp0 = Math.hypot(vx0, vy0), sp1 = Math.hypot(vx1, vy1), dv = Math.hypot(vx1 - vx0, vy1 - vy0);
       const bounce = a[i].contact || a[i - 1].contact;
@@ -147,13 +146,13 @@ describe("throw engine", () => {
     const small: Head = { cx: 780, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
     const from: Head = { cx: 520, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
     for (const i of [0, 1, 2]) addDisc(world, ev(`n${i}`, "kyle", "meghan"), small, from, "fly", rnd);
-    // A two-disc cap: the third waits, unseen, until the first rolls off.
-    expect(world.discs.map((d) => d.mode)).toEqual(["air", "air", "wait"]);
-    // 80 frames: both have landed (by about frame 30) and neither has held its 935ms (56 frames) since.
-    run(world, 80);
-    // They may touch on arrival; once settled, every pair is a column apart.
-    const [p, q] = world.discs.filter((d) => d.landed && d.mode === "air");
-    expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
+    const { rows } = run(world, 80);
+    // Two fit; the third finds the column full and falls away behind the seats, never faded.
+    expect(rows.some((r) => r.mode === "free")).toBe(true);
+    expect(rows.every((r) => r.op === 1)).toBe(true);
+    // They may touch on arrival; once settled, the ones resting are a column apart.
+    const rest = world.discs.filter((d) => d.landed && d.mode === "air");
+    for (const p of rest) for (const q of rest) if (p !== q) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
   });
 
   it("at the table's edge: it rests inside the side rail and tips toward the middle", () => {
@@ -210,7 +209,7 @@ describe("throw engine", () => {
     const at = (i: number, how: "fly" | "place") => () => { addDisc(world, ev(`m${i}`, "kyle", "meghan"), meghan, kyle, how, rnd); };
     const { rows, minPair } = run(world, 420, { 0: at(0, "fly"), 20: at(1, "place"), 40: at(2, "fly"), 60: at(3, "place") });
     expect(minPair).toBeGreaterThanOrEqual(21);
-    expect(rows.every((r) => r.op === 1 || r.mode === "wait")).toBe(true);
+    expect(rows.every((r) => r.op === 1)).toBe(true);
     expect(flags(rows)).toEqual([]);
   });
 
@@ -272,22 +271,57 @@ describe("throw engine", () => {
     expect(Math.abs(b.x - 300)).toBeLessThan(2);
   });
 
-  it("a burst at a two-disc head never paints past the rail", () => {
-    // The 390 standup: a two-disc cap, the rail at y 100. Slot 1 rests at 133
-    // (top edge 114) and a disc meeting the one below rides at most 12px over
-    // its slot (the dish lip, 38^2 / 120), so a top edge stays at or below
-    // 114 - 12 = 102: 2px clear. A self emote, then three throws on the next
-    // three ticks: the overflow waits its turn instead of stacking past the rail.
-    const top = 100, head = { ...meghan, top, cap: 2 }, from = { ...kyle, top };
-    const world = createWorld(), rnd = mulberry(1162);
-    addDisc(world, ev("s", "meghan", "meghan"), head, head, "fly", rnd);
-    const at: Record<number, () => void> = {};
-    for (const i of [1, 2, 3]) at[i] = () => { addDisc(world, ev(`t${i}`, "kyle", "meghan"), head, from, "fly", rnd); };
-    const { rows } = run(world, 900, at);
-    expect(world.discs).toHaveLength(0);
-    const painted = rows.filter((r) => r.mode !== "wait");
-    expect(Math.min(...painted.map((r) => r.y - 19))).toBeGreaterThanOrEqual(102);
-    expect(flags(rows)).toEqual([]);
+  // The 390 standup, measured in the browser: felt 16..374 x 16..324, rail 6,
+  // heads of radius 23, a two-disc cap. Clips: x 22..368, top 22.
+  const SEATS: Record<string, [number, number]> = { carrie: [66.8, 123], kyle: [152.3, 123], yolanda: [237.8, 123], derek: [323.3, 123], meghan: [66.8, 223] };
+  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368 });
+
+  /** Every tick, every disc painted inside the rails, and nothing lifted faster than a bounce once it has touched down. */
+  function inBounds(rows: Row[], label: string) {
+    const by: Record<string, Row[]> = {};
+    for (const r of rows) (by[r.id] ??= []).push(r);
+    for (const id in by) {
+      let touched = false;
+      for (const [i, r] of by[id].entries()) {
+        // A 19px disc center keeps 19px inside each clip: x 41..349, y from 41.
+        expect(r.x, `${label} ${id}@${r.f} x`).toBeGreaterThanOrEqual(41 - 1e-9);
+        expect(r.x, `${label} ${id}@${r.f} x`).toBeLessThanOrEqual(349 + 1e-9);
+        expect(r.y, `${label} ${id}@${r.f} y`).toBeGreaterThanOrEqual(41 - 1e-9);
+        const rise = i > 0 ? by[id][i - 1].y - r.y : 0, fell = i > 1 ? by[id][i - 1].y - by[id][i - 2].y : 0;
+        // On a contact tick, a position correction plus at most a bounce (3px): the correction stops a
+        // fall (at most last fall + g), slides up a dish (steepest slope 38 / 60 = 0.633 of the ground
+        // covered), or is the side-by-side push (2px a tick). Never a lift from nowhere.
+        const slid = i > 0 ? 0.634 * Math.abs(r.x - by[id][i - 1].x) : 0;
+        if (r.contact) expect(rise, `${label} ${id}@${r.f} correction`).toBeLessThanOrEqual(Math.max(Math.max(0, fell) + 0.45, slid, 2) + 3 + 1e-9);
+        // Otherwise, once it has touched down, the fastest rise is a bounce: E2 (0.3) of an impact of at most 10px a tick, 3px.
+        else if (touched) expect(rise, `${label} ${id}@${r.f} rise`).toBeLessThanOrEqual(3);
+        touched ||= r.contact;
+      }
+    }
+  }
+
+  it("bursts at every 390 seat, over a sweep of seeds, stay inside the rails", () => {
+    const ids = Object.keys(SEATS);
+    for (const seed of [1, 7, 1162, 1434, 1795]) {
+      for (const to of ids) {
+        // A self emote, then three throws from the other seats on the next three ticks.
+        const world = createWorld(), rnd = mulberry(seed), others = ids.filter((i) => i !== to);
+        const throwAt = (from: string, i: string) => () => {
+          const d = addDisc(world, ev(i, from, to), seat(to), seat(from), "fly", rnd);
+          // Thrown on receipt and painted whole at once: no throw waits.
+          expect([d.mode, d.op]).toEqual(["air", 1]);
+        };
+        const at: Record<number, () => void> = { 0: throwAt(to, "s") };
+        for (const k of [1, 2, 3]) at[k] = throwAt(others[Math.floor(rnd() * others.length)], `t${k}`);
+        const { rows } = run(world, 900, at);
+        expect(world.discs, `seed ${seed} at ${to}`).toHaveLength(0);
+        inBounds(rows, `seed ${seed} at ${to}`);
+      }
+      // Across the table, edge to edge.
+      const world = createWorld();
+      addDisc(world, ev("x", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(seed));
+      inBounds(run(world, 600).rows, `seed ${seed} derek to carrie`);
+    }
   });
 
   it("a floor dropping away faster than gravity lets go: it falls 0.45px, not the floor's 1.2px", () => {

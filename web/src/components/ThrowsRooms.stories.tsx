@@ -50,3 +50,6 @@ const FOUR: Script = [at(300, "p1", "yolanda", "heart"), at(700, "p2", "derek", 
 export const Column: Story = { args: { script: FOUR } };
 export const ColumnDark: Story = { ...Column, globals: { theme: "dark" } };
 export const ColumnReduced: Story = { args: { script: FOUR, reduce: true } };
+/** A self emote and three throws a frame apart: the column holds two, the rest glance off it and fall away. */
+export const Burst: Story = { args: { script: [[300, { id: "b0", from: "kyle", to: "kyle", emote: "party" }], at(316, "b1", "yolanda", "heart"), at(332, "b2", "derek", "laugh"), at(348, "b3", "meghan", "thinking")] } };
+export const BurstDark: Story = { ...Burst, globals: { theme: "dark" } };
