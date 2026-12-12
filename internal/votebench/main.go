@@ -304,6 +304,7 @@ func run() error {
 	pgBin := flag.String("pg-bin", "", "directory with native PostgreSQL tools (defaults to a pinned Docker image)")
 	trials := flag.Int("trials", 3, "fresh PostgreSQL clusters")
 	votes := flag.Int("votes", 60, "measured sequential votes per case")
+	recovery := flag.Bool("recovery", false, "exercise one two-replica rolling restart and clean PostgreSQL restore")
 	flag.Parse()
 	if *binary == "" || *trials < 1 || *trials > 10 || *votes < 1 || *votes > 1000 {
 		return errors.New("require -parley, 1–10 trials and 1–1000 votes per case")
@@ -337,6 +338,10 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	runtime.GOMAXPROCS(report.Workers)
+	if *recovery {
+		result, err := runRecovery(ctx, *binary, *pgBin)
+		return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
+	}
 	for range *trials {
 		result, err := runTrial(ctx, *binary, *pgBin, *votes)
 		report.Trials = append(report.Trials, result)
