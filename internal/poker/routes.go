@@ -1029,11 +1029,7 @@ func reveal(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
 		func(tx pgx.Tx, sess store.Session) error {
-			if err := checkRound(r.Context(), tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
-				return err
-			}
-			_, err := tx.Exec(r.Context(), "update sessions set revealed = true, version = version + 1 where id = $1", ac.Session.ID)
-			return err
+			return revealRound(r.Context(), tx, sess, b)
 		})
 	if err != nil {
 		writeMutationError(r.Context(), w, err, "could not reveal votes")
@@ -1061,34 +1057,7 @@ func reset(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
 		func(tx pgx.Tx, sess store.Session) error {
-			if err := checkRound(r.Context(), tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(r.Context(),
-				"delete from votes where story_id = (select current_story_id from sessions where id = $1)", ac.Session.ID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(r.Context(), "update sessions set revealed = false, poker_round_version = poker_round_version + 1, version = version + 1 where id = $1", ac.Session.ID); err != nil {
-				return err
-			}
-			var cfg Config
-			if err := json.Unmarshal(sess.Config, &cfg); err != nil {
-				return fmt.Errorf("reading poker config: %w", err)
-			}
-			if !cfg.OpenVoting {
-				// A closed round's denominator is who is connected, and it has
-				// no roster: recording one here would change that quietly.
-				return nil
-			}
-			var storyID string
-			if err := tx.QueryRow(r.Context(),
-				"select coalesce(current_story_id::text,'') from sessions where id = $1", ac.Session.ID).Scan(&storyID); err != nil {
-				return err
-			}
-			if storyID == "" {
-				return nil
-			}
-			return snapshotVoters(r.Context(), tx, sess, storyID)
+			return resetRound(r.Context(), tx, sess, b)
 		})
 	if err != nil {
 		writeMutationError(r.Context(), w, err, "could not reset votes")
