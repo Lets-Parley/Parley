@@ -15,12 +15,7 @@ import (
 // testDBPool connects to the migrated database the first instance left behind.
 func secondInstance(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(Router(testDBPool(t), Options{
-		AllowedOrigin: testOrigin,
-		Context:       testContext(t),
-	}))
-	t.Cleanup(srv.Close)
-	return srv
+	return testServerWith(t, testDBPool(t), Options{AllowedOrigin: testOrigin})
 }
 
 // consumePresenceFrames reads the frames a fresh connection always produces —

@@ -34,12 +34,14 @@ import (
 
 type app struct {
 	// casts orders each room's broadcasts; see broadcastLocal.
-	casts     roomCasts
-	pool      *pgxpool.Pool
-	users     *store.Users
-	spaces    *store.Spaces
-	sessions  *store.Sessions
-	schedules *standup.Schedules
+	casts           roomCasts
+	deliveryCtx     context.Context
+	deliveryRetries roomRetries
+	pool            *pgxpool.Pool
+	users           *store.Users
+	spaces          *store.Spaces
+	sessions        *store.Sessions
+	schedules       *standup.Schedules
 	// webhooks is nil unless PLUGIN_SECRET_KEY is set: a signing secret
 	// that cannot be stored encrypted is not stored at all.
 	publications *publication.Connections
@@ -382,14 +384,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		}
 	}
 
-	// Router tolerates a nil pool — /version answers without a database, and
-	// tests use that. Nothing below here may assume otherwise.
-	if pool != nil {
-		go a.listen(listenCtx)
-		go a.sweepPresence(listenCtx)
-	}
 	bgCtx, stopBackground := context.WithCancel(listenCtx)
 	background := &sync.WaitGroup{}
+	a.deliveryCtx = bgCtx
+	a.deliveryRetries.pending = make(map[roomDelivery]roomRetry)
 	if a.pluginReconcile != nil {
 		background.Go(func() { a.runPluginReconcile(bgCtx) })
 	}
@@ -456,6 +454,14 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
 		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
+	}
+
+	// Set up the hub and metrics before background delivery can use them.
+	// A nil pool still supports /version without starting database work.
+	if pool != nil {
+		background.Go(func() { a.listen(bgCtx) })
+		background.Go(func() { a.sweepPresence(bgCtx) })
+		background.Go(func() { a.runRoomRetries(bgCtx) })
 	}
 
 	root := chi.NewRouter()
