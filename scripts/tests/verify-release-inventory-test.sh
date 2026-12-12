@@ -16,9 +16,35 @@ standard=$(sha256sum "$tmp/standard")
 fips=$(sha256sum "$tmp/fips")
 standard=${standard%% *}
 fips=${fips%% *}
-for deployment in compose kubernetes; do
-  printf 'image: %s@sha256:%s\n' "$image" "$standard" >"$tmp/assets/parley-$tag-$deployment.yml"
-done
+export FIXTURE_IMAGE="$image" FIXTURE_STANDARD="$standard"
+cat >"$tmp/assets/parley-$tag-compose.yml" <<YAML
+services:
+  app:
+    image: "$image@sha256:$standard"
+    labels:
+      image.provenance: "$image@sha256:$standard"
+YAML
+render_deployment() {
+  cat <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parley
+  annotations:
+    image.provenance: "$image@sha256:$standard"
+spec:
+  template:
+    spec:
+      containers:
+        - name: parley
+          image: "$1"
+YAML
+}
+render_deployment "$image@sha256:$standard" >"$tmp/assets/parley-$tag-kubernetes.yml"
+printf '%s\n' 'chart package fixture' >"$tmp/chart.tgz"
+archive_digest=$(sha256sum "$tmp/chart.tgz")
+jq -n --arg digest "sha256:${archive_digest%% *}" \
+  '{layers:[{mediaType:"application/vnd.cncf.helm.chart.content.v1.tar+gzip",digest:$digest}]}' >"$tmp/chart.json"
 for suffix in '' '-fips'; do
   for source in '' '-source'; do
     printf '%s\n' '{"spdxVersion":"SPDX-2.3","packages":[{}]}' >"$tmp/assets/parley-$tag$suffix$source.spdx.json"
@@ -58,6 +84,7 @@ cat >"$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
+  *'inspect --raw '*'/charts/parley:0.27.0') cat "$INVENTORY_FIXTURE/chart.json" ;;
   *'inspect --raw '*-fips) cat "$INVENTORY_FIXTURE/fips" ;;
   *'inspect --raw '*) cat "$INVENTORY_FIXTURE/standard" ;;
   *'plugin verify -allow-unsigned '*) printf '%s\n' 'key id: (unsigned)' ;;
@@ -67,7 +94,36 @@ esac
 STUB
 cat >"$tmp/bin/helm" <<'STUB'
 #!/usr/bin/env bash
-printf 'version: 0.27.0\nappVersion: "0.27.0"\n'
+set -euo pipefail
+case "$1 $2" in
+  'pull oci://ghcr.io/lets-parley/charts/parley')
+    cp "$INVENTORY_FIXTURE/chart.tgz" "$6/parley-0.27.0.tgz"
+    ;;
+  'show chart') printf 'name: parley\nversion: 0.27.0\nappVersion: "0.27.0"\n' ;;
+  'template parley')
+    image="$FIXTURE_IMAGE:0.27.0"
+    case "${*: -1}" in
+      image.tag=*) image="$FIXTURE_IMAGE:${@: -1}"; image=${image/:image.tag=/:} ;;
+      image.digest=*) image="$FIXTURE_IMAGE@${@: -1}"; image=${image/@image.digest=/@} ;;
+    esac
+    if [ "${FIXTURE_WRONG_CHART:-}" = yes ]; then image=ghcr.io/example/wrong:1; fi
+    cat <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parley
+  annotations:
+    image.provenance: "$FIXTURE_IMAGE@sha256:$FIXTURE_STANDARD"
+spec:
+  template:
+    spec:
+      containers:
+        - name: parley
+          image: "$image"
+YAML
+    ;;
+  *) exit 2 ;;
+esac
 STUB
 chmod +x "$tmp/bin/"*
 
@@ -93,6 +149,28 @@ expect_failure() {
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF 'Verified signed plugin' "$tmp/report"
+
+compose="$tmp/assets/parley-$tag-compose.yml"
+cp "$compose" "$tmp/compose"
+sed -i 's@^    image:.*@    image: ghcr.io/example/wrong:1@' "$compose"
+metadata
+expect_failure 'Compose app image'
+mv "$tmp/compose" "$compose"
+deployment="$tmp/assets/parley-$tag-kubernetes.yml"
+cp "$deployment" "$tmp/deployment"
+render_deployment ghcr.io/example/wrong:1 >"$deployment"
+metadata
+expect_failure 'Parley Deployment container image'
+mv "$tmp/deployment" "$deployment"
+metadata
+export FIXTURE_WRONG_CHART=yes
+expect_failure 'Parley Deployment container image'
+unset FIXTURE_WRONG_CHART
+cp "$tmp/chart.tgz" "$tmp/chart-original.tgz"
+printf changed >>"$tmp/chart.tgz"
+expect_failure 'FAILED'
+mv "$tmp/chart-original.tgz" "$tmp/chart.tgz"
+
 test_asset="$tmp/assets/parley-$tag-fips-source.cdx.json"
 mv "$test_asset" "$tmp/sbom"
 metadata

@@ -374,7 +374,9 @@ jobs:
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
       - name: Test published release inventory verifier
-        run: scripts/tests/verify-release-inventory-test.sh
+        run: |
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          scripts/tests/verify-release-inventory-test.sh
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target

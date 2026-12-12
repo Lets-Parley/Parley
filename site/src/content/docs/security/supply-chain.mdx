@@ -169,7 +169,7 @@ Report anything new through
 
 For releases that run the inventory verifier, open the final
 `verify-release-inventory` job summary in the release workflow run. It records
-both image digests, the chart version, the downloaded deployment and SBOM
+both image digests, the chart OCI and archive digests, the downloaded deployment and SBOM
 assets, the verified image provenance, and the retrospective plugin version and
 signing result. The release publication receipt records registry availability.
 Use the inventory job to confirm the additional checks.
@@ -177,11 +177,12 @@ Use the inventory job to confirm the additional checks.
 From a clean machine, start with the release commit recorded by the project and
 the repository's independently reviewed [security policy](https://github.com/Lets-Parley/Parley/security/policy).
 Verify the tag points to that commit. With current GitHub CLI, Docker, Helm,
-and jq, run `scripts/verify-release-inventory.sh OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE`
+Python with PyYAML, and jq, run `scripts/verify-release-inventory.sh OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE`
 from that checkout. Use the two digests in the release's publication receipt and
 the pinned Skopeo image listed in the tagged workflow. The verifier hashes the
 registry manifests, checks both attestations against the release workflow and
-tag commit, and checks the downloaded plugin with the verified image's CLI.
+tag commit, parses the application image fields in the downloaded manifests,
+checks the chart's default and digest-override renders, and verifies the downloaded plugin with the verified image's CLI.
 
 For the retrospective plugin, confirm the public key through the policy or a
 previously trusted project channel before using the release attachment. Compare

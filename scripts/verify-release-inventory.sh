@@ -83,9 +83,12 @@ for asset in "${assets[@]}"; do
   case "$asset" in
     *.spdx.json) jq -e '.spdxVersion and (.packages | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
     *.cdx.json) jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
-    *.yml) grep -qF "$image@$digest" "$tmp/assets/$asset" || fail "wrong deployment image in $asset" ;;
   esac
 done
+
+manifest_check="$root/scripts/verify-release-manifests.py"
+python3 "$manifest_check" compose "$tmp/assets/parley-$tag-compose.yml" "$image@$digest"
+python3 "$manifest_check" deployment "$tmp/assets/parley-$tag-kubernetes.yml" "$image@$digest"
 
 verify_image() {
   local image_tag=$1 expected=$2 bundle=$3
@@ -102,9 +105,31 @@ verify_image() {
 verify_image "$version" "$digest" "parley-$tag.sigstore.json"
 verify_image "$version-fips" "$fips_digest" "parley-$tag-fips.sigstore.json"
 
-helm show chart "$chart" --version "$version" >"$tmp/chart.yaml"
-grep -Eq "^version: \"?${version//./\\.}\"?$" "$tmp/chart.yaml" || fail "chart version is incorrect"
-grep -Eq "^appVersion: \"?${version//./\\.}\"?$" "$tmp/chart.yaml" || fail "chart appVersion is incorrect"
+# Resolve the OCI manifest and confirm the chart package is its content layer.
+docker run --rm "$skopeo" inspect --raw "docker://${chart#oci://}:$version" >"$tmp/chart-manifest.json"
+chart_digest=$(sha256sum "$tmp/chart-manifest.json")
+chart_digest="sha256:${chart_digest%% *}"
+chart_layer=$(jq -er '
+  [.layers[] | select(.mediaType == "application/vnd.cncf.helm.chart.content.v1.tar+gzip") | .digest] |
+  if length == 1 and (.[0] | test("^sha256:[0-9a-f]{64}$")) then .[0]
+  else error("expected one Helm chart content layer") end
+' "$tmp/chart-manifest.json")
+helm pull "$chart" --version "$version" --destination "$tmp" >&2
+chart_archive="$tmp/parley-$version.tgz"
+printf '%s  %s\n' "${chart_layer#sha256:}" "$chart_archive" | sha256sum --strict -c >&2
+helm show chart "$chart_archive" >"$tmp/chart.yaml"
+python3 "$manifest_check" chart "$tmp/chart.yaml" "$version"
+
+verify_chart_render() {
+  local expected=$1
+  shift
+  helm template parley "$chart_archive" --set-string database.existingSecret=parley "$@" >"$tmp/chart-rendered.yaml"
+  python3 "$manifest_check" deployment "$tmp/chart-rendered.yaml" "$expected"
+}
+verify_chart_render "$image:$version"
+verify_chart_render "$image@$digest" --set-string "image.digest=$digest"
+verify_chart_render "$image:$version-fips" --set-string "image.tag=$version-fips"
+verify_chart_render "$image@$fips_digest" --set-string "image.digest=$fips_digest"
 
 # Use the already-attested runtime's real bundle verifier. It rejects an
 # unexpected signer, malformed tar entries and bad payload checksums.
@@ -133,7 +158,7 @@ printf '## Verified inventory for `%s`\n\n' "$tag"
 printf 'Source commit `%s`\n\n' "$commit"
 printf -- '- Standard image `%s:%s@%s`\n' "$image" "$version" "$digest"
 printf -- '- FIPS image `%s:%s-fips@%s`\n' "$image" "$version" "$fips_digest"
-printf -- '- Chart `%s` version `%s`\n' "$chart" "$version"
+printf -- '- Chart `%s` version `%s`, OCI digest `%s`, archive digest `%s`\n' "$chart" "$version" "$chart_digest" "$chart_layer"
 printf -- '- %s\n\n' "$signing_result"
 printf '| Release asset | SHA-256 |\n| --- | --- |\n'
 while read -r hash asset; do

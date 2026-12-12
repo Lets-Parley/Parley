@@ -888,6 +888,8 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
           persist-credentials: false
+      - name: Set up the YAML parser
+        run: sudo apt-get install --yes --no-install-recommends python3-yaml
       - name: Check published inventory, provenance, and plugin status
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
