@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +18,15 @@ import (
 // roundCall runs one standup action as userID and returns the status.
 func roundCall(t *testing.T, pool *pgxpool.Pool, sess store.Session, userID string, fn session.ActionFunc, body string) int {
 	t.Helper()
+	code, _ := roundCallCounting(t, pool, sess, userID, fn, body)
+	return code
+}
+
+// roundCallCounting is roundCall that also reports how many times the room
+// was told to refresh.
+func roundCallCounting(t *testing.T, pool *pgxpool.Pool, sess store.Session, userID string, fn session.ActionFunc, body string) (int, int) {
+	t.Helper()
+	broadcasts := 0
 	rec := httptest.NewRecorder()
 	defer func() {
 		if rec.Code >= 400 {
@@ -28,9 +36,9 @@ func roundCall(t *testing.T, pool *pgxpool.Pool, sess store.Session, userID stri
 	fn(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), session.ActionCtx{
 		Pool: pool, Session: sess, UserID: userID,
 		Presence:  &store.Presence{Pool: pool, ReplicaID: "test", Window: time.Minute},
-		Broadcast: func(context.Context, string) {},
+		Broadcast: func(context.Context, string) { broadcasts++ },
 	})
-	return rec.Code
+	return rec.Code, broadcasts
 }
 
 // startedRound seeds Ann, Ben and Cal (Ann facilitates), all connected, and
@@ -67,14 +75,14 @@ func speakerAndVersion(t *testing.T, pool *pgxpool.Pool, sessionID string) (stri
 	return *who, v
 }
 
-// The state names who Done hands to, by the same rule advance uses: a
-// member who left is passed over, so Ben's Done ends the round. A guest's
-// frame carries that one answer and no per-author eligibility.
-func TestStateServesTheNextSpeaker(t *testing.T) {
+// The state says what Done does, by the same rule advance uses: a member who
+// left is passed over, so Ben's Done ends the round.
+func TestStateServesTheTurnOutcome(t *testing.T) {
 	pool := testPool(t)
 	sess, ids := startedRound(t, pool)
-	if st := buildStandupState(t, pool, sess); st.NextSpeakerID == nil || *st.NextSpeakerID != ids[1] {
-		t.Fatalf("next while Ann speaks = %v, want Ben", st.NextSpeakerID)
+	st := buildStandupState(t, pool, sess)
+	if st.TurnEndsRound == nil || *st.TurnEndsRound || st.NextSpeakerID == nil || *st.NextSpeakerID != ids[1] {
+		t.Fatalf("while Ann speaks: ends %v next %v, want false and Ben", st.TurnEndsRound, st.NextSpeakerID)
 	}
 	if _, err := pool.Exec(context.Background(), "delete from members where space_id = $1 and user_id = $2", sess.SpaceID, ids[2]); err != nil {
 		t.Fatal(err)
@@ -82,29 +90,9 @@ func TestStateServesTheNextSpeaker(t *testing.T) {
 	if code := roundCall(t, pool, sess, ids[0], next, ""); code != http.StatusNoContent {
 		t.Fatalf("next: %d", code)
 	}
-	st := buildStandupState(t, pool, sess)
-	if st.NextSpeakerID == nil || *st.NextSpeakerID != "" {
-		t.Fatalf("next while Ben speaks with Cal gone = %v, want \"\"", st.NextSpeakerID)
-	}
-	blob, err := json.Marshal(st.ForGuest())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire struct {
-		Entries []map[string]any `json:"entries"`
-	}
-	if err := json.Unmarshal(blob, &wire); err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range wire.Entries {
-		keys := make([]string, 0, len(e))
-		for k := range e {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		if got := strings.Join(keys, ","); got != "blockers,name,position,postedAt,ready,skipped,today,userId,yesterday" {
-			t.Fatalf("guest entry keys %s: per-author eligibility must not reach a guest", got)
-		}
+	st = buildStandupState(t, pool, sess)
+	if st.TurnEndsRound == nil || !*st.TurnEndsRound || st.NextSpeakerID != nil {
+		t.Fatalf("while Ben speaks with Cal gone: ends %v next %v, want true and none", st.TurnEndsRound, st.NextSpeakerID)
 	}
 	if code := roundCall(t, pool, sess, ids[1], next, ""); code != http.StatusNoContent {
 		t.Fatalf("Ben's Done: %d", code)
@@ -114,15 +102,60 @@ func TestStateServesTheNextSpeaker(t *testing.T) {
 	}
 }
 
-// A Done sent for an outcome the server no longer agrees with is refused,
-// and nothing is written.
+// guestOutcome is the turn outcome a link guest's frame carries, through
+// RedactForGuest: with the guest's id (the HTTP read and a socket's first
+// frame) and with "" (the broadcast every guest socket is sent).
+func guestOutcome(t *testing.T, st State, presence []string, facilitator, selfID string) map[string]any {
+	t.Helper()
+	env := session.Envelope{FacilitatorID: facilitator, Presence: presence, State: st}
+	blob, err := json.Marshal(env.RedactForGuest(selfID).State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(blob, &wire); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"turnEndsRound": wire["turnEndsRound"], "nextSpeakerId": wire["nextSpeakerId"]}
+}
+
+// A guest is told whether Done ends the round, but is never handed the id of
+// a next speaker its roster does not show.
+func TestGuestFrameHidesAnUnseenNextSpeaker(t *testing.T) {
+	pool := testPool(t)
+	sess, ids := startedRound(t, pool)
+	st := buildStandupState(t, pool, sess)
+	for _, self := range []string{"guest-1", ""} {
+		if got := guestOutcome(t, st, []string{ids[0]}, ids[0], self); got["turnEndsRound"] != false || got["nextSpeakerId"] != nil {
+			t.Fatalf("self %q, Ben not in the room: %v, want turnEndsRound false and no id", self, got)
+		}
+		if got := guestOutcome(t, st, []string{ids[0], ids[1]}, ids[0], self); got["turnEndsRound"] != false || got["nextSpeakerId"] != ids[1] {
+			t.Fatalf("self %q, Ben in the room: %v, want turnEndsRound false and Ben", self, got)
+		}
+	}
+}
+
+// A closed room has no live turn, so it says nothing about one.
+func TestClosedRoomServesNoTurnOutcome(t *testing.T) {
+	pool := testPool(t)
+	sess, _ := startedRound(t, pool)
+	if _, err := pool.Exec(context.Background(), "update sessions set ended_at = now() where id = $1", sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st := buildStandupState(t, pool, sess); st.TurnEndsRound != nil || st.NextSpeakerID != nil {
+		t.Fatalf("closed room: ends %v next %v, want neither", st.TurnEndsRound, st.NextSpeakerID)
+	}
+}
+
+// A Done sent for an outcome the server no longer agrees with is refused:
+// nothing is written and nobody is told to refresh.
 func TestAdvanceRefusesAStaleNext(t *testing.T) {
 	pool := testPool(t)
 	sess, ids := startedRound(t, pool)
 	_, before := speakerAndVersion(t, pool, sess.ID)
-	code := roundCall(t, pool, sess, ids[0], next, `{"expectedSpeakerId":"`+ids[0]+`","expectedNextId":""}`)
-	if code != http.StatusConflict {
-		t.Fatalf("stale next: %d, want 409", code)
+	code, broadcasts := roundCallCounting(t, pool, sess, ids[0], next, `{"expectedSpeakerId":"`+ids[0]+`","expectedNextId":""}`)
+	if code != http.StatusConflict || broadcasts != 0 {
+		t.Fatalf("stale next: %d with %d broadcasts, want 409 and none", code, broadcasts)
 	}
 	if who, v := speakerAndVersion(t, pool, sess.ID); who != ids[0] || v != before {
 		t.Fatalf("after a refused Done: speaker %s version %d, want Ann at %d", who, v, before)

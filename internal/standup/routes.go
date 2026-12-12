@@ -412,21 +412,23 @@ var errNextChanged = errors.New("next speaker changed")
 // nextSpeaker is the one rule for who follows the current speaker: the next
 // roster entry by position, or "" when the round ends. advance acts on it and
 // the state serves it, so the button, the felt and the server agree.
-func nextSpeaker(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, sessionID, spaceID string) (string, error) {
+func nextSpeaker(ctx context.Context, tx pgx.Tx, sessionID, spaceID string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `
-		select e.user_id::text from standup_entries e
-		where e.session_id = $1 and e.user_id in (`+rosterUsers+`) and e.position > coalesce((
-		    select position from standup_entries
-		    where session_id = $1 and user_id = (select current_speaker_id from sessions where id = $1)), 0)
-		order by e.position limit 1`, sessionID, spaceID).Scan(&id)
+	err := tx.QueryRow(ctx, nextSpeakerSQL, sessionID, spaceID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	return id, err
 }
+
+// nextSpeakerSQL ($1 session, $2 space) is that rule as one scalar query, so
+// the state can read it in the statement that reads the speaker.
+const nextSpeakerSQL = `
+		select e.user_id::text from standup_entries e
+		where e.session_id = $1 and e.user_id in (` + rosterUsers + `) and e.position > coalesce((
+		    select position from standup_entries
+		    where session_id = $1 and user_id = (select current_speaker_id from sessions where id = $1)), 0)
+		order by e.position limit 1`
 
 func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
 	// expectedSpeakerId is optional so older API clients keep working; the web
@@ -453,6 +455,11 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 			}
 			if sess.FacilitatorID != ac.UserID && (speaker == nil || *speaker != ac.UserID) {
 				return errNotSpeaker
+			}
+			var cfg Config
+			_ = json.Unmarshal(sess.Config, &cfg)
+			if sess.Phase != "speaking" || cfg.async() {
+				return errNotStarted
 			}
 			if markSkipped {
 				if _, err := tx.Exec(r.Context(), `
@@ -495,8 +502,7 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 		return
 	}
 	if errors.Is(err, errNextChanged) {
-		// Nothing was written; the fresh state shows who is next now.
-		ac.Broadcast(r.Context(), ac.Session.ID)
+		// Nothing was written. The caller refetches its own state.
 		http.Error(w, `{"error":"who is next has changed; check the round and try again"}`, http.StatusConflict)
 		return
 	}

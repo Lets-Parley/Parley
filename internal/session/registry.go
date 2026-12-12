@@ -524,9 +524,12 @@ func (e Envelope) RedactForGuest(selfID string) Envelope {
 		}
 	}
 	e.Participants = people
-	// A kind whose state holds space-level data strips it here too.
-	if g, ok := e.State.(interface{ ForGuest() any }); ok {
-		e.State = g.ForGuest()
+	// A kind whose state holds space-level data strips it here too, given who
+	// the guest's roster shows.
+	if g, ok := e.State.(interface {
+		ForGuest(seen func(userID string) bool) any
+	}); ok {
+		e.State = g.ForGuest(func(id string) bool { _, ok := here[id]; return ok })
 	}
 	return e
 }

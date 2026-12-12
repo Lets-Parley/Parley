@@ -378,6 +378,10 @@ function standupState(currentSpeakerId: string | null = "dana"): Envelope["state
       entry({ userId: "priya", position: 3, skipped: true }),
     ],
     currentSpeakerId,
+    // The server's turn outcome, by hand: Dana hands to Marcus; Marcus is
+    // last, Priya having been skipped.
+    ...(currentSpeakerId === "dana" ? { turnEndsRound: false, nextSpeakerId: "marcus" } : {}),
+    ...(currentSpeakerId === "marcus" ? { turnEndsRound: true } : {}),
     speakerStartedAt: START,
     secondsPerPerson: 90,
     kudos: [],
@@ -386,7 +390,7 @@ function standupState(currentSpeakerId: string | null = "dana"): Envelope["state
 
 /** Dana speaks first, Marcus second, Priya was skipped. */
 function envelope(over: Partial<Envelope> = {}): Envelope {
-  return withNext({
+  return {
     id: "sess-1",
     kind: "standup",
     title: "Daily",
@@ -407,19 +411,9 @@ function envelope(over: Partial<Envelope> = {}): Envelope {
     serverTime: "2026-08-18T10:00:00.000Z",
     state: standupState(),
     ...over,
-  });
+  };
 }
 
-// Stands in for the server's nextSpeakerId (internal/standup nextSpeaker) when
-// a fixture leaves it out: the next entry after the speaker that is not
-// skipped. A test of the server's answer sets the field itself.
-function withNext(env: Envelope): Envelope {
-  const st = env.state as unknown as { entries?: StandupEntry[]; currentSpeakerId?: string | null; nextSpeakerId?: string };
-  if (!st?.entries || !st.currentSpeakerId || "nextSpeakerId" in st) return env;
-  const i = st.entries.findIndex((e) => e.userId === st.currentSpeakerId);
-  const next = st.entries.slice(i + 1).find((e) => !e.skipped)?.userId ?? "";
-  return { ...env, state: { ...st, nextSpeakerId: next } as unknown as Envelope["state"] };
-}
 
 /** Dana ready, Marcus not — so the roster has exactly one name to print. */
 function readyState(): Envelope["state"] {
@@ -541,6 +535,8 @@ function filledState(currentSpeakerId: string | null = "dana"): Envelope["state"
       entry({ userId: "priya", position: 3, skipped: true, yesterday: "priya yesterday", today: "priya today", blockers: "" }),
     ],
     currentSpeakerId,
+    ...(currentSpeakerId === "dana" ? { turnEndsRound: false, nextSpeakerId: "marcus" } : {}),
+    ...(currentSpeakerId === "marcus" ? { turnEndsRound: true } : {}),
     speakerStartedAt: START,
     secondsPerPerson: 90,
     kudos: [],
@@ -1321,12 +1317,15 @@ describe("StandupRoom round composition", () => {
     expect(screen.getByTestId("next-speaker").textContent).toBe("Next: Marcus Okonjo");
   });
 
-  it("caps the Next faces at three and counts the rest", () => {
+  // The felt names only who the server says follows, never a guessed chain.
+  it("names only the immediate successor, with one face", () => {
     const ids = ["dana", "marcus", "ana", "ben", "cy", "dee"];
     const state = { ...standupState(), entries: ids.map((userId, i) => entry({ userId, position: i + 1 })) } as Envelope["state"];
     const participants = ids.map((userId) => makePerson({ userId, name: userId }));
     renderApp(<StandupRoom env={envelope({ state, participants })} me={me} />);
-    expect(document.querySelector("[data-on] .tt-su-more")?.textContent).toBe("+2");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("Next: marcus");
+    expect(document.querySelectorAll("[data-on] .tt-su-faces > *").length).toBe(1);
+    expect(document.querySelector("[data-on] .tt-su-more")).toBeNull();
   });
 
   it("says it is the last turn rather than naming nobody", () => {
@@ -1447,7 +1446,7 @@ describe("StandupRoom turn controls per role", () => {
   const midState = (fill = standupState) => {
     const st = fill("marcus");
     const [dana, marcus, priya] = (st as unknown as { entries: StandupEntry[] }).entries;
-    Object.assign(st, { entries: [dana, marcus, { ...priya, skipped: false }] });
+    Object.assign(st, { entries: [dana, marcus, { ...priya, skipped: false }], turnEndsRound: false, nextSpeakerId: "priya" });
     return st;
   };
   const sentUrls = (send: { mock: { calls: unknown[][] } }) => send.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/actions/"));
@@ -1532,8 +1531,8 @@ describe("StandupRoom turn controls per role", () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
-    const st2 = { ...st, currentSpeakerId: "dana" } as Envelope["state"];
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })], turnEndsRound: false, nextSpeakerId: "dana" });
+    const st2 = { ...st, currentSpeakerId: "dana", nextSpeakerId: "priya" } as Envelope["state"];
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
       const locked = () => ["Next", "Skip turn"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-disabled"));
@@ -1577,7 +1576,7 @@ describe("StandupRoom turn controls per role", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
     act(() => screen.getByRole("button", { name: "Next" }).focus());
     await user.keyboard("{Enter>}");
-    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={dana} />);
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya", turnEndsRound: true, nextSpeakerId: undefined } as Envelope["state"] })} me={dana} />);
     // The new turn's control is live again once its lock has passed.
     await act(() => new Promise((r) => setTimeout(r, 450)));
     expect(screen.getByRole("button", { name: "Finish round" }).hasAttribute("aria-disabled")).toBe(false);
@@ -1777,7 +1776,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("gives the facilitator speaking last Finish round, not Done", () => {
     const st = standupState("dana");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })], turnEndsRound: true, nextSpeakerId: undefined });
     renderApp(<StandupRoom env={envelope({ state: st })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 12 }} />);
     const finish = screen.getByRole("button", { name: "Finish round" });
     expect(finish.className).toContain("tt-btn-piece");
@@ -1786,7 +1785,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("never greys the facilitator's own Finish round as their turn arrives", () => {
     const st = standupState("dana");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })], turnEndsRound: true, nextSpeakerId: undefined });
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     rerender(<StandupRoom env={envelope({ state: st })} me={dana} />);
@@ -4082,15 +4081,33 @@ describe("StandupRoom Done edge cases (#1125)", () => {
   // Priya left mid-round: her entry stays, and the server says Marcus's Done
   // ends the round. The button and the felt both take that answer.
   it("reads Finish round and Last turn when the server says nobody follows", () => {
-    const st = standupState("marcus") as unknown as { entries: StandupEntry[]; nextSpeakerId: string };
+    const st = standupState("marcus") as unknown as { entries: StandupEntry[]; turnEndsRound: boolean };
     st.entries[2] = { ...st.entries[2], skipped: false };
-    st.nextSpeakerId = "";
+    st.turnEndsRound = true;
     const env = envelope({ state: st as unknown as Envelope["state"] });
     env.participants = env.participants.filter((p) => p.userId !== "priya");
     renderApp(<StandupRoom env={env} me={me} />);
     expect(screen.getByTestId("speaker-bar").textContent).toBe("Finish round");
     expect(screen.getByTestId("next-speaker").textContent).toBe("Last turn");
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  // An older server, or a frame without a live turn, says nothing about what
+  // Done does: the button is a plain Done and the felt claims no last turn.
+  it("says plain Done and no Last turn when the outcome is absent", () => {
+    const st = { ...standupState("marcus"), turnEndsRound: undefined } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state: st })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.className).not.toContain("tt-btn-signal");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("");
+  });
+
+  // A guest is told someone follows without being told who.
+  it("says Done, naming nobody, when a guest cannot see who follows", () => {
+    const st = { ...standupState("marcus"), turnEndsRound: false } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state: st })} me={me} guest />);
+    expect(screen.getByRole("button", { name: "Done" }).className).toContain("tt-btn-signal");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("");
   });
 
   it("keeps the last Done mounted through its exit into the recap", () => {
@@ -4122,12 +4139,12 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     const advances = () => send.mock.calls.filter((c) => String(c[0]).endsWith("/actions/next")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })], turnEndsRound: false, nextSpeakerId: "dana" });
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       act(() => void vi.advanceTimersByTime(100));
-      rerender(<StandupRoom env={envelope({ version: 2, state: { ...st, currentSpeakerId: "dana" } as Envelope["state"] })} me={dana} />);
+      rerender(<StandupRoom env={envelope({ version: 2, state: { ...st, currentSpeakerId: "dana", nextSpeakerId: "priya" } as Envelope["state"] })} me={dana} />);
       expect(announcer().textContent).toBe("Your turn, 1 of 3.");
       const done = screen.getByRole("button", { name: "Done" });
       expect(done.hasAttribute("aria-disabled")).toBe(false);

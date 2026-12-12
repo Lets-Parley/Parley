@@ -410,11 +410,14 @@ speaker whose turn the caller means to end. Under the session's row lock, a
 turn that has already moved on to someone else is **409**, so a speaker's Done
 and the facilitator's Next sent together move the round on once. `next` is
 accepted from the facilitator or the current speaker (anyone else is 403);
-`skip` from the facilitator only. They may also carry `expectedNextId`, the
-state's `nextSpeakerId` the caller was shown (who the turn goes to, `""` when
-it ends the round). If the roster has changed that answer, the request is
-**409**, nothing is written, and the room is sent the fresh state. Starting the
-round again clears every skip.
+`skip` from the facilitator only. During an open, sync, speaking round the
+standup state says what that does: `turnEndsRound`, and when it is false,
+`nextSpeakerId` (left out of a link guest's frame unless that person is on the
+guest's roster). Neither field is sent outside such a round. A request may
+carry `expectedNextId`, the outcome the caller was shown (`""` when the round
+ends). If a roster change has altered it, the request is **409**, nothing is
+written, and the caller refetches its state. Starting the round again clears
+every skip.
 
 No action may declare `GET` or `HEAD`; registering a kind that does is refused
 at startup. Every action is a write, and the cross-site guard exempts `GET` on
