@@ -3072,17 +3072,20 @@ describe("estimating a committed split one story after another", () => {
     });
 
     it("scrolls a rail that does not fit so the story on the table is in it", () => {
-      const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(900);
       const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
-      const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
-        return this.getAttribute("aria-current") === "true" ? 426 : 0;
+      const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return (this.getAttribute("aria-current") === "true" ? { left: 426, right: 690 } : { left: 0, right: 300 }) as DOMRect;
       });
+      const scrollTo = vi.fn();
+      Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
       const { env } = committed({ current: "c", revealed: false });
       renderApp(<PokerRoom env={env} me={me} />);
-      expect(rail().scrollLeft).toBe(420);
-      scrollWidth.mockRestore();
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo.mock.contexts[0]).toBe(rail());
+      expect(scrollTo.mock.calls[0][0]).toMatchObject({ left: 426 });
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
       clientWidth.mockRestore();
-      offsetLeft.mockRestore();
+      rects.mockRestore();
     });
 
     it("puts focus on the table when the room shows the dealt story before the request answers", async () => {

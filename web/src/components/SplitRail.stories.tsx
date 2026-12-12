@@ -83,21 +83,23 @@ const pressEscape = async () => {
   else document.querySelector<HTMLElement>(":popover-open")?.hidePopover();
 };
 // Stands in for the room: a remote deal (currentStoryId) or the phone Queue pane hiding the table.
-type Drive = { id?: string; hidden?: boolean };
+type Drive = { id?: string; hidden?: boolean; title?: string };
 const drive = (detail: Drive) => window.dispatchEvent(new CustomEvent<Drive>("rail-drive", { detail }));
 function Driven(props: React.ComponentProps<typeof SplitRail>) {
   const [id, setId] = useState(props.currentStoryId);
   const [hidden, setHidden] = useState(false);
+  const [title, setTitle] = useState<string>();
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<Drive>).detail;
       if (d.id) setId(d.id);
       if (d.hidden !== undefined) setHidden(d.hidden);
+      if (d.title) setTitle(d.title);
     };
     window.addEventListener("rail-drive", on);
     return () => window.removeEventListener("rail-drive", on);
   }, []);
-  return <div hidden={hidden}><SplitRail {...props} currentStoryId={id} /></div>;
+  return <div hidden={hidden}><SplitRail {...props} fan={title ? fanTitled(title) : props.fan} currentStoryId={id} /></div>;
 }
 const atPhone = { parameters: phone, globals: { viewport: { value: "phone390" } }, render: (args: React.ComponentProps<typeof SplitRail>) => <Driven {...args} /> };
 
@@ -175,5 +177,41 @@ export const DealWhileQueueOpen: Story = {
     await frame();
     drive({ hidden: false });
     await settleInRail(canvasElement);
+  },
+};
+// Only a deal reveals: once the user swipes the rail, a reflow or the Queue pane round trip leaves it where they put it.
+export const SwipeStaysPut: Story = {
+  ...atPhone,
+  play: async ({ canvasElement }) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await settleInRail(canvasElement);
+    const rail = railOf(canvasElement);
+    rail.scrollTo({ left: rail.scrollWidth, behavior: "auto" });
+    await frame();
+    const swiped = rail.scrollLeft;
+    await expect(inRail(canvasElement)).toBe(false);
+    drive({ title: "Cut production over once the vault policy and the new audit retention rules both land" });
+    await new Promise((r) => setTimeout(r, 400));
+    await expect(rail.scrollLeft).toBe(swiped);
+    drive({ hidden: true });
+    await frame();
+    drive({ hidden: false });
+    await new Promise((r) => setTimeout(r, 400));
+    await expect(rail.scrollLeft).toBe(swiped);
+  },
+};
+// The last story on the table, settled at the far right: Story details still ends inside 390.
+export const LastOnTableAt390: Story = {
+  ...atPhone,
+  args: { currentStoryId: "d" },
+  play: async ({ canvasElement }) => {
+    window.scrollTo(0, 0);
+    await settleInRail(canvasElement);
+    const item = railOf(canvasElement).querySelector<HTMLElement>("[data-on-table]")!;
+    await userEvent.click(within(item).getByRole("button", { name: "Story details" }));
+    const panel = item.querySelector<HTMLElement>("[data-story-details]")!;
+    await waitFor(() => expect(panel.matches(":popover-open")).toBe(true));
+    await waitFor(() => expect(panel.getBoundingClientRect().right).toBeLessThanOrEqual(390));
+    await pressEscape();
   },
 };

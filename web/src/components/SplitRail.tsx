@@ -17,16 +17,17 @@ export type SplitRailProps = {
   cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
 };
 
-/** Scrolls only the rail, never the page, until the card sits inside its visible box. */
+/** Scrolls only the rail, never the page, until the card sits inside its visible box; false while it has no box. */
 function revealInRail(card: HTMLElement) {
   const rail = card.parentElement;
-  if (!rail?.clientWidth) return;
+  if (!rail?.clientWidth) return false;
   const start = rail.getBoundingClientRect().left + rail.clientLeft;
   const box = card.getBoundingClientRect();
-  if (box.left >= start && box.right <= start + rail.clientWidth) return;
+  if (box.left >= start && box.right <= start + rail.clientWidth) return true;
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The card's own start is one of the rail's snap points, so the scroll ends where the snap would put it.
   rail.scrollTo({ left: rail.scrollLeft + box.left - start, behavior: smooth ? "smooth" : "auto" });
+  return true;
 }
 
 /** The split folded to one row of stories while one of them is on the table. */
@@ -36,11 +37,14 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
 ) {
   const count = fan.planning.length;
   const onTableRef = useRef<HTMLLIElement>(null);
-  // Re-reveal whenever the card's box changes too: a deal made while the phone Queue pane hid the table lands at 0x0.
+  // Reveal once per deal. A deal made while the phone Queue pane hides the table waits for the card's box;
+  // after that, a reflow or a swipe is the user's and the rail stays put.
   useEffect(() => {
     const card = onTableRef.current;
-    if (!card || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => revealInRail(card));
+    if (!card || revealInRail(card) || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (revealInRail(card)) observer.disconnect();
+    });
     observer.observe(card);
     return () => observer.disconnect();
   }, [currentStoryId]);
