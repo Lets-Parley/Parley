@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -39,19 +40,19 @@ func newUser(t *testing.T, a *app, name string) string {
 
 const chiPkgPath = "github.com/go-chi/chi/v5"
 
-// typeCheckAPIPackage type-checks this package's non-test sources so the
-// static assertions below can resolve a call to the package that declares it
-// rather than to a string that happens to look like one.
-//
-// It uses go/types with the source importer rather than go/packages, because
-// that is the same guarantee out of the standard library and this repository
-// does not otherwise depend on golang.org/x/tools.
-func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info) {
-	t.Helper()
+type apiPackageAnalysis struct {
+	fset  *token.FileSet
+	files []*ast.File
+	info  *types.Info
+}
+
+// loadAPIPackage caches the non-test package analysis for the static route
+// guards. Each guard only reads the syntax and type information.
+var loadAPIPackage = sync.OnceValues(func() (apiPackageAnalysis, error) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatal(err)
+		return apiPackageAnalysis{}, err
 	}
 	var files []*ast.File
 	for _, e := range entries {
@@ -61,7 +62,7 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
-			t.Fatal(err)
+			return apiPackageAnalysis{}, err
 		}
 		files = append(files, f)
 	}
@@ -69,11 +70,22 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		Uses:       map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
+	// Use the standard-library source importer to resolve which package
+	// declares each call, without adding a dependency on golang.org/x/tools.
 	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
 	if _, err := conf.Check("github.com/lets-parley/parley/internal/api", fset, files, info); err != nil {
-		t.Fatalf("type-checking internal/api: %v", err)
+		return apiPackageAnalysis{}, fmt.Errorf("type-checking internal/api: %w", err)
 	}
-	return fset, files, info
+	return apiPackageAnalysis{fset: fset, files: files, info: info}, nil
+})
+
+func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info) {
+	t.Helper()
+	analysis, err := loadAPIPackage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return analysis.fset, analysis.files, analysis.info
 }
 
 // enclosingFunc names the top-level function a position falls inside.
