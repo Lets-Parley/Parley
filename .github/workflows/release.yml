@@ -739,6 +739,36 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
+  web-notice-assets:
+    needs: [validate, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Package web notices from the published image
+        env:
+          IMAGE: ${{ needs.validate.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+          container=$(docker create --platform linux/amd64 "$IMAGE@$DIGEST")
+          trap 'docker rm "$container" >/dev/null; rm -rf "$tmp"' EXIT
+          docker cp "$container:/third-party-notices" "$tmp/"
+          test -s "$tmp/third-party-notices/fonts.tsv"
+          test -s "$tmp/third-party-notices/javascript-licenses.md"
+          tar -C "$tmp" -czf "$tmp/parley-$TAG-web-notices.tar.gz" third-party-notices
+          mv "$tmp/parley-$TAG-web-notices.tar.gz" .
+      - name: Attach the web notices
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          gh release upload "$TAG" "parley-$TAG-web-notices.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
+
   # An operator's first signal about a release is `gh release list` and the
   # workflow badge, and those look identical whether the run failed before
   # publishing anything, failed after publishing everything, or succeeded.

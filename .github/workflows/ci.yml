@@ -250,6 +250,7 @@ jobs:
       - name: Unit and behavior tests
         run: npm test
       - run: npm run build
+      - run: node scripts/test-third-party-notices.mjs
       - run: npm run typecheck:stories
       - run: npm run build-storybook
       - run: npx playwright install --with-deps chromium-headless-shell

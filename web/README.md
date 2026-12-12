@@ -30,3 +30,23 @@ and the migration are covered in
 `src/lib/links.ts` keeps a signed link's token in the URL fragment rather than
 the query string, since a query string reaches the `Referer` header and every
 access log along the way.
+
+## Notices shipped with the web app
+
+The production build writes `third-party-notices/` into the same embedded
+asset tree as the app. On a running install, open
+`/third-party-notices/NOTICE.txt` for art and asset credits,
+`/third-party-notices/fonts.tsv` for the byte-matched font inventory, and
+`/third-party-notices/javascript-licenses.md` for bundled dependencies.
+The font inventory names the accompanying full license texts. These
+files are also available in the container at `/third-party-notices` and
+in the release attachment named `parley-vX.Y.Z-web-notices.tar.gz`.
+
+The inventory includes the two fonts copied from `public/embed-fonts/`
+as well as fonts emitted by Vite. Instrument Sans is used by the embeds.
+For the standalone app, only the fonts imported into its production build
+are included. Site-only assets, the Storybook build, development tools, Go
+modules, and base-image packages have separate distribution paths and scope.
+Update the pinned digest and accompanying license when replacing the
+Instrument Sans binary. The file bytes must match the approved source,
+regardless of changes to Vite-generated filenames.
