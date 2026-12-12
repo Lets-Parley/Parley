@@ -284,7 +284,8 @@ function SplitFanStage({
     : canWrite && isComposerShown && (isRoundEndOpen || isCancelOpen || hasEnoughStories)
       ? "composer"
       : null;
-  useEffect(() => {
+  // Before paint, so a handoff never shows two edges or none for a frame.
+  useLayoutEffect(() => {
     onLeadChange?.(treeLead !== null);
     return () => onLeadChange?.(false);
   }, [treeLead, onLeadChange]);
