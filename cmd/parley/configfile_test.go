@@ -54,9 +54,15 @@ func TestAMissingOrMalformedConfigFileStopsTheProcess(t *testing.T) {
 		t.Fatal("a config file that does not exist was accepted — a typo'd path would silently run on defaults")
 	}
 
-	t.Setenv("PARLEY_CONFIG_FILE", writeConfig(t, "LOG_LEVEL debug\n"))
-	if err := applyConfigFile(); err == nil {
-		t.Fatal("a line with no = was accepted")
+	const marker = "synthetic-secret"
+	path := writeConfig(t, "# sign-in\nOIDC_CLIENT_SECRET: "+marker+"\n")
+	t.Setenv("PARLEY_CONFIG_FILE", path)
+	err := applyConfigFile()
+	if err == nil || !strings.Contains(err.Error(), path+" line 2") || !strings.Contains(err.Error(), "KEY=value") {
+		t.Fatal("a malformed entry must report the file, line and expected syntax")
+	}
+	if strings.Contains(err.Error(), marker) {
+		t.Fatal("the configuration error exposed the malformed secret")
 	}
 }
 
