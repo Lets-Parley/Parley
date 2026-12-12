@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, userEvent, within } from "storybook/test";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
-import { oneEdge } from "../test/oneEdge";
+import { edgedControls, oneEdge } from "../test/oneEdge";
 import { ToastProvider } from "../lib/ui";
 import type { SpaceView } from "../lib/api";
 
@@ -68,6 +68,7 @@ const meta = {
     viewport: {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
         huge: { name: "Wide 2560", styles: { width: "2560px", height: "1440px" }, type: "desktop" },
       },
@@ -78,6 +79,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const wide = { viewport: { value: "wide", isRotated: false } };
+const desktop = { viewport: { value: "wide1440", isRotated: false } };
 const phone = { viewport: { value: "phone", isRotated: false } };
 
 export const Default: Story = {};
@@ -189,31 +191,67 @@ export const IntegrationsRefused: Story = {
   },
 };
 
+/** Labels of every piece edge in the whole document, dialogs included. */
+const edged = () => edgedControls(document.body).map((b) => b.textContent);
+
 /** At rest the page has one lead, Copy invite link; every control keeps it the only edge, focused or not. */
 export const OneEdge: Story = {
   play: async ({ canvasElement }) => {
-    await oneEdge(canvasElement, /Copy invite link/);
+    await oneEdge(canvasElement, /Copy invite link/, [/Copy invite link/, /Save schedule|Copy join code/]);
   },
 };
 export const OneEdgePhone: Story = { ...OneEdge, globals: phone };
+export const OneEdgeDesktop: Story = { ...OneEdge, globals: desktop };
 export const OneEdgeWide: Story = { ...OneEdge, globals: wide };
-/** An unsaved schedule outranks Copy invite link, so Save schedule is the one edge. */
+/** A member who cannot manage the space only reads decks and the schedule: nothing there to lead with, so no edge. */
+export const OneEdgeMember: Story = {
+  parameters: { members: members!.map((m) => ({ ...m, role: m.userId === "yolanda" ? "owner" : "member" })) },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText("Only an owner can manage this space.");
+    await expect(edged()).toEqual([]);
+  },
+};
+export const OneEdgeMemberPhone: Story = { ...OneEdgeMember, globals: phone };
+export const OneEdgeMemberDesktop: Story = { ...OneEdgeMember, globals: desktop };
+/** An unsaved schedule outranks Copy invite link: it drops its edge on the very first frame, and Save schedule is the one edge. */
 export const OneEdgeDirtySchedule: Story = {
   play: async ({ canvasElement }) => {
     const panel = within(canvasElement);
     await userEvent.click(await panel.findByRole("button", { name: /Sat/ }));
     await expect(await panel.findByRole("button", { name: "Save schedule" })).toBeEnabled();
-    await oneEdge(canvasElement, /Save schedule/);
+    await expect(edged()).not.toContain("Copy invite link");
+    await oneEdge(canvasElement, /Save schedule/, [/Save schedule/, /Copy invite link/]);
   },
 };
 export const OneEdgeDirtySchedulePhone: Story = { ...OneEdgeDirtySchedule, globals: phone };
+export const OneEdgeDirtyScheduleDesktop: Story = { ...OneEdgeDirtySchedule, globals: desktop };
 export const OneEdgeDirtyScheduleWide: Story = { ...OneEdgeDirtySchedule, globals: wide };
 
-/** Each webhook confirm dialog has one primary, and it wears the edge. */
-const confirmEdge = (open: (canvasElement: HTMLElement) => Promise<void>, title: string, label: RegExp): Story["play"] => async ({ canvasElement }) => {
+const holdSave = () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => (init?.method === "PUT" ? new Promise<Response>(() => {}) : real(input, init));
+  return () => { globalThis.fetch = real; };
+};
+/** A save in flight keeps the edge on Save schedule until it returns. */
+export const OneEdgeSavingSchedule: Story = {
+  beforeEach: holdSave,
+  play: async ({ canvasElement }) => {
+    const panel = within(canvasElement);
+    await userEvent.click(await panel.findByRole("button", { name: /Sat/ }));
+    await userEvent.click(await panel.findByRole("button", { name: "Save schedule" }));
+    await expect(await panel.findByRole("button", { name: "Saving schedule…" })).toHaveAttribute("aria-busy", "true");
+    await oneEdge(canvasElement, /Saving schedule/, false);
+  },
+};
+export const OneEdgeSavingSchedulePhone: Story = { ...OneEdgeSavingSchedule, globals: phone };
+export const OneEdgeSavingScheduleDesktop: Story = { ...OneEdgeSavingSchedule, globals: desktop };
+
+/** A confirm dialog is the document's one lead: sampled on the first frame, so the page's lead has dropped at once, then walked. */
+const confirmEdge = (open: (canvasElement: HTMLElement) => Promise<void>, title: string, label: RegExp, named: RegExp[] = [/Cancel/, label]): Story["play"] => async ({ canvasElement }) => {
   await open(canvasElement);
-  const dialog = await within(document.body).findByRole("dialog", { name: title });
-  await oneEdge(dialog, label);
+  await within(document.body).findByRole("dialog", { name: title });
+  await expect(edged()).toHaveLength(1);
+  await oneEdge(document.body, label, named);
 };
 const hookSet = {
   parameters: { webhook: "https://hooks.example.com/standup" },
@@ -237,3 +275,45 @@ export const RemoveWebhookOneEdge: Story = {
 };
 export const RotateWebhookOneEdgePhone: Story = { ...RotateWebhookOneEdge, globals: phone };
 export const RemoveWebhookOneEdgePhone: Story = { ...RemoveWebhookOneEdge, globals: phone };
+export const RotateWebhookOneEdgeDesktop: Story = { ...RotateWebhookOneEdge, globals: desktop };
+export const RemoveWebhookOneEdgeDesktop: Story = { ...RemoveWebhookOneEdge, globals: desktop };
+/** The join-code dialogs share the page: each is one lead too. */
+export const RotateCodeOneEdge: Story = {
+  play: confirmEdge(async (el) => { await userEvent.click(within(el).getByRole("button", { name: "New code…" })); }, "Make a new join code?", /New join code/),
+};
+export const DeleteSpaceOneEdge: Story = {
+  /* Untyped, the disabled Delete space reads disabled and holds no edge (a disabled control never paints one); typed, it is the one edge, focused or not. */
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector("[data-band][data-danger]")!.scrollIntoView();
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /Delete space…/ }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "Delete Platform Team?" });
+    await expect(within(dialog).getByRole("button", { name: "Delete space" })).toBeDisabled();
+    await expect(edged()).toEqual([]);
+    await userEvent.type(within(dialog).getByRole("textbox"), "Platform Team");
+    await oneEdge(document.body, /Delete space/, [/Cancel/, /Delete space/]);
+  },
+};
+export const DeleteSpaceOneEdgePhone: Story = { ...DeleteSpaceOneEdge, globals: phone };
+export const DeleteSpaceOneEdgeDesktop: Story = { ...DeleteSpaceOneEdge, globals: desktop };
+
+/** A guest link outranked by a new signing secret drops its edge on the first frame the secret shows. */
+export const OneEdgeSecretHandoff: Story = {
+  beforeEach: stubFetch((m) => (m === "PUT" ? json(200, { url: "https://hooks.example.com/standup", secret: "9f2c4e7a1b3d5f6080a2c4e6f8b0d2e4" }) : json(200, { url: null }))),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Create link" }));
+    await within(canvasElement).findByRole("textbox", { name: /Guest link for/ });
+    await expect(edged()).toEqual(["Copy link"]);
+    const firstFrame = new Promise<(string | null)[]>((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (!canvasElement.querySelector("[data-secret-new]")) return;
+        watch.disconnect();
+        resolve(edged());
+      });
+      watch.observe(canvasElement, { childList: true, subtree: true });
+    });
+    await setHook(canvasElement, "https://hooks.example.com/standup");
+    await expect(await firstFrame).not.toContain("Copy link");
+    await oneEdge(canvasElement, /Copy secret/, false);
+  },
+};
+export const OneEdgeSecretHandoffDesktop: Story = { ...OneEdgeSecretHandoff, globals: desktop };

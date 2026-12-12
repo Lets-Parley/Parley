@@ -1,12 +1,12 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
 import { useEffect, useState } from "react";
-import { focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
+import { edgedControls, focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
 
 const people: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
@@ -173,6 +173,22 @@ export const LeadClaim: Story = { globals: wide, args: { env: room(offline), me:
 export const LeadClaimDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhone: Story = { globals: phone, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+/** End standup asks first: the dialog is the document's one lead, and the page's has dropped its edge on the first frame. */
+const confirmEnd = (globals: Story["globals"]): Story => ({
+  globals,
+  args: { env: room({ phase: "done" }) },
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /End standup/, false);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /End standup/ }));
+    await within(document.body).findByRole("dialog", { name: "End this standup?" });
+    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
+    await leadOne(document.body, /End standup/, [/Keep going/, /End standup/]);
+  },
+});
+export const ConfirmEnd: Story = confirmEnd(wide);
+export const ConfirmEndDark: Story = confirmEnd({ ...wide, theme: "dark" });
+export const ConfirmEndPhone: Story = confirmEnd(phone);
+export const ConfirmEndPhoneDark: Story = confirmEnd({ ...phone, theme: "dark" });
 export const LeadEnd: Story = { globals: wide, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
 export const LeadEndDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
 export const LeadEndPhone: Story = { globals: phone, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };

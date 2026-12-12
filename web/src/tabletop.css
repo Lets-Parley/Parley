@@ -1891,7 +1891,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-band][data-danger] h2 svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-band][data-danger] .tt-card { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tt-stop) 55%, var(--tt-line)); }
 /* The edge is for the confirm dialog's action, not this button. */
-[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible) { box-shadow: none; }
+[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible, [data-lead]) { box-shadow: none; }
 @container settings (min-width: 900px) {
   [data-world="tabletop"] [data-band] { grid-template-columns: 240px minmax(0, 1fr); gap: var(--tt-s10); }
   [data-world="tabletop"] [data-band-h] { position: sticky; top: var(--tt-s6); align-self: start; }
@@ -1944,6 +1944,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece,
 [data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece {
   background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none;
+  /* The edge drops at once, so the outgoing lead never overlaps the incoming one. */
+  transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
 }
 /* Quieted, it still draws the focus ring. */
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"]:focus-visible,
@@ -2627,6 +2629,11 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* The piece edge is for the one primary of a view (buttonLead); every other
    filled button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
+/* A modal dialog is the view's one lead while it is open: nothing behind it keeps an edge,
+   and what it had drops at once rather than fading under the scrim. */
+[data-world="tabletop"]:has(dialog[data-modal][open]) .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *) {
+  box-shadow: none; transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
+}
 /* A compact button for dense rows; phones keep the tap height. */
 [data-world="tabletop"] .tt-btn.tt-btn-sm { height: 32px; padding: 0 10px; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
 /* A full-width, left-aligned row: an avatar and a name, a queue entry. */

@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
+import { edgedControls } from "../test/oneEdge";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 
 const sites = [
@@ -83,3 +84,20 @@ export const Narrow: Story = { ...NeedsReconnect, globals: phone };
 export const NarrowMultiOrg: Story = { ...MultiOrg, globals: phone };
 export const NarrowChooseSite: Story = { ...ChooseSite, globals: phone };
 export const NarrowError: Story = { ...ConnectError, name: "Narrow error", globals: phone };
+
+/** Disconnect asks first: Reconnect Jira's go edge drops at once, and the dialog's action is the one edge on the page. */
+const confirmDisconnect = (globals: Story["globals"]): Story => ({
+  ...NeedsReconnect,
+  globals,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Disconnect" }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "Disconnect Jira?" });
+    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
+    await expect(edgedControls(document.body)[0]).toHaveAttribute("data-lead");
+    await expect(dialog.contains(edgedControls(document.body)[0])).toBe(true);
+  },
+});
+export const ConfirmDisconnect: Story = confirmDisconnect(undefined);
+export const ConfirmDisconnectDark: Story = confirmDisconnect({ theme: "dark" });
+export const ConfirmDisconnectPhone: Story = confirmDisconnect(phone);
+export const ConfirmDisconnectPhoneDark: Story = confirmDisconnect({ ...phone, theme: "dark" });

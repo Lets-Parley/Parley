@@ -342,6 +342,26 @@ const at = (round: Round, viewport: string, theme: string): Story => ({
     await focusKeepsEdge(canvasElement, lead);
   },
 });
+/** A confirm dialog is the document's one lead: the page's lead has dropped its edge on the first frame, the dialog's action wears the only one. */
+const confirms = (round: Round, viewport: string, theme: string, open: RegExp, action: RegExp): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  args: { env: tableEnv(round) },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, leads[round], false);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: open }));
+    await within(document.body).findByRole("dialog");
+    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
+    await oneEdge(document.body, action, [/Keep/, action]);
+  },
+});
+export const ConfirmEndSession = confirms("last", "wide1440", "light", /^End session$/, /^End session$/);
+export const ConfirmEndSessionDark = confirms("last", "wide1440", "dark", /^End session$/, /^End session$/);
+export const ConfirmEndSessionPhone = confirms("last", "phone", "light", /^End session$/, /^End session$/);
+export const ConfirmEndSessionPhoneDark = confirms("last", "phone", "dark", /^End session$/, /^End session$/);
+export const ConfirmVoteAgain = confirms("again", "wide1440", "light", /^Vote again$/, /^Reset votes$/);
+export const ConfirmVoteAgainDark = confirms("again", "wide1440", "dark", /^Vote again$/, /^Reset votes$/);
+export const ConfirmVoteAgainPhone = confirms("again", "phone", "light", /^Vote again$/, /^Reset votes$/);
+export const ConfirmVoteAgainPhoneDark = confirms("again", "phone", "dark", /^Vote again$/, /^Reset votes$/);
 export const LeadReveal = at("voting", "wide1440", "light");
 export const LeadRevealDark = at("voting", "wide1440", "dark");
 export const LeadRevealPhone = at("voting", "phone", "light");
