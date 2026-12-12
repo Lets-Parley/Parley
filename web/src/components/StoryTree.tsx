@@ -156,6 +156,7 @@ export type StoryTreeProps = {
   onRetryRefresh?: () => void;
   onReflow?: () => void;
   onDeal?: (story: Story) => void;
+  showDetails?: boolean;
   estimateCards?: string[];
   onSetEstimate?: (story: Story, estimate: string) => Promise<string> | void;
   onComposerClose?: () => void;
@@ -191,6 +192,7 @@ function SplitFanStage({
   onRetryRefresh,
   onReflow,
   onDeal,
+  showDetails,
   estimateCards,
   onSetEstimate,
   onComposerClose,
@@ -812,6 +814,7 @@ function SplitFanStage({
           currentStoryId={round.currentStoryId}
           canEdit={canWrite}
           onDeal={onDeal}
+          showDetails={showDetails}
           cardRef={(storyId, element) => {
             if (element) slotElements.current.set(storyId, element);
             else slotElements.current.delete(storyId);

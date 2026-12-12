@@ -2431,8 +2431,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-rail-foot] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--tt-s2); min-height: 36px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-rail-foot] .tt-btn { margin-left: auto; }
 /* Story details opens over the felt, anchored under the slip on the table, so nothing below it moves. */
-[data-world="tabletop"] [data-rail-item][data-on-table] { anchor-name: --tt-slip; }
-[data-world="tabletop"] [data-story-details] { position-anchor: --tt-slip; top: anchor(bottom); left: anchor(left); width: max(anchor-size(width), 280px); margin: 6px 0 0; max-height: 50vh; overflow: auto; padding: var(--tt-s3); border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: var(--tt-edge-card); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] [data-story-details] { max-height: 50vh; overflow: auto; padding: var(--tt-s3); border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: var(--tt-edge-card); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+/* Without anchor positioning the UA's centered popover applies; these rules would pin it to the viewport's corner. */
+@supports (top: anchor(bottom)) {
+  [data-world="tabletop"] [data-rail-item][data-on-table] { anchor-name: --tt-slip; }
+  [data-world="tabletop"] [data-story-details] { position-anchor: --tt-slip; top: anchor(bottom); left: anchor(left); width: max(anchor-size(width), 280px); margin: 6px 0 0; }
+}
 [data-world="tabletop"] [data-story-details] > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-world="tabletop"] [data-story-details] > p + p { margin-top: 4px; }
 [data-world="tabletop"] [data-story-details] > [data-detail-title] { font-weight: 700; color: var(--tt-ink); }

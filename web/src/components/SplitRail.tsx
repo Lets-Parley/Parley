@@ -11,13 +11,15 @@ export type SplitRailProps = {
   /** Facilitators in the room deal from the rail; everyone else, and Present, only reads it. */
   canEdit: boolean;
   onDeal?: (story: Story) => void;
+  /** Present is a shared display and sets this false; everyone else can open the story on the table. */
+  showDetails?: boolean;
   /** Hands each estimate card to the caller, so a landing estimate can be played on it. */
   cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
 };
 
 /** The split folded to one row of stories while one of them is on the table. */
 export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function SplitRail(
-  { fan, currentStoryId, canEdit, onDeal, cardRef },
+  { fan, currentStoryId, canEdit, onDeal, showDetails = true, cardRef },
   ref,
 ) {
   const count = fan.planning.length;
@@ -70,14 +72,27 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
                   Deal
                 </button>
               )}
-              {isOnTable && onDeal && (
+              {isOnTable && showDetails && (
                 <button type="button" className="tt-btn tt-btn-ghost" data-details-trigger="" popoverTarget={`story-details-${story.id}`}>
                   Story details
                 </button>
               )}
             </div>
-            {isOnTable && onDeal && (
-              <div id={`story-details-${story.id}`} popover="auto" data-story-details="" role="dialog" aria-label={`Story details: ${name}`}>
+            {isOnTable && showDetails && (
+              <div
+                id={`story-details-${story.id}`}
+                popover="auto"
+                tabIndex={-1}
+                data-story-details=""
+                role="dialog"
+                aria-label={`Story details: ${name}`}
+                onToggle={(event) => {
+                  const panel = event.currentTarget;
+                  if ((event.nativeEvent as ToggleEvent).newState === "open") panel.focus();
+                  else if (panel.contains(document.activeElement) || document.activeElement === document.body)
+                    panel.closest<HTMLElement>("[data-rail-item]")?.querySelector<HTMLElement>("[data-details-trigger]")?.focus();
+                }}
+              >
                 <p data-detail-title="">{[story.ref, story.title].filter(Boolean).join(" ") || name}</p>
                 {story.notes && <p>{story.notes}</p>}
                 {waitsOn && <p>{waitsOn[0].toUpperCase() + waitsOn.slice(1)}</p>}

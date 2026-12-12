@@ -409,6 +409,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
               env={env}
               parentId={fan.parent.id}
               canEdit={false}
+              showDetails={false}
               status={status}
               onReflow={reflowFan}
               isCollapsed={fan.isAdopted && story?.parentId === fan.parent.id && env.endedAt === null}

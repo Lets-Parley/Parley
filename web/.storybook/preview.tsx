@@ -66,7 +66,7 @@ const backdrop = (el: Element) => {
   }
   return rgbaOf(getComputedStyle(document.body).backgroundColor);
 };
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 // Read end states, not the first frame of a box-shadow transition.
 const settle = (parts: (Element | null)[]) => {
   for (const p of parts) p?.getAnimations().forEach((a) => a instanceof CSSTransition && a.finish());
