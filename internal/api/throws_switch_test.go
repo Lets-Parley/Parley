@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lets-parley/parley/internal/hub"
 	"github.com/lets-parley/parley/internal/principal"
 	"github.com/lets-parley/parley/internal/store"
@@ -114,7 +115,7 @@ func staleSwitch(t *testing.T, name string, change func(srv *httptest.Server, id
 	rec := httptest.NewRecorder()
 	a.handleThrowsEnabled(rec, req)
 	var on bool
-	if err := pool.QueryRow(ctx, "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil {
+	if err := pool.QueryRow(ctx, "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal(err)
 	}
 	return rec.Code, rec.Body.String(), on
@@ -244,4 +245,39 @@ func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
 
 func TestAThrowWaitsForAnInFlightCloseAndIsRefused(t *testing.T) {
 	raceThrow(t, "Throws Close Race Space", "update sessions set ended_at = now() where id = $1", http.StatusConflict, "this session has ended")
+}
+
+func TestTheThrowsSwitchIsA404WhenTheRoomIsGoneUnderTheLock(t *testing.T) {
+	code, body, _ := staleSwitch(t, "Throws Gone Space", func(_ *httptest.Server, id string, _, _ *http.Cookie) {
+		if _, err := testDBPool(t).Exec(context.Background(), "delete from sessions where id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != http.StatusNotFound {
+		t.Fatalf("switch on a deleted room = %d %s, want 404", code, body)
+	}
+}
+
+// A write that touches no row must not read as success. The trigger swallows
+// the update for this one room only and is dropped with the test.
+func TestTheThrowsSwitchIsNotSuccessOnAZeroRowUpdate(t *testing.T) {
+	code, body, on := staleSwitch(t, "Throws Zero Row Space", func(_ *httptest.Server, id string, _, _ *http.Cookie) {
+		pool := testDBPool(t)
+		ctx := context.Background()
+		for _, q := range []string{
+			"create function throws_swallow() returns trigger language plpgsql as $$ begin if old.id = '" + id + "' then return null; end if; return new; end $$",
+			"create trigger throws_swallow before update on sessions for each row execute function throws_swallow()",
+		} {
+			if _, err := pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() {
+			pool.Exec(ctx, "drop trigger if exists throws_swallow on sessions")
+			pool.Exec(ctx, "drop function if exists throws_swallow()")
+		})
+	})
+	if code != http.StatusInternalServerError || !on {
+		t.Fatalf("zero-row switch = %d %s (on=%v), want 500 and still on", code, body, on)
+	}
 }
