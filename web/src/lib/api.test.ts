@@ -81,6 +81,13 @@ describe("api", () => {
     });
   });
 
+  it("rejects 204 for JSON reads and space creation", async () => {
+    fetchMock().mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(api("GET", "/api/auth")).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
+    await expect(api("GET", "/api/spaces")).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
+    await expect(api("POST", "/api/spaces", { name: "Example" })).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
+  });
+
   it("raises the server's own message, carrying the status", async () => {
     fetchMock().mockResolvedValue(reply(403, '{"error":"That code didn\'t match."}'));
     const err = await failure(api("POST", "/api/orgs/acme/spaces/x/join"));

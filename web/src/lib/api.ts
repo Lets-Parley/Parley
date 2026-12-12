@@ -71,6 +71,7 @@ async function request(
    * it came from without the plugin ever holding a credential of its own.
    */
   extraHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Response> {
   let resp: Response;
   try {
@@ -83,6 +84,7 @@ async function request(
         ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch (e) {
     // Offline, DNS failure, TLS refusal, the server simply gone. Retagged so
@@ -113,14 +115,22 @@ export async function api<T = unknown>(
   path: string,
   body?: unknown,
   extraHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const resp = await request(method, path, body, extraHeaders);
-  const isIdentity = path === "/api/me" && (method === "GET" || method === "POST");
-  // Existing action callers can still consume a declared 204. The identity
-  // routes always have a document on success.
-  if (resp.status === 204 && !isIdentity) return undefined as T;
+  const resp = await request(method, path, body, extraHeaders, signal);
+  const isRead = method.toUpperCase() === "GET";
+  const isIdentity = path === "/api/me" && (isRead || method === "POST");
+  const isSpaceCreate = method === "POST" && path === "/api/spaces";
+  if (resp.status === 204) {
+    // Older mutation callers still share the JSON and no-content paths.
+    if (isRead || isIdentity || isSpaceCreate) throw new ApiProtocolError(resp.status);
+    return undefined as T;
+  }
   const data = await readJSON(resp);
-  if (data === undefined || (isIdentity && !isMe(data))) throw new ApiProtocolError(resp.status);
+  if (data === undefined || (isIdentity && !isMe(data)) ||
+      (isRead && path === "/api/spaces" && !isMembershipList(data))) {
+    throw new ApiProtocolError(resp.status);
+  }
   return data as T;
 }
 
@@ -249,6 +259,18 @@ export type Membership = {
   /** A thank-you to you is unread here. Yes or no, never a count. */
   kudoWaiting?: boolean;
 };
+function isMembershipList(value: unknown): value is Membership[] {
+  const slug = /^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?$/;
+  return Array.isArray(value) && value.every((space: Partial<Membership> | null) =>
+    !!space && typeof space.slug === "string" && slug.test(space.slug) &&
+    typeof space.orgSlug === "string" && slug.test(space.orgSlug) &&
+    typeof space.name === "string" && typeof space.protected === "boolean" &&
+    (space.open === undefined || Number.isFinite(space.open)) &&
+    (space.here === undefined || Number.isFinite(space.here)) &&
+    (space.kudoWaiting === undefined || typeof space.kudoWaiting === "boolean"),
+  );
+}
+
 /**
  * One space in an org's directory.
  *
