@@ -3,20 +3,19 @@ title: Development
 description: Building Parley, running its tests, and where things live.
 ---
 
+Follow the [first build and tests](https://github.com/lets-parley/parley/blob/main/CONTRIBUTING.md#first-build-and-tests)
+from a fresh checkout. The guide lists the toolchain and how to run a focused
+web or Go test. Run the bootstrap from the repository root:
+
 ```sh
-(cd web && npm ci && npm run build)               # embedded assets
-export TEST_DATABASE_URL=postgres://test:test@localhost:5432/test
-go test -p 1 -race ./...                          # DB-backed suite fails without TEST_DATABASE_URL
-(cd web && npm run lint && npm test)              # oxlint + Vitest
-cd web && npm run dev                             # Vite proxies /api and /ws to :8080
+./scripts/contributor-check.sh
 ```
 
-`-p 1` matters: packages share one database and migrate it, so parallel packages
-race. Without `TEST_DATABASE_URL` the database-backed tests **fail**; they do
-not skip. Local setup, the skip-flag parser, and Node toolchain notes are in
-the repository [`CONTRIBUTING.md`](https://github.com/lets-parley/parley/blob/main/CONTRIBUTING.md).
-Style and testing rules:
-[`CODE_STANDARDS.md`](https://github.com/lets-parley/parley/blob/main/CODE_STANDARDS.md).
+The command builds the embedded UI and runs a web test and a Go test against a
+disposable PostgreSQL cluster. See
+[the repository test instructions](https://github.com/lets-parley/parley/blob/main/CONTRIBUTING.md#tests)
+to run the full suite or use your own test database. Style and testing rules
+are in [CODE_STANDARDS.md](https://github.com/lets-parley/parley/blob/main/CODE_STANDARDS.md).
 
 ## Layout
 
