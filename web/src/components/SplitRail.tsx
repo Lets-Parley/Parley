@@ -17,6 +17,18 @@ export type SplitRailProps = {
   cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
 };
 
+/** Scrolls only the rail, never the page, until the card sits inside its visible box. */
+function revealInRail(card: HTMLElement) {
+  const rail = card.parentElement;
+  if (!rail?.clientWidth) return;
+  const start = rail.getBoundingClientRect().left + rail.clientLeft;
+  const box = card.getBoundingClientRect();
+  if (box.left >= start && box.right <= start + rail.clientWidth) return;
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The card's own start is one of the rail's snap points, so the scroll ends where the snap would put it.
+  rail.scrollTo({ left: rail.scrollLeft + box.left - start, behavior: smooth ? "smooth" : "auto" });
+}
+
 /** The split folded to one row of stories while one of them is on the table. */
 export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function SplitRail(
   { fan, currentStoryId, canEdit, onDeal, showDetails = true, cardRef },
@@ -24,10 +36,13 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
 ) {
   const count = fan.planning.length;
   const onTableRef = useRef<HTMLLIElement>(null);
-  // Bring the story on the table into the rail's view; `container` keeps the page itself still.
+  // Re-reveal whenever the card's box changes too: a deal made while the phone Queue pane hid the table lands at 0x0.
   useEffect(() => {
-    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    onTableRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto", ...{ container: "nearest" } });
+    const card = onTableRef.current;
+    if (!card || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => revealInRail(card));
+    observer.observe(card);
+    return () => observer.disconnect();
   }, [currentStoryId]);
   return (
     <ol ref={ref} data-split-rail="" data-fan-rail="" aria-label="Stories in this split">

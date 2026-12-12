@@ -2453,14 +2453,13 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard="face"] { font-size: 13px; }
 [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { font-size: 13px; white-space: nowrap; }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 208px; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 4px 6px; margin: -4px -4px 0; }
+  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: max-content; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 4px 6px; margin: -4px -4px 0; }
   [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { white-space: normal; }
   [data-world="tabletop"] [data-rail-item] { scroll-snap-align: start; }
-  /* The story on the table reads in full: a wider card, its title unclamped, Story details under its status. */
-  [data-world="tabletop"] [data-split-rail] { grid-auto-columns: max-content; }
+  /* The story on the table reads in full: a wider card, its title up to three lines (all of it in Story details); the footer may wrap. */
   [data-world="tabletop"] [data-split-rail] > [data-rail-item] { width: 208px; }
   [data-world="tabletop"] [data-split-rail] > [data-rail-item][data-on-table] { width: 264px; }
-  [data-world="tabletop"] [data-split-rail] [data-rail-item][data-on-table] h3 { -webkit-line-clamp: unset; max-height: none; }
+  [data-world="tabletop"] [data-split-rail] [data-rail-item][data-on-table] h3 { -webkit-line-clamp: 3; max-height: none; overflow-wrap: anywhere; }
   [data-world="tabletop"] [data-rail-item][data-on-table] [data-rail-foot] { flex-wrap: wrap; }
   [data-world="tabletop"] [data-rail-item][data-on-table] [data-stand-txt] b { white-space: nowrap; }
 }
