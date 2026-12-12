@@ -1,5 +1,7 @@
 -- The standup room can signal that private mention lists changed without
 -- including the people involved. Old writers also advance the revision.
+-- The application publishes normal mention edits. Foreign-key cascades
+-- update the revision for subsequent snapshots and do not fan out a frame.
 alter table sessions add column standup_mentions_revision bigint not null default 0;
 
 create function bump_standup_mentions_revision() returns trigger

@@ -13,11 +13,11 @@ import (
 func (a *app) handleSessionMentions(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	sess := sessionFrom(r.Context())
-	needsYou, asked, err := standup.Mentions(r.Context(), a.pool, sess.ID, p.UserID)
+	view, err := standup.Mentions(r.Context(), a.pool, sess.ID, p.UserID)
 	if err != nil {
 		http.Error(w, `{"error":"could not load your mentions"}`, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string][]string{"needsYou": needsYou, "asked": asked})
+	writeJSON(w, http.StatusOK, view)
 }

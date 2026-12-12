@@ -3175,7 +3175,7 @@ describe("StandupRoom async mode", () => {
 describe("StandupRoom async follow-through and mentions", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function asyncRoom(over: Partial<Envelope> = {}, commitments: Partial<Commitment>[] = [], mentionsRevision = 0): Envelope {
+  function asyncRoom(over: Partial<Envelope> = {}, commitments: Partial<Commitment>[] = [], mentionsRevision: number | null = 0): Envelope {
     return envelope({
       phase: "",
       state: {
@@ -3198,21 +3198,25 @@ describe("StandupRoom async follow-through and mentions", () => {
         secondsPerPerson: 90,
         mode: "async",
         closesAt: null,
-        mentionsRevision,
+        mentionsRevision: mentionsRevision ?? undefined,
       } as unknown as Envelope["state"],
       ...over,
     });
   }
 
-  const mentionJSON = (needsYou: string[] = [], asked: string[] = []) =>
-    new Response(JSON.stringify({ needsYou, asked }), { status: 200 });
+  const mentionJSON = (needsYou: string[] = [], asked: string[] = [], revision?: number) =>
+    new Response(JSON.stringify({ needsYou, asked, revision }), { status: 200 });
 
-  function serveRoom(readMentions = () => Promise.resolve(mentionJSON(["dana"], ["priya"]))) {
+  function serveRoom(
+    readMentions = () => Promise.resolve(mentionJSON(["dana"], ["priya"])),
+    writeMention = () => Promise.resolve(new Response(null, { status: 204 })),
+  ) {
     return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       if (url.includes("/plugins/panels")) return json([]);
       if (url === "/api/sessions/sess-1/mentions") return readMentions();
+      if (url === "/api/sessions/sess-1/actions/mention") return writeMention();
       if (url === "/api/orgs/acme/spaces/platform-team") {
         return json({
           members: [
@@ -3325,6 +3329,73 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(path).toBe("/api/sessions/sess-1/actions/mention");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body as string)).toEqual({ to: "dana", needed: true });
+  });
+
+  async function danaCheckbox() {
+    const box = await screen.findByRole("checkbox", { name: "Dana Whitfield" }) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    return box;
+  }
+
+  it("refreshes the requester after a 204 even if no new frame arrives", async () => {
+    let saved = false;
+    const f = serveRoom(
+      () => Promise.resolve(mentionJSON([], saved ? ["dana"] : [], saved ? 1 : 0)),
+      async () => {
+        saved = true;
+        return new Response(null, { status: 204 });
+      },
+    );
+    renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(mentionReads(f)).toBe(2);
+    expect(writes(f)).toHaveLength(1);
+  });
+
+  it.each(["receipt first", "frame first"] as const)("shares the requester and room refresh when the %s arrives", async (order) => {
+    let finishWrite!: (response: Response) => void;
+    const write = new Promise<Response>((resolve) => { finishWrite = resolve; });
+    let finishRead!: (response: Response) => void;
+    const read = new Promise<Response>((resolve) => { finishRead = resolve; });
+    let reads = 0;
+    const f = serveRoom(() => reads++ === 0 ? Promise.resolve(mentionJSON([], [], 0)) : read, () => write);
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    const publish = () => view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />);
+    const acknowledge = () => finishWrite(new Response(null, { status: 204 }));
+    await act(async () => order === "receipt first" ? acknowledge() : publish());
+    await waitFor(() => expect(mentionReads(f)).toBe(2));
+    await act(async () => order === "receipt first" ? publish() : acknowledge());
+    await act(async () => finishRead(mentionJSON([], ["dana"], 1)));
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(mentionReads(f)).toBe(2);
+  });
+
+  it("leaves the private list alone when the mention write is refused", async () => {
+    const f = serveRoom(
+      () => Promise.resolve(mentionJSON([], [], 0)),
+      () => Promise.resolve(new Response('{"error":"the mention was refused"}', { status: 403 })),
+    );
+    renderApp(<StandupRoom env={asyncRoom()} me={me} />);
+    const box = await danaCheckbox();
+    await userEvent.click(box);
+    await screen.findByText("the mention was refused");
+    expect(box.checked).toBe(false);
+    expect(mentionReads(f)).toBe(1);
+  });
+
+  it("refreshes by room version with an older server", async () => {
+    let needs: string[] = [];
+    const f = serveRoom(() => Promise.resolve(mentionJSON(needs)));
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 }, [], null)} me={me} />);
+    await waitFor(() => expect(mentionReads(f)).toBe(1));
+    needs = ["dana"];
+    view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], null)} me={me} />);
+    await screen.findByRole("region", { name: "Needs you" });
+    expect(mentionReads(f)).toBe(2);
   });
 
   it("drops a carried-over commitment through the drop action", async () => {

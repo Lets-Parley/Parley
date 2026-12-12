@@ -212,6 +212,10 @@ func TestAMentionReachesOnlyThePersonMentioned(t *testing.T) {
 	}
 	_, resolved := doJSON(t, srv, http.MethodGet, roomPath, "", m2)
 	checkMentionProjection(t, resolved, float64(2))
+	_, private := doJSON(t, srv, http.MethodGet, roomPath+"/mentions", "", m2)
+	if private["revision"] != float64(2) {
+		t.Errorf("private read revision = %v, want 2", private["revision"])
+	}
 }
 
 func checkMentionProjection(t *testing.T, env map[string]any, revision any) {

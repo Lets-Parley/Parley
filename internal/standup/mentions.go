@@ -166,29 +166,31 @@ func insertMention(ctx context.Context, tx pgx.Tx, spaceID, sessionID, from, to 
 	return tag.RowsAffected() > 0, nil
 }
 
-// Mentions is one person's own view of a standup's mentions: who asked them
-// for help (needsYou) and whom they asked (asked). It is served per caller,
-// never broadcast. Ids only; names come off the envelope's participants.
-func Mentions(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string) (needsYou, asked []string, err error) {
-	needsYou, asked = []string{}, []string{}
-	rows, err := pool.Query(ctx, `
-		select from_user_id::text, to_user_id::text from standup_mentions
-		where session_id = $1 and (to_user_id = $2 or from_user_id = $2)
-		order by created_at, from_user_id, to_user_id`, sessionID, userID)
-	if err != nil {
-		return nil, nil, err
+// MentionView includes the room revision from the same snapshot as the
+// caller's two lists. Neither list is part of shared state.
+type MentionView struct {
+	NeedsYou []string `json:"needsYou"`
+	Asked    []string `json:"asked"`
+	Revision int64    `json:"revision"`
+}
+
+// Mentions reads a person's private list and its revision in one statement.
+func Mentions(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string) (MentionView, error) {
+	view := MentionView{NeedsYou: []string{}, Asked: []string{}}
+	err := pool.QueryRow(ctx, `
+		select s.standup_mentions_revision,
+		       coalesce(array_agg(m.from_user_id::text order by m.created_at, m.from_user_id)
+		          filter (where m.to_user_id = $2), array[]::text[]),
+		       coalesce(array_agg(m.to_user_id::text order by m.created_at, m.to_user_id)
+		          filter (where m.from_user_id = $2), array[]::text[])
+		from sessions s
+		left join standup_mentions m on m.session_id = s.id
+		  and (m.to_user_id = $2 or m.from_user_id = $2)
+		where s.id = $1
+		group by s.id`, sessionID, userID).Scan(&view.Revision, &view.NeedsYou, &view.Asked)
+	// A concurrently deleted room has no remaining mentions.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return view, nil
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var from, to string
-		if err := rows.Scan(&from, &to); err != nil {
-			return nil, nil, err
-		}
-		if to == userID {
-			needsYou = append(needsYou, from)
-		} else {
-			asked = append(asked, to)
-		}
-	}
-	return needsYou, asked, rows.Err()
+	return view, err
 }

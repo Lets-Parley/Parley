@@ -89,6 +89,7 @@ type StandupState = {
   expected?: ExpectedPerson[];
 };
 
+type PrivateMentions = { needsYou: string[]; asked: string[]; revision?: number };
 type EntryDraft = { yesterday: string; today: string; blockers: string };
 const entryDrafts = new Map<string, EntryDraft>();
 const entrySaves = new Map<string, Promise<void>>();
@@ -484,10 +485,13 @@ export function StandupRoom({
   // dedicated revision still invalidate on the room version.
   const canReadMentions = isAsync && !guest;
   const mentionsRevision = st.mentionsRevision ?? env.version;
+  const mentionKey = ["standup-mentions", env.id, me.id] as const;
+  const confirmedMentionRead = useRef<{ room: string; viewer: string; read: Promise<void> } | null>(null);
   const mentions = useQuery({
-    queryKey: ["standup-mentions", env.id, me.id],
+    queryKey: mentionKey,
     queryFn: async ({ signal }) => {
-      const result = await api<{ needsYou: string[]; asked: string[] }>("GET", `/api/sessions/${env.id}/mentions`);
+      const result = await api<PrivateMentions>("GET", `/api/sessions/${env.id}/mentions`);
+      // The query discards a late HTTP result after an identity switch.
       signal.throwIfAborted();
       return result;
     },
@@ -509,9 +513,22 @@ export function StandupRoom({
     }
     const reconnected = previous.status !== "live" && status === "live";
     if (previous.revision === mentionsRevision && !reconnected) return;
-    // Discard a read already in flight, even if it was this identity's first.
-    void qc.cancelQueries(filter).then(() => qc.invalidateQueries(filter));
-  }, [canReadMentions, env.id, me.id, mentionsRevision, qc, status]);
+    let current = true;
+    async function refresh() {
+      if (!reconnected && st.mentionsRevision !== undefined) {
+        const pending = confirmedMentionRead.current;
+        if (pending?.room === env.id && pending.viewer === me.id) await pending.read;
+        const cached = qc.getQueryData<PrivateMentions>(filter.queryKey);
+        if (cached?.revision !== undefined && cached.revision >= st.mentionsRevision) return;
+      }
+      if (!current) return;
+      // Discard a superseded read, even if it was this identity's first.
+      await qc.cancelQueries(filter);
+      if (current) await qc.invalidateQueries(filter, { cancelRefetch: false });
+    }
+    void refresh();
+    return () => { current = false; };
+  }, [canReadMentions, env.id, me.id, mentionsRevision, qc, st.mentionsRevision, status]);
   const mentionData = canReadMentions ? mentions.data : undefined;
   // The picker offers the whole space, not only who has opened the room: in an
   // async standup the person you need may not have looked yet.
@@ -704,6 +721,25 @@ export function StandupRoom({
       setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
       return false;
     }
+  }
+
+  function changeMention(to: string, needed: boolean) {
+    return run(async () => {
+      await action(env.id, "mention", { to, needed });
+      const filter = { queryKey: mentionKey, exact: true, type: "active" as const };
+      const showsChange = () => qc.getQueryData<PrivateMentions>(mentionKey)?.asked.includes(to) === needed;
+      if (showsChange()) return;
+      const joinedRead = qc.isFetching(filter) > 0;
+      const read = (async () => {
+        await qc.refetchQueries(filter, { cancelRefetch: false });
+        // A read begun before the write can still return the old snapshot.
+        if (joinedRead && !showsChange()) await qc.refetchQueries(filter, { cancelRefetch: false });
+      })();
+      const pending = { room: env.id, viewer: me.id, read };
+      confirmedMentionRead.current = pending;
+      await read;
+      if (confirmedMentionRead.current === pending) confirmedMentionRead.current = null;
+    }, { where: "gathering" });
   }
 
   async function recordCommitment(id: string, kind: "answer" | "drop", landed?: boolean) {
@@ -1505,9 +1541,7 @@ export function StandupRoom({
                           className="tt-check"
                           checked={asked.has(m.userId)}
                           disabled={mentions.isPending}
-                          onChange={(e) =>
-                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" })
-                          }
+                          onChange={(e) => void changeMention(m.userId, e.target.checked)}
                         />
                         {safeDisplayName(m.name)}
                       </label>
