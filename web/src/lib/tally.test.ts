@@ -110,11 +110,11 @@ describe("resultStats", () => {
     });
   });
 
-  it("says Everyone voted when every card is the same", () => {
+  it("labels a unanimous round Most n of n, never a sentence", () => {
     const s = resultStats(tally({ a: "5", b: "5" }, ["a", "b"], FIB));
-    expect(s.headline).toBe("Everyone voted 5");
-    expect(s.stats).toEqual([]);
-    expect(s.sentence).toBe("Everyone voted 5.");
+    expect(s.headline).toBe(null);
+    expect(s.stats).toEqual([{ label: "Most", value: "5 (2 of 2)" }]);
+    expect(s.sentence).toBe("Most 5, 2 of 2 votes.");
   });
 
   it("takes the midpoint of an even count", () => {
@@ -167,10 +167,10 @@ describe("resultStats", () => {
   });
   describe("the ½ card", () => {
     const MOD = ["0", "½", "1", "2", "3", "5", "8", "13", "?", "coffee"];
-    it("is a number: three halves are Everyone voted ½", () => {
+    it("is a number: three halves are Most ½, 3 of 3", () => {
       const r = tally({ a: "½", b: "½", c: "½" }, ["a", "b", "c"], MOD);
       expect(r.kind).toBe("Consensus");
-      expect(resultStats(r)).toMatchObject({ headline: "Everyone voted ½", card: "½", sentence: "Everyone voted ½." });
+      expect(resultStats(r)).toMatchObject({ headline: null, card: "½", sentence: "Most ½, 3 of 3 votes." });
     });
     it("is the Most of ½, ½, 2", () => {
       const s = resultStats(tally({ a: "½", b: "½", c: "2" }, ["a", "b", "c"], MOD));
@@ -190,9 +190,9 @@ describe("resultStats", () => {
     expect(s.sentence).toBe("No repeats. Median 3, mean 3.");
   });
 
-  it("says Everyone voted M for a unanimous T-shirt round", () => {
+  it("labels a unanimous T-shirt round Most M, 2 of 2", () => {
     const s = resultStats(tally({ a: "M", b: "M" }, ["a", "b"], ["S", "M", "L", "?"]));
-    expect(s).toEqual({ headline: "Everyone voted M", stats: [], card: "M", note: "", sentence: "Everyone voted M." });
+    expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 2)" }], card: "M", note: "", sentence: "Most M, 2 of 2 votes." });
   });
 
   it("never says Everyone voted on a T-shirt round someone sat out", () => {

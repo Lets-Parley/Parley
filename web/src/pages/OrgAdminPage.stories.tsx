@@ -7,11 +7,11 @@ import { PluginsPage } from "./PluginsPage";
 import { ToastProvider } from "../lib/ui";
 
 const members = [
-  { userId: "carrie", name: "Carrie Lane", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-12-09T10:00:00Z" },
-  { userId: "kyle", name: "Kyle Ford", role: "member", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-08T15:00:00Z" },
-  { userId: "yolanda", name: "Yolanda Park", role: "admin", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-07T09:00:00Z" },
-  { userId: "derek", name: "Derek Hill", role: "member", revokedAt: "2026-11-02T00:00:00Z", spaceCount: 1, lastSeenAt: "2026-11-01T09:00:00Z" },
-  { userId: "meghan", name: "Meghan Cole", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-12-02T09:00:00Z" },
+  { userId: "carrie", name: "Carrie Lawson", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-12-09T10:00:00Z" },
+  { userId: "kyle", name: "Kyle Brennan", role: "member", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-08T15:00:00Z" },
+  { userId: "yolanda", name: "Yolanda Pierce", role: "admin", revokedAt: null, spaceCount: 2, lastSeenAt: "2026-12-07T09:00:00Z" },
+  { userId: "derek", name: "Derek Holt", role: "member", revokedAt: "2026-11-02T00:00:00Z", spaceCount: 1, lastSeenAt: "2026-11-01T09:00:00Z" },
+  { userId: "meghan", name: "Meghan Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-12-02T09:00:00Z" },
   { userId: "rafael", name: "Rafael Ortiz", role: "member", revokedAt: null, spaceCount: 0, lastSeenAt: null },
 ];
 const spaces = [
@@ -21,10 +21,10 @@ const spaces = [
   { id: "4", slug: "q3", name: "Q3 planning", ownerIds: ["derek"], visibility: "private", memberCount: 1, archivedAt: "2026-10-01T00:00:00Z", protected: false },
 ];
 const audit = [
-  { id: "a1", createdAt: "2026-12-08T11:42:00Z", actorName: "Carrie Lane", action: "plugin.install", spaceSlug: "", detail: "retro 1.2.0" },
-  { id: "a2", createdAt: "2026-12-07T16:05:00Z", actorName: "Yolanda Park", action: "space.visibility", spaceSlug: "security", detail: "private" },
-  { id: "a3", createdAt: "2026-12-05T09:30:00Z", actorName: "Carrie Lane", action: "member.revoke", spaceSlug: "", detail: "derek" },
-  { id: "a4", createdAt: "2026-12-01T14:12:00Z", actorName: "Kyle Ford", action: "space.rename", spaceSlug: "support", detail: "Support Rotation" },
+  { id: "a1", createdAt: "2026-12-08T11:42:00Z", actorName: "Carrie Lawson", action: "plugin.install", spaceSlug: "", detail: "retro 1.2.0" },
+  { id: "a2", createdAt: "2026-12-07T16:05:00Z", actorName: "Yolanda Pierce", action: "space.visibility", spaceSlug: "security", detail: "private" },
+  { id: "a3", createdAt: "2026-12-05T09:30:00Z", actorName: "Carrie Lawson", action: "member.revoke", spaceSlug: "", detail: "derek" },
+  { id: "a4", createdAt: "2026-12-01T14:12:00Z", actorName: "Kyle Brennan", action: "space.rename", spaceSlug: "support", detail: "Support Rotation" },
 ];
 
 /** Seeds every query the hub asks for, so a story makes no request. */
@@ -32,7 +32,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   const empty = !!parameters.empty;
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30 });
   qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
   qc.setQueryData(["admin", "acme", "members"], empty ? members.slice(0, 1) : members);
   qc.setQueryData(["admin", "acme", "spaces"], empty ? [] : spaces);

@@ -18,7 +18,7 @@ function Fields() {
     <Specimen name="tt-input tt-input-lg · tt-textarea (inputClass)">
       <label className="tt-field">
         Your name
-        <input className={inputClass} placeholder="Carrie Whitfield" />
+        <input className={inputClass} placeholder="Carrie Lawson" />
       </label>
       <label className="tt-field">
         Deck
@@ -70,7 +70,7 @@ function Buttons() {
       </div>
       <button type="button" className="tt-btn tt-btn-quiet tt-btn-row">
         <span aria-hidden className="tt-badge">CW</span>
-        Carrie Whitfield
+        Carrie Lawson
       </button>
     </Specimen>
   );
@@ -80,7 +80,7 @@ function Dismiss() {
   return (
     <Specimen name="tt-dismiss (on the felt)">
       <div data-felt="" style={{ display: "flex", gap: "var(--tt-s4)", padding: "var(--tt-s4)", borderRadius: "var(--tt-r-card)", background: "var(--tt-felt)" }}>
-        <button type="button" aria-label="Remove Carrie Whitfield" className="tt-dismiss touch-hit">
+        <button type="button" aria-label="Remove Carrie Lawson" className="tt-dismiss touch-hit">
           <span>
             <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
               <path d="M3 3l6 6M9 3l-6 6" />

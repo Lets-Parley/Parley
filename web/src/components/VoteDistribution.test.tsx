@@ -180,7 +180,7 @@ describe("VoteDistribution", () => {
     const { root } = strip({ a: "M", b: "M" }, ["S", "M", "L", "?"]);
     expect(root.querySelector("[data-vd-hero-lab] span")?.textContent).toBe("Most 2 of 2");
     expect(strip({ a: "5", b: "5", c: "5" }).root.querySelector("[data-vd-hero-lab] span")?.textContent).toBe("Most 3 of 3");
-    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Everyone voted M. M: 2 votes.");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most M, 2 of 2 votes. M: 2 votes.");
   });
 
   it("draws a long face as the smaller numeral, so it never widens the strip", () => {

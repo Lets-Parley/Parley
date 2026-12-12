@@ -22,6 +22,11 @@ export type Tally = {
 
 const SPECIALS = new Set(["?", "coffee"]);
 
+/** The voters a viewer sees, then anyone else who cast a revealed ballot. */
+export const ballotIds = (votes: Record<string, string | null | undefined>, voterIds: string[]) => [
+  ...new Set([...voterIds, ...Object.keys(votes).filter((id) => votes[id])]),
+];
+
 /** A card's numeric value: "½" is 0.5, "8" is 8, "M", "∞" or "" is NaN. */
 export const cardNumber = (card: string): number => (card === "½" ? 0.5 : card.trim() === "" ? NaN : Number(card));
 
@@ -35,18 +40,20 @@ export const cardNumber = (card: string): number => (card === "½" ? 0.5 : card.
  * votes"; only ? or coffee: "No numbers". An empty vote counts as missing.
  * Two or more cards with no card played twice is a "Spread", not a Tie.
  *
- * Callers pass only eligible voters: spectators are excluded, and link guests
- * who can vote are included.
+ * Callers pass the eligible voters they see (spectators excluded, link guests
+ * who can vote included); every revealed ballot counts too, so a viewer whose
+ * roster has lost a voter tallies the same round as everyone else.
  */
 export function tally(votes: Record<string, string | null | undefined>, voterIds: string[], deck: string[]): Tally {
-  const played = voterIds.flatMap((id) => (votes[id] ? [votes[id]] : []));
-  const missing = voterIds.filter((id) => !votes[id]);
+  const ids = ballotIds(votes, voterIds);
+  const played = ids.flatMap((id) => (votes[id] ? [votes[id]] : []));
+  const missing = ids.filter((id) => !votes[id]);
   const cards = [...new Set([...deck, ...played])].filter((v) => !SPECIALS.has(v));
   const counts: Record<string, number> = {};
   for (const v of played) if (!SPECIALS.has(v)) counts[v] = (counts[v] ?? 0) + 1;
   const unsure = played.filter((v) => v === "?").length;
   const coffee = played.filter((v) => v === "coffee").length;
-  const base = { n: played.length, voters: voterIds.length, unsure, coffee, missing, counts };
+  const base = { n: played.length, voters: ids.length, unsure, coffee, missing, counts };
   const onDeck = cards.filter((v) => counts[v]);
   if (!onDeck.length) return { ...base, kind: played.length ? "No numbers" : "No votes", modes: [], top: 0, lo: null, hi: null };
   const top = Math.max(...onDeck.map((v) => counts[v]));
@@ -55,7 +62,7 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
   const hi = onDeck[onDeck.length - 1];
   const oneCard = lo === hi && !unsure && !coffee;
   const kind: ResultKind =
-    voterIds.length === 1
+    ids.length === 1
       ? "One vote"
       : oneCard && !missing.length
         ? "Consensus"
@@ -71,13 +78,22 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
 
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
-/** Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. */
-const fmt = (x: number) => (x === 0.5 ? "½" : String(Math.round(x * 100) / 100));
+/**
+ * Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. More
+ * decimals when two would round outside lo..hi, so a stat stays in its lane.
+ */
+const fmt = (x: number, lo = -Infinity, hi = Infinity) => {
+  if (x === 0.5) return "½";
+  let d = 2;
+  let v = Math.round(x * 100) / 100;
+  while ((v < lo || v > hi) && d < 8) v = Math.round(x * 10 ** ++d) / 10 ** d;
+  return String(v);
+};
 
 export type ResultStats = {
-  /** "Everyone voted 5", "No numeric votes", or null when the stats show. */
+  /** "No numeric votes", or null when the stats show. */
   headline: string | null;
-  /** Most, Median, Mean, Min, Max, in that order; empty when a headline shows. */
+  /** Most, Median, Mean, Min, Max, in that order; empty when a headline shows. Min and Max are face labels. */
   stats: { label: string; value: string }[];
   /** The most-voted card (the lower one on a tie), for the big face card. */
   card: string | null;
@@ -91,7 +107,8 @@ export type ResultStats = {
  * The result as labeled stats over numeric cards only. "?", coffee and
  * missing voters stay out of the math and are named in the note. An
  * `ordinal` deck reports Most and its range (Min, Max in deck order), never
- * a median or mean. Min and Max show only when they differ.
+ * a median or mean. One number played (a unanimous round included) is Most
+ * alone; Median, Mean, Min and Max show only when the numbers differ.
  */
 export function resultStats(r: Tally, name: (id: string) => string = (id) => id, ordinal = false): ResultStats {
   const nums = Object.entries(r.counts)
@@ -107,7 +124,6 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const mostSay = spread ? "No repeats." : r.modes.length > 1 ? `Most ${r.modes.join(" / ")}, ${r.top} votes each.` : `Most ${card}, ${r.top} of ${r.n} votes.`;
   if (!nums.length || ordinal) {
     if (!card) return { headline: "No numeric votes", stats: [], card: null, note, sentence: "No numeric votes." };
-    if (r.top === r.n && !note) return { headline: `Everyone voted ${card}`, stats: [], card, note, sentence: `Everyone voted ${card}.` };
     if (!ordinal || r.lo === r.hi) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
     const range = [{ label: "Min", value: r.lo! }, { label: "Max", value: r.hi! }];
     return { headline: null, stats: [{ label: "Most", value: most }, ...range], card, note, sentence: `${mostSay} Min ${r.lo}, max ${r.hi}.` };
@@ -115,20 +131,21 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
   const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
-  if (nums[0] === nums[nums.length - 1] && allNumeric && !note) {
-    const headline = `Everyone voted ${card}`;
-    return { headline, stats: [], card, note, sentence: `${headline}.` };
-  }
+  const lo = nums[0];
+  const hi = nums[nums.length - 1];
+  if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
   const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  // An endpoint is the card played, as its face reads: 0.125, never 0.13.
+  const face = (x: number) => Object.keys(r.counts).find((v) => cardNumber(v) === x)!;
   const stats = [
     { label: "Most", value: most },
-    { label: "Median", value: fmt(median) },
-    { label: "Mean", value: fmt(mean) },
-    ...(nums[0] === nums[nums.length - 1]
+    { label: "Median", value: fmt(median, lo, hi) },
+    { label: "Mean", value: fmt(mean, lo, hi) },
+    ...(lo === hi
       ? []
       : [
-          { label: "Min", value: fmt(nums[0]) },
-          { label: "Max", value: fmt(nums[nums.length - 1]) },
+          { label: "Min", value: face(lo) },
+          { label: "Max", value: face(hi) },
         ]),
   ];
   const rest = stats.slice(1).map((x, k) => `${k ? x.label.toLowerCase() : x.label} ${x.value}`).join(", ");

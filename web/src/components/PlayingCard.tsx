@@ -16,18 +16,20 @@ export function CardFace({ value }: { value?: string }) {
  * reduced-motion path inside `flip` swaps at once.
  */
 export function PlayingCard({
-  state, value, width = 46, flipMs, settle = true,
-}: { state: CardState; value?: string; width?: number; flipMs?: number; settle?: boolean }) {
+  state, value, width = 46, flipMs, settle = true, onTurned,
+}: { state: CardState; value?: string; width?: number; flipMs?: number; settle?: boolean; /** After a turn face up ends, finished or cut short. */ onTurned?: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(state);
   const prev = useRef(state);
   const latest = useRef(state);
   // Read when a turn starts: a new pace never restarts or cuts short a turn already under way.
   const pace = useRef({ ms: flipMs, settle });
+  const turnedRef = useRef(onTurned);
   useLayoutEffect(() => {
     latest.current = state;
     pace.current = { ms: flipMs, settle };
-  }, [state, flipMs, settle]);
+    turnedRef.current = onTurned;
+  }, [state, flipMs, settle, onTurned]);
   useEffect(() => {
     const from = prev.current;
     prev.current = state;
@@ -36,6 +38,7 @@ export function PlayingCard({
       // not on the state that started the turn.
       void flip(ref.current, { swap: () => setShown(latest.current), ...pace.current }).then((status) => {
         if (status === "cancelled") setShown(latest.current);
+        turnedRef.current?.();
       });
     } else {
       setShown(state);

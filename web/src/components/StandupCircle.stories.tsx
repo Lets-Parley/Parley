@@ -4,13 +4,13 @@ import { expect, userEvent, within } from "storybook/test";
 import { StandupCircle, type CircleSeat } from "./StandupCircle";
 
 const team: CircleSeat[] = [
-  { id: "carrie", name: "Carrie Lane", hue: 30, icon: "ada", state: "spoken", label: "Spoke" },
-  { id: "kyle", name: "Kyle Ford", hue: 200, icon: "bo", state: "speaking", label: "Speaking" },
-  { id: "yolanda", name: "Yolanda Park", hue: 120, icon: "kit", state: "waiting", label: "Up next", me: true },
-  { id: "derek", name: "Derek Hill", hue: 280, icon: "otto", state: "waiting", label: "Waiting" },
-  { id: "meghan", name: "Meghan Cole", hue: 340, icon: "mira", state: "skipped", label: "Skipped" },
+  { id: "carrie", name: "Carrie Lawson", hue: 30, icon: "ada", state: "spoken", label: "Spoke" },
+  { id: "kyle", name: "Kyle Brennan", hue: 200, icon: "bo", state: "speaking", label: "Speaking" },
+  { id: "yolanda", name: "Yolanda Pierce", hue: 120, icon: "kit", state: "waiting", label: "Up next", me: true },
+  { id: "derek", name: "Derek Holt", hue: 280, icon: "otto", state: "waiting", label: "Waiting" },
+  { id: "meghan", name: "Meghan Fischer", hue: 340, icon: "mira", state: "skipped", label: "Skipped" },
   { id: "rafael", name: "Rafael Ortiz", hue: 160, state: "waiting", label: "Waiting", facilitator: true },
-  { id: "levi", name: "Levi Brooks", hue: 60, state: "away", label: "Away" },
+  { id: "levi", name: "Levi Hartmann", hue: 60, state: "away", label: "Away" },
 ];
 
 /** The facilitator's Next button, wired to the piece: each press throws it on. */
@@ -44,7 +44,7 @@ export const Passing: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: "Next" }));
-    await expect(c.getByText("Next: Derek Hill")).toBeVisible();
+    await expect(c.getByText("Next: Derek Holt")).toBeVisible();
   },
 };
 export const Dark: Story = { globals: { theme: "dark" } };

@@ -7,11 +7,11 @@ import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
 
 const people: Person[] = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo", spectator: false },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit", spectator: false },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto", spectator: false },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira", spectator: false },
 ];
 const updates: [string, string, string][] = [
   ["Closed the flaky login test.", "Pairing with Derek on the export.", ""],
@@ -69,14 +69,14 @@ const meta = {
       },
     },
   },
-  args: { env: env("speaking"), me: { id: "carrie", name: "Carrie Lane", avatarHue: 30 } },
+  args: { env: env("speaking"), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 30 } },
 } satisfies Meta<typeof StandupRoom>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Round: Story = {
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector("p[role=status]")?.textContent).toBe("Kyle Ford is speaking now, 2 of 5.");
+    await expect(canvasElement.querySelector("p[role=status]")?.textContent).toBe("Kyle Brennan is speaking now, 2 of 5.");
   },
 };
 export const RoundDark: Story = { globals: { theme: "dark" } };
@@ -97,7 +97,7 @@ const turnBarFocus = (state: "aria-disabled" | "data-pressed"): Story["play"] =>
   await expect(getComputedStyle(btn).boxShadow).toContain("0px 0px 0px 4px");
 };
 export const NextPendingFocus: Story = { play: turnBarFocus("aria-disabled") };
-export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Ford", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
+export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
 /** Nothing on the page may push it wider than the window. */
 const noSidewaysScroll: Story["play"] = async () => {
   await new Promise((r) => setTimeout(r, 300));

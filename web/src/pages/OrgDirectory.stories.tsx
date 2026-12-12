@@ -7,11 +7,11 @@ import { ToastProvider } from "../lib/ui";
 import type { OrgSpace } from "../lib/api";
 
 const people = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada" },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo" },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit" },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto" },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira" },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada" },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo" },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit" },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto" },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira" },
 ];
 const rows: OrgSpace[] = [
   {
@@ -39,7 +39,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
     { slug: "acme", name: "Acme", role: "admin" },
     { slug: "guild", name: "Platform Guild", role: "member" },
   ]);
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30 });
   qc.setQueryData(["auth-mode"], { mode: "open" });
   qc.setQueryData(["org-spaces", "acme"], { pageParams: [""], pages: [{ spaces: parameters.spaces ?? rows }] });
   return (

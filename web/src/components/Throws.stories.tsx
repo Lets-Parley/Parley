@@ -9,10 +9,10 @@ import { Seat } from "./Seat";
 import { ThrowsProvider } from "./Throws";
 
 const CAST: Person[] = [
-  { userId: "carrie", name: "Carrie Nakamura", avatarHue: 200, spectator: false, acceptsThrows: true },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false, acceptsThrows: true },
   { userId: "kyle", name: "Kyle Brennan", avatarHue: 20, spectator: false, acceptsThrows: true },
-  { userId: "derek", name: "Derek Okafor", avatarHue: 140, spectator: false, acceptsThrows: true },
-  { userId: "rafael", name: "Rafael Delgado", avatarHue: 50, spectator: false, acceptsThrows: false },
+  { userId: "derek", name: "Derek Holt", avatarHue: 140, spectator: false, acceptsThrows: true },
+  { userId: "rafael", name: "Rafael Ortiz", avatarHue: 50, spectator: false, acceptsThrows: false },
 ];
 const STATE: Record<string, string> = { carrie: "Voted", kyle: "Voted", derek: "Choosing", rafael: "Voted" };
 
@@ -136,7 +136,7 @@ export const SeatMenuOpenDark: Story = { ...SeatMenuOpen, globals: { theme: "dar
 export const OwnSeatMenu: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await userEvent.click(page.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    await userEvent.click(page.getByRole("button", { name: "Carrie Lawson, you, voted" }));
     const box = await page.findByRole("menuitemcheckbox", { name: /Don't allow throws at me/ });
     await waitFor(() => expect(box).toBeVisible());
   },
@@ -146,7 +146,7 @@ export const OwnSeatMenu: Story = {
 export const OptedOut: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await userEvent.click(page.getByRole("button", { name: "Rafael Delgado, Voted" }));
+    await userEvent.click(page.getByRole("button", { name: "Rafael Ortiz, Voted" }));
     const say = await page.findByText("Rafael isn't taking throws.");
     await waitFor(() => expect(say).toBeVisible());
   },

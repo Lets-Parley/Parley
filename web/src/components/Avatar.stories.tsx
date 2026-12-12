@@ -19,8 +19,8 @@ export const FacilitatorDark: Story = { ...Facilitator, globals: { theme: "dark"
 export const Portrait: Story = { args: { icon: "ada", size: "lg" }, decorators: [tabletop] };
 // Avataaars faces through the one face path, 96px down to 24px.
 const cast = [
-  ["Carrie Whitfield", "a-5410321"], ["Kyle Brennan", "a-1600040"], ["Yolanda Raman", "a-9060332"], ["Derek Okonjo", "a-2154070"],
-  ["Meghan Cole", "a-6230161"], ["Rafael Diaz", "a-4042000"], ["Levi Turner", "a-3710410"],
+  ["Carrie Lawson", "a-5410321"], ["Kyle Brennan", "a-1600040"], ["Yolanda Pierce", "a-9060332"], ["Derek Holt", "a-2154070"],
+  ["Meghan Fischer", "a-6230161"], ["Rafael Ortiz", "a-4042000"], ["Levi Hartmann", "a-3710410"],
 ] as const;
 export const Faces: Story = {
   decorators: [tabletop],

@@ -11,7 +11,7 @@ const tabletop: Decorator = (Story) => (
 const meta = {
   component: SaveBar,
   decorators: [tabletop],
-  args: { state: "idle", dirty: true, name: "Carrie Whitfield", face: "a-0052030", onDiscard: fn(), onSave: fn() },
+  args: { state: "idle", dirty: true, name: "Carrie Lawson", face: "a-0052030", onDiscard: fn(), onSave: fn() },
 } satisfies Meta<typeof SaveBar>;
 export default meta;
 type Story = StoryObj<typeof meta>;

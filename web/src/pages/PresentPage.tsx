@@ -350,8 +350,10 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
   const away = seated.filter((p) => !isVoter(p)).map((p) => safeDisplayName(p.name));
   const votedCount = voters.filter((p) => voted.has(p.userId)).length;
   const waiting = voters.filter((p) => !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
-  // The last face lands at the latest start plus that seat's own turn.
-  const lastFace = Math.max(0, ...seated.map((p, i) => (valueOf(p.userId) !== undefined ? plan.start[i] + plan.ms[i] : 0)));
+  // The result waits for the last seat's turn to finish, not for a predicted time.
+  const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set());
+  if (!env.revealed && turned.size) setTurned(new Set());
+  const flipsDone = seated.every((p) => valueOf(p.userId) === undefined || turned.has(p.userId));
 
   const count = story && voters.length === 0 ? (
     <>
@@ -433,6 +435,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
                   delay={plan.start[i]}
                   flipMs={plan.ms[i]}
                   watched={watched}
+                  onTurned={() => setTurned((was) => new Set(was).add(p.userId))}
                 />
               ))}
             </ul>
@@ -443,7 +446,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
                 </div>
               )}
               {story && env.revealed ? (
-                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} at={lastFace + RESULT_BEAT_MS} meId={meId} />
+                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} ready={flipsDone} meId={meId} />
               ) : story ? (
                 <div className="tt-p-count">{count}</div>
               ) : (
@@ -475,10 +478,10 @@ function useDelayedFace(revealed: boolean, delay: number, watched: boolean) {
 }
 
 function PokerSeat({
-  person, index, count, facilitator, away, has, value, hasRound, revealed, delay, flipMs, watched,
+  person, index, count, facilitator, away, has, value, hasRound, revealed, delay, flipMs, watched, onTurned,
 }: {
   person: Person; index: number; count: number; facilitator: boolean; away: boolean; has: boolean; value?: string;
-  hasRound: boolean; revealed: boolean; delay: number; flipMs: number; watched: boolean;
+  hasRound: boolean; revealed: boolean; delay: number; flipMs: number; watched: boolean; onTurned: () => void;
 }) {
   // Everything about the seat changes when the reveal's wave reaches it, not before.
   const reached = useDelayedFace(revealed, delay, watched);
@@ -501,7 +504,7 @@ function PokerSeat({
     <li className="tt-p-seat" data-seat-user={person.userId} data-thinking={thinking || undefined} style={seatStyle(index, count, tilt)}>
       <Seat name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
         <span ref={at} className="tt-p-card-at" data-waiting={card === "slot" || undefined}>
-          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} flipMs={flipMs} settle={false} />}
+          {card && card !== "slot" && <PlayingCard state={card} value={value} width={56} flipMs={flipMs} settle={false} onTurned={onTurned} />}
         </span>
       </Seat>
     </li>
@@ -511,9 +514,9 @@ function PokerSeat({
 const voteLabel = (v: string) => (v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v);
 
 function PokerResult({
-  env, voters, seated, name, watched, votes, at, meId,
+  env, voters, seated, name, watched, votes, ready, meId,
 }: {
-  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; at: number; meId?: string;
+  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; ready: boolean; meId?: string;
 }) {
   const deck = env.state.deck.values;
   const byUser = Object.fromEntries(votes.map((v) => [v.userId, v.value]));
@@ -521,16 +524,18 @@ function PokerResult({
   const stats = resultStats(r, name);
   const tie = r.modes.length > 1;
   const answer = tie ? r.modes.join(" / ") : (stats.card ?? r.modes[0] ?? null);
-  const columns = [...new Set([...deck, ...seated.flatMap((p) => (byUser[p.userId] ? [byUser[p.userId]] : []))])];
-  const by = (v: string) => seated.filter((p) => byUser[p.userId] === v);
+  // Every revealed ballot, whether or not its voter is on this viewer's roster.
+  const ballots = [...seated, ...votes.filter((v) => !seated.some((p) => p.userId === v.userId)).map((v): Person => ({ userId: v.userId, name: "Someone", avatarHue: 0, spectator: false }))];
+  const columns = [...new Set([...deck, ...votes.map((v) => v.value)])];
+  const by = (v: string) => ballots.filter((p) => byUser[p.userId] === v);
   const wrap = useRef<HTMLDivElement>(null);
-  // The result waits, its space held, until the last card is face-up.
+  // The result waits, its space held, until the last card has finished turning.
   const [shown, setShown] = useState(!watched || motionReduced());
   useEffect(() => {
-    if (shown) return;
-    const t = setTimeout(() => setShown(true), at);
+    if (shown || !ready) return;
+    const t = setTimeout(() => setShown(true), RESULT_BEAT_MS);
     return () => clearTimeout(t);
-  }, [shown, at]);
+  }, [shown, ready]);
   useLayoutEffect(() => {
     const w = wrap.current;
     if (!shown || !watched || !w) return;

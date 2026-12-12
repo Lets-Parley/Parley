@@ -103,7 +103,7 @@ function Band({ id, title, purpose, danger, children }: { id: string; title: str
   );
 }
 
-/** "Carrie Lane", "Carrie Lane and Derek Hill", or the first two "and N more". */
+/** "Carrie Lawson", "Carrie Lawson and Derek Holt", or the first two "and N more". */
 function ownerList(names: string[]): string {
   if (names.length <= 2) return names.join(" and ");
   return `${names[0]}, ${names[1]} and ${names.length - 2} more`;

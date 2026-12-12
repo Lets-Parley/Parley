@@ -109,8 +109,9 @@ describe("PresentPage", () => {
     const { container } = show(poker(true));
     expect(screen.getByRole("heading", { name: "PLAT-412 Rate-limit the join endpoint" })).toBeTruthy();
     expect(screen.getAllByText("13").length).toBeGreaterThanOrEqual(2);
-    // Labeled stats, never a prose result; Marcus played no card.
-    expect(screen.getByText("Median")).toBeTruthy();
+    // Labeled stats, never a prose result; one number played is Most alone; Marcus played no card.
+    expect(screen.getByText("Most")).toBeTruthy();
+    expect(screen.getByText("13 (1 of 1)")).toBeTruthy();
     expect(screen.getByText("no card from Marcus Okonjo")).toBeTruthy();
     expect(screen.getByText("no card")).toBeTruthy();
     await expectNoViolations(container);
@@ -148,6 +149,19 @@ describe("PresentPage", () => {
     unmount();
     show(poker(false));
     expect(screen.getByText("1 of 2 voted")).toBeTruthy();
+  });
+
+  it("tallies every revealed ballot, not only the voters left on a guest's roster", () => {
+    // Dana and Marcus played 5, Derek 8; Derek left, so a guest's roster no longer names him.
+    const env = poker(true);
+    env.state.stories[0].votedUserIds = ["dana", "marcus", "derek"];
+    env.state.stories[0].votes = [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }, { userId: "derek", value: "8" }];
+    show(env);
+    expect(document.querySelector(".tt-p-badge")?.textContent).toBe("No consensus");
+    const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    // Median of 5, 5, 8 is 5; mean 18 / 3 = 6.
+    expect(stats).toEqual({ Most: "5 (2 of 3)", Median: "5", Mean: "6", Min: "5", Max: "8" });
+    expect(screen.getByRole("img", { name: "Votes on the deck: 2 on 5 (Dana Whitfield and Marcus Okonjo); 1 on 8 (Someone)" })).toBeTruthy();
   });
 
   it("leaves an away seat out of the count and reads it as away", () => {
@@ -639,18 +653,35 @@ describe("PresentPage shared screen", () => {
     }
   });
 
-  it("holds the result until the last face has turned, then shows it exactly then", () => {
+  it("holds the result until the last flip has finished, not for a predicted time", async () => {
     vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    // A seat card's turn ends only when the test says so, as in a background tab.
+    const turns: (() => void)[] = [];
+    proto.animate = vi.fn(function (this: Element) {
+      let end = () => {};
+      const finished = new Promise<void>((res) => (end = res));
+      if (this.closest(".tt-p-seat")) turns.push(end);
+      else end();
+      return { cancel() {}, finish() {}, pause() {}, play() {}, finished, onfinish: null, playState: "running" };
+    });
     try {
       mockEnv = poker(false);
       const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
       mockEnv = poker(true);
       view.rerender(<PresentPage />);
-      // Dana (the facilitator) is the only card: she turns first, at 0, for
-      // 300ms; the result follows the 90ms beat, at 390ms.
       const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      // Far past the nominal 390ms (a 300ms turn and a 90ms beat): Dana's card is still turning.
       act(() => {
-        vi.advanceTimersByTime(389);
+        vi.advanceTimersByTime(5000);
+      });
+      expect(turns.length).toBeGreaterThan(0);
+      expect(shown()).toBeNull();
+      // The turn in ends, the face swaps edge-on, and the turn out ends.
+      while (turns.length) await act(async () => turns.shift()!());
+      act(() => {
+        vi.advanceTimersByTime(89);
       });
       expect(shown()).toBeNull();
       act(() => {
@@ -658,9 +689,8 @@ describe("PresentPage shared screen", () => {
       });
       expect(shown()).not.toBeNull();
       view.unmount();
-      // Every landing and squash timer goes with the result.
-      expect(vi.getTimerCount()).toBe(0);
     } finally {
+      proto.animate = had;
       vi.useRealTimers();
     }
   });

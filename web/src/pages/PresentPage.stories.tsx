@@ -6,13 +6,13 @@ import { PresentView } from "./PresentPage";
 import type { Envelope, Person } from "../lib/api";
 
 const people: Person[] = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false },
-  { userId: "rafael", name: "Rafael Diaz", avatarHue: 160, spectator: false },
-  { userId: "levi", name: "Levi Carter", avatarHue: 60, spectator: false },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo", spectator: false },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit", spectator: false },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto", spectator: false },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira", spectator: false },
+  { userId: "rafael", name: "Rafael Ortiz", avatarHue: 160, spectator: false },
+  { userId: "levi", name: "Levi Hartmann", avatarHue: 60, spectator: false },
 ];
 const now = new Date().toISOString();
 const room = {
@@ -125,7 +125,7 @@ const seatsClear = (width: number): Story["play"] => async ({ canvasElement }) =
   await expect(seats.length).toBe(5);
   for (const s of seats) await expect(s.getBoundingClientRect().bottom).toBeLessThanOrEqual(center.top);
 };
-const longNames = people.map((p) => ({ ...p, name: { carrie: "Carrie Lane-Montgomery", yolanda: "Yolanda Pierce-Whitaker", meghan: "Meghan Fischer-Abernathy" }[p.userId] ?? p.name }));
+const longNames = people.map((p) => ({ ...p, name: { carrie: "Carrie Lawson-Montgomery", yolanda: "Yolanda Pierce-Whitaker", meghan: "Meghan Fischer-Abernathy" }[p.userId] ?? p.name }));
 const cast = (names: Person[]): Envelope => {
   const env = poker(true, split);
   return { ...env, participants: names.filter((p) => p.userId !== "rafael" && p.userId !== "levi") };

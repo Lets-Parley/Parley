@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { cardNumber as num, resultStats, tally } from "../lib/tally";
+import { ballotIds, cardNumber as num, resultStats, tally } from "../lib/tally";
 import { FRAME_MS, fallFrames, motionReduced, springSettle } from "../lib/motion";
 import { MK_GAP, marksRow } from "../lib/marksRow";
 import { Avatar } from "./Avatar";
@@ -119,11 +119,14 @@ export function VoteDistribution({
   useLayoutEffect(() => {
     const el = root.current?.querySelector("[data-vd-strip]");
     if (!el || !root.current || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
+    const measure = () => {
       setWidth(el.getBoundingClientRect().width);
       setRootWidth(root.current?.getBoundingClientRect().width ?? 0);
       setMarkW([...(root.current?.querySelectorAll<HTMLElement>("[data-vd-mk]") ?? [])].map((m) => m.offsetWidth));
-    });
+    };
+    // Measured before the first paint, so the drop animates the faces that fit.
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     ro.observe(root.current);
     return () => ro.disconnect();
@@ -143,7 +146,7 @@ export function VoteDistribution({
   const tie = t.modes.length > 1 && !spread;
   // A long face (a custom deck allows 8 characters) takes the smaller numeral, as a tie does.
   const hero = tie ? t.modes.join(" / ") : (s.card ?? t.modes[0] ?? "");
-  const voters = (f: string) => voterIds.filter((id) => votes[id] === f);
+  const voters = (f: string) => ballotIds(votes, voterIds).filter((id) => votes[id] === f);
   const hasStrip = t.modes.length > 0;
   const loI = t.lo ? faces.indexOf(t.lo) : -1;
   const hiI = t.hi ? faces.indexOf(t.hi) : -1;
@@ -152,7 +155,8 @@ export function VoteDistribution({
   // the Max, and one value is never labeled both.
   const minS = stat("Min");
   const maxS = stat("Max");
-  const at = (v?: string) => (v === undefined ? undefined : faces.find((f) => f === v || num(f) === num(v)));
+  // The face by its label first: 1 and 1.0 are two faces.
+  const at = (v?: string) => (v === undefined ? undefined : faces.includes(v) ? v : faces.find((f) => num(f) === num(v)));
   const minF = at(minS);
   const maxF = at(maxS);
   // A stacked label is centered on its mark, held in by its own half-width.
@@ -169,14 +173,20 @@ export function VoteDistribution({
   // how many votes each card took.
   const counts = deckFaces.filter((f) => t.counts[f]).map((f) => `${f}: ${t.counts[f]} ${t.counts[f] === 1 ? "vote" : "votes"}`);
   const summary = [s.sentence, counts.length && `${counts.join(", ")}.`, s.note && `${s.note}.`].filter(Boolean).join(" ");
+  // Once per reveal: a seat joining afterwards changes the summary, not what was said.
   const [said, setSaid] = useState(() => (still ? summary : ""));
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
   useEffect(() => {
-    const id = setTimeout(() => setSaid(summary), still ? 0 : delay);
+    const id = setTimeout(() => setSaid((was) => was || summaryRef.current), still ? 0 : delay);
     return () => clearTimeout(id);
-  }, [summary, still, delay]);
+  }, [still, delay]);
+  // The faces that fit are known once the strip is measured: animating before
+  // would miss markers that only appear on the collapsed axis.
+  const measured = width > 0 || !hasStrip || typeof ResizeObserver === "undefined";
   useLayoutEffect(() => {
     const el = root.current;
-    if (!el || still || motionReduced() || typeof el.animate !== "function") return;
+    if (!el || !measured || still || motionReduced() || typeof el.animate !== "function") return;
     const anims: Animation[] = [];
     const fadeIn = (k: number) => (k < 5 ? k / 5 : 1);
     const run = (e: Element, frames: Keyframe[], at: number) =>
@@ -267,7 +277,7 @@ export function VoteDistribution({
     };
     // A new round remounts; the votes of one round never change after reveal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [still, delay]);
+  }, [still, delay, measured]);
   useLayoutEffect(() => {
     // A piece that has landed stays landed: play() would rewind it.
     root.current
