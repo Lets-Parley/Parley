@@ -136,7 +136,9 @@ itself. `TRUSTED_PROXY_CIDRS` is then required and must list every immediate and
 intermediate proxy hop, never client networks. Parley walks the chain
 right-to-left, ignores malformed headers and headers from untrusted immediate
 peers, and uses the first untrusted address. Both shipped manifests default
-proxy trust to `false`.
+proxy trust to `false`. Use the
+[proxy environment example](/operations/reverse-proxy/#configure-parley-for-the-proxy)
+to set the public URL and identify the proxy addresses Compose sees.
 
 ## Public exposure
 
