@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 import type { Story } from "../lib/api";
 import { blockerLinks, storyName, type SplitFan } from "../lib/splitFan";
 import { EstimateCard, StandingWords } from "./EstimateCard";
@@ -23,6 +23,12 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
   ref,
 ) {
   const count = fan.planning.length;
+  const onTableRef = useRef<HTMLLIElement>(null);
+  // Bring the story on the table into the rail's view; `container` keeps the page itself still.
+  useEffect(() => {
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    onTableRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto", ...{ container: "nearest" } });
+  }, [currentStoryId]);
   return (
     <ol ref={ref} data-split-rail="" data-fan-rail="" aria-label="Stories in this split">
       {fan.planning.map((story, index) => {
@@ -35,6 +41,7 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
         return (
           <li
             key={story.id}
+            ref={isOnTable ? onTableRef : undefined}
             data-rail-item=""
             data-fan-item={story.id}
             data-on-table={isOnTable ? "" : undefined}
