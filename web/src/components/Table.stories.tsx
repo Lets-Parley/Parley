@@ -65,10 +65,28 @@ async function fits(canvasElement: HTMLElement) {
   });
 }
 
+/** The characters of `text` up to the end of `want` all paint inside the name's box: none clipped or clamped away. */
+async function shows(canvasElement: HTMLElement, want: string) {
+  for (const el of canvasElement.querySelectorAll<HTMLElement>("[data-seat-name-text]")) {
+    const node = el.firstChild!;
+    const end = node.textContent!.indexOf(want) + want.length;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, end);
+    const box = el.getBoundingClientRect();
+    for (const r of range.getClientRects()) {
+      await expect(r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 2 && r.bottom <= box.bottom + 2, `"${want}" of ${node.textContent} visible: [${r.left},${r.right}]x[${r.top},${r.bottom}] in [${box.left},${box.right}]x[${box.top},${box.bottom}]`).toBe(true);
+    }
+  }
+}
+
 const long = (n: number, w: 390 | 1440 | 1920): Story => ({
   globals: { viewport: { value: `w${w}`, isRotated: false } },
   args: { seated: people(n) },
-  play: async ({ canvasElement }) => fits(canvasElement),
+  play: async ({ canvasElement }) => {
+    await fits(canvasElement);
+    if (n === 4 && w > 390) await shows(canvasElement, "Bartholomew Pennington");
+  },
 });
 
 export const Long4At390 = long(4, 390);
@@ -82,7 +100,7 @@ export const Long12At1440 = long(12, 1440);
 export const Long12At1920 = long(12, 1920);
 
 const FACES = ["XXL-plus", "10000000", "XXL-plus", "10000000"];
-const faces = (w: 390 | 1440): Story => ({
+const faces = (w: 390 | 1440 | 1920): Story => ({
   globals: { viewport: { value: `w${w}`, isRotated: false } },
   args: {
     seated: people(4, (i) => ["Carrie", "Kyle", "Yolanda", "Derek"][i]),
@@ -96,9 +114,16 @@ const faces = (w: 390 | 1440): Story => ({
     // The whole face shows on its card: nothing cut to an ellipsis.
     const shown = [...canvasElement.querySelectorAll<HTMLElement>(".tt-seat-face > span")];
     await expect(shown).toHaveLength(4);
-    for (const s of shown) await expect(s.scrollWidth, `${s.textContent} (${s.scrollWidth}/${s.clientWidth}) fits its card`).toBeLessThanOrEqual(s.clientWidth);
+    for (const s of shown) {
+      const card = s.parentElement!.getBoundingClientRect();
+      const r = s.getBoundingClientRect();
+      await expect(parseFloat(getComputedStyle(s).fontSize), `${s.textContent} is at least 11px`).toBeGreaterThanOrEqual(11);
+      await expect(s.scrollWidth, `${s.textContent} (${s.scrollWidth}/${s.clientWidth}) fits its line`).toBeLessThanOrEqual(s.clientWidth);
+      await expect(r.width <= card.width + 0.5 && r.height <= card.height + 0.5, `${s.textContent} [${r.width}x${r.height}] fits its card [${card.width}x${card.height}]`).toBe(true);
+    }
   },
 });
 
 export const EightCharFacesAt390 = faces(390);
 export const EightCharFacesAt1440 = faces(1440);
+export const EightCharFacesAt1920 = faces(1920);

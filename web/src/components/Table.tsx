@@ -52,6 +52,18 @@ const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 export const faceText = (value?: string | null) =>
   value && faceOf(value).length > 3 ? "tt-face-long" : "text-2xl lg:text-3xl";
 
+/** A long face breaks onto two lines: after its hyphen or space, or else in half. */
+function FaceText({ value }: { value: string }) {
+  const t = faceOf(value);
+  if (t.length <= 3) return <span className="max-w-full truncate px-0.5">{t}</span>;
+  const h = Math.ceil(t.length / 2);
+  return (
+    <span className="max-w-full px-0.5">
+      {/[-\s]/.test(t) ? t : <>{t.slice(0, h)}<wbr />{t.slice(h)}</>}
+    </span>
+  );
+}
+
 export function faceOf(value: string): string {
   return value === "coffee" ? "☕" : value;
 }
@@ -100,7 +112,7 @@ function SeatCard({
           data-reduced-card-face
           className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip tt-seat-face ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
-          {state === "face" && value && <span className="max-w-full truncate px-0.5">{faceOf(value)}</span>}
+          {state === "face" && value && <FaceText value={value} />}
         </span>
         {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-white/60" />}
       </span>
@@ -162,7 +174,7 @@ function SeatCard({
           } as CSSProperties
         }
       >
-        <span className="max-w-full truncate px-0.5">{value ? faceOf(value) : "—"}</span>
+        {value ? <FaceText value={value} /> : <span className="max-w-full truncate px-0.5">—</span>}
       </span>
     );
     // A seat with no card has nothing to turn over (prototype poker.html: an
