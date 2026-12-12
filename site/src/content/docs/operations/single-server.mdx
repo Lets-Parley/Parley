@@ -26,15 +26,10 @@ less about size and more about these three:
 
 ## 1. Bring up Parley
 
-Same Compose file as the [Quickstart](/quickstart/), and it is already shaped
-for production — the Postgres password has no default, the port binds to
-loopback rather than to the network, and the Postgres major version is pinned:
-
-```sh
-git clone https://github.com/lets-parley/parley && cd parley
-cp .env.example .env        # set POSTGRES_PASSWORD to something you generated
-docker compose up -d
-```
+Follow the [tagged Compose quickstart](/quickstart/#on-your-own-machine).
+It verifies the published image and writes a generated Postgres password to
+`.env`. Keep the new `parley` directory on the server for subsequent Compose
+commands.
 
 Leave the loopback binding alone. Nothing should reach Parley except the proxy
 you are about to put in front of it. The rest of the Compose defaults, and why

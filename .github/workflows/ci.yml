@@ -422,6 +422,8 @@ jobs:
           fetch-tags: true
       - name: Test the release pin checkers
         run: scripts/tests/check-release-pins-test.sh
+      - name: Check published quickstart snippets and asset failures
+        run: scripts/tests/release-quickstart-test.sh
       - name: Test the release cutter
         run: scripts/tests/cut-release-test.sh
       - name: Check every release pin agrees with site/src/version.mjs

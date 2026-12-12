@@ -9,8 +9,35 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
 ## Parley
 
-Pull the new tag and `docker compose up -d`. Migrations run automatically at
-boot.
+### Upgrade a tagged Compose install
+
+1. Save your current manifest and configuration somewhere private. Take a
+   [database backup](/operations/backups-and-recovery/) and verify you can restore it.
+2. In a separate staging directory, run the
+   [tagged quickstart](/quickstart/#on-your-own-machine) with the desired
+   `tag` and `export PARLEY_PREPARE_ONLY=1`. It checks the release checksum and
+   rendered image digest, then prints the path to the verified manifest.
+3. Return to the existing Compose project directory and keep its `.env` and
+   project name. The commands below apply to the tagged manifest with its
+   default named Postgres volume and no Compose overrides. For a customized
+   deployment, use your existing deployment procedure and verify the effective
+   app image digest and the existing Postgres mount before applying the update.
+
+```sh
+(
+  set -eu
+  next=/absolute/path/to/staging/parley/docker-compose.yml
+  test -f .env
+  docker compose --project-directory "$PWD" -f "$next" config --quiet
+  cp "$next" docker-compose.yml.next
+  mv docker-compose.yml.next docker-compose.yml
+  docker compose up -d --wait --wait-timeout 120
+)
+```
+
+Confirm `/readyz` and `/version` at your existing Parley URL. Migrations run
+at boot. If the upgrade fails after migrations, use the complete recovery
+procedure below with the saved manifest and matching database backup.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually

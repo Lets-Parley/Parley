@@ -156,20 +156,58 @@ sit at.
 
 ### On your own machine
 
-Two files, no checkout. Publishing an exact semantic-version GitHub Release
-builds a multi-arch image (amd64 and arm64) at
-`ghcr.io/lets-parley/parley`, and the compose file pulls it.
+Install Docker Engine with the Compose plugin (`docker compose`), plus
+`curl`, `jq`, `shasum` and `openssl`. Run this from a directory where you can
+create a new `parley` folder. It downloads the manifest and sample from one
+release, verifies the manifest and the pinned app image against the
+published release metadata, then waits for readiness.
 
 ```sh
-mkdir parley && cd parley
-base=https://raw.githubusercontent.com/lets-parley/parley/main
-curl -fsSLo docker-compose.yml $base/docker-compose.yml
-curl -fsSLo .env $base/.env.example   # set POSTGRES_PASSWORD to anything
-docker compose up -d
+(
+  set -eu
+  umask 077
+  tag=v0.27.0
+  repo=Lets-Parley/Parley
+  asset="parley-$tag-compose.yml"
+  image=ghcr.io/lets-parley/parley
+  mkdir parley
+  cd parley
+  trap 'rm -f release.json docker-compose.yml .env.example .env; cd ..; rmdir parley' EXIT
+
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/$repo/releases/tags/$tag" -o release.json
+  checksum=$(jq -er --arg name "$asset" '
+    .assets[] | select(.name == $name) | .digest | strings |
+    select(test("^sha256:[a-f0-9]{64}$"))
+  ' release.json) || { printf 'Missing verified asset %s\n' "$asset" >&2; exit 1; }
+  digest=$(jq -er --arg tag_image "$image:${tag#v}" '
+    .body | split("\n")[] |
+    select(startswith("- image `" + $tag_image + "` @ `")) |
+    split("`")[3] | select(test("^sha256:[a-f0-9]{64}$"))
+  ' release.json) || { printf 'Missing published image digest for %s\n' "$tag" >&2; exit 1; }
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://github.com/$repo/releases/download/$tag/$asset" -o docker-compose.yml
+  printf '%s  %s\n' "${checksum#sha256:}" docker-compose.yml | shasum -a 256 -c -
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://raw.githubusercontent.com/$repo/$tag/.env.example" -o .env.example
+  password=$(openssl rand -hex 24)
+  sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$password/" .env.example > .env
+
+  actual=$(docker compose config --format json | jq -er .services.app.image)
+  if [ "$actual" != "$image@$digest" ]; then
+    printf 'Expected image %s@%s; got %s\n' "$image" "$digest" "$actual" >&2
+    exit 1
+  fi
+  trap - EXIT
+  if [ "${PARLEY_PREPARE_ONLY:-0}" = 1 ]; then
+    printf 'Verified %s in %s\n' "$actual" "$PWD"
+    exit 0
+  fi
+  docker compose up -d --wait --wait-timeout 120
+  curl -fsS http://localhost:8080/readyz
+)
 ```
 
-To build from source instead, clone the repo and swap the commented `build:`
-line into `docker-compose.yml` for the `image:` line above it.
+For source development, install Git and follow the
+[contributor setup](CONTRIBUTING.md). For a deployed instance, follow the
+[upgrade and restore guide](https://www.letsparley.io/operations/upgrading/).
 
 Open http://localhost:8080 — you should see the Parley landing page. Name a
 space, share nothing yet: it's bound to localhost.
@@ -194,12 +232,16 @@ abuse controls at the ingress.
 
 ### Against a Postgres you already run
 
-Skip compose entirely and point the image at your own database:
+**Template for your own Postgres.** Set the existing Docker network, the
+reachable database hostname, database credentials and the CA path on your
+host. The hostname must match the database certificate. For a fresh local
+Docker test, use the [two-container example](https://www.letsparley.io/quickstart/#try-docker-run-locally).
 
 ```sh
-docker run -d --name parley -p 8080:8080 \
-  -e DATABASE_URL='postgres://parley:secret@db:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.pem' \
-  -e BASE_URL='https://parley.example.com' \
+docker run -d --name parley --network database-net -p 127.0.0.1:8080:8080 \
+  --mount type=bind,src=/absolute/path/to/postgres-ca.pem,dst=/etc/ssl/certs/parley-db-ca.pem,readonly \
+  -e DATABASE_URL='postgres://parley:secret@db.example.com:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/parley-db-ca.pem' \
+  -e BASE_URL='http://localhost:8080' \
   ghcr.io/lets-parley/parley:0.27.0
 ```
 
@@ -471,11 +513,12 @@ docker compose up -d
 
 ## Upgrading
 
-**Parley:** back up the database first — migrations are forward-only and there
-is no down path. Then bump the tag in `docker-compose.yml` and `docker compose
-pull && docker compose up -d`. Migrations run automatically at boot. Rolling *back* an image is only safe if the newer
-version didn't add migrations — if it did, Parley refuses to start with a
-message telling you so; restore from backup instead.
+**Compose:** follow the [verified upgrade procedure](https://www.letsparley.io/operations/upgrading/#upgrade-a-tagged-compose-install).
+Back up Postgres and your deployment files, verify the new release manifest, and
+replace it in the existing project directory. The example covers the default
+named Postgres volume with no Compose overrides. Keep the existing `.env` and
+project name. If the upgrade ran migrations and you need to roll back, restore
+the matching backup.
 
 **On Kubernetes:** re-run the install as an upgrade, pinning the new chart
 version and keeping the values you set the first time, then confirm the pods
