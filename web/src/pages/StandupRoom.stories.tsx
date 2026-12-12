@@ -118,10 +118,10 @@ const endedChart: Story["play"] = async (ctx) => {
 // The rendered piece edge (a 2px hard underside), read off the computed style:
 // exactly one control per view wears it (#1151).
 const oneEdge = (label: RegExp): Story["play"] => async ({ canvasElement }) => {
-  await waitFor(() => {
+  await waitFor(async () => {
     const edged = [...canvasElement.querySelectorAll<HTMLElement>("button, a")].filter((b) => / 0px 2px 0px 0px/.test(getComputedStyle(b).boxShadow));
-    expect(edged.map((b) => b.textContent)).toHaveLength(1);
-    expect(edged[0].textContent).toMatch(label);
+    await expect(edged.map((b) => b.textContent)).toHaveLength(1);
+    await expect(edged[0].textContent).toMatch(label);
   });
 };
 export const Gathering: Story = { args: { env: env("lobby") }, play: async (ctx) => { await noSidewaysScroll!(ctx); await oneEdge(/^Start round/)!(ctx); } };
