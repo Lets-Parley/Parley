@@ -852,7 +852,7 @@ function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => voi
       base={base}
       readError={current.error}
       onSay={onSay}
-      onSaved={() => current.refetch()}
+      onRefresh={() => void current.refetch({ throwOnError: false })}
     />
   );
 }
@@ -873,13 +873,13 @@ function SettingsEditor({
   data,
   base,
   onSay,
-  onSaved,
+  onRefresh,
   readError,
 }: {
   data: PluginSettings;
   base: string;
   onSay: (m: string) => void;
-  onSaved: () => void;
+  onRefresh: () => void;
   readError: unknown;
 }) {
   const idBase = useId();
@@ -910,7 +910,8 @@ function SettingsEditor({
       setClearing({});
       setErrors({});
       onSay("Settings saved.");
-      onSaved();
+      // The PUT supplied the confirmed settings. Readback errors stay with the query.
+      onRefresh();
     },
     onError: (e) => {
       setErrors(e instanceof ApiError && e.fields ? e.fields : {});
@@ -930,7 +931,7 @@ function SettingsEditor({
     >
       {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
-        <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
+        <button type="button" className={buttonQuiet} onClick={onRefresh}>Retry settings</button>
       </div>}
       {props.map(([name, f]) => {
         const id = `${idBase}-${name}`;

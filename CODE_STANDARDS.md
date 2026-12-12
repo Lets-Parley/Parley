@@ -298,6 +298,11 @@ ceiling counts the warnings the current configuration already reports; it
 does not turn any rule into an error, and it is not the adoption of a new
 analyzer.
 
+Web CI also checks each diagnostic's primary span against added or edited
+lines and the retained lines next to a pure deletion. It reads source
+positions from the candidate commit and requires a clean web checkout. The
+warning ceiling still applies to the entire lint run.
+
 The repository has no golangci-lint config. Adding one is a new tool, so it
 needs the issue and the measurements above. Folding a new linter into an
 unrelated change is out of scope. This standard sets no coverage gate, no

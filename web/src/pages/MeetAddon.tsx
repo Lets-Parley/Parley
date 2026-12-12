@@ -289,7 +289,7 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
       }
     };
     return (
-      <form className="flex flex-col gap-2" onSubmit={join}>
+      <form className="flex flex-col gap-2" onSubmit={(e) => void join(e)}>
         <h1 className={title}>{view.data.name}</h1>
         <label htmlFor="meet-passcode">Room code</label>
         <input
@@ -337,6 +337,21 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
     </p>;
   }
   const facilitator = env.facilitatorId === me.id;
+  async function showOnMainStage() {
+    if (!client || sharing || session.status !== "live") return;
+    setSharing(true);
+    setShareError("");
+    try {
+      await client.startActivity({
+        mainStageUrl: location.origin + MAIN_STAGE_PATH,
+        additionalData: JSON.stringify({ sessionId: id }),
+      });
+    } catch (error) {
+      setShareError(`Could not show this room on the main stage. ${errorText(error)} Try again.`);
+    } finally {
+      setSharing(false);
+    }
+  }
   return (
     <section className="flex flex-col gap-3">
       <h1 className={title}>{env.title}</h1>
@@ -352,21 +367,7 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
           className={button + " min-w-44 self-start"}
           disabled={sharing || session.status !== "live"}
           aria-busy={sharing || undefined}
-          onClick={async () => {
-            if (sharing || session.status !== "live") return;
-            setSharing(true);
-            setShareError("");
-            try {
-              await client.startActivity({
-                mainStageUrl: location.origin + MAIN_STAGE_PATH,
-                additionalData: JSON.stringify({ sessionId: id }),
-              });
-            } catch (error) {
-              setShareError(`Could not show this room on the main stage. ${errorText(error)} Try again.`);
-            } finally {
-              setSharing(false);
-            }
-          }}
+          onClick={() => void showOnMainStage()}
         >
           {sharing ? "Showing…" : "Show on main stage"}
         </button>

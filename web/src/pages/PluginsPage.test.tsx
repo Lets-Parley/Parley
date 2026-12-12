@@ -1173,6 +1173,44 @@ describe("plugin settings", () => {
     expect(gets.length).toBe(2);
   });
 
+  it.each(["hanging", "rejected"])("keeps confirmed settings editable after a %s readback", async (refresh) => {
+    const path = "/api/orgs/acme/admin/plugins/p1/settings";
+    let saved: PluginSettings | undefined;
+    let refreshed = false;
+    settingsReply = (method, body) => {
+      if (method === "PUT") {
+        saved = { ...settings, values: body as PluginSettings["values"] };
+        return saved;
+      }
+      if (saved && !refreshed) {
+        refreshed = true;
+        if (refresh === "rejected") throw new Error("Could not refresh settings");
+        return new Promise<never>(() => {});
+      }
+      return saved ?? settings;
+    };
+
+    const user = await open();
+    await user.clear(screen.getByLabelText("Channel"));
+    await user.type(screen.getByLabelText("Channel"), "#reports");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByText("Settings saved.");
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Save settings" })).disabled).toBe(false);
+    const channel = screen.getByLabelText<HTMLInputElement>("Channel");
+    expect(channel.disabled).toBe(false);
+    expect(channel.value).toBe("#reports");
+
+    if (refresh === "rejected") {
+      expect((await screen.findByRole("alert")).textContent).toContain("Could not refresh settings");
+      await user.click(screen.getByRole("button", { name: "Retry settings" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(calls.filter(([m, p]) => m === "GET" && p === path)).toHaveLength(3);
+    } else {
+      expect(refreshed).toBe(true);
+    }
+    expect(calls.filter(([m, p]) => m === "PUT" && p === path)).toHaveLength(1);
+  });
+
   it("shows the server's refusal beside each field it names", async () => {
     refuse();
     const user = await open();

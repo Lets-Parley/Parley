@@ -240,13 +240,26 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npm run lint
+      - run: node --test ../scripts/tests/check-changed-lint.test.mjs
+      - name: Lint and check changed lines
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=$(jq -er '.pull_request.base.sha' "$GITHUB_EVENT_PATH") ;;
+            merge_group) base=$(jq -er '.merge_group.base_sha' "$GITHUB_EVENT_PATH") ;;
+            push) base=$(jq -er '.before' "$GITHUB_EVENT_PATH") ;;
+          esac
+          lint_status=0
+          npm run --silent lint -- --format json > "$RUNNER_TEMP/web-lint.json" || lint_status=$?
+          node scripts/check-changed-lint.mjs "$base" HEAD "$RUNNER_TEMP/web-lint.json"
+          exit "$lint_status"
       - name: Unit and behavior tests
         run: npm test
       - run: npm run build

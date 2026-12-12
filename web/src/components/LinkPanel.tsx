@@ -33,7 +33,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   });
   const live = (links.data?.links ?? []).filter((l) => !l.revokedAt);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["links", sessionId] });
+  const refresh = () => {
+    // Keep writes complete while the list reloads. The query displays read errors.
+    void qc.invalidateQueries({ queryKey: ["links", sessionId] }, { throwOnError: false });
+  };
 
   const create = useMutation({
     // The plain token comes back exactly once and is never stored: if this
@@ -97,7 +100,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
             <button
               className={index === minted.length - 1 ? buttonPrimary : buttonQuiet}
               onClick={() =>
-                copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
+                void copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
               }
             >
               Copy link
