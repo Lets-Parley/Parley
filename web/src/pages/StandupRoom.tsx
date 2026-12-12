@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
@@ -69,6 +69,11 @@ type StandupState = {
   /** Kudos given in this session, oldest first. Empty for most rounds. */
   kudos: SessionKudo[];
   currentSpeakerId: string | null;
+  /** What Done/Next does, by the server's rule: end the round, or hand the
+   *  turn to nextSpeakerId (left out for a guest who cannot see that person).
+   *  Both absent outside a live sync turn, or from an older server. */
+  turnEndsRound?: boolean;
+  nextSpeakerId?: string;
   speakerStartedAt: string | null;
   speakerWrapUntil?: string;
   secondsPerPerson: number;
@@ -403,6 +408,11 @@ export function StandupRoom({
   const [pressedKey, setPressedKey] = useState<string | null>(null);
   const speakerNow = useRef(st.currentSpeakerId);
   speakerNow.current = st.currentSpeakerId;
+  // The outcome on screen when the request goes (a retry sends the fresh one):
+  // the server refuses a Done whose "who is next" has since changed.
+  const nextNow = useRef<string | undefined>(undefined);
+  nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
+  const qc = useQueryClient();
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -419,10 +429,12 @@ export function StandupRoom({
     const expected = st.currentSpeakerId;
     void run(async () => {
       try {
-        await action(env.id, name, { expectedSpeakerId: expected });
+        await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
       } catch (err) {
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
         if (moved || speakerNow.current !== expected) return;
+        // Who is next changed under us: fetch the room's state afresh.
+        if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
         throw err;
       }
     }, { turn: expected });
@@ -553,7 +565,13 @@ export function StandupRoom({
     catchMs.current = 0;
   });
   const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
-  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  // The server says who follows the live speaker. While the piece is in the
+  // air the caught seat is the one before, and the live speaker follows it.
+  const settled = caughtId === st.currentSpeakerId;
+  // true: Done ends the round. false: someone follows. undefined: not said.
+  const caughtEnds = settled ? st.turnEndsRound : st.currentSpeakerId ? false : undefined;
+  const caughtNextId = settled ? st.nextSpeakerId : st.currentSpeakerId;
+  const caughtNext = caughtNextId ? st.entries.find((e) => e.userId === caughtNextId) : undefined;
   const prevCaught = useRef(caughtId);
   // The turn bar's shown state as of the last commit, read before it updates.
   const turnBarWasShown = useRef(false);
@@ -877,16 +895,30 @@ export function StandupRoom({
   // Label order: ending someone else's turn while viewing another seat names
   // them; the facilitator's last turn finishes the round; the speaker's own
   // turn is Done, in marigold while someone follows.
-  const turnBarNow = caught && (isFacilitator || myTurn)
+  const turnBarNow = speaking && caught && (isFacilitator || myTurn)
     ? {
         shown: true,
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
-        label: !caughtNext
+        label: caughtEnds
           ? "Finish round"
           : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
-        signal: mineCaught && !!caughtNext,
+        signal: mineCaught && caughtEnds === false,
       }
     : null;
+  // The bar stays mounted, hidden, for its exit when the round ends, so the
+  // recap does not cut it off mid-fall. 220ms is the longest exit (phone).
+  const roundBar = speaking && !!current;
+  const [barLeaving, setBarLeaving] = useState(false);
+  const [prevRoundBar, setPrevRoundBar] = useState(roundBar);
+  if (prevRoundBar !== roundBar) {
+    setPrevRoundBar(roundBar);
+    setBarLeaving(!roundBar);
+  }
+  useEffect(() => {
+    if (!barLeaving) return;
+    const t = setTimeout(() => setBarLeaving(false), 220);
+    return () => clearTimeout(t);
+  }, [barLeaving]);
   const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
@@ -1002,10 +1034,14 @@ export function StandupRoom({
   }
 
   // "Next …" for every turn, stacked in one cell so the pill keeps the width
-  // of its longest line and never re-centers mid-round.
+  // of its longest line and never re-centers mid-round. Only the shown line
+  // matters, and it says only what the server does: who follows, or that
+  // this is the last turn. The hidden lines are width placeholders.
   const nextLines = st.entries.map((_, i) => {
-    const rest = st.entries.slice(i + 1).filter((e) => !e.skipped);
-    return { rest, text: rest.length ? `Next: ${rest.map((e) => nameOf(e.userId)).join(", then ")}` : "Last turn" };
+    const after = i === caughtIndex ? caughtNext : st.entries.slice(i + 1).find((n) => !n.skipped);
+    const rest = after ? [after] : [];
+    const ends = i === caughtIndex ? caughtEnds : !after;
+    return { rest, text: after ? `Next: ${nameOf(after.userId)}` : ends ? "Last turn" : "" };
   });
 
   const rosterLine =
@@ -1206,7 +1242,7 @@ export function StandupRoom({
               {readyButton}
             </div>
           )}
-          {speaking && current && (
+          {(roundBar || barLeaving) && (
             // Mounted for the whole round so it can rise and drop away rather
             // than pop; hidden, it keeps the labels it was last shown with.
             <div
@@ -1225,8 +1261,10 @@ export function StandupRoom({
                 </button>
               )}
               {/* A new node on each rise or tone change, so no fill tweens from
-                  one tone into another; the same node on the hide. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && pressedKey !== turnBtnKey) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+                  one tone into another; the same node on the hide. My own
+                  Done is shown live on arrival; a second press of the Next
+                  that handed it to me, inside the lock, is still dropped. */}
+              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

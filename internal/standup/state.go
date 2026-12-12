@@ -147,6 +147,11 @@ type State struct {
 	SpeakerStartedAt *time.Time       `json:"speakerStartedAt"`
 	SpeakerWrapUntil *time.Time       `json:"speakerWrapUntil,omitempty"`
 	SecondsPerPerson int              `json:"secondsPerPerson"`
+	// TurnEndsRound and NextSpeakerID are what Done/Next does, by the rule
+	// advance applies: end the round, or hand the turn to NextSpeakerID. Both
+	// are absent outside an open, sync, speaking round.
+	TurnEndsRound *bool   `json:"turnEndsRound,omitempty"`
+	NextSpeakerID *string `json:"nextSpeakerId,omitempty"`
 	// Mode is always spelled out ("sync" or "async") so the client never has
 	// to guess what an absent one means.
 	Mode     string     `json:"mode"`
@@ -182,9 +187,13 @@ type WireExpected struct {
 // ForGuest is the state a link guest is sent. A signed link is a capability
 // on one room, not membership of the space, so who in the space is away is
 // none of its business. session.Envelope.RedactForGuest calls it.
-func (s State) ForGuest() any {
+func (s State) ForGuest(seen func(userID string) bool) any {
 	s.Away = []string{}
 	s.Expected = nil
+	// Who is next is named only when the guest's roster already shows them.
+	if s.NextSpeakerID != nil && !seen(*s.NextSpeakerID) {
+		s.NextSpeakerID = nil
+	}
 	return s
 }
 
@@ -220,14 +229,24 @@ func buildState(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (an
 	}
 
 	var day time.Time
+	var turnOpen bool
+	var next *string
+	// The outcome of Done is read with the speaker, in one statement.
 	if err := pool.QueryRow(ctx,
 		`select s.current_speaker_id::text, s.speaker_started_at,
 		        case when s.speaker_wrap_started_at = s.speaker_started_at then s.speaker_wrap_until end,
-		        `+dayExpr+` from sessions s where s.id = $1`, sess.ID,
-	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &st.SpeakerWrapUntil, &day); err != nil {
+		        `+dayExpr+`,
+		        s.phase = 'speaking' and s.ended_at is null and s.current_speaker_id is not null,
+		        (`+nextSpeakerSQL+`)
+		 from sessions s where s.id = $1`, sess.ID, sess.SpaceID,
+	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &st.SpeakerWrapUntil, &day, &turnOpen, &next); err != nil {
 		return nil, err
 	}
 	st.exportDate = day.Format(time.DateOnly)
+	if turnOpen && !cfg.async() {
+		ends := next == nil
+		st.TurnEndsRound, st.NextSpeakerID = &ends, next
+	}
 
 	rows, err := pool.Query(ctx, `
 		select e.user_id::text, e.yesterday, e.today, e.blockers, e.position, e.skipped, e.ready, e.updated_at,

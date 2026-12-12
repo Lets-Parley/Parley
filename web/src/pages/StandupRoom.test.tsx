@@ -378,6 +378,10 @@ function standupState(currentSpeakerId: string | null = "dana"): Envelope["state
       entry({ userId: "priya", position: 3, skipped: true }),
     ],
     currentSpeakerId,
+    // The server's turn outcome, by hand: Dana hands to Marcus; Marcus is
+    // last, Priya having been skipped.
+    ...(currentSpeakerId === "dana" ? { turnEndsRound: false, nextSpeakerId: "marcus" } : {}),
+    ...(currentSpeakerId === "marcus" ? { turnEndsRound: true } : {}),
     speakerStartedAt: START,
     secondsPerPerson: 90,
     kudos: [],
@@ -409,6 +413,7 @@ function envelope(over: Partial<Envelope> = {}): Envelope {
     ...over,
   };
 }
+
 
 /** Dana ready, Marcus not — so the roster has exactly one name to print. */
 function readyState(): Envelope["state"] {
@@ -530,6 +535,8 @@ function filledState(currentSpeakerId: string | null = "dana"): Envelope["state"
       entry({ userId: "priya", position: 3, skipped: true, yesterday: "priya yesterday", today: "priya today", blockers: "" }),
     ],
     currentSpeakerId,
+    ...(currentSpeakerId === "dana" ? { turnEndsRound: false, nextSpeakerId: "marcus" } : {}),
+    ...(currentSpeakerId === "marcus" ? { turnEndsRound: true } : {}),
     speakerStartedAt: START,
     secondsPerPerson: 90,
     kudos: [],
@@ -1310,12 +1317,15 @@ describe("StandupRoom round composition", () => {
     expect(screen.getByTestId("next-speaker").textContent).toBe("Next: Marcus Okonjo");
   });
 
-  it("caps the Next faces at three and counts the rest", () => {
+  // The felt names only who the server says follows, never a guessed chain.
+  it("names only the immediate successor, with one face", () => {
     const ids = ["dana", "marcus", "ana", "ben", "cy", "dee"];
     const state = { ...standupState(), entries: ids.map((userId, i) => entry({ userId, position: i + 1 })) } as Envelope["state"];
     const participants = ids.map((userId) => makePerson({ userId, name: userId }));
     renderApp(<StandupRoom env={envelope({ state, participants })} me={me} />);
-    expect(document.querySelector("[data-on] .tt-su-more")?.textContent).toBe("+2");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("Next: marcus");
+    expect(document.querySelectorAll("[data-on] .tt-su-faces > *").length).toBe(1);
+    expect(document.querySelector("[data-on] .tt-su-more")).toBeNull();
   });
 
   it("says it is the last turn rather than naming nobody", () => {
@@ -1436,7 +1446,7 @@ describe("StandupRoom turn controls per role", () => {
   const midState = (fill = standupState) => {
     const st = fill("marcus");
     const [dana, marcus, priya] = (st as unknown as { entries: StandupEntry[] }).entries;
-    Object.assign(st, { entries: [dana, marcus, { ...priya, skipped: false }] });
+    Object.assign(st, { entries: [dana, marcus, { ...priya, skipped: false }], turnEndsRound: false, nextSpeakerId: "priya" });
     return st;
   };
   const sentUrls = (send: { mock: { calls: unknown[][] } }) => send.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/actions/"));
@@ -1521,8 +1531,8 @@ describe("StandupRoom turn controls per role", () => {
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
-    const st2 = { ...st, currentSpeakerId: "dana" } as Envelope["state"];
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })], turnEndsRound: false, nextSpeakerId: "dana" });
+    const st2 = { ...st, currentSpeakerId: "dana", nextSpeakerId: "priya" } as Envelope["state"];
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
       const locked = () => ["Next", "Skip turn"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-disabled"));
@@ -1566,7 +1576,7 @@ describe("StandupRoom turn controls per role", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={dana} />);
     act(() => screen.getByRole("button", { name: "Next" }).focus());
     await user.keyboard("{Enter>}");
-    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya" } as Envelope["state"] })} me={dana} />);
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), currentSpeakerId: "priya", turnEndsRound: true, nextSpeakerId: undefined } as Envelope["state"] })} me={dana} />);
     // The new turn's control is live again once its lock has passed.
     await act(() => new Promise((r) => setTimeout(r, 450)));
     expect(screen.getByRole("button", { name: "Finish round" }).hasAttribute("aria-disabled")).toBe(false);
@@ -1577,7 +1587,7 @@ describe("StandupRoom turn controls per role", () => {
       fireEvent(document.activeElement!, repeat);
       expect(repeat.defaultPrevented).toBe(true);
     }
-    expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).map((c) => JSON.parse(String((c[1] as RequestInit).body)))).toEqual([{ expectedSpeakerId: "marcus" }]);
+    expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).map((c) => JSON.parse(String((c[1] as RequestInit).body)))).toEqual([{ expectedSpeakerId: "marcus", expectedNextId: "priya" }]);
     send.mockRestore();
   });
 
@@ -1749,7 +1759,7 @@ describe("StandupRoom turn controls per role", () => {
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Skip turn" }));
     const call = send.mock.calls.find((c) => String(c[0]).endsWith("/actions/skip"))!;
-    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ expectedSpeakerId: "marcus" });
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ expectedSpeakerId: "marcus", expectedNextId: "" });
     send.mockRestore();
   });
 
@@ -1766,7 +1776,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("gives the facilitator speaking last Finish round, not Done", () => {
     const st = standupState("dana");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })], turnEndsRound: true, nextSpeakerId: undefined });
     renderApp(<StandupRoom env={envelope({ state: st })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 12 }} />);
     const finish = screen.getByRole("button", { name: "Finish round" });
     expect(finish.className).toContain("tt-btn-piece");
@@ -1775,7 +1785,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("never greys the facilitator's own Finish round as their turn arrives", () => {
     const st = standupState("dana");
-    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })] });
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3, skipped: true })], turnEndsRound: true, nextSpeakerId: undefined });
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     rerender(<StandupRoom env={envelope({ state: st })} me={dana} />);
@@ -4064,5 +4074,127 @@ describe("useRemaining", () => {
     expect(read).toBe(-5);
     rerender(<Probe serverTime="2026-08-18T10:00:02.000Z" />);
     expect(read).toBe(-5);
+  });
+});
+
+describe("StandupRoom Done edge cases (#1125)", () => {
+  // Priya left mid-round: her entry stays, and the server says Marcus's Done
+  // ends the round. The button and the felt both take that answer.
+  it("reads Finish round and Last turn when the server says nobody follows", () => {
+    const st = standupState("marcus") as unknown as { entries: StandupEntry[]; turnEndsRound: boolean };
+    st.entries[2] = { ...st.entries[2], skipped: false };
+    st.turnEndsRound = true;
+    const env = envelope({ state: st as unknown as Envelope["state"] });
+    env.participants = env.participants.filter((p) => p.userId !== "priya");
+    renderApp(<StandupRoom env={env} me={me} />);
+    expect(screen.getByTestId("speaker-bar").textContent).toBe("Finish round");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("Last turn");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  // An older server, or a frame without a live turn, says nothing about what
+  // Done does: the button is a plain Done and the felt claims no last turn.
+  it("says plain Done and no Last turn when the outcome is absent", () => {
+    const st = { ...standupState("marcus"), turnEndsRound: undefined } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state: st })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.className).not.toContain("tt-btn-signal");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("");
+  });
+
+  // A guest is told someone follows without being told who.
+  it("says Done, naming nobody, when a guest cannot see who follows", () => {
+    const st = { ...standupState("marcus"), turnEndsRound: false } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state: st })} me={me} guest />);
+    expect(screen.getByRole("button", { name: "Done" }).className).toContain("tt-btn-signal");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("");
+  });
+
+  it("keeps the last Done mounted through its exit into the recap", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+      const done = screen.getByRole("button", { name: "Finish round" });
+      rerender(<StandupRoom env={envelope({ phase: "done", version: 2, state: standupState(null) })} me={me} />);
+      const bar = screen.getByTestId("speaker-bar");
+      expect(bar.getAttribute("data-turn-bar")).toBe("hidden");
+      expect(bar.querySelector("button")).toBe(done);
+      act(() => void vi.advanceTimersByTime(219));
+      expect(screen.getByTestId("speaker-bar").querySelector("button")).toBe(done);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(screen.queryByTestId("speaker-bar")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Reduced motion, the facilitator hands the turn to themselves: Your turn
+  // and a live-looking Done arrive together; the second press of the Next
+  // inside its 400ms lock is dropped, Skip stays held, and a deliberate Done
+  // after the lock is sent.
+  it("brings Your turn and Done together on a self-handoff, without spending a second turn", () => {
+    vi.useFakeTimers();
+    document.documentElement.classList.add("reduce");
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const advances = () => send.mock.calls.filter((c) => String(c[0]).endsWith("/actions/next")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const st = standupState("marcus");
+    Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })], turnEndsRound: false, nextSpeakerId: "dana" });
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      act(() => void vi.advanceTimersByTime(100));
+      rerender(<StandupRoom env={envelope({ version: 2, state: { ...st, currentSpeakerId: "dana", nextSpeakerId: "priya" } as Envelope["state"] })} me={dana} />);
+      expect(announcer().textContent).toBe("Your turn, 1 of 3.");
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Skip turn" }).getAttribute("aria-disabled")).toBe("true");
+      act(() => void vi.advanceTimersByTime(150));
+      fireEvent.click(done);
+      expect(advances()).toEqual([{ expectedSpeakerId: "marcus", expectedNextId: "dana" }]);
+      act(() => void vi.advanceTimersByTime(200));
+      fireEvent.click(done);
+      expect(advances()).toEqual([
+        { expectedSpeakerId: "marcus", expectedNextId: "dana" },
+        { expectedSpeakerId: "dana", expectedNextId: "priya" },
+      ]);
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // A class-only reduce (no OS media query): the baton lands without a
+  // flight, and the class is on <html> at the handoff and after it. The
+  // control flies the baton, so the layout stubs do reach the flight path.
+  it.each([
+    ["with html.reduce", true],
+    ["without it (control)", false],
+  ])("lands the handoff %s", (_, reduce) => {
+    const atHandoff: boolean[] = [];
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const x = ({ dana: 100, marcus: 200, priya: 300 } as Record<string, number>)[this.dataset.anchor ?? ""] ?? 0;
+      if (this.dataset.anchor === "marcus") atHandoff.push(document.documentElement.classList.contains("reduce"));
+      return { x, y: 50, left: x, top: 50, right: x, bottom: 50, width: 0, height: 0, toJSON() {} } as DOMRect;
+    });
+    const flown: Element[] = [];
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = function (this: Element) {
+      flown.push(this);
+      return { finished: new Promise(() => {}), cancel() {} } as unknown as Animation;
+    };
+    try {
+      const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
+      document.documentElement.classList.toggle("reduce", reduce);
+      rerender(<StandupRoom env={envelope({ version: 2, state: standupState("marcus") })} me={me} />);
+      expect(atHandoff.length > 0 && atHandoff.every((c) => c === reduce)).toBe(true);
+      expect(document.documentElement.classList.contains("reduce")).toBe(reduce);
+      expect(flown.filter((el) => el.classList.contains("tt-su-baton")).length).toBe(reduce ? 0 : 1);
+      if (reduce) expect(announcer().textContent).toBe("Your turn, 2 of 3.");
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+      rect.mockRestore();
+    }
   });
 });

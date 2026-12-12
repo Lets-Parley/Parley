@@ -143,7 +143,7 @@ func TestGuestIsSentNoExpectedList(t *testing.T) {
 	if st.Expected == nil {
 		t.Fatal("member's copy has no expected list")
 	}
-	if g := st.ForGuest().(State); g.Expected != nil {
+	if g := st.ForGuest(func(string) bool { return true }).(State); g.Expected != nil {
 		t.Fatalf("guest's copy expected = %+v, want none", *g.Expected)
 	}
 }
