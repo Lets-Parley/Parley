@@ -41,7 +41,7 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
-import { RING_INSET, ringHeight, ringWidth } from "../lib/ring";
+import { RING_INSET, ringHeight, ringInsetX, ringWidth } from "../lib/ring";
 
 /** The hand sinking out of the dock at the reveal. */
 export const HAND_LEAVE_MS = 260;
@@ -50,7 +50,7 @@ const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
 /** A custom face may run to 8 characters: past 3 it takes a small size, and the card clips it with an ellipsis. */
 export const faceText = (value?: string | null) =>
-  value && faceOf(value).length > 3 ? "text-[11px] lg:text-xs" : "text-2xl lg:text-3xl";
+  value && faceOf(value).length > 3 ? "tt-face-long" : "text-2xl lg:text-3xl";
 
 export function faceOf(value: string): string {
   return value === "coffee" ? "☕" : value;
@@ -658,20 +658,27 @@ export function Table({
     const box = field?.querySelector<HTMLElement>("[data-table-center]");
     if (!field || !ranks) return;
     const fit = () => {
-      if (!box || getComputedStyle(ranks).position !== "absolute") {
-        field.style.removeProperty("--ring-cw");
-        return field.style.removeProperty("--ring-h");
+      if (getComputedStyle(ranks).position !== "absolute") {
+        for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) field.style.removeProperty(v);
+        return;
       }
       const seats = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
         deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
         w: s.offsetWidth,
         h: s.offsetHeight,
       }));
+      // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
+      const ix = ringInsetX(seats);
+      field.style.setProperty("--ring-ix", `${ix}px`);
+      if (!box) {
+        field.style.removeProperty("--ring-cw");
+        return field.style.removeProperty("--ring-h");
+      }
       // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
       const W = field.offsetWidth;
-      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100));
+      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix);
       field.style.setProperty("--ring-cw", `${w}px`);
-      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight })}px`);
+      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight }, ix)}px`);
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
@@ -733,7 +740,6 @@ export function Table({
         className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-go" : ""}`}
         style={{
           background: field,
-          "--ring-ix": `${RING_INSET.x}px`,
           "--ring-iy": `${RING_INSET.y}px`,
           // Under reduced motion tokens.css leaves only a short color
           // transition here. There is no JS interpolation to stop.

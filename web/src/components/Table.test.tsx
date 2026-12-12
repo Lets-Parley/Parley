@@ -12,7 +12,7 @@ describe("reveal entrance", () => {
   it("clamps a long custom face to its card: small, ellipsized, named in a title", () => {
     renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "SizeFFFF"]]), revealed: true }, true);
     const card = seat("Dana").getByRole("img", { name: "voted SizeFFFF" });
-    expect(card.className).toContain("text-[11px]");
+    expect(card.className).toContain("tt-face-long");
     expect(card.className).toContain("overflow-hidden");
     expect(card.getAttribute("title")).toBe("SizeFFFF");
     expect(card.querySelector("span")?.className).toContain("truncate");
