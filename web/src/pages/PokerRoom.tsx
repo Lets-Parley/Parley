@@ -756,8 +756,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
-    // An empty table's Next story leads only on a phone; on a desktop the queue's Deal beside it does (#1223).
-    verdict: Boolean(current || (phone && fan && !questionFan && nextStory)),
+    // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
+    verdict: Boolean(current || ((phone || !dealNext) && fan && !questionFan && nextStory)),
   });
   const verdictLeads = lead === "verdict";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
@@ -1380,7 +1380,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               }
               actions={
                 isFacilitator && !ended && st.stories.length === 0 ? (
-                  <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
+                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
                     Add a story
                   </button>
                 ) : undefined

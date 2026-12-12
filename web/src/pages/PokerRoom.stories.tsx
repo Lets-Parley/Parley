@@ -250,3 +250,38 @@ export const LeadQueuePanePhone: Story = {
     await oneEdge(canvasElement, /^Reveal$/);
   },
 };
+
+// Two desktop states that had no edged lead (#1265): a split just committed with nothing else
+// queued, so the queue draws no Deal and Next story leads; and a fresh room, where Add a story does.
+function castEnv(stories: Record<string, unknown>[]): Envelope {
+  const e = env();
+  Object.assign(e, {
+    facilitatorId: "carrie", presence: ["carrie", "kyle"],
+    participants: [
+      { userId: "carrie", name: "Carrie Lawson", avatarHue: 40, spectator: false },
+      { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, spectator: false },
+    ],
+  });
+  (e.state as unknown as { stories: unknown[] }).stories = stories;
+  return e;
+}
+const committedEnv = () => {
+  const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0, estimate: null };
+  return castEnv([
+    { ...base, id: "parent", ref: "PAR-150", title: "Checkout", position: 1, planningRole: "context", splitRevision: 3, coverage: "full" },
+    { ...base, id: "a", ref: "", title: "Cart", parentId: "parent", planningRole: "planning", position: 2 },
+    { ...base, id: "b", ref: "", title: "Payment", parentId: "parent", planningRole: "planning", position: 3 },
+  ]);
+};
+const lone = (room: () => Envelope, label: RegExp, theme: string): Story => ({
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme },
+  parameters: splitA11y,
+  args: { env: room(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, label);
+  },
+});
+export const LeadSplitCommitted = lone(committedEnv, /^Next story/, "light");
+export const LeadSplitCommittedDark = lone(committedEnv, /^Next story/, "dark");
+export const LeadFreshRoom = lone(() => castEnv([]), /^Add a story$/, "light");
+export const LeadFreshRoomDark = lone(() => castEnv([]), /^Add a story$/, "dark");
