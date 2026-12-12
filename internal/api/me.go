@@ -58,6 +58,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
+// writeError writes an API error with the JSON media type. Callers that set
+// headers such as Retry-After do so before calling it.
+func writeError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
 // writeErrorJSON writes a lowercase person-facing error through http.Error.
 // Use it when the message is not a fixed literal (validation that embeds a
 // name or count). Success bodies still go through writeJSON.
@@ -90,10 +97,10 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 		// anonymous identity rather than restoring the old seat.
 		_, cookieErr := r.Cookie(sessionCookie)
 		if cookieErr == nil || a.bearerPresented(r) {
-			http.Error(w, `{"error":"session ended"}`, http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "session ended")
 			return
 		}
-		http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
 	me := toMeResponse(store.User{
@@ -111,22 +118,23 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
-		http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
 	var body struct {
 		NotificationSounds *bool `json:"notificationSounds"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
-		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		status, message := httprequest.DecodeError(err)
+		writeError(w, status, message)
 		return
 	}
 	if body.NotificationSounds == nil {
-		http.Error(w, `{"error":"notificationSounds must be a boolean"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "notificationSounds must be a boolean")
 		return
 	}
 	if err := a.users.SetNotificationSounds(r.Context(), p.UserID, *body.NotificationSounds); err != nil {
-		http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "could not save settings")
 		return
 	}
 	writeJSON(w, http.StatusOK, toMeResponse(store.User{
@@ -148,7 +156,7 @@ func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 func (a *app) handlePatchMeAvatar(w http.ResponseWriter, r *http.Request) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
-		http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
 
@@ -159,16 +167,17 @@ func (a *app) handlePatchMeAvatar(w http.ResponseWriter, r *http.Request) {
 		Icon string `json:"icon"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
-		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		status, message := httprequest.DecodeError(err)
+		writeError(w, status, message)
 		return
 	}
 	if body.Icon != "" && !avatarID.MatchString(body.Icon) {
-		http.Error(w, `{"error":"icon must be lowercase letters, digits or hyphens, 1-32 characters"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "icon must be lowercase letters, digits or hyphens, 1-32 characters")
 		return
 	}
 
 	if _, err := a.users.SetAvatar(r.Context(), p.UserID, body.Icon); err != nil {
-		http.Error(w, `{"error":"could not save avatar"}`, http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "could not save avatar")
 		return
 	}
 	writeJSON(w, http.StatusOK, toMeResponse(store.User{
@@ -186,7 +195,7 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 	// renaming is refused too rather than being silently overwritten at the
 	// next sign-in.
 	if a.authMode == ModeOIDC {
-		http.Error(w, `{"error":"this server signs in through its identity provider"}`, http.StatusForbidden)
+		writeError(w, http.StatusForbidden, "this server signs in through its identity provider")
 		return
 	}
 
@@ -194,12 +203,13 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
-		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		status, message := httprequest.DecodeError(err)
+		writeError(w, status, message)
 		return
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" || utf8.RuneCountInString(name) > 64 {
-		http.Error(w, `{"error":"name must be 1-64 characters"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "name must be 1-64 characters")
 		return
 	}
 
@@ -218,11 +228,11 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 			// this same browser, and a clear by name cannot tell the two apart:
 			// if this response lands second it wipes the live cookie, the next
 			// request finds nobody, and the seat gate mints a new user.
-			http.Error(w, `{"error":"session ended"}`, http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "session ended")
 			return
 		}
 		if err != nil {
-			http.Error(w, `{"error":"could not update name"}`, http.StatusInternalServerError)
+			writeError(w, http.StatusInternalServerError, "could not update name")
 			return
 		}
 		a.setSessionCookie(w, plain)
@@ -235,11 +245,11 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &limited) {
 		a.metrics.incIdentityThrottled()
 		w.Header().Set("Retry-After", strconv.Itoa(limited.RetryAfter))
-		http.Error(w, `{"error":"too many identities created — try again after the current hour"}`, http.StatusTooManyRequests)
+		writeError(w, http.StatusTooManyRequests, "too many identities created — try again after the current hour")
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"could not create user"}`, http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "could not create user")
 		return
 	}
 	// Open mode has a single org and everyone in it. CreateOpen never mints a
@@ -269,7 +279,7 @@ func (a *app) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if hash != nil {
 		if err := a.users.DeleteToken(r.Context(), hash); err != nil {
-			http.Error(w, `{"error":"could not end session"}`, http.StatusInternalServerError)
+			writeError(w, http.StatusInternalServerError, "could not end session")
 			return
 		}
 		// Local first and directly, so revocation on this replica never

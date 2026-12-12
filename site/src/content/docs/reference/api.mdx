@@ -6,7 +6,7 @@ description: Every route, who may call it, and what it does.
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import RouteTable from "../../../components/RouteTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/store/orgs.go", "internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/store/orgs.go", "internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
 
 There is no API token scheme. Everything authenticates with the `parley_session`
 cookie, so the API is usable from a script only by reusing a browser session's
@@ -19,6 +19,22 @@ and non-GET requests are rejected with 403 if their `Origin` does not match
 Every `/api` request body is capped at 64 KiB before route dispatch, including a
 body sent to an endpoint that does not consume one. Some optional-body routes
 apply a smaller 4 KiB decoder cap.
+
+## Error responses
+
+JSON API errors carry an `error` message. Some routes also return structured
+details, such as `fields` for a rejected form. When a response supplies
+`Retry-After`, follow that header alongside the response status.
+
+The identity handlers at `/api/me`, `/api/me/avatar`, and `/api/me/settings`
+return JSON errors with `Content-Type: application/json` and
+`X-Content-Type-Options: nosniff`. Other handlers and errors from shared
+middleware may still label a JSON error body `text/plain` while the migration
+proceeds. Clients supporting both versions can decode known JSON error shapes
+for either media type.
+
+Browser navigations under `/auth/`, WebSocket upgrade failures, calendar feeds
+under `/ics/`, and unmatched paths under `/api/` may use non-JSON errors.
 
 ## Health
 
