@@ -667,6 +667,9 @@ export function Table({
   // ring for the wrapped ranks (data-ring="compact"). Off the ring the result
   // flows under the ranks and the field keeps its own height.
   const ringSizes = useRef(new Map<string, { w: number; h: number }>());
+  const fitKey = useRef("");
+  const ranksH = useRef<{ full?: number; dense?: number }>({});
+  const ranksW = useRef(-1);
   const fitRef = useRef(() => {});
   fitRef.current = () => {
     const field = fieldRef.current;
@@ -677,8 +680,11 @@ export function Table({
       else if (field.style.getPropertyValue(k) !== v) field.style.setProperty(k, v);
     };
     const ring = (on: boolean) => {
-      if (on) delete field.dataset.ring;
-      else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
+      if (on) {
+        delete field.dataset.ring;
+        delete field.dataset.density;
+        delete field.dataset.overflow;
+      } else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
     };
     if (getComputedStyle(field).getPropertyValue("--ring-on").trim() !== "1") {
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
@@ -688,6 +694,19 @@ export function Table({
     // their last ring size, so the choice does not flip on its own layout.
     const compact = field.dataset.ring === "compact";
     const els = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")];
+    // A new roster or a renamed seat makes every cached size stale; a new
+    // width only the ranks' heights (the felt narrows by a scrollbar in compact,
+    // so the width cannot key the ring sizes without flipping the choice).
+    const key = els.map((s) => `${s.dataset.seatUser}:${s.querySelector("[data-seat-name-text]")?.textContent ?? ""}`).join(",");
+    if (key !== fitKey.current) {
+      fitKey.current = key;
+      ringSizes.current.clear();
+      ranksH.current = {};
+    }
+    if (field.offsetWidth !== ranksW.current) {
+      ranksW.current = field.offsetWidth;
+      ranksH.current = {};
+    }
     if (!compact) for (const s of els) ringSizes.current.set(s.dataset.seatUser!, { w: s.offsetWidth, h: s.offsetHeight });
     const known = [...ringSizes.current.values()];
     const biggest = { w: Math.max(0, ...known.map((k) => k.w)), h: Math.max(0, ...known.map((k) => k.h)) };
@@ -708,7 +727,20 @@ export function Table({
     const apart = ringSeatsHeight(W, seats, ix);
     if (apart > budget) {
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
-      return ring(false);
+      ring(false);
+      // The wrapped ranks at full size, or denser when those measure taller
+      // than the budget. Each density's height is measured while it shows; past
+      // the dense ranks (data-overflow) the hand drops into the flow under them.
+      const density = field.dataset.density === "dense" ? "dense" : "full";
+      if (compact) ranksH.current[density] = field.offsetHeight;
+      const full = ranksH.current.full;
+      const want = full === undefined || full <= budget ? "full" : "dense";
+      if (want === "dense") field.dataset.density = "dense";
+      else delete field.dataset.density;
+      const over = want === "dense" && (ranksH.current.dense ?? 0) > budget;
+      if (over) field.dataset.overflow = "";
+      else delete field.dataset.overflow;
+      return;
     }
     ring(true);
     put("--ring-ix", `${ix}px`);

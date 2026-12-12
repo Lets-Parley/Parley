@@ -797,6 +797,26 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-scope] [data-split-rail]:has(> :nth-child(5)) { grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; }
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
+/* Dense ranks (Table sets data-density when the wrapped ranks measure taller
+   than the room above the hand): a 32px avatar over a one-line 68px name beside a
+   phone-size card. The full name stays in the name's title and the avatar's label;
+   the avatar keeps a 44px hit area. */
+[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 12px 8px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; justify-items: center; }
+[data-world="tabletop"] [data-density="dense"] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; height: 70px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-slot] [role="img"] { width: 50px; height: 70px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 11px !important; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av]::after { content: ""; position: absolute; inset: -6px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-name] { width: 68px; max-width: 68px; overflow: hidden; justify-content: center; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Past even the dense ranks (data-overflow) the hand leaves the viewport's
+   foot and follows the felt in the flow, so no seat ever sits under it. */
+@media (min-width: 1024px) and (min-height: 880px) {
+  [data-world="tabletop"]:has([data-overflow]) [data-poker-hand] { position: static; }
+}
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
