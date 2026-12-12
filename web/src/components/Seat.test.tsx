@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ sendEmote: vi.fn(), setThrowPref: vi.fn() }));
-vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote: api.sendEmote, setThrowPref: api.setThrowPref }));
+const api = vi.hoisted(() => ({ sendEmote: vi.fn(), setThrowPref: vi.fn(), setThrowsEnabled: vi.fn() }));
+vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote: api.sendEmote, setThrowPref: api.setThrowPref, setThrowsEnabled: api.setThrowsEnabled }));
 const pref = vi.hoisted(() => ({ calm: false, reduced: false }));
 vi.mock("../lib/motionPreference", () => ({ useMotionPreference: () => ({ reduced: pref.reduced, calm: pref.calm || pref.reduced, setCalm: () => {} }) }));
 
@@ -34,6 +34,7 @@ const discs = () => document.querySelectorAll("[data-reaction]");
 beforeEach(() => {
   api.sendEmote.mockReset().mockResolvedValue(undefined);
   api.setThrowPref.mockReset().mockResolvedValue(undefined);
+  api.setThrowsEnabled.mockReset().mockResolvedValue(undefined);
   pref.calm = false;
   pref.reduced = false;
   localStorage.clear();
@@ -161,6 +162,30 @@ describe("seat menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
     await act(async () => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Don't allow throws at me/ })));
     expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again.");
+  });
+
+  it("the facilitator holds the room switch; while off, nobody can be thrown at", () => {
+    const seats = (on: boolean, canSwitch: boolean) => (
+      <ThrowsProvider sessionId="s1" meId="carrie" people={PEOPLE} reactions={[]} live throwsOn={on} canSwitch={canSwitch}>
+        <Seat userId="carrie" name="Carrie" hue={1} me state="Voted" />
+        <Seat userId="kyle" name="Kyle" hue={2} state="Voted" />
+      </ThrowsProvider>
+    );
+    const { rerender } = render(seats(true, false));
+    fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    expect(screen.queryByRole("menuitemcheckbox", { name: /Allow throws in this room/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    rerender(seats(true, true));
+    fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    const box = screen.getByRole("menuitemcheckbox", { name: /Allow throws in this room/ });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(box);
+    expect(api.setThrowsEnabled).toHaveBeenCalledWith("s1", false);
+    rerender(seats(false, true));
+    fireEvent.click(screen.getByRole("button", { name: "Kyle Brennan, Voted" }));
+    const menu = screen.getByRole("menu");
+    expect(menu.closest("[data-seat-menu]")!.querySelector("[role=status]")?.textContent).toBe("Throws are off in this room.");
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Mute Kyle's throws"]);
   });
 
   it("is a plain avatar outside a room with throws", () => {

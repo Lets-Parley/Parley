@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, errorText, sendEmote, setThrowPref, type Person } from "../lib/api";
+import { ApiError, errorText, sendEmote, setThrowPref, setThrowsEnabled, type Person } from "../lib/api";
 import type { SeatEmote } from "../lib/socket";
 import type { ReceivedReaction } from "../lib/useSession";
 import { useMotionPreference } from "../lib/motionPreference";
@@ -44,13 +44,15 @@ const write = (key: string, value: string) => {
  * Throws for one room: who is muted on this device, your own opt-out, sending,
  * and the reactions the stage draws. `reactions` comes from useSession.
  */
-export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, children }: {
+export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, throwsOn = true, canSwitch = false, children }: {
   sessionId: string;
   meId: string;
   people: Person[];
   reactions: ReceivedReaction[];
   live: boolean;
   present?: boolean;
+  throwsOn?: boolean;
+  canSwitch?: boolean;
   children: ReactNode;
 }) {
   const [muted, setMuted] = useState<Set<string>>(() => {
@@ -86,6 +88,10 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seated, sessionId]);
 
+  const setThrowsOn = useCallback((on: boolean) => {
+    setThrowsEnabled(sessionId, on).catch(() => setSaid((s) => ({ text: "Couldn't change that. Try again.", n: s.n + 1 })));
+  }, [sessionId]);
+
   const toggleMute = useCallback((id: string) => {
     setMuted((prev) => {
       const next = new Set(prev);
@@ -113,15 +119,20 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
         if (limit === "room") return "The room is busy.";
         return `Easy.${wait}`;
       }
-      if (e.status === 403) return (e.body as { error?: string } | undefined)?.error === "take a seat to throw" ? "Take a seat to throw." : `${first} isn't taking throws.`;
+      if (e.status === 403) {
+        const why = (e.body as { error?: string } | undefined)?.error;
+        if (why === "take a seat to throw") return "Take a seat to throw.";
+        if (why === "throws are off in this room") return "Throws are off in this room.";
+        return `${first} isn't taking throws.`;
+      }
       if (e.status === 404) return `${first} isn't here.`;
       return errorText(e);
     }
   }, [sessionId, meId, byId]);
 
   const value = useMemo<Throws>(() => ({
-    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, lastEmote, send, reactions, said,
-  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, lastEmote, send, reactions, said]);
+    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, lastEmote, send, reactions, said,
+  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, lastEmote, send, reactions, said]);
 
   return (
     <ThrowsContext.Provider value={value}>

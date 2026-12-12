@@ -414,6 +414,8 @@ export type Envelope = {
   /** The space's org. Empty for a link guest, along with spaceSlug. */
   orgSlug: string;
   participants: Person[];
+  /** The facilitator's room switch for throws. Absent reads as on. */
+  throwsEnabled?: boolean;
   serverTime: string;
   state: PokerState;
   /**
@@ -508,6 +510,10 @@ export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Pro
 }
 
 /** Whether others may throw at you in this room. Writes only your own row. */
+export function setThrowsEnabled(sessionId: string, enabled: boolean): Promise<void> {
+  return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throws`, { enabled });
+}
+
 export function setThrowPref(sessionId: string, acceptsThrows: boolean): Promise<void> {
   return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
 }

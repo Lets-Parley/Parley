@@ -340,10 +340,12 @@ type Envelope struct {
 	// OrgSlug is the org segment of the space's URL. The session page builds
 	// a space API URL out of both halves, so a missing one breaks its lookup
 	// rather than merely a label.
-	OrgSlug      string    `json:"orgSlug"`
-	Participants []Person  `json:"participants"`
-	ServerTime   time.Time `json:"serverTime"`
-	State        any       `json:"state"`
+	OrgSlug string `json:"orgSlug"`
+	// ThrowsEnabled is the facilitator's room switch for throws.
+	ThrowsEnabled bool      `json:"throwsEnabled"`
+	Participants  []Person  `json:"participants"`
+	ServerTime    time.Time `json:"serverTime"`
+	State         any       `json:"state"`
 	// KindUnavailable says the room's ceremony is not currently registered —
 	// its plugin is disabled, or the process has not offered it yet. State is
 	// then null, because the only code that can build it is not running.
@@ -620,6 +622,7 @@ func (r *Registry) buildEnvelope(ctx context.Context, pool *pgxpool.Pool, presen
 		Presence:             connected,
 		SpaceSlug:            slug,
 		OrgSlug:              orgSlug,
+		ThrowsEnabled:        sess.ThrowsEnabled,
 		Participants:         people,
 		ServerTime:           time.Now().UTC(),
 		State:                state,

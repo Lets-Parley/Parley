@@ -41,18 +41,20 @@ type Session struct {
 	FacilitatorSeenAt time.Time  `json:"-"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	EndedAt           *time.Time `json:"endedAt"`
+	// ThrowsEnabled is the facilitator's room switch for throws.
+	ThrowsEnabled bool `json:"throwsEnabled"`
 }
 
 type Sessions struct {
 	Pool *pgxpool.Pool
 }
 
-const sessionCols = "id, space_id, kind, title, config, phase, revealed, version, facilitator_id, facilitator_seen_at, created_at, ended_at"
+const sessionCols = "id, space_id, kind, title, config, phase, revealed, version, facilitator_id, facilitator_seen_at, created_at, ended_at, throws_enabled"
 
 func scanSession(row pgx.Row) (Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.SpaceID, &s.Kind, &s.Title, &s.Config, &s.Phase,
-		&s.Revealed, &s.Version, &s.FacilitatorID, &s.FacilitatorSeenAt, &s.CreatedAt, &s.EndedAt)
+		&s.Revealed, &s.Version, &s.FacilitatorID, &s.FacilitatorSeenAt, &s.CreatedAt, &s.EndedAt, &s.ThrowsEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}
@@ -498,7 +500,7 @@ func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]Sess
 	for rows.Next() {
 		var x SessionSummary
 		if err := rows.Scan(&x.ID, &x.SpaceID, &x.Kind, &x.Title, &x.Config, &x.Phase,
-			&x.Revealed, &x.Version, &x.FacilitatorID, &x.FacilitatorSeenAt, &x.CreatedAt, &x.EndedAt,
+			&x.Revealed, &x.Version, &x.FacilitatorID, &x.FacilitatorSeenAt, &x.CreatedAt, &x.EndedAt, &x.ThrowsEnabled,
 			&x.LastActivityAt, &x.Stories, &x.StoriesEstimated, &x.Entries, &x.EntriesAnswered); err != nil {
 			return nil, fmt.Errorf("scanning a session summary: %w", err)
 		}

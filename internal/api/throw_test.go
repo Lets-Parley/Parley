@@ -290,3 +290,31 @@ func TestAThrowNeedsTheThrowersLiveSeatButASelfEmoteDoesNot(t *testing.T) {
 		t.Fatalf("throw from a live seat = %d %q, want 204", code, body)
 	}
 }
+
+func TestAThrowIntoARoomWithThrowsOffIsRefused(t *testing.T) {
+	srv := testServer(t)
+	fac, member, id := setupSession(t, srv, "Throws Off Space")
+	liveSeat(t, srv, id, member)
+	liveSeat(t, srv, id, fac)
+	facID := userID(t, srv, fac)
+	path := "/api/sessions/" + id
+
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":false}`, member); code != http.StatusForbidden {
+		t.Fatalf("member switch = %d %s, want 403", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":false}`, fac); code != http.StatusNoContent {
+		t.Fatalf("switch off = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusForbidden || !strings.Contains(body, "throws are off") {
+		t.Fatalf("throw while off = %d %s, want 403", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart"}`, member); code != http.StatusNoContent {
+		t.Fatalf("self emote while off = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":true}`, fac); code != http.StatusNoContent {
+		t.Fatalf("switch on = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusNoContent {
+		t.Fatalf("throw while on = %d %s, want 204", code, body)
+	}
+}
