@@ -1,6 +1,7 @@
 package standup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -304,6 +305,12 @@ func start(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 				return err
 			}
 
+			// A start begins a new round: nobody is skipped in it yet.
+			if _, err := tx.Exec(r.Context(),
+				"update standup_entries set skipped = false where session_id = $1", sess.ID); err != nil {
+				return err
+			}
+
 			// Renumber the session into roster order. Spectators sort last so they
 			// never hold a slot in front of somebody who speaks; the speaker queries
 			// skip them regardless. Only position is touched, so anything already
@@ -400,11 +407,35 @@ var (
 // round on once, not twice.
 var errTurnMoved = errors.New("turn moved on")
 
+var errNextChanged = errors.New("next speaker changed")
+
+// nextSpeaker is the one rule for who follows the current speaker: the next
+// roster entry by position, or "" when the round ends. advance acts on it and
+// the state serves it, so the button, the felt and the server agree.
+func nextSpeaker(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, sessionID, spaceID string) (string, error) {
+	var id string
+	err := q.QueryRow(ctx, `
+		select e.user_id::text from standup_entries e
+		where e.session_id = $1 and e.user_id in (`+rosterUsers+`) and e.position > coalesce((
+		    select position from standup_entries
+		    where session_id = $1 and user_id = (select current_speaker_id from sessions where id = $1)), 0)
+		order by e.position limit 1`, sessionID, spaceID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
 	// expectedSpeakerId is optional so older API clients keep working; the web
 	// client always sends it.
 	var body struct {
 		ExpectedSpeakerID *string `json:"expectedSpeakerId"`
+		// ExpectedNextID is who the client showed as next ("" = the round
+		// ends). A roster change since then is refused rather than acted on.
+		ExpectedNextID *string `json:"expectedNextId"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil && !errors.Is(err, io.EOF) {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -431,17 +462,19 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 					return err
 				}
 			}
-			// Next entry after the current speaker's position; none left → done.
+			nextID, err := nextSpeaker(r.Context(), tx, sess.ID, sess.SpaceID)
+			if err != nil {
+				return err
+			}
+			if body.ExpectedNextID != nil && *body.ExpectedNextID != nextID {
+				return errNextChanged
+			}
+			// None left → done.
 			tag, err := tx.Exec(r.Context(), `
 		update sessions set version = version + 1, speaker_started_at = now(),
 		speaker_wrap_started_at = null, speaker_wrap_until = null,
-		current_speaker_id = (
-		    select e.user_id from standup_entries e
-		    where e.session_id = $1 and e.user_id in (`+rosterUsers+`) and e.position > coalesce((
-		        select position from standup_entries
-		        where session_id = $1 and user_id = sessions.current_speaker_id), 0)
-		    order by e.position limit 1)
-		where id = $1 and phase = 'speaking'`, sess.ID, sess.SpaceID)
+		current_speaker_id = nullif($2, '')::uuid
+		where id = $1 and phase = 'speaking'`, sess.ID, nextID)
 			if err != nil {
 				return err
 			}
@@ -459,6 +492,12 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 	}
 	if errors.Is(err, errNotSpeaker) {
 		http.Error(w, `{"error":"only the current speaker or the facilitator can do that"}`, http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, errNextChanged) {
+		// Nothing was written; the fresh state shows who is next now.
+		ac.Broadcast(r.Context(), ac.Session.ID)
+		http.Error(w, `{"error":"who is next has changed; check the round and try again"}`, http.StatusConflict)
 		return
 	}
 	if errors.Is(err, errTurnMoved) {

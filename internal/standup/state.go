@@ -74,9 +74,6 @@ type WireEntry struct {
 	// link guest wrote: that name is whatever the guest typed, and without the
 	// roster's guest mark it could pass for a member's.
 	Name string `json:"name"`
-	// Departed is true once the author has left the round's roster: the
-	// entry stays readable, but advance never hands the turn to it.
-	Departed bool `json:"departed,omitempty"`
 }
 
 // WireCommitment is one open commitment.
@@ -150,6 +147,9 @@ type State struct {
 	SpeakerStartedAt *time.Time       `json:"speakerStartedAt"`
 	SpeakerWrapUntil *time.Time       `json:"speakerWrapUntil,omitempty"`
 	SecondsPerPerson int              `json:"secondsPerPerson"`
+	// NextSpeakerID is who Done/Next hands the live sync turn to, "" when it
+	// ends the round; absent outside one. The same rule advance applies.
+	NextSpeakerID *string `json:"nextSpeakerId,omitempty"`
 	// Mode is always spelled out ("sync" or "async") so the client never has
 	// to guess what an absent one means.
 	Mode     string     `json:"mode"`
@@ -231,20 +231,26 @@ func buildState(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (an
 		return nil, err
 	}
 	st.exportDate = day.Format(time.DateOnly)
+	if !cfg.async() && st.CurrentSpeakerID != nil {
+		next, err := nextSpeaker(ctx, pool, sess.ID, sess.SpaceID)
+		if err != nil {
+			return nil, err
+		}
+		st.NextSpeakerID = &next
+	}
 
 	rows, err := pool.Query(ctx, `
 		select e.user_id::text, e.yesterday, e.today, e.blockers, e.position, e.skipped, e.ready, e.updated_at,
-		       case when u.link_id is null then u.name else '' end,
-		       e.user_id not in (`+rosterUsers+`)
+		       case when u.link_id is null then u.name else '' end
 		from standup_entries e join users u on u.id = e.user_id
-		where e.session_id = $1 order by e.position`, sess.ID, sess.SpaceID)
+		where e.session_id = $1 order by e.position`, sess.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var e WireEntry
-		if err := rows.Scan(&e.UserID, &e.Yesterday, &e.Today, &e.Blockers, &e.Position, &e.Skipped, &e.Ready, &e.PostedAt, &e.Name, &e.Departed); err != nil {
+		if err := rows.Scan(&e.UserID, &e.Yesterday, &e.Today, &e.Blockers, &e.Position, &e.Skipped, &e.Ready, &e.PostedAt, &e.Name); err != nil {
 			return nil, err
 		}
 		st.Entries = append(st.Entries, e)

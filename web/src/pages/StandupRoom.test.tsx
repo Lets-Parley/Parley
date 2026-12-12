@@ -386,7 +386,7 @@ function standupState(currentSpeakerId: string | null = "dana"): Envelope["state
 
 /** Dana speaks first, Marcus second, Priya was skipped. */
 function envelope(over: Partial<Envelope> = {}): Envelope {
-  return {
+  return withNext({
     id: "sess-1",
     kind: "standup",
     title: "Daily",
@@ -407,7 +407,18 @@ function envelope(over: Partial<Envelope> = {}): Envelope {
     serverTime: "2026-08-18T10:00:00.000Z",
     state: standupState(),
     ...over,
-  };
+  });
+}
+
+// Stands in for the server's nextSpeakerId (internal/standup nextSpeaker) when
+// a fixture leaves it out: the next entry after the speaker that is not
+// skipped. A test of the server's answer sets the field itself.
+function withNext(env: Envelope): Envelope {
+  const st = env.state as unknown as { entries?: StandupEntry[]; currentSpeakerId?: string | null; nextSpeakerId?: string };
+  if (!st?.entries || !st.currentSpeakerId || "nextSpeakerId" in st) return env;
+  const i = st.entries.findIndex((e) => e.userId === st.currentSpeakerId);
+  const next = st.entries.slice(i + 1).find((e) => !e.skipped)?.userId ?? "";
+  return { ...env, state: { ...st, nextSpeakerId: next } as unknown as Envelope["state"] };
 }
 
 /** Dana ready, Marcus not — so the roster has exactly one name to print. */
@@ -1577,7 +1588,7 @@ describe("StandupRoom turn controls per role", () => {
       fireEvent(document.activeElement!, repeat);
       expect(repeat.defaultPrevented).toBe(true);
     }
-    expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).map((c) => JSON.parse(String((c[1] as RequestInit).body)))).toEqual([{ expectedSpeakerId: "marcus" }]);
+    expect(send.mock.calls.filter((c) => String(c[0]).includes("/actions/")).map((c) => JSON.parse(String((c[1] as RequestInit).body)))).toEqual([{ expectedSpeakerId: "marcus", expectedNextId: "priya" }]);
     send.mockRestore();
   });
 
@@ -1749,7 +1760,7 @@ describe("StandupRoom turn controls per role", () => {
     renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Skip turn" }));
     const call = send.mock.calls.find((c) => String(c[0]).endsWith("/actions/skip"))!;
-    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ expectedSpeakerId: "marcus" });
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ expectedSpeakerId: "marcus", expectedNextId: "" });
     send.mockRestore();
   });
 
@@ -4068,13 +4079,17 @@ describe("useRemaining", () => {
 });
 
 describe("StandupRoom Done edge cases (#1125)", () => {
-  it("reads Finish round when everyone scheduled after the speaker has left", () => {
-    const st = standupState("marcus") as unknown as { entries: StandupEntry[] };
-    st.entries[2] = { ...st.entries[2], skipped: false, departed: true };
+  // Priya left mid-round: her entry stays, and the server says Marcus's Done
+  // ends the round. The button and the felt both take that answer.
+  it("reads Finish round and Last turn when the server says nobody follows", () => {
+    const st = standupState("marcus") as unknown as { entries: StandupEntry[]; nextSpeakerId: string };
+    st.entries[2] = { ...st.entries[2], skipped: false };
+    st.nextSpeakerId = "";
     const env = envelope({ state: st as unknown as Envelope["state"] });
     env.participants = env.participants.filter((p) => p.userId !== "priya");
     renderApp(<StandupRoom env={env} me={me} />);
     expect(screen.getByTestId("speaker-bar").textContent).toBe("Finish round");
+    expect(screen.getByTestId("next-speaker").textContent).toBe("Last turn");
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
@@ -4096,10 +4111,15 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     }
   });
 
-  it("brings Your turn and a live Done together when a facilitator hands the turn to themselves", () => {
+  // Reduced motion, the facilitator hands the turn to themselves: Your turn
+  // and a live-looking Done arrive together; the second press of the Next
+  // inside its 400ms lock is dropped, Skip stays held, and a deliberate Done
+  // after the lock is sent.
+  it("brings Your turn and Done together on a self-handoff, without spending a second turn", () => {
     vi.useFakeTimers();
     document.documentElement.classList.add("reduce");
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const advances = () => send.mock.calls.filter((c) => String(c[0]).endsWith("/actions/next")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
     const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const st = standupState("marcus");
     Object.assign(st, { entries: [entry({ userId: "marcus", position: 1 }), entry({ userId: "dana", position: 2 }), entry({ userId: "priya", position: 3 })] });
@@ -4109,7 +4129,18 @@ describe("StandupRoom Done edge cases (#1125)", () => {
       act(() => void vi.advanceTimersByTime(100));
       rerender(<StandupRoom env={envelope({ version: 2, state: { ...st, currentSpeakerId: "dana" } as Envelope["state"] })} me={dana} />);
       expect(announcer().textContent).toBe("Your turn, 1 of 3.");
-      expect(screen.getByRole("button", { name: "Done" }).hasAttribute("aria-disabled")).toBe(false);
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(done.hasAttribute("aria-disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Skip turn" }).getAttribute("aria-disabled")).toBe("true");
+      act(() => void vi.advanceTimersByTime(150));
+      fireEvent.click(done);
+      expect(advances()).toEqual([{ expectedSpeakerId: "marcus", expectedNextId: "dana" }]);
+      act(() => void vi.advanceTimersByTime(200));
+      fireEvent.click(done);
+      expect(advances()).toEqual([
+        { expectedSpeakerId: "marcus", expectedNextId: "dana" },
+        { expectedSpeakerId: "dana", expectedNextId: "priya" },
+      ]);
     } finally {
       document.documentElement.classList.remove("reduce");
       send.mockRestore();
@@ -4117,25 +4148,31 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     }
   });
 
-  // A class-only reduce (no OS media query): the piece lands in one frame and
-  // the class survives the handoff. The control throws without the class, so
-  // the layout stubs do reach the flight path.
+  // A class-only reduce (no OS media query): the baton lands without a
+  // flight, and the class is on <html> at the handoff and after it. The
+  // control flies the baton, so the layout stubs do reach the flight path.
   it.each([
     ["with html.reduce", true],
     ["without it (control)", false],
   ])("lands the handoff %s", (_, reduce) => {
+    const atHandoff: boolean[] = [];
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const x = ({ dana: 100, marcus: 200, priya: 300 } as Record<string, number>)[this.dataset.anchor ?? ""] ?? 0;
+      if (this.dataset.anchor === "marcus") atHandoff.push(document.documentElement.classList.contains("reduce"));
       return { x, y: 50, left: x, top: 50, right: x, bottom: 50, width: 0, height: 0, toJSON() {} } as DOMRect;
     });
-    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel() {} }) as unknown as Animation);
-    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    const flown: Element[] = [];
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = function (this: Element) {
+      flown.push(this);
+      return { finished: new Promise(() => {}), cancel() {} } as unknown as Animation;
+    };
     try {
       const { rerender } = renderApp(<StandupRoom env={envelope()} me={me} />);
       document.documentElement.classList.toggle("reduce", reduce);
       rerender(<StandupRoom env={envelope({ version: 2, state: standupState("marcus") })} me={me} />);
+      expect(atHandoff.length > 0 && atHandoff.every((c) => c === reduce)).toBe(true);
       expect(document.documentElement.classList.contains("reduce")).toBe(reduce);
-      expect(animate.mock.calls.length > 0).toBe(!reduce);
+      expect(flown.filter((el) => el.classList.contains("tt-su-baton")).length).toBe(reduce ? 0 : 1);
       if (reduce) expect(announcer().textContent).toBe("Your turn, 2 of 3.");
     } finally {
       document.documentElement.classList.remove("reduce");
