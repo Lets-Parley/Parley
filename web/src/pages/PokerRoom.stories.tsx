@@ -6,6 +6,7 @@ import { PokerRoom } from "./PokerRoom";
 import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
+import type { ComponentProps } from "react";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -160,12 +161,15 @@ function roomEnv(split: boolean): Envelope {
   }
   return e;
 }
-const room: Decorator = (Story, { args }) => (
-  <AppShell room orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" title="Sprint 34 planning"
-    me={args.me} members={args.env.participants} presence={args.env.presence} activeSessionId="sess-1">
-    <Story />
-  </AppShell>
-);
+const room: Decorator = (Story, { args }) => {
+  const { me, env } = args as { me: ComponentProps<typeof AppShell>["me"]; env: Envelope };
+  return (
+    <AppShell room orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" title="Sprint 34 planning"
+      me={me} members={env.participants} presence={env.presence} activeSessionId="sess-1">
+      <Story />
+    </AppShell>
+  );
+};
 
 const overlaps = (p: DOMRect, q: DOMRect) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
 const onScreen = (r: DOMRect) => r.top >= -0.5 && r.bottom <= window.innerHeight + 0.5 && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5;
