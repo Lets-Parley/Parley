@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -356,9 +357,12 @@ func (a *app) handleThrowsEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	err := a.sessions.WithActiveSession(r.Context(), sess.ID, p.UserID, true,
 		func(tx pgx.Tx, locked store.Session) error {
-			_, err := tx.Exec(r.Context(),
+			tag, err := tx.Exec(r.Context(),
 				"update sessions set throws_enabled = $2, version = version + 1 where id = $1",
 				locked.ID, *body.Enabled)
+			if err == nil && tag.RowsAffected() != 1 {
+				return fmt.Errorf("throws switch updated %d rows", tag.RowsAffected())
+			}
 			return err
 		})
 	switch {
