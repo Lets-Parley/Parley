@@ -170,6 +170,16 @@ describe("sessionTally points", () => {
     { cards: ["0"], points: 0 },
     { cards: ["½", "3"], points: 3.5 },
     { cards: ["0.14", "0.14"], points: 0.3 },
+    { cards: ["1.15"], points: 1.2 },
+    { cards: ["2.55"], points: 2.6 },
+    { cards: ["0.01", "0.01", "0.13"], points: 0.2 },
+    { cards: ["0.13", "0.01", "0.01"], points: 0.2 },
+    { cards: ["-1.15"], points: -1.1 },
+    { cards: ["-1.16"], points: -1.2 },
+    { cards: ["-0.05"], points: 0 },
+    { cards: ["1.15", "-1.15"], points: 0 },
+    { cards: ["1e-2", "1.4e-1"], points: 0.2 },
+    { cards: ["1e308"], points: 1e308 },
     { cards: [], points: null },
   ])("totals $cards as $points and applies the planning and review rules", ({ cards, points }) => {
     const story = (id: string, estimate: string | null, overrides: Partial<Story> = {}): Story => ({
