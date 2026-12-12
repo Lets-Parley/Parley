@@ -756,8 +756,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
-    // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
-    verdict: Boolean(current || ((phone || !dealNext) && fan && !questionFan && nextStory)),
+    // An empty table's Next story leads on a phone, or on a live desktop whose queue draws no Deal beside it (#1223, #1265).
+    verdict: Boolean(current || ((phone || (status === "live" && !dealNext)) && fan && !questionFan && nextStory)),
   });
   const verdictLeads = lead === "verdict";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);

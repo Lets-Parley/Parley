@@ -5,7 +5,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PokerRoom } from "./PokerRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
-import { focusKeepsEdge, oneEdge } from "../test/oneEdge";
+import { edgedControls, focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -285,3 +285,27 @@ export const LeadSplitCommitted = lone(committedEnv, /^Next story/, "light");
 export const LeadSplitCommittedDark = lone(committedEnv, /^Next story/, "dark");
 export const LeadFreshRoom = lone(() => castEnv([]), /^Add a story$/, "light");
 export const LeadFreshRoomDark = lone(() => castEnv([]), /^Add a story$/, "dark");
+
+/** Reconnecting, Next story cannot deal: it gains no edge on desktop (#1265). */
+export const LeadSplitCommittedReconnecting: Story = {
+  ...lone(committedEnv, /^Next story/, "light"),
+  args: { env: committedEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 }, status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: /^Next story/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
+
+/** Opening Undo split hands the edge over without a frame that paints both (#1265). */
+export const LeadSplitCommittedUndo: Story = {
+  ...lone(committedEnv, /^Next story/, "light"),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await oneEdge(canvasElement, /^Next story/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await c.findByRole("group", { name: "Undo this split?" });
+    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await oneEdge(canvasElement, /^Undo split$/);
+  },
+};
