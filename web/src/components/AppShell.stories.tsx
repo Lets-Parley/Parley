@@ -30,8 +30,8 @@ const providers: Decorator = (Story, { parameters, globals }) => {
 };
 
 const members: Person[] = [
-  { userId: "carrie", name: "Carrie Whitfield", avatarHue: 200, spectator: false, role: "owner" },
-  { userId: "kyle", name: "Kyle Alvarez", avatarHue: 30, spectator: false },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false, role: "owner" },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 30, spectator: false },
 ];
 const sessions = [
   { id: "s1", kind: "poker", title: "Sprint 34 planning" },
@@ -50,7 +50,7 @@ const meta = {
     spaceSlug: "platform-team",
     spaceName: "Platform Team",
     title: "Sprint 34 planning",
-    me: { id: "carrie", name: "Carrie Whitfield", avatarHue: 200, avatarIcon: "a-5400021" },
+    me: { id: "carrie", name: "Carrie Lawson", avatarHue: 200, avatarIcon: "a-5400021" },
     members,
     presence: ["carrie"],
     sessions,
@@ -80,7 +80,7 @@ export const OwnerInteraction: Story = {
     await expect(disc.width + 6).toBeGreaterThanOrEqual(chip.width);
     await expect(canvasElement.querySelector("[data-rail-me] [data-avatar-disc] img")!.getBoundingClientRect().width).toBe(disc.width);
     // The rail's account panel opens beside the chip, inside the viewport.
-    await userEvent.click(page.getByRole("button", { name: "Carrie Whitfield — account menu" }));
+    await userEvent.click(page.getByRole("button", { name: "Carrie Lawson — account menu" }));
     const panel = (await page.findByRole("region", { name: "Account" })).getBoundingClientRect();
     const view = canvasElement.ownerDocument.documentElement;
     await expect(panel.left).toBeGreaterThanOrEqual(0);
@@ -92,7 +92,7 @@ export const OwnerInteraction: Story = {
 
 export const Member: Story = {
   parameters: { orgRole: "member" },
-  args: { me: { id: "kyle", name: "Kyle Alvarez", avatarHue: 30 }, canManage: false },
+  args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 30 }, canManage: false },
 };
 export const MemberDark: Story = { ...Member, globals: { theme: "dark" } };
 

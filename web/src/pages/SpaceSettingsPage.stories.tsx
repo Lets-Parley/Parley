@@ -7,13 +7,13 @@ import { ToastProvider } from "../lib/ui";
 import type { SpaceView } from "../lib/api";
 
 const members = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false, role: "owner" },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false, role: "member" },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false, role: "owner" },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false, role: "member" },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false, role: "member" },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false, role: "owner" },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo", spectator: false, role: "member" },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit", spectator: false, role: "owner" },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto", spectator: false, role: "member" },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira", spectator: false, role: "member" },
   { userId: "rafael", name: "Rafael Ortiz", avatarHue: 60, avatarIcon: "wren", spectator: false, role: "member" },
-  { userId: "levi", name: "Levi Brooks", avatarHue: 160, avatarIcon: "gil", spectator: false, role: "member" },
+  { userId: "levi", name: "Levi Hartmann", avatarHue: 160, avatarIcon: "gil", spectator: false, role: "member" },
 ] as SpaceView["members"];
 
 const sessions = [
@@ -26,7 +26,7 @@ const sessions = [
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30 });
   qc.setQueryData(["auth-mode"], { mode: parameters.authMode ?? "oidc" });
   qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
   qc.setQueryData(["space", "acme", "platform"], {

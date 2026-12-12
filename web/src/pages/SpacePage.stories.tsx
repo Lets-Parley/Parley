@@ -7,18 +7,18 @@ import { ToastProvider } from "../lib/ui";
 import type { SessionSummary, SpaceView } from "../lib/api";
 
 const members = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada", spectator: false, role: "owner" },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo", spectator: false, role: "member" },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit", spectator: false, role: "member", at: "s1" },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto", spectator: false, role: "member" },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira", spectator: false, role: "member" },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false, role: "owner" },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo", spectator: false, role: "member" },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit", spectator: false, role: "member", at: "s1" },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto", spectator: false, role: "member" },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira", spectator: false, role: "member" },
 ] as SpaceView["members"];
 
 const t = (d: string) => `2026-12-${d}T15:00:00.000Z`;
 const room = (o: Partial<SessionSummary>): SessionSummary =>
   ({ kind: "poker", createdAt: t("01"), endedAt: null, here: 0, lastActivityAt: t("01"), present: [], progress: null, ...o }) as SessionSummary;
 const sessions: SessionSummary[] = [
-  room({ id: "s1", title: "Sprint 34 planning", here: 3, present: [{ id: "yolanda", name: "Yolanda Park", facilitator: true }], progress: { kind: "poker", settled: 3, total: 5 } }),
+  room({ id: "s1", title: "Sprint 34 planning", here: 3, present: [{ id: "yolanda", name: "Yolanda Pierce", facilitator: true }], progress: { kind: "poker", settled: 3, total: 5 } }),
   room({ id: "s2", title: "Sprint 34 sizing" }),
   room({ id: "e1", title: "Sprint 33 planning", endedAt: t("02"), progress: { kind: "poker", settled: 11, total: 14 } }),
   room({ id: "e2", kind: "standup", title: "Daily standup", endedAt: t("03"), progress: { kind: "standup", answered: 5, total: 6 } }),
@@ -34,7 +34,7 @@ const weeks = [
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30 });
   qc.setQueryData(["auth-mode"], { mode: "open" });
   qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
   qc.setQueryData(["space", "acme", "platform"], {

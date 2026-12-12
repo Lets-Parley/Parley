@@ -9,7 +9,7 @@ const SID = "0b6f3e2a-8c1d-4f5e-9a7b-2c3d4e5f6a7b";
 const room = {
   id: SID, kind: "poker", title: "Sprint 12", phase: "voting", revealed: false, version: 1,
   facilitatorId: "kyle", facilitatorConnected: true, endedAt: null, presence: ["carrie"], orgSlug: "acme", spaceSlug: "platform",
-  participants: [{ userId: "carrie", name: "Carrie Lane", avatarHue: 30, spectator: false }],
+  participants: [{ userId: "carrie", name: "Carrie Lawson", avatarHue: 30, spectator: false }],
   serverTime: "2026-12-11T10:00:00Z",
   state: {
     deck: { name: "fib", values: ["1", "2", "3", "5", "8", "13", "?", "coffee"], ordinal: false },
@@ -20,7 +20,7 @@ const room = {
 
 function answer(url: string): unknown {
   if (url === "/api/auth") return { mode: "open", embedProviders: [] };
-  if (url === "/api/me") return { id: "carrie", name: "Carrie Lane", avatarHue: 30 };
+  if (url === "/api/me") return { id: "carrie", name: "Carrie Lawson", avatarHue: 30 };
   if (url === "/api/spaces") return [{ slug: "platform", name: "Platform Team", orgSlug: "acme", protected: false }, { slug: "guild", name: "Security Guild", orgSlug: "acme", protected: true }];
   if (url === "/api/orgs/acme/spaces/platform") return { slug: "platform", name: "Platform Team", protected: false, members: [], sessions: [{ id: SID, kind: "poker", title: "Sprint 12", createdAt: "", endedAt: null, here: 1 }] };
   if (url === "/api/orgs/acme/spaces/guild") return { slug: "guild", name: "Security Guild", protected: true };

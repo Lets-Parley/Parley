@@ -37,11 +37,11 @@ export const Wide: Story = {
     style: { minHeight: 560, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-around", gap: 32, padding: "48px 64px" },
     children: (
       <>
-        <Seat name="Carrie Whitfield" hue={20} state="you · choosing" me><PlayingCard state="slot" /></Seat>
-        <Seat name="Kyle Alvarez" hue={200} state="Voted"><PlayingCard state="back" /></Seat>
-        <Seat name="Yolanda Raman" hue={290} state="Voted"><PlayingCard state="back" /></Seat>
-        <Seat name="Derek Hill" hue={120} state="Choosing" />
-        <Seat name="Meghan Cole" hue={330} state="Voted"><PlayingCard state="back" /></Seat>
+        <Seat name="Carrie Lawson" hue={20} state="you · choosing" me><PlayingCard state="slot" /></Seat>
+        <Seat name="Kyle Brennan" hue={200} state="Voted"><PlayingCard state="back" /></Seat>
+        <Seat name="Yolanda Pierce" hue={290} state="Voted"><PlayingCard state="back" /></Seat>
+        <Seat name="Derek Holt" hue={120} state="Choosing" />
+        <Seat name="Meghan Fischer" hue={330} state="Voted"><PlayingCard state="back" /></Seat>
       </>
     ),
   },

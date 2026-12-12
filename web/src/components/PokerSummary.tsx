@@ -153,7 +153,7 @@ export function PokerSummary({
                 {stories.map((s) => {
                   const f = fateOf(s);
                   const votes = Object.fromEntries((s.votes ?? []).map((v) => [v.userId, v.value]));
-                  const r = s.votes?.length ? resultStats(tally(votes, Object.keys(votes), deck.values), personName) : null;
+                  const r = s.votes?.length ? resultStats(tally(votes, Object.keys(votes), deck.values), personName, deck.ordinal) : null;
                   return (
                     <tr key={s.id} className="border-t border-(color:--tt-line) align-top">
                       <td className="px-4 py-3">

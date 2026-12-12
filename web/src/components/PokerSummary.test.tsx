@@ -71,7 +71,14 @@ describe("PokerSummary", () => {
 
   it("gives a unanimous last round one line, and notes ? and coffee", () => {
     show([row("1", "A", "5", "estimated", { votes: [{ userId: "carrie", value: "5" }, { userId: "kyle", value: "5" }] })]);
-    expect(screen.getByText("Everyone voted 5")).toBeTruthy();
+    expect(Object.fromEntries([...document.querySelectorAll("[data-last-round] dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]))).toEqual({ Most: "5 (2 of 2)" });
+  });
+
+  it("gives an ordinal deck Most and its range, never a median or mean", () => {
+    const e = env(["8", "0"]);
+    e.state.deck.ordinal = true;
+    show([row("1", "A", "8", "estimated", { votes: [{ userId: "carrie", value: "8" }, { userId: "kyle", value: "0" }] })], e);
+    expect(Object.fromEntries([...document.querySelectorAll("[data-last-round] dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]))).toEqual({ Most: "No repeats", Min: "8", Max: "0" });
   });
 
   it("notes ? and coffee under the stats", () => {

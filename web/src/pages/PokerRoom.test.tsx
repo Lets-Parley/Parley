@@ -4267,18 +4267,23 @@ describe("PokerRoom Tabletop table", () => {
     expect(document.querySelector('[data-seat-user="marcus"] [data-facilitator-dot]')).toBeNull();
   });
 
-  function revealedWith(votes: [string, string][]) {
+  function revealedWith(votes: [string, string][], opt: { deck?: Envelope["state"]["deck"]; participants?: Envelope["participants"]; guest?: boolean } = {}) {
     const env = envelope({ revealed: true });
+    if (opt.deck) env.state.deck = opt.deck;
+    if (opt.participants) env.participants = opt.participants;
     const histogram = [...new Set(votes.map(([, v]) => v))].map((value) => ({ value, count: votes.filter(([, v]) => v === value).length }));
     Object.assign(env.state.stories[0], {
       votedUserIds: votes.map(([u]) => u),
       votes: votes.map(([userId, value]) => ({ userId, value })),
       results: { histogram, consensus: histogram.length === 1 },
     });
-    renderApp(<PokerRoom env={env} me={me} />);
+    const view = renderApp(<PokerRoom env={env} me={me} guest={opt.guest} />);
     const strip = document.querySelector<HTMLElement>("[data-poker-results] [data-vote-distribution]")!;
     return {
+      env,
+      view,
       strip,
+      axis: [...strip.querySelectorAll("[data-vd-axis] > div")].map((d) => d.textContent),
       kind: strip.dataset.kind,
       hero: strip.querySelector("[data-vd-hero]")?.textContent ?? null,
       lab: strip.querySelector("[data-vd-hero-lab]")?.textContent ?? "",
@@ -4304,7 +4309,147 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.kind).toBe("Consensus");
     expect(r.hero).toBe("5");
     expect(r.lab).toBe("Most 2 of 2Consensus");
-    expect(r.said).toBe("Everyone voted 5. 5: 2 votes.");
+    expect(r.said).toBe("Most 5, 2 of 2 votes. 5: 2 votes.");
+  });
+
+  const carrie = makePerson({ userId: "carrie", name: "Carrie Lawson" });
+  const derek = makePerson({ userId: "derek", name: "Derek Holt" });
+  const room = [makePerson({ userId: "dana", name: "Dana Whitfield" }), makePerson({ userId: "marcus", name: "Marcus Okonjo" })];
+
+  it("matches 1 and 1.0 by label, so the badge and the stats agree", () => {
+    const deck = { name: "custom", values: ["1", "1.0", "2", "3"], ordinal: false };
+    const r = revealedWith([["dana", "1.0"], ["marcus", "1"], ["carrie", "1"]], { deck, participants: [...room, carrie] });
+    // Two faces: 1 twice, 1.0 once. No consensus, and no sentence saying otherwise.
+    expect(r.kind).toBe("No consensus");
+    expect(r.lab).toBe("Most 2 of 3No consensus");
+    expect(r.said).toBe("Most 1, 2 of 3 votes. 1: 2 votes, 1.0: 1 vote.");
+  });
+
+  it("puts Min on 1 and Max on 1.0 on an ordinal deck", () => {
+    const deck = { name: "custom", values: ["1", "1.0", "2"], ordinal: true };
+    const r = revealedWith([["dana", "1"], ["marcus", "1.0"]], { deck });
+    expect(r.axis).toEqual(["1Min", "1.0Max", "2"]);
+  });
+
+  it("names a range's ends by their faces and keeps Median and Mean inside it", () => {
+    const deck = { name: "custom", values: ["0.124", "0.125", "1"], ordinal: false };
+    const r = revealedWith([["dana", "0.124"], ["marcus", "0.125"], ["carrie", "0.125"]], { deck, participants: [...room, carrie] });
+    // Median 0.125; mean 0.374 / 3 = 0.12466…, which two decimals round to 0.12,
+    // under the Min, so three: 0.125.
+    expect(r.axis).toEqual(["0.124Min", "0.125Max", "1"]);
+    expect(r.said).toBe("Most 0.125, 2 of 3 votes. Median 0.125, mean 0.125, min 0.124, max 0.125. 0.124: 1 vote, 0.125: 2 votes.");
+  });
+
+  it("calls unanimous ballots Consensus whoever else is on the roster, and notes who sat out", () => {
+    // Carrie is seated but offline with no card: a guest's roster would not name her.
+    const r = revealedWith([["dana", "5"], ["marcus", "5"]], { participants: [...room, carrie] });
+    expect(r.kind).toBe("Consensus");
+    expect(r.said).toBe("Most 5, 2 of 2 votes. 5: 2 votes. no card from Carrie.");
+  });
+
+  it("keeps Median and Mean in range for tiny and huge cards", () => {
+    const tiny = revealedWith([["dana", "1e-10"], ["marcus", "2e-10"]], { deck: { name: "custom", values: ["1e-10", "2e-10"], ordinal: false } });
+    // (1e-10 + 2e-10) / 2 = 1.5e-10: eight decimals round it to 0, under the Min.
+    expect(tiny.said).toBe("No repeats. Median 1.5e-10, mean 1.5e-10, min 1e-10, max 2e-10. 1e-10: 1 vote, 2e-10: 1 vote.");
+    tiny.view.unmount();
+    const huge = revealedWith([["dana", "1e307"], ["marcus", "2e307"]], { deck: { name: "custom", values: ["1e307", "2e307"], ordinal: false } });
+    // Two decimals multiply 1.5e307 by 100, which overflows to Infinity; twelve significant digits instead.
+    expect(huge.said).toBe("No repeats. Median 1.5e+307, mean 1.5e+307, min 1e307, max 2e307. 1e307: 1 vote, 2e307: 1 vote.");
+  });
+
+  it("keeps Median and Mean in range at the extremes of a double", () => {
+    const wide = revealedWith([["dana", "-1e308"], ["marcus", "1e308"]], { deck: { name: "custom", values: ["-1e308", "1e308"], ordinal: false } });
+    // The sum is 0, finite, so both are 0 / 2 = 0; a running mean overflowed to Infinity.
+    expect(wide.said).toBe("No repeats. Median 0, mean 0, min -1e308, max 1e308. -1e308: 1 vote, 1e308: 1 vote.");
+    wide.view.unmount();
+    const deck = { name: "custom", values: ["5e-324", "1e-323"], ordinal: false };
+    const tiny = revealedWith([["dana", "5e-324"], ["marcus", "5e-324"], ["carrie", "5e-324"], ["derek", "1e-323"]], { deck, participants: [...room, carrie, derek] });
+    // Median (5e-324 + 5e-324) / 2 = 5e-324; halving first rounded each half to 0.
+    // Mean 2.5e-323 / 4 rounds to the nearest double, 5e-324.
+    expect(tiny.said).toBe("Most 5e-324, 3 of 4 votes. Median 5e-324, mean 5e-324, min 5e-324, max 1e-323. 5e-324: 3 votes, 1e-323: 1 vote.");
+  });
+
+  it("orders faces by the deck, never by object key order", () => {
+    const deck = { name: "custom", values: ["01", "1", "2"], ordinal: false };
+    const r = revealedWith([["dana", "1"], ["marcus", "01"], ["carrie", "2"]], { deck, participants: [...room, carrie] });
+    expect(r.axis).toEqual(["01Min", "1", "2Max"]);
+    expect(r.said).toContain("min 01, max 2.");
+    r.view.unmount();
+    // Off the deck, 10 and 2 sort by label in the strip and the tally alike.
+    const off = revealedWith([["dana", "2"], ["marcus", "10"]], { deck: { name: "custom", values: ["1"], ordinal: false } });
+    expect(off.axis).toEqual(["1", "10Max", "2Min"]);
+    expect(off.said).toContain("10: 1 vote, 2: 1 vote.");
+  });
+
+  it("treats a face named toString as a face", () => {
+    const r = revealedWith([["dana", "toString"], ["marcus", "toString"]], { deck: { name: "custom", values: ["toString", "M"], ordinal: false } });
+    expect(r.kind).toBe("Consensus");
+    expect(r.lab).toBe("Most 2 of 2Consensus");
+  });
+
+  it("names a tied endpoint by its deck order, not by who voted first", () => {
+    const deck = { name: "custom", values: ["0.5", "0.50", "2"], ordinal: false };
+    const r = revealedWith([["dana", "0.50"], ["marcus", "0.5"], ["carrie", "2"]], { deck, participants: [...room, carrie] });
+    expect(r.axis).toEqual(["0.5Min", "0.50", "2Max"]);
+    expect(r.said).toContain("min 0.5, max 2.");
+  });
+
+  it("announces the result once, not again when a seat joins after the reveal", async () => {
+    const r = revealedWith([["dana", "3"], ["marcus", "8"]]);
+    const said = "No repeats. Median 5.5, mean 5.5, min 3, max 8. 3: 1 vote, 8: 1 vote.";
+    expect(r.said).toBe(said);
+    r.view.rerender(<PokerRoom env={{ ...r.env, participants: [...r.env.participants, carrie] }} me={me} />);
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(r.strip.querySelector("[data-vd-sr]")?.textContent).toBe(said);
+  });
+
+  it("gives a link guest the same result as a member when a voter has left the guest's roster", () => {
+    const votes: [string, string][] = [["dana", "5"], ["marcus", "5"], ["derek", "8"]];
+    // The guest's roster is redacted to who is present: Derek left before the reveal.
+    const guest = revealedWith(votes, { guest: true });
+    const seen = { kind: guest.kind, lab: guest.lab, said: guest.said };
+    guest.view.unmount();
+    const member = revealedWith(votes, { participants: [...room, derek] });
+    expect(seen).toEqual({ kind: "No consensus", lab: "Most 2 of 3No consensus", said: "Most 5, 2 of 3 votes. Median 5, mean 6, min 5, max 8. 5: 2 votes, 8: 1 vote." });
+    expect({ kind: member.kind, lab: member.lab, said: member.said }).toEqual(seen);
+  });
+
+  it("animates the Median and Mean on a phone axis that collapses once measured", () => {
+    vi.stubGlobal("ResizeObserver", class {
+      cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { this.cb(); }
+      disconnect() {}
+      unobserve() {}
+    });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 294 } as DOMRect);
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    const moved: Element[] = [];
+    proto.animate = vi.fn(function (this: Element) {
+      moved.push(this);
+      return { cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), playState: "running" };
+    });
+    try {
+      // At 390 the seven-card deck (7 × 46px > 294px) collapses to the voted 1 and 5.
+      const env = envelope({ state: { ...envelope().state, deck: { name: "custom", values: ["8", "0", "1", "2", "3", "4", "5"], ordinal: false } } });
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      const revealed = structuredClone(env);
+      revealed.revealed = true;
+      Object.assign(revealed.state.stories[0], {
+        votedUserIds: ["dana", "marcus"],
+        votes: [{ userId: "dana", value: "1" }, { userId: "marcus", value: "5" }],
+        results: { histogram: [{ value: "1", count: 1 }, { value: "5", count: 1 }], consensus: false },
+      });
+      view.rerender(<PokerRoom env={revealed} me={me} />);
+      const marks = [...document.querySelectorAll("[data-poker-results] [data-vd-mk]")];
+      expect(marks.map((m) => m.textContent)).toEqual(["Median 3", "Mean 3"]);
+      expect(marks.every((m) => moved.includes(m))).toBe(true);
+    } finally {
+      proto.animate = had;
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("leaves an unsure card out of the math, draws it apart and counts it for a screen reader", () => {
@@ -4312,7 +4457,15 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.hero).toBe("5");
     expect(r.lab).toBe("Most 1 of 2No consensus");
     expect(r.strip.querySelector("[data-vd-extras]")?.textContent).toBe("?unsure ×1");
-    expect(r.said).toBe("Most 5, 1 of 2 votes. Median 5, mean 5. 5: 1 vote. 1 unsure.");
+    // One number played is Most alone: no Median or Mean marker on the 5.
+    expect(r.strip.querySelector("[data-vd-marks]")).toBeNull();
+    expect(r.said).toBe("Most 5, 1 of 2 votes. 5: 1 vote. 1 unsure.");
+  });
+
+  it("gives 0 and ? Most alone, with no marker stacked on the 0", () => {
+    const r = revealedWith([["dana", "0"], ["marcus", "?"]], { deck: { name: "custom", values: ["0", "1", "2", "?"], ordinal: false } });
+    expect(r.strip.querySelector("[data-vd-marks]")).toBeNull();
+    expect(r.said).toBe("Most 0, 1 of 2 votes. 0: 1 vote. 1 unsure.");
   });
 
   it("puts the result on the table felt, and draws no strip before the reveal", () => {
