@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { api, errorText, type Me } from "../lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, errorText, type Me, type OrgMembership } from "../lib/api";
 import { describeFace, faceId, faceLabel, parseFace, presets, type Face } from "../lib/face";
 import { squash } from "../lib/motion";
 import { useMotionPreference } from "../lib/motionPreference";
@@ -10,6 +10,7 @@ import { saveNotificationSounds } from "../lib/notificationSettings";
 import { useDocumentTitle, useTheme, useToast } from "../lib/ui";
 import { AdminFrame } from "../components/AdminFrame";
 import { Avatar } from "../components/Avatar";
+import { JiraConnection } from "../components/JiraConnection";
 import { FaceCustomizer, FaceGrid } from "../components/FacePicker";
 import { clearSessionMemory, useAuthMode, useMe } from "../components/NameGate";
 import { Pending } from "../components/Pending";
@@ -272,12 +273,19 @@ function ProfileEditor({ me }: { me: Me }) {
         </div>
       </section>
       <Preferences me={me} oidc={oidc} />
+      {oidc && <JiraSection announce={setLive} />}
       <SaveBar state={shownState} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
       <p role="status" aria-live="polite" className="sr-only" data-profile-live="">
         {live}
       </p>
     </div>
   );
+}
+
+/** Jira is OIDC-only; the org list is the one the frame already loads. */
+function JiraSection({ announce }: { announce: (text: string) => void }) {
+  const orgs = useQuery({ queryKey: ["my-orgs"], queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"), staleTime: 60_000, retry: false });
+  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} announce={announce} /> : null;
 }
 
 const THEMES = [

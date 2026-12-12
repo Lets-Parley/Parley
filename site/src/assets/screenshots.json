@@ -221,7 +221,7 @@
         "site/src/assets/present-light.png",
         "site/src/assets/present-dark.png"
       ],
-      "shot_at": "c3bee9af1930a14eaa2773848e68d992c1954235",
+      "shot_at": "35cd51f4b2b2ee43c6b2a101a02aaa7843e29a43",
       "depicts": [
         "web/src/pages/PresentPage.tsx",
         "web/src/tokens.css"
