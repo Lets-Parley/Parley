@@ -324,6 +324,49 @@ describe("throw engine", () => {
     }
   });
 
+  /**
+   * Four discs at `to` from `from`, the i-th on tick `ticks[i]` (a sender equal to `to` is a self
+   * emote; "?" is another seat drawn from the seed's stream up front, as the sweep above does).
+   */
+  function burst(seed: number, to: string, from: string[], ticks: number[]) {
+    const world = createWorld(), rnd = mulberry(seed), at: Record<number, () => void> = {};
+    const others = Object.keys(SEATS).filter((o) => o !== to);
+    from.map((f) => (f === "?" ? others[Math.floor(rnd() * others.length)] : f)).forEach((f, i) => {
+      const prev = at[ticks[i]];
+      at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat(to), seat(f), "fly", rnd); };
+    });
+    const { rows } = run(world, 900, at);
+    expect(world.discs, `seed ${seed} at ${to}`).toHaveLength(0);
+    return rows;
+  }
+
+  it.each([
+    // Kyle's disc rode rising supports through the top rail.
+    [1022, "kyle", ["meghan", "yolanda", "derek", "kyle"], [0, 3, 6, 9]],
+    // The last disc jumped up when its rolling support went away.
+    [114, "yolanda", ["yolanda", "?", "?", "?"], [0, 1, 2, 3]],
+    // A side glance undid the rail bounce in the same tick.
+    [226, "meghan", ["meghan", "yolanda", "yolanda", "carrie"], [0, 1, 2, 3]],
+  ] as const)("seed %i at %s stays under the top rail and inside the side rails", (seed, to, from, ticks) => {
+    inBounds(burst(seed, to, [...from], [...ticks]), `seed ${seed}`);
+  });
+
+  it("5,000 seeded four-disc bursts at 390 paint nothing outside the top or side clip", () => {
+    const ids = Object.keys(SEATS), bad: string[] = [];
+    for (let seed = 1; seed <= 1000; seed++) {
+      const pick = mulberry(seed * 7919);
+      for (const to of ids) {
+        const from = [0, 1, 2, 3].map(() => ids[Math.floor(pick() * ids.length)]);
+        let t = 0;
+        const ticks = from.map(() => (t += Math.floor(pick() * 4)));
+        for (const r of burst(seed, to, from, ticks)) {
+          if (r.x < 41 - 1e-9 || r.x > 349 + 1e-9 || r.y < 41 - 1e-9) { bad.push(`${seed} ${to} ${from} ${ticks} ${r.id}@${r.f} ${r.x.toFixed(2)},${r.y.toFixed(2)}`); break; }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it("a floor dropping away faster than gravity lets go: it falls 0.45px, not the floor's 1.2px", () => {
     const head = { ...meghan }, world = createWorld();
     const d = addDisc(world, ev("a", "kyle", "meghan"), head, kyle, "place", () => 0.5);

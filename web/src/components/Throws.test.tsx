@@ -36,14 +36,14 @@ describe("throws on the stage", () => {
   it("paints every throw at once, a fourth at a full column too, and kicks every sender", () => {
     const { container, rerender } = render(<Room reactions={[]} />);
     // Three fill Derek's column (it holds three); the fourth arrives while it is full.
-    const all = [ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "kyle")];
+    const all = [ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")];
     rerender(<Room reactions={all} />);
     // Painted whole on receipt: no throw waits, hidden, for room.
     const discs = [...container.querySelectorAll<HTMLElement>("[data-reaction]")];
     expect(discs.map((d) => [d.dataset.reaction, d.style.opacity])).toEqual([["a", "1"], ["b", "1"], ["c", "1"], ["d", "1"]]);
     tick();
     // Each sender's face springs back from the throw on the first frame.
-    for (const id of ["kyle", "ann", "levi"]) {
+    for (const id of ["kyle", "ann", "levi", "carrie"]) {
       const face = container.querySelector<HTMLElement>(`[data-throw-anchor="${id}"] [data-face]`)!;
       expect(face.style.transform, id).toMatch(/translateX\((?!0px)-?[\d.]+px\)/);
     }

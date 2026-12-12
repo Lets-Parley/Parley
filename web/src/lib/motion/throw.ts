@@ -148,12 +148,15 @@ function stepDisc(world: World, b: Disc) {
     const fl = dish(s.sy, s.sx, b.x + vx);
     // In contact only while the floor is no lower than free fall would take
     // it: a floor dropping away faster lets go, and the disc falls from here.
-    if (b.y + b.vy + THROW_G >= fl - 0.05) {
-      b.vx = vx; b.x += vx; rail(b);
+    // Only a support in sustained contact holds it (one still in flight is met
+    // as an impact), and a floor well above it is not under it: its support
+    // went away, and it falls.
+    if (b.y + b.vy + THROW_G >= fl - 0.05 && fl >= b.y - 3 && (!s.u || sustained(s.u))) {
+      b.vx = vx; b.x += vx;
       // Tracks the floor, but a jump up onto it (a support newly under it) corrects
       // position only: it never rises faster than the support itself does.
       const sv = s.u ? s.u.y - s.u.py : 0;
-      b.vy = Math.max(fl - b.y, Math.min(0, sv)); b.y = fl; b.contact = true; settle(b);
+      b.vy = Math.max(fl - b.y, Math.min(0, sv)); b.y = fl; b.contact = true; rail(b); settle(b);
       const mid = Math.abs(b.x - s.sx) < TOP + 0.5;
       if (b.asleep) b.sleepN++;
       if (carried) return;
@@ -171,14 +174,15 @@ function stepDisc(world: World, b: Disc) {
   const s = support(world, b, py), fl = dish(s.sy, s.sx, b.x);
   // Impacts are relative to the contact surface's own motion.
   // Only a support in sustained contact (resting, sliding, rolling) lends its motion.
-  const fv = s.u?.landed && (s.u.asleep || s.u.slide || s.u.mode === "roll") ? s.u.y - s.u.py : 0;
+  const fv = s.u && sustained(s.u) ? s.u.y - s.u.py : 0;
   // Whether this disc came down onto the top of the one below (where it is now or sat last tick), not into its side.
   const u = s.u, rx = (x: number) => (u!.mode === "roll" ? b.px : x);
   const over = !u || py <= dish(u.y - COLUMN_GAP, rx(u.x), b.px) + 2 || py <= dish(u.py - COLUMN_GAP, rx(u.px), b.px) + 2;
-  // The side rails stop a flight as they stop a rest: it bounces off, never passes them.
-  rail(b);
   const uvx = u ? u.x - u.px : 0;
-  if (!over && b.y >= fl && b.vy > fv) {
+  if (!u && b.y >= fl && b.vy > 0 && py > dish(s.sy, s.sx, b.px) + 2) {
+    // Falling beside the head, under its top (the disc it sat on went away): never lifted onto it, it falls away behind the seats.
+    b.mode = "free";
+  } else if (!over && b.y >= fl && b.vy > fv) {
     // It met a disc's side, well under its lip, not its top: moving into it, it glances off sideways, never lifted onto it.
     if ((b.x - u!.x) * (b.vx - uvx) < 0) { b.x -= b.vx; b.vx = uvx - (b.vx - uvx) * E2; b.contact = true; }
   } else if (b.y >= fl && b.vy > fv && u && stacked(world, b) >= (b.head.cap ?? MAX_COLUMN)) {
@@ -194,13 +198,19 @@ function stepDisc(world: World, b: Disc) {
     b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - fr); b.va *= 0.8;
     if (vn * E2 < SLEEP_V) { b.vy = fv; b.slide = true; }
   }
+  // The rails stop a flight as they stop a rest, after every contact: it bounces off, never passes them.
+  rail(b);
   if (b.contact) settle(b);
 }
 
-/** The side rails: met in flight or at rest, it stops at the rail and bounces back off it. */
+/** Resting, sliding or rolling: in contact long enough to lend its motion and hold a disc up. */
+const sustained = (u: Disc) => u.landed && (u.asleep || u.slide || u.mode === "roll");
+
+/** The side rails and the top: met in flight or at rest, it stops at the rail and bounces back off it. */
 function rail(b: Disc) {
-  const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2;
+  const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2, top = (b.head.top ?? -Infinity) + DISC / 2;
   if (b.x < lo || b.x > hi) { b.vx = (b.x < lo ? 1 : -1) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, b.x)); b.contact = true; }
+  if (b.y < top) { b.vy = Math.abs(b.vy) * E2; b.y = top; b.contact = true; }
 }
 
 /** One 60Hz frame for every disc; the dead are dropped. */
@@ -235,7 +245,7 @@ export function stepWorld(world: World) {
         b.vx += (b.x >= o.x ? 1 : -1) * 1.2; b.mode = "free"; break;
       }
       // Position only: an inelastic contact stops it moving into the older one and adds no lift.
-      b.y -= Math.min(2, gap + 0.5); b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
+      b.y -= Math.min(2, gap + 0.5); b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false; rail(b);
     }
   }
   world.discs = world.discs.filter((b) => !b.dead);
