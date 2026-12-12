@@ -48,13 +48,29 @@ export function splitFanOf(state: PokerState, parentId: string | null | undefine
   };
 }
 
-export function splitParents(state: PokerState): Story[] {
-  return state.stories.filter(
-    (story) =>
-      !story.parentId &&
-      !story.removedAt &&
-      state.stories.some((child) => child.parentId === story.id && !child.removedAt),
+type Children = { active: Story[]; removed: number; drafted: number };
+
+export function indexStoryRelationships(stories: Story[]) {
+  const childrenByParent = new Map<string, Children>();
+  for (const story of stories) {
+    const parentId = story.parentId;
+    if (parentId == null) continue;
+    let children = childrenByParent.get(parentId);
+    if (!children) {
+      children = { active: [], removed: 0, drafted: 0 };
+      childrenByParent.set(parentId, children);
+    }
+    if (story.removedAt) {
+      children.removed += 1;
+    } else {
+      children.active.push(story);
+      if (story.planningRole === "proposed") children.drafted += 1;
+    }
+  }
+  const parents = stories.filter(
+    (story) => !story.parentId && !story.removedAt && childrenByParent.get(story.id)?.active.length,
   );
+  return { childrenByParent, parents };
 }
 
 export function hasParkedDrafts(story: Story | undefined): boolean {
@@ -102,8 +118,12 @@ export function canBeSplit(story: Story | undefined): story is Story {
   return Boolean(story && !story.parentId && !story.removedAt);
 }
 
-export function focusedParentId(state: PokerState, pinnedParentId: string | null): string | null {
-  const parents = splitParents(state).filter((parent) => !hasParkedDrafts(parent));
+export function focusedParentId(
+  state: PokerState,
+  pinnedParentId: string | null,
+  relationships = indexStoryRelationships(state.stories),
+): string | null {
+  const parents = relationships.parents.filter((parent) => !hasParkedDrafts(parent));
   const isKnownRoot = (id: string) => state.stories.some((story) => story.id === id && !story.parentId && !story.removedAt);
   if (pinnedParentId && isKnownRoot(pinnedParentId)) return pinnedParentId;
   const current = state.stories.find((story) => story.id === state.currentStoryId);
@@ -112,8 +132,8 @@ export function focusedParentId(state: PokerState, pinnedParentId: string | null
     return parents.some((parent) => parent.id === familyId) ? familyId : null;
   }
   const unfinished = parents.find((parent) =>
-    state.stories.some(
-      (child) => child.parentId === parent.id && !child.removedAt && (child.estimate == null || child.estimateNeedsReview),
+    relationships.childrenByParent.get(parent.id)?.active.some(
+      (child) => child.estimate == null || child.estimateNeedsReview,
     ),
   );
   return (unfinished ?? parents[parents.length - 1])?.id ?? null;
@@ -445,23 +465,26 @@ export function publicationSentence(fan: SplitFan, receipts: CreationReceipt[]):
 }
 
 /** The queue's rows: split parents with live children, then everything else. */
-export function queueParts(stories: Story[], allStories: Story[]) {
-  const groups = allStories.filter(s =>
-    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
-  );
-  const standalone = stories.filter(s =>
-    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
-  );
-  return { groups, standalone };
+export function queueParts(stories: Story[], relationships: ReturnType<typeof indexStoryRelationships>) {
+  const groups = relationships.parents.filter((parent) => !hasParkedDrafts(parent));
+  const groupIds = new Set(groups.map((parent) => parent.id));
+  const positionById = new Map<string, number>();
+  const standalone = stories.filter((story, index) => {
+    const { id, parentId } = story;
+    if (!positionById.has(id)) positionById.set(id, index);
+    return (!parentId || !groupIds.has(parentId)) && !groupIds.has(id);
+  });
+  return { groups, standalone, childrenByParent: relationships.childrenByParent, positionById };
 }
+
+export type QueueParts = ReturnType<typeof queueParts>;
 
 /**
  * Nothing on the table: the first story the queue offers to deal, in the
  * queue's own order. It is the view's one primary (#1183).
  */
-export function nextDeal(stories: Story[], allStories: Story[], currentStoryId: string | null | undefined): Story | undefined {
+export function nextDeal({ groups, standalone }: QueueParts, currentStoryId: string | null | undefined): Story | undefined {
   if (currentStoryId != null) return undefined;
-  const { groups, standalone } = queueParts(stories, allStories);
   return (
     groups.find((p) => p.planningRole !== "context") ??
     standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)

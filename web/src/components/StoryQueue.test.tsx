@@ -610,3 +610,51 @@ describe("StoryQueue ended crossfade", () => {
     }
   });
 });
+
+describe("StoryQueue relationship work", () => {
+  it("keeps order, nested rows and the facilitator's first Deal in a mixed queue", async () => {
+    const story = (id: string, overrides: Partial<Story> = {}): Story => ({
+      ...stories[0], id, title: id, ref: "", ...overrides,
+    });
+    const ticket = story("Ticket");
+    const draft = story("Draft", { parentId: ticket.id, planningRole: "proposed" });
+    const nested = story("Nested row", { parentId: draft.id });
+    const current = story("Current row");
+    const removed = story("Removed", { parentId: current.id, removedAt: "2026-12-12" });
+    const props = {
+      sessionId: "sess-1", stories: [current, nested, ticket], allStories: [current, ticket, draft, nested, removed],
+      onQuickRound: vi.fn(), onDeal: vi.fn(), onShowSplit: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn(),
+    };
+    const { rerender } = renderApp(<StoryQueue {...props} currentStoryId={current.id} isFacilitator={false} />);
+    expect(screen.getAllByRole("listitem").map((row) => row.getAttribute("data-queue-story"))).toEqual([null, current.id, nested.id]);
+    expect(screen.getByText("1 drafted · not counted until the split")).toBeTruthy();
+    expect(screen.getByText("· current")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Deal / })).toBeNull();
+
+    rerender(<StoryQueue {...props} currentStoryId={null} isFacilitator leadDeal />);
+    expect(screen.getByRole("button", { name: "Show the removed story of Current row" })).toBeTruthy();
+    const deal = screen.getByRole("button", { name: "Deal Ticket" });
+    expect(deal.hasAttribute("data-lead")).toBe(true);
+    deal.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(props.onDeal).toHaveBeenCalledWith(ticket);
+    expect(document.activeElement).toBe(deal);
+  });
+
+  it.each([100, 500])("visits parent IDs linearly for %i member rows", (size) => {
+    let reads = 0;
+    const flat: Story[] = Array.from({ length: size }, (_, index) => ({
+      ...stories[0], id: `flat-${index}`, title: `Story ${index}`, position: index,
+      get parentId() {
+        reads += 1;
+        return null;
+      },
+    }));
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={flat} currentStoryId={flat[0].id} isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(size);
+    expect(reads).toBeLessThanOrEqual(20 * size);
+  });
+});
