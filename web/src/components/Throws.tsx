@@ -318,7 +318,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       if (!head || !from) continue;
       const involvesMe = mine || r.to === cur.meId;
       const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
-      // Reduced motion fades in place; Calm (not you), overflow and a thrower with no seat on
+      // Reduced motion is shown whole in its slot, held, then gone; Calm (not you), overflow and a thrower with no seat on
       // screen land asleep and roll off like the rest.
       const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
       const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
