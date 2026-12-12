@@ -182,13 +182,13 @@ tags fetched locally; run it from a normal clone, not a shallow one.
 
 The order is bump first, tag second:
 
-1. Open a pull request that runs `scripts/bump-release-pins.sh X.Y.Z`, and
-   merge it.
-2. Run `scripts/cut-release.sh X.Y.Z`. It fetches `origin/main`, refuses unless
-   that commit's `version.mjs` reads `X.Y.Z` and every pin agrees, refuses a tag
-   that already exists, then runs `gh release create vX.Y.Z --repo <owner/name> --target <sha>
-   --generate-notes` against that exact commit. `--dry-run` runs the checks and
-   prints the command instead.
+1. Open a pull request that runs `scripts/bump-release-pins.sh X.Y.Z` and
+   includes reviewed [operator notes](https://github.com/Lets-Parley/Parley/tree/main/docs/releases)
+   for that version. Merge it.
+2. Run `scripts/cut-release.sh X.Y.Z`. It checks the pins, required note sections,
+   and tag availability using the exact `origin/main` revision. It prepends
+   the notes to GitHub's generated change list when publishing. Use
+   `--dry-run` to check preparation and print the command.
 
 Run step 2 as soon as the bump merges. Merging it redeploys the docs site, so
 from then until the release workflow publishes the image, the site, README,
