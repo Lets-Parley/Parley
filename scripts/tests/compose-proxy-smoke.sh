@@ -4,6 +4,36 @@ set -euo pipefail
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$repo_root"
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Scan the whole page so a second recipe cannot compete with the tested one.
+awk '
+  /^## / { in_section = ($0 == "## Configure Parley for the proxy") }
+  in_section && /^```env$/ { examples++; in_example = 1; next }
+  in_example && /^```$/ { in_example = 0; next }
+  in_example { print; next }
+  /(^|[^[:alnum:]_])(BASE_URL|TRUST_PROXY_HEADERS|TRUSTED_PROXY_CIDRS)[[:blank:]]*=/ {
+    print FILENAME ":" FNR ": proxy setting outside the canonical example" > "/dev/stderr"
+    invalid = 1
+  }
+  END {
+    if (examples != 1 || in_example) {
+      print "expected one complete proxy environment example" > "/dev/stderr"
+      invalid = 1
+    }
+    exit invalid
+  }
+' site/src/content/docs/operations/reverse-proxy.mdx > "$work/example.env"
+cat > "$work/expected.env" <<'EOF'
+BASE_URL=https://parley.example.com
+TRUST_PROXY_HEADERS=true
+TRUSTED_PROXY_CIDRS=172.18.0.1/32
+EOF
+diff -u "$work/expected.env" "$work/example.env"
+if [[ "${1:-}" == --docs-only ]]; then
+  exit 0
+fi
+
 project=parley-ci-proxy
 compose=(docker compose -p "$project" -f docker-compose.yml -f docker-compose.ci.yml)
 export POSTGRES_PASSWORD=smoke
@@ -29,18 +59,6 @@ if grep -Eiq '^x-request-id: compose-proxy-smoke[[:space:]]*$' "$work/direct-hea
   exit 1
 fi
 
-# Exercise the canonical guide's env block with the runner's real bridge peer.
-awk '
-  /^## Configure Parley for the proxy$/ { in_section = 1; next }
-  in_section && /^## / { exit }
-  in_section && /^```env$/ { in_example = 1; next }
-  in_example && /^```$/ { exit }
-  in_example { print }
-' site/src/content/docs/operations/reverse-proxy.mdx > "$work/example.env"
-grep -q '^BASE_URL=https://parley.example.com$' "$work/example.env"
-grep -q '^TRUST_PROXY_HEADERS=true$' "$work/example.env"
-grep -q '^TRUSTED_PROXY_CIDRS=172.18.0.1/32$' "$work/example.env"
-
 sed '/^TRUSTED_PROXY_CIDRS=/d' "$work/example.env" > "$work/missing.env"
 status=0
 timeout 30s "${compose[@]}" --env-file "$work/missing.env" run --rm --no-deps app \
@@ -55,6 +73,7 @@ gateway=$(docker network inspect "${project}_default" \
 sed -e 's,^BASE_URL=.*,BASE_URL=https://parley.example.com:8443,' \
     -e "s,^TRUSTED_PROXY_CIDRS=.*,TRUSTED_PROXY_CIDRS=$gateway/32," \
     "$work/example.env" > "$work/proxy.env"
+printf 'LOG_LEVEL=debug\n' >> "$work/proxy.env"
 "${compose[@]}" --env-file "$work/proxy.env" up -d --wait --wait-timeout 120
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=parley.example.com \
@@ -99,6 +118,17 @@ proxy_curl=(curl -fsS --noproxy '*' --max-time 10 --cacert "$work/cert.pem" \
 "${proxy_curl[@]}" --retry 5 --retry-connrefused \
   -D "$work/proxy-headers" -H 'X-Request-Id: compose-proxy-smoke' \
   https://parley.example.com:8443/readyz
+# Confirm that the socket peer observed by Parley matches the gateway we
+# allowlisted. Health probes have no forwarded chain and do not match here.
+observed_peer=$("${compose[@]}" --env-file "$work/proxy.env" logs --no-log-prefix app \
+  | jq -Rrs 'split("\n") | map(fromjson? | select(
+      .msg == "client address resolved" and .peer_trusted and .forwarded_for == ["127.0.0.1"]
+    ) | .peer | split(":")[0]) | unique | join(",")')
+if [[ "$observed_peer" != "$gateway" ]]; then
+  printf 'expected trusted socket peer %s, observed %s\n' "$gateway" "${observed_peer:-<none>}" >&2
+  exit 1
+fi
+printf 'Parley observed the trusted Compose bridge peer %s\n' "$observed_peer"
 grep -Eiq '^x-request-id: compose-proxy-smoke[[:space:]]*$' "$work/proxy-headers"
 "${proxy_curl[@]}" -o "$work/proxy-page" https://parley.example.com:8443/
 grep -Fq '<link rel="canonical" href="https://parley.example.com:8443/"' "$work/proxy-page"
