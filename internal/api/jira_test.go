@@ -27,7 +27,7 @@ const jiraSite = "11111111-1111-4111-8111-111111111111"
 
 // fakeAtlassian answers the token endpoint and accessible-resources.
 func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
-	return func(_ context.Context, r plugin.FetchRequest) (*plugin.FetchResponse, error) {
+	return func(ctx context.Context, r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 		mu.Lock()
 		*calls++
 		mu.Unlock()
@@ -40,6 +40,16 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 		}
 		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok {
 			key = strings.TrimSuffix(key, "?fields=summary")
+			if strings.HasPrefix(key, "SLOW") {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(time.Second):
+				}
+			}
+			if strings.HasPrefix(key, "DENY") {
+				return &plugin.FetchResponse{Status: 403, Body: []byte("UPSTREAM-SECRET")}, nil
+			}
 			if strings.HasPrefix(key, "GONE") {
 				return &plugin.FetchResponse{Status: 404, Body: []byte("UPSTREAM-SECRET")}, nil
 			}
@@ -322,7 +332,7 @@ func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 	case "forbidden":
 		return &plugin.FetchResponse{Status: 403, Body: []byte("UPSTREAM-SECRET")}, nil
 	}
-	if strings.Contains(req.JQL, "GONE") {
+	if strings.Contains(req.JQL, "GONE") || strings.Contains(req.JQL, "DENY") || strings.Contains(req.JQL, "SLOW") {
 		return &plugin.FetchResponse{Status: 400, Body: []byte("UPSTREAM-SECRET")}, nil
 	}
 	summaries := map[string]string{"ABC-7": "a\u202eb c\u200bd", "ABC-8": "\u200b\u2028"}
@@ -527,5 +537,79 @@ func TestJiraImportMissingKeysTitlesAndCase(t *testing.T) {
 		if err := e.pool.QueryRow(ctx, "select title from stories where session_id = $1 and ref = $2", id, ref).Scan(&title); err != nil || title != want {
 			t.Errorf("%s title = %q (%v), want %q", ref, title, err, want)
 		}
+	}
+}
+
+// A single unknown key is reported missing, not refused; a site-wide 403 in
+// the fallback is an access change, not every key missing; and a fallback
+// that outlives its deadline imports nothing.
+func TestJiraFetchFallbackEdges(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	base := "/api/sessions/" + id + "/jira/"
+	for _, path := range []string{"search", "import"} {
+		resp, body := doJSON(t, e.srv, "POST", base+path, `{"keys":["GONE-1"]}`, ada)
+		if resp.StatusCode != http.StatusOK || fmt.Sprint(body["missing"]) != "[GONE-1]" {
+			t.Errorf("%s one unknown key: %d %v", path, resp.StatusCode, body)
+		}
+	}
+	resp, body := doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","DENY-1"]}`, ada)
+	if resp.StatusCode != http.StatusConflict || body["accessChanged"] != true {
+		t.Errorf("403 in the fallback: %d %v", resp.StatusCode, body)
+	}
+	old := jira.FetchDeadline
+	jira.FetchDeadline = 50 * time.Millisecond
+	t.Cleanup(func() { jira.FetchDeadline = old })
+	if resp, _ := doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","SLOW-1"]}`, ada); resp.StatusCode != http.StatusGatewayTimeout {
+		t.Errorf("slow fallback: %d", resp.StatusCode)
+	}
+	var n int
+	_ = e.pool.QueryRow(context.Background(), "select count(*) from stories where session_id = $1", id).Scan(&n)
+	if n != 0 {
+		t.Fatalf("refused imports added %d stories", n)
+	}
+}
+
+// An import that only skips answers 200, names the skipped keys, and sends
+// the room nothing.
+func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	path := "/api/sessions/" + id + "/jira/import"
+	if resp, _ := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-1"]}`, ada); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first import: %d", resp.StatusCode)
+	}
+	// Every broadcast also notifies the other replicas; listen for that.
+	conn, err := e.pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(context.Background(), "listen "+notifyChannel); err != nil {
+		t.Fatal(err)
+	}
+	heard := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		for {
+			n, err := conn.Conn().WaitForNotification(ctx)
+			if err != nil {
+				return false
+			}
+			if strings.HasSuffix(n.Payload, " "+id) {
+				return true
+			}
+		}
+	}
+	resp, body := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-1"]}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || fmt.Sprint(body["skipped"]) != "[ABC-1]" {
+		t.Fatalf("skip-only import: %d %v", resp.StatusCode, body)
+	}
+	if heard() {
+		t.Fatal("a skip-only import broadcast")
+	}
+	// The control: a real import is heard.
+	if resp, _ := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-2"]}`, ada); resp.StatusCode != http.StatusOK || !heard() {
+		t.Fatalf("a real import was not heard: %d", resp.StatusCode)
 	}
 }

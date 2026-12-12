@@ -23,6 +23,15 @@ async function find(text: string) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("JiraImportDialog", () => {
+  it("tells an access change apart from an expired connection", async () => {
+    stub(() => [409, { error: "Your Jira access to that site changed — reconnect", reconnect: true, accessChanged: true }]);
+    renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+    await find("project = PLAT");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Jira says you no longer have access to that site or issue.");
+    expect(alert.textContent).not.toContain("expired");
+  });
+
   it("sends typed keys as keys, says none were found, and names missing keys", async () => {
     const spy = stub(() => [200, { issues: [], nextPageToken: "", missing: ["PLAT-9"] }]);
     renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
@@ -58,6 +67,11 @@ describe("JiraImportDialog", () => {
     for (const b of await screen.findAllByRole("checkbox")) await userEvent.click(b);
     await userEvent.click(screen.getByRole("button", { name: "Import 2" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Only 1 more story fits in this room. Choose fewer issues.");
+    const importButton = () => screen.getByRole("button", { name: /^Import/ }) as HTMLButtonElement;
+    expect(importButton().disabled).toBe(true);
+    expect(screen.getByText(/Unselect 1 to continue/)).toBeTruthy();
+    await userEvent.click(screen.getAllByRole("checkbox")[0]);
+    expect(importButton().disabled).toBe(false);
   });
 
   it("shows skipped and missing keys in the dialog after import", async () => {

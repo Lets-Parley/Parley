@@ -29,6 +29,9 @@ function jiraError(e: unknown): string {
   if (typeof fit === "number") {
     return fit === 0 ? "This room is full. Remove stories before importing more." : `Only ${fit} more ${fit === 1 ? "story fits" : "stories fit"} in this room. Choose fewer issues.`;
   }
+  if (e instanceof ApiError && (e.body as { accessChanged?: boolean } | undefined)?.accessChanged) {
+    return "Jira says you no longer have access to that site or issue. Check your access in Jira.";
+  }
   if (needsReconnect(e)) return "Your Jira connection expired.";
   return errorText(e);
 }
@@ -49,6 +52,8 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
   const [busy, setBusy] = useState<"search" | "import" | null>(null);
   const [error, setError] = useState<{ text: string; reconnect: boolean } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  // Stories the room can still take, from a limit refusal: Import waits until the choice fits.
+  const [fit, setFit] = useState<number | null>(null);
 
   async function run(kind: "search" | "import", fn: () => Promise<void>) {
     setBusy(kind);
@@ -57,6 +62,8 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
       await fn();
     } catch (e) {
       setError({ text: jiraError(e), reconnect: needsReconnect(e) });
+      const f = e instanceof ApiError && e.status === 409 ? (e.body as { fit?: number } | undefined)?.fit : undefined;
+      if (typeof f === "number") setFit(f);
     } finally {
       setBusy(null);
     }
@@ -88,6 +95,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
   });
 
   const atCap = chosen.size >= MAX;
+  const over = fit === null ? 0 : chosen.size - fit;
 
   if (result) {
     return (
@@ -143,7 +151,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
             {next && query && <button type="button" className={buttonQuiet + " self-start"} disabled={!!busy} onClick={() => void search(query, true)}>Load more</button>}
           </fieldset>
           <p id={`${id}-sel`} className={hint + " mt-2"}>
-            {chosen.size} selected (max {MAX}){atCap && ". Import these, then search again for more."}
+            {chosen.size} selected (max {MAX}){atCap && ". Import these, then search again for more."}{over > 0 && `. Unselect ${over} to continue.`}
           </p>
         </>
       )}
@@ -158,7 +166,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
       </p>
       <div data-dialog-foot="" className="mt-3 flex justify-end gap-2.5">
         <button type="button" className={buttonQuiet} disabled={!!busy} onClick={onClose}>Cancel</button>
-        <button type="button" className={buttonPrimary} disabled={!!busy || chosen.size === 0} onClick={() => void importChosen()}>
+        <button type="button" className={buttonPrimary} disabled={!!busy || chosen.size === 0 || over > 0} onClick={() => void importChosen()}>
           {busy === "import" ? "Importing…" : chosen.size ? `Import ${chosen.size}` : "Import"}
         </button>
       </div>

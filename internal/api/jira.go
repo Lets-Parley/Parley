@@ -207,7 +207,9 @@ func writeJiraError(w http.ResponseWriter, err error) {
 		}
 		http.Error(w, `{"error":"Jira is busy, try again shortly"}`, http.StatusTooManyRequests)
 	case errors.Is(err, jira.ErrAccessChanged):
-		http.Error(w, `{"error":"Your Jira access to that site changed — reconnect","reconnect":true}`, http.StatusConflict)
+		http.Error(w, `{"error":"Your Jira access to that site changed — reconnect","reconnect":true,"accessChanged":true}`, http.StatusConflict)
+	case errors.Is(err, jira.ErrTimeout):
+		http.Error(w, `{"error":"Jira took too long to answer. Nothing was imported; try fewer issues."}`, http.StatusGatewayTimeout)
 	case errors.Is(err, jira.ErrBadQuery):
 		http.Error(w, `{"error":"Jira refused that search"}`, http.StatusBadRequest)
 	default:

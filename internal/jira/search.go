@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/lets-parley/parley/internal/plugin"
 )
@@ -18,6 +19,17 @@ const PageSize = 50
 
 // KeyRE is an issue key. Jira project keys allow underscores.
 var KeyRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
+
+// FetchDeadline bounds Fetch's per-key fallback, under the server's 30s
+// write timeout. A variable so tests can shorten it.
+var FetchDeadline = 20 * time.Second
+
+var (
+	// ErrTimeout means Jira was too slow to read the chosen keys in time.
+	ErrTimeout = errors.New("jira took too long")
+	// errIssueNotFound is one issue's 404: absent, or hidden from the caller.
+	errIssueNotFound = errors.New("jira issue not found")
+)
 
 // Issue is all Parley reads from Jira: the key and the summary.
 type Issue struct {
@@ -44,15 +56,22 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) 
 		return nil, err
 	}
 	issues, _, err := s.search(ctx, token, cloudID, "key in ("+strings.Join(keys, ",")+")", "")
-	if !errors.Is(err, ErrBadQuery) || len(keys) == 1 {
+	if !errors.Is(err, ErrBadQuery) {
 		return issues, err
 	}
-	// ponytail: sequential, at most PageSize calls; bounded by the fetch timeout each.
+	// One deadline for the whole fallback, under the server's write timeout,
+	// so a slow Jira cannot outlive the response.
+	ctx, cancel := context.WithTimeout(ctx, FetchDeadline)
+	defer cancel()
+	// ponytail: sequential, at most PageSize calls.
 	issues = nil
 	for _, k := range keys {
 		resp, err := s.call(ctx, token, http.MethodGet, cloudID, "/rest/api/3/issue/"+k+"?fields=summary", nil)
-		if errors.Is(err, ErrAccessChanged) {
-			continue
+		if errors.Is(err, errIssueNotFound) {
+			continue // absent, or hidden from the caller: reported as missing
+		}
+		if ctx.Err() != nil {
+			return nil, ErrTimeout
 		}
 		if err != nil {
 			return nil, err
@@ -136,7 +155,12 @@ func (s *Store) call(ctx context.Context, token, method, cloudID, path string, b
 		return resp.Body, nil
 	case http.StatusUnauthorized:
 		return nil, ErrNeedsReconnect
-	case http.StatusForbidden, http.StatusNotFound:
+	case http.StatusNotFound:
+		if method == http.MethodGet {
+			return nil, errIssueNotFound
+		}
+		return nil, ErrAccessChanged
+	case http.StatusForbidden:
 		return nil, ErrAccessChanged
 	case http.StatusTooManyRequests:
 		return nil, &RateLimitedError{RetryAfter: resp.Headers["retry-after"]}
