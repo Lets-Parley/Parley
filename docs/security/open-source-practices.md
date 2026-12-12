@@ -15,7 +15,7 @@ Reviewed December 12, 2026 against [Parley source at `55f09a6`](https://github.c
 
 ## Scorecard snapshot
 
-The [published Scorecard result](https://api.securityscorecards.dev/projects/github.com/Lets-Parley/Parley) for commit `55f09a6c82a1035bca244726e4912df3f00462b9` at **2026-12-12 05:27:55 UTC** was **7.3/10**. This endpoint changes with new scans. Compare its reported commit with the commit on each Actions run before interpreting the result. `CI-Tests` and `SAST` were unavailable (`-1`) because the scanner reported a GitHub API access error. The same-revision Actions evidence is linked in the table. The `Fuzzing` and `CII-Best-Practices` checks scored zero. The `Code-Review` check counted 0/30 approved changesets under its own method. The `Signed-Releases` check sampled five releases and detected signed artifacts. Use the per-release inventory for deployment decisions.
+The [Scorecard result for `55f09a6`](https://api.securityscorecards.dev/projects/github.com/Lets-Parley/Parley?commit=55f09a6c82a1035bca244726e4912df3f00462b9) at **2026-12-12 05:27:55 UTC** was **7.3/10**. Confirm the payload reports commit `55f09a6c82a1035bca244726e4912df3f00462b9` and compare it with the commit on each Actions run before interpreting the result. `CI-Tests` and `SAST` were unavailable (`-1`) because the scanner reported a GitHub API access error. The same-revision Actions evidence is linked in the table. The `Fuzzing` and `CII-Best-Practices` checks scored zero. The `Code-Review` check counted 0/30 approved changesets under its own method. The `Signed-Releases` check sampled five releases and detected signed artifacts. Use the per-release inventory for deployment decisions.
 
 ## Passing badge decision
 
