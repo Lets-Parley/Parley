@@ -5,6 +5,7 @@ import { parse } from "parse5";
 
 // Resolve published absolute links and relative links against the docs origin.
 const origin = "https://www.letsparley.io";
+const firstPartyHosts = new Set([new URL(origin).hostname, "letsparley.io"]);
 const dist = process.argv[2] ?? fileURLToPath(new URL("../dist/", import.meta.url));
 
 function readAnchors(html) {
@@ -48,7 +49,7 @@ function unresolved(href, base) {
   } catch {
     return { destination: href, reason: "invalid URL" };
   }
-  if (url.origin !== origin || !["https:", "http:"].includes(url.protocol)) return;
+  if (!firstPartyHosts.has(url.hostname) || !["https:", "http:"].includes(url.protocol)) return;
 
   const destination = url.pathname + url.search + url.hash;
   try {

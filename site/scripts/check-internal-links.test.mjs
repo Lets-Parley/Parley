@@ -45,3 +45,16 @@ test("resolves index routes, queries, relative links and encoded fragments offli
   ].join("\n"));
   assert.equal(result.status, 0, result.stderr);
 });
+
+test("checks both branded hosts while ignoring unrelated hosts", (t) => {
+  const result = check(t, [
+    '<a href="http://www.letsparley.io/missing-on-www/">HTTP www</a>',
+    '<a href="https://letsparley.io/guide/#missing-on-apex">HTTPS apex</a>',
+    '<a href="//letsparley.io/guide/#caf%C3%A9">Valid apex link</a>',
+    '<a href="https://letsparley.io.example.invalid/external-only/">Different host</a>',
+  ].join("\n"));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /missing-on-www.*missing path/);
+  assert.match(result.stderr, /missing-on-apex.*missing fragment/);
+  assert.doesNotMatch(result.stderr, /external-only/);
+});
