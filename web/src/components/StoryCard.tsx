@@ -280,7 +280,7 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              className="tt-btn tt-btn-piece tt-btn-flat"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
               onClick={() => void saveEdit()}
@@ -392,7 +392,7 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              className="tt-btn tt-btn-piece tt-btn-flat"
               aria-label={`Confirm estimating ${name} at ${faceOf(estimateToConfirm)}`}
               onClick={() => answerEstimateQuestion(true)}
             >

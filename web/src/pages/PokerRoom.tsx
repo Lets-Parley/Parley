@@ -109,8 +109,9 @@ const FINISH_RENAMING = "Save or cancel the rename first";
  * an open split panel, the parent-estimate question, the round verdict, then a
  * Deal. Nothing else wears the piece edge; each candidate takes its `lead`.
  */
-function pokerLead(view: { facilitator: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
+function pokerLead(view: { facilitator: boolean; ended: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
   if (!view.facilitator) return null;
+  if (view.ended) return "summary";
   if (view.queuePane) return "deal";
   if (view.splitPanel) return "split";
   if (view.question) return "question";
@@ -752,7 +753,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const lead = pokerLead({
-    facilitator: isFacilitator && !ended,
+    facilitator: isFacilitator,
+    ended,
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
@@ -1102,6 +1104,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <button
             type="button"
             data-lead={(lead === "question" && questionTotal === null) || undefined}
+            data-edge-drop={!(lead === "question" && questionTotal === null) || undefined}
             className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
@@ -1219,7 +1222,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {/* A phone shows the table pane, not the queue: the next Deal leads
                 here, at the top, unless a split's own Next story already does. */}
             {phone && !current && !fan && dealNext && (
-              <button type="button" data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+              <button type="button" data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
                 <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
               </button>
             )}
@@ -1325,6 +1328,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
+            lead={lead === "summary"}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
           </div>
@@ -1347,6 +1351,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
         {parentQuestion}
 
+        {/* A finished split with nothing queued: a phone has no queue beside it, so Add a story leads here (#1270). */}
+        {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
+          <section aria-label="On the table" data-fan-item="now" data-split-now="">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Every story has an estimate</p>
+              <button data-lead="" className={buttonLead} onClick={() => setComposingStory(true)}>
+                Add a story
+              </button>
+            </div>
+          </section>
+        )}
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
           <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
@@ -1372,7 +1387,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
                   : st.stories.length === 0
                   ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
-                  : "Pick a story from the queue and the table opens for votes."
+                  : dealNext
+                  ? "Pick a story from the queue and the table opens for votes."
+                  : "Every story has an estimate. Add a story to keep going."
               }
               footnote={
                 isFacilitator && st.stories.length === 0
@@ -1380,8 +1397,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   : undefined
               }
               actions={
-                isFacilitator && !ended && st.stories.length === 0 ? (
-                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
+                // A phone Table with no Deal to draw leads with Add a story too (#1270).
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
+                  <button data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
                     Add a story
                   </button>
                 ) : undefined
@@ -1449,7 +1467,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
         leadDeal={lead === "deal" && (!phone || pane === "queue")}
-        leadAdd={lead === "deal" && phone && pane === "queue" && st.stories.length === 0}
+        // With no Deal drawn, the queue's Add story leads; a desktop's empty table has its own.
+        leadAdd={lead === "deal" && (phone ? pane === "queue" : st.stories.length > 0)}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
