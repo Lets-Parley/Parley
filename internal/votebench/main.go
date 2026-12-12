@@ -47,10 +47,13 @@ type sample struct {
 
 type row struct {
 	workload
-	StorySelects int64    `json:"story_selects"`
-	Votes        []sample `json:"votes"`
-	BurstFinal   int64    `json:"burst_final_version,omitempty"`
-	BurstSkipped []int64  `json:"burst_skipped_versions_by_client,omitempty"`
+	StorySelects                int64    `json:"story_selects"`
+	PreCalibrationStorySelects  int64    `json:"pre_calibration_story_selects"`
+	PostCalibrationStorySelects int64    `json:"post_calibration_story_selects"`
+	StoryQueryIDs               []int64  `json:"story_query_ids"`
+	Votes                       []sample `json:"votes"`
+	BurstFinal                  int64    `json:"burst_final_version,omitempty"`
+	BurstSkipped                []int64  `json:"burst_skipped_versions_by_client,omitempty"`
 }
 
 type trialResult struct {
@@ -59,15 +62,6 @@ type trialResult struct {
 }
 
 func millis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
-
-func countStoryReads(ctx context.Context, db *pgx.Conn) (int64, error) {
-	var reads int64
-	err := db.QueryRow(ctx, `
-		select coalesce(sum(calls), 0)::bigint from pg_stat_statements
-		where dbid = (select oid from pg_database where datname = current_database())
-		and ltrim(lower(query)) like 'select s.id, s.ref, s.title, s.notes, s.position,%group by s.id%'`).Scan(&reads)
-	return reads, err
-}
 
 func (r *room) burst(ctx context.Context, out *row) error {
 	if _, err := request(ctx, r.origin, http.MethodPost, r.path()+"/actions/reset", r.people[0].cookie,
@@ -112,6 +106,23 @@ func runCase(ctx context.Context, db *pgx.Conn, dsn, dir, binary string, c workl
 		return out, err
 	}
 	defer func() { err = errors.Join(err, a.stop()) }()
+	r, err := makeRoom(ctx, db, a.url, c, index)
+	if err != nil {
+		return out, err
+	}
+	// No sockets or peer are running yet. The GET must account for exactly one
+	// observed full snapshot, independent of how many ordered votes later use it.
+	initial, err := readStoryStats(ctx, db)
+	if err != nil {
+		return out, err
+	}
+	calibrated, err := r.calibrateStoryReads(ctx, db, initial, nil)
+	if err != nil {
+		return out, err
+	}
+	out.PreCalibrationStorySelects = 1
+	out.StoryQueryIDs = calibrated.queryIDs
+
 	var b *replica
 	if c.Replicas == 2 {
 		b, err = startReplica(ctx, dir, binary, dsn, "B")
@@ -119,10 +130,6 @@ func runCase(ctx context.Context, db *pgx.Conn, dsn, dir, binary string, c workl
 			return out, err
 		}
 		defer func() { err = errors.Join(err, b.stop()) }()
-	}
-	r, err := makeRoom(ctx, db, a.url, c, index)
-	if err != nil {
-		return out, err
 	}
 	for _, who := range r.people {
 		sub, err := connect(ctx, r.origin, r.id, who)
@@ -160,7 +167,7 @@ func runCase(ctx context.Context, db *pgx.Conn, dsn, dir, binary string, c workl
 		}
 	}
 
-	var before int64
+	var before storyReadStats
 	voted := make([]string, 0, members)
 	for n := range warmupVotes + votes {
 		if n == warmupVotes {
@@ -169,8 +176,11 @@ func runCase(ctx context.Context, db *pgx.Conn, dsn, dir, binary string, c workl
 					return out, fmt.Errorf("warming up the idle replica: %w", err)
 				}
 			}
-			before, err = countStoryReads(ctx, db)
+			before, err = readStoryStats(ctx, db)
 			if err != nil {
+				return out, err
+			}
+			if _, err := calibrated.delta(before); err != nil {
 				return out, err
 			}
 		}
@@ -202,21 +212,22 @@ func runCase(ctx context.Context, db *pgx.Conn, dsn, dir, binary string, c workl
 			return out, fmt.Errorf("draining the idle replica: %w", err)
 		}
 	}
-	after, err := countStoryReads(ctx, db)
+	after, err := readStoryStats(ctx, db)
 	if err != nil {
 		return out, err
 	}
-	out.StorySelects = after - before
-	if budget := int64(c.Replicas * votes); out.StorySelects < 0 || out.StorySelects > budget {
-		return out, fmt.Errorf("story SELECT delta %d exceeded expected range 0..%d", out.StorySelects, budget)
-	}
-	latest, err := r.snapshot(ctx)
+	out.StorySelects, err = before.delta(after)
 	if err != nil {
 		return out, err
 	}
-	if err := r.check(latest, voted); err != nil {
-		return out, fmt.Errorf("checking fresh authorized read: %w", err)
+	out.StoryQueryIDs = after.queryIDs
+	if budget := int64(c.Replicas * votes); out.StorySelects > budget {
+		return out, fmt.Errorf("story SELECT delta %d exceeded budget %d", out.StorySelects, budget)
 	}
+	if _, err := r.calibrateStoryReads(ctx, db, after, voted); err != nil {
+		return out, fmt.Errorf("checking fresh authorized read after measurement: %w", err)
+	}
+	out.PostCalibrationStorySelects = 1
 	if index == 0 {
 		if err := r.burst(ctx, &out); err != nil {
 			return out, fmt.Errorf("checking burst convergence: %w", err)

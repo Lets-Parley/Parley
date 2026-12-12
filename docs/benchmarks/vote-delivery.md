@@ -1,6 +1,7 @@
 # Ordered poker vote delivery
 
-From a clean checkout on Linux with Node and Go matching CI and Docker running:
+Use a clean Linux checkout, the Node and Go versions from CI, and a running
+Docker installation.
 
 ```sh
 ulimit -v 6291456
@@ -23,18 +24,18 @@ votes, then records 60 sequential votes, rotating the members and alternating
 3 and 5 each rotation. Auto-reveal stays off. Each measured vote must reach
 all 12 clients before the next one is sent.
 
-For the two-replica case, B has no viewers in the measured poker room. A
-separate standup socket on B confirms receipt of a real notification before
-and after measurements. Notifications sent by A before the standup update
-must have passed B's ordered listener by that point. The standup only serves
-as a fence and contributes no grouped poker story SELECTs.
+In the two-replica case, B has no viewers in the measured poker room. A
+standup member on B confirms receipt of a notification before and after the
+timed votes. This forms a fence for B's ordered LISTEN loop. Notifications
+sent by A before the standup update must have passed that listener by then.
+All twelve measured poker sockets belong to space members on A.
 
 The fixture checks the selected story, round version, complete participation
-set, and exact session version as each vote arrives. It checks hidden values
-and tallies on received poker snapshots and checks the final state with an
-authorized GET after reading SQL counts. A separate eight-vote burst resets
-the round first, accepts coalescing, and requires the final committed
-participation set on every socket.
+set, and exact session version as each vote arrives. Hidden-value checks
+cover recognized poker snapshots, and a fresh authorized GET confirms the
+final state. The separate eight-vote burst runs in the single-story,
+single-replica case of each trial. It resets the round first, accepts
+coalescing, and requires the final committed participation set on every socket.
 
 ## Read a report
 
@@ -44,7 +45,14 @@ participation set on every socket.
   rendering and internet delays need separate measurements.
 - `json_bytes_by_client` measures the application JSON before framing or
   compression. `story_selects` is the change in grouped story SELECTs from
-  `pg_stat_statements`, excluding startup, warm-up, the final GET, and the burst.
+  `pg_stat_statements`. The fixture totals every fingerprint with the
+  `parley:poker-story-snapshot` SQL marker. Startup, warm-up, both calibration
+  reads, and the separate burst are outside the measured delta.
+- Before warm-up and after the measured votes, an authorized GET must each
+  account for one marked query. The report records those counts and the
+  fingerprints it observed. A reset or eviction of statement statistics
+  invalidates the case. After calibration, a measured interval can have zero
+  full snapshot reads.
 
 The command writes JSON with every measured vote, every client's frame length,
 versions, burst skips, SQL counts, build and runtime metadata, and the first
@@ -58,17 +66,21 @@ deployment recovery benchmark are tracked in [#1264](https://github.com/Lets-Par
 
 ## Baseline on December 12, 2026
 
-The Parley server code was at [55f09a6](https://github.com/Lets-Parley/Parley/tree/55f09a6c82a1035bca244726e4912df3f00462b9).
-The fixture ran on Linux 6.18.64 amd64 with nine visible logical CPUs on an
-Intel Xeon Platinum 8573C, Go 1.26.12, Node 26.15.0, and native PostgreSQL
-16.16. Each row pools 180 votes across three fresh clusters. The three bursts
-skipped 5, 3, and 2 intermediate versions per client and all readers reached
-the final version. The fixture recorded zero errors.
+The server build used [55f09a6](https://github.com/Lets-Parley/Parley/tree/55f09a6c82a1035bca244726e4912df3f00462b9)
+with the SQL marker from this benchmark. The fixture ran on Linux 6.18.64
+amd64 with nine visible logical CPUs on an Intel Xeon Platinum 8573C,
+Go 1.26.12, Node 26.15.0 for the embedded UI, and native PostgreSQL 16.16.
+Each row pools 180 vote samples and 2,160 client-frame byte observations
+across three fresh clusters. Both calibrations passed for every case.
+All readers reached the final version in each of the three bursts.
 
 | Stories | Note chars | Replicas | Bytes p50 / p95 | HTTP ms p50 / p95 | All decoded ms p50 / p95 | Story SELECTs |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0 | 1 | 3,994 / 3,995 | 3.44 / 8.60 | 3.60 / 8.78 | 180 |
-| 100 | 0 | 1 | 55,557 / 55,560 | 5.25 / 11.24 | 9.23 / 15.15 | 180 |
-| 500 | 0 | 1 | 264,761 / 264,763 | 14.09 / 29.22 | 27.44 / 49.95 | 180 |
-| 500 | 400 | 1 | 464,760 / 464,763 | 17.10 / 38.31 | 36.02 / 98.36 | 180 |
-| 500 | 0 | 2 | 264,760 / 264,762 | 19.77 / 83.16 | 39.78 / 117.87 | 360 |
+| 1 | 0 | 1 | 3,993 / 3,996 | 2.94 / 17.89 | 3.14 / 20.10 | 180 |
+| 100 | 0 | 1 | 55,561 / 55,561 | 5.45 / 15.48 | 8.83 / 22.66 | 180 |
+| 500 | 0 | 1 | 264,760 / 264,761 | 10.00 / 28.72 | 22.40 / 48.01 | 180 |
+| 500 | 400 | 1 | 464,760 / 464,761 | 12.77 / 26.07 | 27.68 / 46.72 | 180 |
+| 500 | 0 | 2 | 264,759 / 264,760 | 9.52 / 20.75 | 22.14 / 31.53 | 360 |
+
+An earlier calibrated run stopped after an HTTP timeout. The table uses the
+complete rerun with the same settings.
