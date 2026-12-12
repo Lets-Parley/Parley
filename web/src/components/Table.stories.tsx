@@ -1,0 +1,129 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { expect, waitFor } from "storybook/test";
+import { Table } from "./Table";
+import type { Person } from "../lib/api";
+
+const felt: Decorator = (Story) => (
+  <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: 16 }}>
+    <div data-felt>
+      <Story />
+    </div>
+  </div>
+);
+
+const LONG = "Bartholomew Pennington-Abernathy Whitcombe";
+const people = (n: number, name = (i: number) => `${LONG} ${i + 1}`): Person[] =>
+  Array.from({ length: n }, (_, i) => ({ userId: `p${i}`, name: name(i), avatarHue: (i * 37) % 360, spectator: false }));
+
+const meta = {
+  component: Table,
+  decorators: [felt],
+  parameters: {
+    layout: "fullscreen",
+    focusCheck: "no-controls",
+    viewport: {
+      options: {
+        w390: { name: "390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        w1440: { name: "1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
+        w1920: { name: "1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+      },
+    },
+  },
+  args: {
+    seated: people(4),
+    spectators: [],
+    online: new Set(people(12).map((p) => p.userId)),
+    votedUserIds: [],
+    votes: new Map(),
+    revealed: false,
+    consensus: false,
+    facilitatorId: "p0",
+    meId: "p0",
+  },
+} satisfies Meta<typeof Table>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const inside = (r: DOMRect, f: DOMRect) =>
+  r.left >= f.left - 0.5 && r.right <= f.right + 0.5 && r.top >= f.top - 0.5 && r.bottom <= f.bottom + 0.5;
+
+/** Every seat's name and card sit inside the felt's box, and inside the viewport. */
+async function fits(canvasElement: HTMLElement) {
+  await waitFor(async () => {
+    const field = canvasElement.querySelector<HTMLElement>("[data-testid='table-field']")!.getBoundingClientRect();
+    const view = new DOMRect(0, 0, document.documentElement.clientWidth, window.innerHeight * 4);
+    for (const seat of canvasElement.querySelectorAll<HTMLElement>("[data-seat-user]")) {
+      const id = seat.dataset.seatUser;
+      for (const part of ["[data-seat-name]", "[data-seat-slot]"]) {
+        const el = seat.querySelector(part);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        await expect(inside(r, field), `${id} ${part} [${r.left},${r.right}]x[${r.top},${r.bottom}] in felt [${field.left},${field.right}]x[${field.top},${field.bottom}]`).toBe(true);
+        await expect(inside(r, view), `${id} ${part} in viewport`).toBe(true);
+      }
+    }
+  });
+}
+
+/** The characters of `text` up to the end of `want` all paint inside the name's box: none clipped or clamped away. */
+async function shows(canvasElement: HTMLElement, want: string) {
+  for (const el of canvasElement.querySelectorAll<HTMLElement>("[data-seat-name-text]")) {
+    const node = el.firstChild!;
+    const end = node.textContent!.indexOf(want) + want.length;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, end);
+    const box = el.getBoundingClientRect();
+    for (const r of range.getClientRects()) {
+      await expect(r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 2 && r.bottom <= box.bottom + 2, `"${want}" of ${node.textContent} visible: [${r.left},${r.right}]x[${r.top},${r.bottom}] in [${box.left},${box.right}]x[${box.top},${box.bottom}]`).toBe(true);
+    }
+  }
+}
+
+const long = (n: number, w: 390 | 1440 | 1920): Story => ({
+  globals: { viewport: { value: `w${w}`, isRotated: false } },
+  args: { seated: people(n) },
+  play: async ({ canvasElement }) => {
+    await fits(canvasElement);
+    if (n === 4 && w > 390) await shows(canvasElement, "Bartholomew Pennington");
+  },
+});
+
+export const Long4At390 = long(4, 390);
+export const Long4At1440 = long(4, 1440);
+export const Long4At1920 = long(4, 1920);
+export const Long8At390 = long(8, 390);
+export const Long8At1440 = long(8, 1440);
+export const Long8At1920 = long(8, 1920);
+export const Long12At390 = long(12, 390);
+export const Long12At1440 = long(12, 1440);
+export const Long12At1920 = long(12, 1920);
+
+const FACES = ["XXL-plus", "10000000", "XXL-plus", "10000000"];
+const faces = (w: 390 | 1440 | 1920): Story => ({
+  globals: { viewport: { value: `w${w}`, isRotated: false } },
+  args: {
+    seated: people(4, (i) => ["Carrie", "Kyle", "Yolanda", "Derek"][i]),
+    votedUserIds: ["p0", "p1", "p2", "p3"],
+    votes: new Map(FACES.map((v, i) => [`p${i}`, v])),
+    revealed: true,
+    deck: ["XXL-plus", "10000000"],
+  },
+  play: async ({ canvasElement }) => {
+    await fits(canvasElement);
+    // The whole face shows on its card: nothing cut to an ellipsis.
+    const shown = [...canvasElement.querySelectorAll<HTMLElement>(".tt-seat-face > span")];
+    await expect(shown).toHaveLength(4);
+    for (const s of shown) {
+      const card = s.parentElement!.getBoundingClientRect();
+      const r = s.getBoundingClientRect();
+      await expect(parseFloat(getComputedStyle(s).fontSize), `${s.textContent} is at least 11px`).toBeGreaterThanOrEqual(11);
+      await expect(s.scrollWidth, `${s.textContent} (${s.scrollWidth}/${s.clientWidth}) fits its line`).toBeLessThanOrEqual(s.clientWidth);
+      await expect(r.width <= card.width + 0.5 && r.height <= card.height + 0.5, `${s.textContent} [${r.width}x${r.height}] fits its card [${card.width}x${card.height}]`).toBe(true);
+    }
+  },
+});
+
+export const EightCharFacesAt390 = faces(390);
+export const EightCharFacesAt1440 = faces(1440);
+export const EightCharFacesAt1920 = faces(1920);
