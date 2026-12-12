@@ -299,6 +299,17 @@ jobs:
           SITE_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
         run: |
           npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          # Keep moderate issues visible on every site run while the high/critical gate below stays in place.
+          moderate=$(jq -r '[.vulnerabilities[].via[] | objects
+            | select(.severity == "moderate") | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json")
+          {
+            printf '### Moderate documentation dependency advisories\n\n'
+            if [ -n "$moderate" ]; then
+              printf '%s\n' "$moderate" | sed 's/^/- /'
+            else
+              printf 'None reported.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           # A report without the key would read as clean, so refuse it.
           found=$(jq -er '[.vulnerabilities[].via[] | objects
             | select(.severity == "high" or .severity == "critical")
