@@ -65,6 +65,7 @@ export async function api<T = unknown>(
    * it came from without the plugin ever holding a credential of its own.
    */
   extraHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<T> {
   let resp: Response;
   try {
@@ -77,6 +78,7 @@ export async function api<T = unknown>(
         ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch (e) {
     // Offline, DNS failure, TLS refusal, the server simply gone. Retagged so

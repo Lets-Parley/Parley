@@ -156,6 +156,9 @@ type State struct {
 	// to guess what an absent one means.
 	Mode     string     `json:"mode"`
 	ClosesAt *time.Time `json:"closesAt"`
+	// Only an invalidation signal for async members. The private lists are read
+	// from the authenticated mentions endpoint.
+	MentionsRevision *int64 `json:"mentionsRevision,omitempty"`
 	// Away is the ids of space members who set themselves away on this
 	// standup's day, so the digest does not read them as owing an answer.
 	// Served only by an open async standup, and only while its day is today:
@@ -190,6 +193,7 @@ type WireExpected struct {
 func (s State) ForGuest(seen func(userID string) bool) any {
 	s.Away = []string{}
 	s.Expected = nil
+	s.MentionsRevision = nil
 	// Who is next is named only when the guest's roster already shows them.
 	if s.NextSpeakerID != nil && !seen(*s.NextSpeakerID) {
 		s.NextSpeakerID = nil
@@ -231,18 +235,22 @@ func buildState(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (an
 	var day time.Time
 	var turnOpen bool
 	var next *string
+	var mentionsRevision int64
 	// The outcome of Done is read with the speaker, in one statement.
 	if err := pool.QueryRow(ctx,
 		`select s.current_speaker_id::text, s.speaker_started_at,
 		        case when s.speaker_wrap_started_at = s.speaker_started_at then s.speaker_wrap_until end,
 		        `+dayExpr+`,
 		        s.phase = 'speaking' and s.ended_at is null and s.current_speaker_id is not null,
-		        (`+nextSpeakerSQL+`)
+		        (`+nextSpeakerSQL+`), s.standup_mentions_revision
 		 from sessions s where s.id = $1`, sess.ID, sess.SpaceID,
-	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &st.SpeakerWrapUntil, &day, &turnOpen, &next); err != nil {
+	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &st.SpeakerWrapUntil, &day, &turnOpen, &next, &mentionsRevision); err != nil {
 		return nil, err
 	}
 	st.exportDate = day.Format(time.DateOnly)
+	if cfg.async() {
+		st.MentionsRevision = &mentionsRevision
+	}
 	if turnOpen && !cfg.async() {
 		ends := next == nil
 		st.TurnEndsRound, st.NextSpeakerID = &ends, next

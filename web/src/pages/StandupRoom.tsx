@@ -81,11 +81,23 @@ type StandupState = {
   mode: "sync" | "async";
   /** An async standup's published cutoff. Passing it does not end the session. */
   closesAt: string | null;
+  /** Changes when a private mention list in this async room may be stale. */
+  mentionsRevision?: number;
   /** Members away today. Sent only by an open async standup. */
   away?: string[];
   /** Who an open async standup is waiting on. Absent for a guest. */
   expected?: ExpectedPerson[];
 };
+
+type PrivateMentions = { needsYou: string[]; asked: string[]; revision?: number };
+
+function isPrivateMentions(value: unknown): value is PrivateMentions {
+  if (value === null || typeof value !== "object") return false;
+  const { needsYou, asked, revision } = value as Record<string, unknown>;
+  return Array.isArray(needsYou) && needsYou.every((id: unknown) => typeof id === "string") &&
+    Array.isArray(asked) && asked.every((id: unknown) => typeof id === "string") &&
+    (revision === undefined || (typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0));
+}
 
 type EntryDraft = { yesterday: string; today: string; blockers: string };
 const entryDrafts = new Map<string, EntryDraft>();
@@ -478,16 +490,74 @@ export function StandupRoom({
     return p.guest ? `${name} (guest)` : name;
   };
   const isAsync = st.mode === "async";
-  // "Needs you" and whom you asked are yours alone, so they are read per
-  // caller rather than off the broadcast. The version is in the key: a mention
-  // bumps it, so everyone re-reads their own list when anything changes. A
-  // guest is never asked and never asks, so it reads nothing.
+  // Private results stay with this identity. Older servers without a
+  // dedicated revision still invalidate on the room version.
+  const canReadMentions = isAsync && !guest;
+  const mentionsRevision = st.mentionsRevision ?? env.version;
+  const mentionKey = ["standup-mentions", env.id, me.id] as const;
+  const confirmedMentionRead = useRef<{ room: string; viewer: string; throughRevision?: number; read: Promise<void> } | null>(null);
+  const latestMentionRevision = useRef<{ room: string; viewer: string; revision?: number } | null>(null);
+  useLayoutEffect(() => {
+    latestMentionRevision.current = canReadMentions ? { room: env.id, viewer: me.id, revision: st.mentionsRevision } : null;
+  }, [canReadMentions, env.id, me.id, st.mentionsRevision]);
   const mentions = useQuery({
-    queryKey: ["standup-mentions", env.id, env.version],
-    queryFn: () => api<{ needsYou: string[]; asked: string[] }>("GET", `/api/sessions/${env.id}/mentions`),
-    enabled: isAsync && !guest,
-    placeholderData: (prev) => prev,
+    queryKey: mentionKey,
+    queryFn: async ({ signal }) => {
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+      const result = await api<unknown>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, requestSignal);
+      requestSignal.throwIfAborted();
+      const latest = latestMentionRevision.current;
+      if (!isPrivateMentions(result) || (latest?.room === env.id && latest.viewer === me.id &&
+          latest.revision !== undefined && result.revision !== undefined && result.revision < latest.revision)) {
+        throw new Error("The current help requests could not be loaded.");
+      }
+      return result;
+    },
+    enabled: canReadMentions,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
   });
+  const previousMentionView = useRef<{ room: string; viewer: string; revision: number; status: ConnectionStatus } | null>(null);
+  useEffect(() => {
+    const previous = previousMentionView.current;
+    previousMentionView.current = canReadMentions ? { room: env.id, viewer: me.id, revision: mentionsRevision, status } : null;
+    if (!canReadMentions) return;
+    const filter = { queryKey: ["standup-mentions", env.id, me.id], exact: true };
+    if (previous?.room !== env.id || previous.viewer !== me.id) {
+      // The observer starts a read for an empty key. A rapid return can still
+      // find cached data before the previous entry's cleanup runs.
+      if (qc.getQueryData(filter.queryKey) !== undefined) void qc.invalidateQueries(filter);
+      return;
+    }
+    const reconnected = previous.status !== "live" && status === "live";
+    if (previous.revision === mentionsRevision && !reconnected) return;
+    let current = true;
+    async function refresh() {
+      const pending = confirmedMentionRead.current;
+      if (pending?.room === env.id && pending.viewer === me.id) {
+        // The acknowledgement and the frame for its change can share a read.
+        // A newer revision must be free to supersede that read immediately.
+        if (!reconnected && st.mentionsRevision !== undefined &&
+            pending.throughRevision !== undefined && st.mentionsRevision <= pending.throughRevision) {
+          await pending.read;
+        } else {
+          confirmedMentionRead.current = null;
+        }
+      }
+      if (!reconnected && st.mentionsRevision !== undefined) {
+        const cached = qc.getQueryData<PrivateMentions>(filter.queryKey);
+        if (cached?.revision !== undefined && cached.revision >= st.mentionsRevision) return;
+      }
+      if (!current) return;
+      // Discard a superseded read, even if it was this identity's first.
+      await qc.cancelQueries(filter);
+      if (current) await qc.invalidateQueries(filter, { cancelRefetch: false });
+    }
+    void refresh();
+    return () => { current = false; };
+  }, [canReadMentions, env.id, me.id, mentionsRevision, qc, st.mentionsRevision, status]);
+  const mentionData = canReadMentions ? mentions.data : undefined;
   // The picker offers the whole space, not only who has opened the room: in an
   // async standup the person you need may not have looked yet.
   const space = useQuery({
@@ -498,7 +568,7 @@ export function StandupRoom({
   const askable = (space.data?.members ?? [])
     .filter((m) => m.userId !== me.id)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const asked = new Set(mentions.data?.asked ?? []);
+  const asked = new Set(mentionData?.asked ?? []);
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
   const claim = claimState(env, isFacilitator || guest);
   const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
@@ -679,6 +749,35 @@ export function StandupRoom({
       setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
       return false;
     }
+  }
+
+  function changeMention(to: string, needed: boolean) {
+    return run(async () => {
+      await action(env.id, "mention", { to, needed });
+      const filter = { queryKey: mentionKey, exact: true, type: "active" as const };
+      const showsChange = () => qc.getQueryData<PrivateMentions>(mentionKey)?.asked.includes(to) === needed;
+      if (showsChange()) return;
+      const joinedRead = qc.isFetching(filter) > 0;
+      const latest = latestMentionRevision.current;
+      const throughRevision = st.mentionsRevision === undefined ? undefined : Math.max(
+        st.mentionsRevision + 1,
+        latest?.room === env.id && latest.viewer === me.id ? latest.revision ?? 0 : 0,
+      );
+      const pending = {
+        room: env.id, viewer: me.id, throughRevision,
+        read: qc.refetchQueries(filter, { cancelRefetch: false }),
+      };
+      confirmedMentionRead.current = pending;
+      pending.read = pending.read.then(async () => {
+        // A joined read may have begun before the write. Refresh it once unless
+        // a newer frame has already taken over.
+        if (joinedRead && confirmedMentionRead.current === pending && !showsChange()) {
+          await qc.refetchQueries(filter, { cancelRefetch: false });
+        }
+      });
+      await pending.read;
+      if (confirmedMentionRead.current === pending) confirmedMentionRead.current = null;
+    }, { where: "gathering" });
   }
 
   async function recordCommitment(id: string, kind: "answer" | "drop", landed?: boolean) {
@@ -1479,10 +1578,8 @@ export function StandupRoom({
                           type="checkbox"
                           className="tt-check"
                           checked={asked.has(m.userId)}
-                          disabled={mentions.isPending}
-                          onChange={(e) =>
-                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" }).then(() => mentions.refetch())
-                          }
+                          disabled={mentions.isPending || mentions.isError}
+                          onChange={(e) => void changeMention(m.userId, e.target.checked)}
                         />
                         {safeDisplayName(m.name)}
                       </label>
@@ -1498,12 +1595,21 @@ export function StandupRoom({
         )}
         {isAsync && (
           <div className="flex flex-col gap-4">
+          {canReadMentions && mentions.isError && (
+            <div className="tt-card flex flex-wrap items-center gap-2 p-3">
+              <p role="status">Help requests may be out of date.</p>
+              <button type="button" className={buttonQuiet} disabled={mentions.isFetching}
+                onClick={() => void mentions.refetch({ cancelRefetch: false })}>
+                Refresh help requests
+              </button>
+            </div>
+          )}
           <AsyncDigest
             entries={st.entries}
             participants={env.participants}
             ended={Boolean(env.endedAt)}
             changes={st.changes ?? []}
-            needsYou={mentions.data?.needsYou ?? []}
+            needsYou={mentionData?.needsYou ?? []}
             away={st.away ?? []}
             expected={st.expected}
           />
