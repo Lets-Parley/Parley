@@ -3,6 +3,44 @@ title: Reverse proxy
 description: HTTPS and WebSockets in front of Parley, with Caddy, nginx, or a chain of both.
 ---
 
+## Configure Parley for the proxy
+
+Keep the published app port bound to loopback. Once the proxy is the only
+way clients reach Parley and it supplies its own `X-Forwarded-For`, update
+`.env` with the public URL and the addresses of the trusted proxy hops.
+
+```env
+BASE_URL=https://parley.example.com
+TRUST_PROXY_HEADERS=true
+TRUSTED_PROXY_CIDRS=172.18.0.1/32
+```
+
+Replace `parley.example.com` with the hostname users open in their browser
+and `172.18.0.1/32` with the proxy's address as seen by Parley. A proxy
+running on the Docker host and connecting to the published loopback port
+can appear to Parley as the Compose network's bridge gateway. Inspect that
+network with `docker network inspect` for the gateway address. For a proxy
+running in a container on the same bridge, use its address on that network
+from `docker inspect`. Give that proxy a stable address before allowlisting it.
+
+Confirm the source inside the app network while making a request through
+the proxy. On Linux with rootful Docker, you can use `nsenter` and
+`tcpdump` on the host while the app is running:
+
+```sh
+pid=$(docker inspect --format '{{.State.Pid}}' "$(docker compose ps -q app)")
+sudo nsenter --target "$pid" --net tcpdump -ni eth0 -c 1 'tcp dst port 8080'
+```
+
+Use a `/32` for one IPv4 address or a `/128` for one IPv6 address. A proxy
+connecting directly to a bare binary on `127.0.0.1` uses `127.0.0.1/32`.
+For several controlled proxy hops, list their CIDRs separated by commas.
+Leave `TRUST_PROXY_HEADERS=false` for direct access or until you can identify
+the trusted hops. Keep client networks outside the allowlist.
+
+Apply the changes with `docker compose up -d --wait` and check
+`curl -fsS https://parley.example.com/readyz` using your hostname.
+
 ## Headers the proxy owns
 
 Parley sends `Content-Security-Policy`, `X-Content-Type-Options`,
