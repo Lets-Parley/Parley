@@ -1,8 +1,9 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
 import { ThrowsProvider } from "./Throws";
+import { Seat } from "./Seat";
 
 const PEOPLE: Person[] = ["carrie", "kyle", "derek", "ann", "levi"].map((userId, i) => ({ userId, name: userId, avatarHue: i * 60, spectator: false, acceptsThrows: true }));
 // Heads in a row, 100px apart, radius 24.
@@ -51,5 +52,57 @@ describe("throws on the stage", () => {
     const before = discs.map((d) => d.style.transform);
     tick();
     discs.forEach((d, i) => expect(d.style.transform, d.dataset.reaction).not.toBe(before[i]));
+  });
+});
+
+describe("announcing other people's throws", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const x = AT[this.dataset.throwAnchor ?? ""];
+      return (x ? { left: x - 24, top: 176, width: 48, height: 48, right: x + 24, bottom: 224, x: x - 24, y: 176 } : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0 }) as DOMRect;
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const NAMED: Person[] = [["carrie", "Carrie Lawson"], ["kyle", "Kyle Brennan"], ["derek", "Derek Holt"]].map(([userId, name]) => ({ userId, name, avatarHue: 200, spectator: false, acceptsThrows: true }));
+  function Named({ reactions, announce, onAnnounce }: { reactions: ReceivedReaction[]; announce?: boolean; onAnnounce?: (on: boolean) => void }) {
+    return (
+      <ThrowsProvider sessionId="s" meId="carrie" people={NAMED} reactions={reactions} live announceOthers={announce} setAnnounceOthers={onAnnounce}>
+        {NAMED.map((p) => <Seat key={p.userId} userId={p.userId} name={p.name} hue={200} me={p.userId === "carrie"} />)}
+      </ThrowsProvider>
+    );
+  }
+  const kyleAtDerek: ReceivedReaction = { id: "x1", from: "kyle", to: "derek", emote: "heart", at: 0 };
+  const said = (reactions: ReceivedReaction[], announce: boolean) => {
+    const { rerender } = render(<Named reactions={[]} announce={announce} />);
+    rerender(<Named reactions={reactions} announce={announce} />);
+    act(() => void vi.advanceTimersByTime(1500));
+    return screen.getByTestId("throw-announcer").textContent;
+  };
+
+  it("says a throw between two other people when the setting is on", () => {
+    expect(said([kyleAtDerek], true)).toBe("Kyle Brennan threw a heart at Derek Holt.");
+  });
+
+  it("says someone else's reaction on their own seat", () => {
+    expect(said([{ id: "x2", from: "derek", to: "derek", emote: "party", at: 0 }], true)).toBe("Derek Holt reacted with a party popper.");
+  });
+
+  it("stays quiet about others' throws when the setting is off", () => {
+    expect(said([kyleAtDerek], false)).toBe("");
+  });
+
+  it("is a checkbox in your own seat menu that saves the choice", () => {
+    const onAnnounce = vi.fn();
+    render(<Named reactions={[]} announce={false} onAnnounce={onAnnounce} />);
+    fireEvent.click(screen.getByRole("button", { name: /Carrie Lawson, you/ }));
+    const item = screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ });
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(item);
+    expect(onAnnounce).toHaveBeenCalledWith(true);
   });
 });

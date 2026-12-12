@@ -23,6 +23,7 @@ type meResponse struct {
 	AvatarHue          int    `json:"avatarHue"`
 	AvatarIcon         string `json:"avatarIcon"`
 	NotificationSounds bool   `json:"notificationSounds"`
+	AnnounceThrows     bool   `json:"announceThrows"`
 	// LinkSessionID and LinkExpiresAt are set only for a link guest, and name
 	// the one room it may take part in and the moment its seat runs out. Both
 	// are omitted for an ordinary account, so their presence is what tells a
@@ -47,6 +48,7 @@ func toMeResponse(u store.User) meResponse {
 	return meResponse{
 		ID: u.ID, Name: u.Name, AvatarHue: avatarHue(u.ID),
 		AvatarIcon: u.AvatarIcon, NotificationSounds: u.NotificationSounds,
+		AnnounceThrows: u.AnnounceThrows,
 	}
 }
 
@@ -98,7 +100,7 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 	}
 	me := toMeResponse(store.User{
 		ID: p.UserID, Name: p.Display, AvatarIcon: p.AvatarIcon,
-		NotificationSounds: p.NotificationSounds,
+		NotificationSounds: p.NotificationSounds, AnnounceThrows: p.AnnounceThrows,
 	})
 	if p.IsLinkGuest() {
 		me.NotificationSounds = false
@@ -116,23 +118,34 @@ func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		NotificationSounds *bool `json:"notificationSounds"`
+		AnnounceThrows     *bool `json:"announceThrows"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
 		return
 	}
-	if body.NotificationSounds == nil {
-		http.Error(w, `{"error":"notificationSounds must be a boolean"}`, http.StatusBadRequest)
+	if body.NotificationSounds == nil && body.AnnounceThrows == nil {
+		http.Error(w, `{"error":"notificationSounds or announceThrows must be a boolean"}`, http.StatusBadRequest)
 		return
 	}
-	if err := a.users.SetNotificationSounds(r.Context(), p.UserID, *body.NotificationSounds); err != nil {
+	u := store.User{
+		ID: p.UserID, Name: p.Display, AvatarIcon: p.AvatarIcon,
+		NotificationSounds: p.NotificationSounds, AnnounceThrows: p.AnnounceThrows,
+	}
+	var err error
+	if body.NotificationSounds != nil {
+		u.NotificationSounds = *body.NotificationSounds
+		err = a.users.SetNotificationSounds(r.Context(), p.UserID, u.NotificationSounds)
+	}
+	if err == nil && body.AnnounceThrows != nil {
+		u.AnnounceThrows = *body.AnnounceThrows
+		err = a.users.SetAnnounceThrows(r.Context(), p.UserID, u.AnnounceThrows)
+	}
+	if err != nil {
 		http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, toMeResponse(store.User{
-		ID: p.UserID, Name: p.Display, AvatarIcon: p.AvatarIcon,
-		NotificationSounds: *body.NotificationSounds,
-	}))
+	writeJSON(w, http.StatusOK, toMeResponse(u))
 }
 
 // handlePatchMeAvatar writes the caller's chosen avatar.
@@ -173,7 +186,7 @@ func (a *app) handlePatchMeAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, toMeResponse(store.User{
 		ID: p.UserID, Name: p.Display, AvatarIcon: body.Icon,
-		NotificationSounds: p.NotificationSounds,
+		NotificationSounds: p.NotificationSounds, AnnounceThrows: p.AnnounceThrows,
 	}))
 }
 

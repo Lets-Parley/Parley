@@ -25,6 +25,9 @@ export type Throws = {
   canSwitch: boolean;
   setThrowsOn: (on: boolean) => void;
   setOptedOut: (on: boolean) => void;
+  /** Whether the live region also says throws that do not involve you; the setter is absent for link guests. */
+  announceOthers: boolean;
+  setAnnounceOthers?: (on: boolean) => void;
   lastEmote: SeatEmote | null;
   /** Throw at `to` (yourself for a self emote). Resolves null when sent, else what to say. */
   send: (to: string, emote: SeatEmote) => Promise<string | null>;

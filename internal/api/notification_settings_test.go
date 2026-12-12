@@ -65,3 +65,31 @@ func TestNotificationSettingsRequiresExplicitBooleanAndIdentity(t *testing.T) {
 		t.Errorf("anonymous: got %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestAnnounceThrowsPersistsPerUserBesideSounds(t *testing.T) {
+	srv := testServer(t)
+	ada := signup(t, srv, "Ada")
+	mel := signup(t, srv, "Mel")
+
+	if resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"notificationSounds":true}`, ada); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enabling sounds: got %d (%v)", resp.StatusCode, body)
+	}
+	resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"announceThrows":true}`, ada)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH announceThrows: got %d (%v)", resp.StatusCode, body)
+	}
+	if body["announceThrows"] != true || body["notificationSounds"] != true {
+		t.Fatalf("response = %v, want announceThrows and notificationSounds both true", body)
+	}
+	_, got := doJSON(t, srv, http.MethodGet, "/api/me", "", ada)
+	if got["announceThrows"] != true || got["notificationSounds"] != true {
+		t.Errorf("saved = %v, want announceThrows and notificationSounds both true", got)
+	}
+	_, other := doJSON(t, srv, http.MethodGet, "/api/me", "", mel)
+	if other["announceThrows"] != false {
+		t.Errorf("another user's announceThrows = %v, want false", other["announceThrows"])
+	}
+	if resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{}`, ada); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("empty settings: got %d (%v), want 400", resp.StatusCode, body)
+	}
+}

@@ -44,7 +44,7 @@ const write = (key: string, value: string) => {
  * Throws for one room: who is muted on this device, your own opt-out, sending,
  * and the reactions the stage draws. `reactions` comes from useSession.
  */
-export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, throwsOn = true, canSwitch = false, children }: {
+export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, throwsOn = true, canSwitch = false, announceOthers = false, setAnnounceOthers, children }: {
   sessionId: string;
   meId: string;
   people: Person[];
@@ -53,6 +53,8 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   present?: boolean;
   throwsOn?: boolean;
   canSwitch?: boolean;
+  announceOthers?: boolean;
+  setAnnounceOthers?: (on: boolean) => void;
   children: ReactNode;
 }) {
   const [muted, setMuted] = useState<Set<string>>(() => {
@@ -131,8 +133,8 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   }, [sessionId, meId, byId]);
 
   const value = useMemo<Throws>(() => ({
-    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, lastEmote, send, reactions, said,
-  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, lastEmote, send, reactions, said]);
+    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, said,
+  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, said]);
 
   return (
     <ThrowsContext.Provider value={value}>
@@ -238,9 +240,16 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     const q = queue.current.splice(0);
     if (!q.length) return;
     nextSay.current = Date.now() + 3000;
-    const who = [...new Set(q.map((e) => e.from))].map((id) => fullName(live.current, id));
+    const me = live.current?.meId;
+    const name = (id: string) => fullName(live.current, id);
+    const who = [...new Set(q.map((e) => e.from))].map(name);
     const names = who.length < 3 ? who.join(" and ") : `${who.length} people`;
-    setAnnounce(q.length === 1 ? `${who[0]} threw ${PHRASE[q[0].emote]} at you.` : `${names} threw ${q.length} things at you.`);
+    const one = q[0];
+    setAnnounce(
+      q.length === 1
+        ? `${who[0]} ${one.from === one.to ? "reacted with" : "threw"} ${PHRASE[one.emote]}${one.from === one.to ? "" : ` at ${one.to === me ? "you" : name(one.to)}`}.`
+        : `${names} threw ${q.length} things${q.every((e) => e.to === me) ? " at you" : ""}.`,
+    );
   }, []);
 
   const reducedNow = useRef(reduced);
@@ -321,7 +330,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       const mine = r.from === cur.meId;
       // Muted: dropped on this device before anything is drawn or said.
       if (!mine && cur.muted.has(r.from)) continue;
-      if (!present && !mine && r.to === cur.meId && r.from !== r.to) {
+      // At you always; anyone else's only with the announce-others setting on.
+      if (!present && !mine && (r.to === cur.meId ? r.from !== r.to : cur.announceOthers)) {
         queue.current.push(r);
         if (!sayTimer.current) sayTimer.current = window.setTimeout(flush, Math.max(1200, nextSay.current - Date.now()));
       }

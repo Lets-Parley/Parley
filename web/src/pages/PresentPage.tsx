@@ -1,7 +1,7 @@
 import { useDocumentTitle, useTheme } from "../lib/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useSession } from "../lib/useSession";
+import { useSession, type ReceivedReaction } from "../lib/useSession";
 import { api, type Envelope, type Me, type Person } from "../lib/api";
 import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
@@ -19,6 +19,7 @@ import { Avatar } from "../components/Avatar";
 import { CardFace, PlayingCard, type CardState } from "../components/PlayingCard";
 import { TtIcon } from "../components/TtIcon";
 import { Logo } from "../components/Brand";
+import { ThrowsProvider } from "../components/Throws";
 
 type Kind = "poker" | "standup";
 
@@ -68,6 +69,8 @@ function leave(to: string, navigate: (to: string) => unknown) {
   }, 250);
 }
 
+const NO_REACTIONS: ReceivedReaction[] = [];
+
 const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
 
@@ -108,6 +111,7 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
       kindHint={search.get("kind")}
       roomUrl={given ? null : `/session/${encodeURIComponent(id)}`}
       meId={meId}
+      reactions={session.reactions}
     />
   );
 }
@@ -117,9 +121,11 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
  * falls back to; null on the Meet stage, which has no Exit.
  */
 export function PresentView({
-  env, isLoading = false, status, kindHint = null, roomUrl, meId,
+  env, isLoading = false, status, kindHint = null, roomUrl, meId, reactions = NO_REACTIONS,
 }: {
   env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null; meId?: string;
+  /** Throws as the room's stage receives them; drawn only while the room allows throws. */
+  reactions?: ReceivedReaction[];
 }) {
   const kind: Kind = (env?.kind ?? kindHint) === "standup" ? "standup" : "poker";
   const exitable = roomUrl !== null;
@@ -175,6 +181,8 @@ export function PresentView({
   const live = status === "live";
   return (
     <main data-world="tabletop" data-present data-kind={kind}>
+      {/* The room's own stage and engine; `present` draws without menus or announcements, and a shared screen has no "you" to ring. */}
+      <ThrowsProvider sessionId={env.id} meId="" people={env.participants} reactions={env.throwsEnabled === false ? NO_REACTIONS : reactions} live={false} present>
       {env.kind === "poker" ? (
         env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} meId={meId} />
       ) : env.kind === "standup" ? (
@@ -182,6 +190,7 @@ export function PresentView({
       ) : (
         <Head exit={exitLink}>This ceremony has no presenter view</Head>
       )}
+      </ThrowsProvider>
       <footer className="tt-p-foot">
         {env.orgSlug && env.spaceSlug && (
           <div className="tt-p-join">
@@ -258,6 +267,7 @@ function Arc({ seats, facilitatorId, arcRef, children }: { seats: ArcSeat[]; fac
           style={seatStyle(i, seats.length)}
         >
           <Seat
+            userId={s.person.userId}
             name={seatName(s.person)}
             hue={s.person.avatarHue}
             icon={s.person.avatarIcon}
@@ -526,7 +536,7 @@ function PokerSeat({
   }, [faceUp, watched]);
   return (
     <li className="tt-p-seat" data-seat-user={person.userId} data-thinking={thinking || undefined} style={seatStyle(index, count, tilt)}>
-      <Seat name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
+      <Seat userId={person.userId} name={seatName(person)} hue={person.avatarHue} icon={person.avatarIcon} size="xl" state={state} offline={away} facilitator={facilitator}>
         <span ref={at} className="tt-p-card-at" data-waiting={card === "slot" || undefined}>
           {card && card !== "slot" && <PlayingCard key={cardKey} state={card} value={value} width={56} flipMs={flipMs} settle={false} onTurned={onTurned} />}
         </span>
