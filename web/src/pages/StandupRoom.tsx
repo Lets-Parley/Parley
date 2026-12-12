@@ -81,6 +81,8 @@ type StandupState = {
   mode: "sync" | "async";
   /** An async standup's published cutoff. Passing it does not end the session. */
   closesAt: string | null;
+  /** Changes when a private mention list in this async room may be stale. */
+  mentionsRevision?: number;
   /** Members away today. Sent only by an open async standup. */
   away?: string[];
   /** Who an open async standup is waiting on. Absent for a guest. */
@@ -478,16 +480,39 @@ export function StandupRoom({
     return p.guest ? `${name} (guest)` : name;
   };
   const isAsync = st.mode === "async";
-  // "Needs you" and whom you asked are yours alone, so they are read per
-  // caller rather than off the broadcast. The version is in the key: a mention
-  // bumps it, so everyone re-reads their own list when anything changes. A
-  // guest is never asked and never asks, so it reads nothing.
+  // Private results stay with this identity. Older servers without a
+  // dedicated revision still invalidate on the room version.
+  const canReadMentions = isAsync && !guest;
+  const mentionsRevision = st.mentionsRevision ?? env.version;
   const mentions = useQuery({
-    queryKey: ["standup-mentions", env.id, env.version],
-    queryFn: () => api<{ needsYou: string[]; asked: string[] }>("GET", `/api/sessions/${env.id}/mentions`),
-    enabled: isAsync && !guest,
-    placeholderData: (prev) => prev,
+    queryKey: ["standup-mentions", env.id, me.id],
+    queryFn: async ({ signal }) => {
+      const result = await api<{ needsYou: string[]; asked: string[] }>("GET", `/api/sessions/${env.id}/mentions`);
+      signal.throwIfAborted();
+      return result;
+    },
+    enabled: canReadMentions,
+    staleTime: Infinity,
+    gcTime: 0,
   });
+  const previousMentionView = useRef<{ room: string; viewer: string; revision: number; status: ConnectionStatus } | null>(null);
+  useEffect(() => {
+    const previous = previousMentionView.current;
+    previousMentionView.current = canReadMentions ? { room: env.id, viewer: me.id, revision: mentionsRevision, status } : null;
+    if (!canReadMentions) return;
+    const filter = { queryKey: ["standup-mentions", env.id, me.id], exact: true };
+    if (previous?.room !== env.id || previous.viewer !== me.id) {
+      // The observer starts a read for an empty key. A rapid return can still
+      // find cached data before the previous entry's cleanup runs.
+      if (qc.getQueryData(filter.queryKey) !== undefined) void qc.invalidateQueries(filter);
+      return;
+    }
+    const reconnected = previous.status !== "live" && status === "live";
+    if (previous.revision === mentionsRevision && !reconnected) return;
+    // Discard a read already in flight, even if it was this identity's first.
+    void qc.cancelQueries(filter).then(() => qc.invalidateQueries(filter));
+  }, [canReadMentions, env.id, me.id, mentionsRevision, qc, status]);
+  const mentionData = canReadMentions ? mentions.data : undefined;
   // The picker offers the whole space, not only who has opened the room: in an
   // async standup the person you need may not have looked yet.
   const space = useQuery({
@@ -498,7 +523,7 @@ export function StandupRoom({
   const askable = (space.data?.members ?? [])
     .filter((m) => m.userId !== me.id)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const asked = new Set(mentions.data?.asked ?? []);
+  const asked = new Set(mentionData?.asked ?? []);
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
   const claim = claimState(env, isFacilitator || guest);
   const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
@@ -1481,7 +1506,7 @@ export function StandupRoom({
                           checked={asked.has(m.userId)}
                           disabled={mentions.isPending}
                           onChange={(e) =>
-                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" }).then(() => mentions.refetch())
+                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" })
                           }
                         />
                         {safeDisplayName(m.name)}
@@ -1503,7 +1528,7 @@ export function StandupRoom({
             participants={env.participants}
             ended={Boolean(env.endedAt)}
             changes={st.changes ?? []}
-            needsYou={mentions.data?.needsYou ?? []}
+            needsYou={mentionData?.needsYou ?? []}
             away={st.away ?? []}
             expected={st.expected}
           />

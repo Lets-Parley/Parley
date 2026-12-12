@@ -18,5 +18,6 @@ func (a *app) handleSessionMentions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not load your mentions"}`, http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string][]string{"needsYou": needsYou, "asked": asked})
 }

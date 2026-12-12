@@ -48,11 +48,10 @@ var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // a blocker in this standup. The body says which ("needed"), so a retry lands
 // on the same answer.
 //
-// Nothing about a mention reaches buildState: that payload goes to every
-// socket in the room, and "needs you" is the mentioned person's alone. The
-// version bump is what tells each client to re-read its own list through
-// GET /api/sessions/{id}/mentions — and it happens only when a row actually
-// changed, so a repeat or a withdrawal of nothing cannot make the room refetch.
+// The shared state carries only a revision, maintained by the mention table
+// trigger. A changed row bumps the session version and publishes that revision.
+// Each member fetches their own list through GET /api/sessions/{id}/mentions.
+// Repeated writes leave both revisions unchanged.
 //
 // The order of refusals is authorization first: a caller who is not a member
 // is 403 whatever else is wrong, then a sync standup is 409, then a bad target

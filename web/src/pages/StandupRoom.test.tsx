@@ -3175,7 +3175,7 @@ describe("StandupRoom async mode", () => {
 describe("StandupRoom async follow-through and mentions", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function asyncRoom(over: Partial<Envelope> = {}, commitments: Partial<Commitment>[] = []): Envelope {
+  function asyncRoom(over: Partial<Envelope> = {}, commitments: Partial<Commitment>[] = [], mentionsRevision = 0): Envelope {
     return envelope({
       phase: "",
       state: {
@@ -3198,17 +3198,21 @@ describe("StandupRoom async follow-through and mentions", () => {
         secondsPerPerson: 90,
         mode: "async",
         closesAt: null,
+        mentionsRevision,
       } as unknown as Envelope["state"],
       ...over,
     });
   }
 
-  function serveRoom() {
+  const mentionJSON = (needsYou: string[] = [], asked: string[] = []) =>
+    new Response(JSON.stringify({ needsYou, asked }), { status: 200 });
+
+  function serveRoom(readMentions = () => Promise.resolve(mentionJSON(["dana"], ["priya"]))) {
     return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       if (url.includes("/plugins/panels")) return json([]);
-      if (url === "/api/sessions/sess-1/mentions") return json({ needsYou: ["dana"], asked: ["priya"] });
+      if (url === "/api/sessions/sess-1/mentions") return readMentions();
       if (url === "/api/orgs/acme/spaces/platform-team") {
         return json({
           members: [
@@ -3233,6 +3237,69 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(needs.textContent).toContain("Dana Whitfield");
     expect(needs.textContent).toContain("need the staging keys");
     expect(f.mock.calls.some((c) => String(c[0]) === "/api/sessions/sess-1/mentions")).toBe(true);
+  });
+
+  const mentionReads = (f: ReturnType<typeof serveRoom>) =>
+    f.mock.calls.filter(([url]) => String(url).endsWith("/mentions")).length;
+
+  it("keeps one private read across ten unrelated room versions", async () => {
+    const fetch = serveRoom();
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    await screen.findByRole("region", { name: "Needs you" });
+    for (let version = 2; version <= 11; version++) {
+      await act(async () => view.rerender(<StandupRoom env={asyncRoom({ version })} me={me} />));
+    }
+    expect(mentionReads(fetch)).toBe(1);
+  });
+
+  it("refreshes on mention, withdrawal and reconnect, without another edit", async () => {
+    let needs: string[] = [];
+    const fetch = serveRoom(() => Promise.resolve(mentionJSON(needs)));
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    await waitFor(() => expect(mentionReads(fetch)).toBe(1));
+
+    needs = ["dana"];
+    view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />);
+    await screen.findByRole("region", { name: "Needs you" });
+
+    needs = [];
+    const resolved = asyncRoom({ version: 3 }, [], 2);
+    view.rerender(<StandupRoom env={resolved} me={me} />);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull());
+    expect(mentionReads(fetch)).toBe(3);
+
+    needs = ["dana"];
+    view.rerender(<StandupRoom env={resolved} me={me} status="reconnecting" />);
+    view.rerender(<StandupRoom env={resolved} me={me} status="live" />);
+    await screen.findByRole("region", { name: "Needs you" });
+    expect(mentionReads(fetch)).toBe(4);
+  });
+
+  it("starts a fresh mentions read if the revision changes during the first read", async () => {
+    let finishOld!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishOld = resolve; });
+    let request = 0;
+    const fetch = serveRoom(() => request++ === 0 ? pending : Promise.resolve(mentionJSON(["dana"])));
+    const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
+    await waitFor(() => expect(mentionReads(fetch)).toBe(1));
+    view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />);
+    await screen.findByRole("region", { name: "Needs you" });
+    await act(async () => finishOld(mentionJSON()));
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeTruthy();
+  });
+
+  it("keeps an old identity's late response out of the new view", async () => {
+    let finishOld!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishOld = resolve; });
+    let request = 0;
+    const fetch = serveRoom(() => request++ === 0 ? pending : Promise.resolve(mentionJSON()));
+    const room = asyncRoom();
+    const view = renderApp(<StandupRoom env={room} me={me} />);
+    await waitFor(() => expect(mentionReads(fetch)).toBe(1));
+    view.rerender(<StandupRoom env={room} me={{ ...me, id: "priya" }} />);
+    await waitFor(() => expect(mentionReads(fetch)).toBe(2));
+    await act(async () => finishOld(mentionJSON(["dana"], ["priya"])));
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
   });
 
   it("asks a space member for help from a labeled picker", async () => {
