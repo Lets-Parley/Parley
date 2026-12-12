@@ -672,9 +672,10 @@ describe("PresentPage shared screen", () => {
       mockEnv = poker(true);
       view.rerender(<PresentPage />);
       const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
-      // Far past the nominal 390ms (a 300ms turn and a 90ms beat): Dana's card is still turning.
+      // Far past the nominal 390ms (a 300ms turn and a 90ms beat), short of
+      // the 3300ms fallback: Dana's card is still turning.
       act(() => {
-        vi.advanceTimersByTime(5000);
+        vi.advanceTimersByTime(3000);
       });
       expect(turns.length).toBeGreaterThan(0);
       expect(shown()).toBeNull();
@@ -693,6 +694,76 @@ describe("PresentPage shared screen", () => {
       proto.animate = had;
       vi.useRealTimers();
     }
+  });
+
+  it("shows the result by the fallback when a turn never reports", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      // Dana's 300ms turn plus the 3000ms fallback: 3300ms.
+      act(() => {
+        vi.advanceTimersByTime(3299);
+      });
+      expect(shown()).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a replacement round's result when an earlier round's turn is still pending", async () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    // Dana's round-1 turn never ends.
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // A newer round, already revealed, arrives with no reset between: only Marcus voted 8.
+      const next = poker(true);
+      next.version = 2;
+      next.state.roundVersion = 2;
+      next.state.stories[0].votedUserIds = ["marcus"];
+      next.state.stories[0].votes = [{ userId: "marcus", value: "8" }];
+      mockEnv = next;
+      view.rerender(<PresentPage />);
+      await act(async () => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(screen.getByText("8", { selector: "[data-present-answer]" }).closest("[data-shown]")).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives an ordinal deck Most and its range, never a median or mean", () => {
+    const env = poker(true);
+    env.state.deck = { name: "custom", values: ["8", "0"], ordinal: true };
+    env.state.stories[0].votedUserIds = ["dana", "marcus"];
+    env.state.stories[0].votes = [{ userId: "dana", value: "8" }, { userId: "marcus", value: "0" }];
+    show(env);
+    const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    expect(stats).toEqual({ Most: "No repeats", Min: "8", Max: "0" });
   });
 
   it("shows at most three slots in a histogram column, so faces never cover each other", () => {

@@ -1,5 +1,5 @@
 /** Kinds of poker result. No mean of the deck: a split is named, not averaged. */
-export type ResultKind = "Consensus" | "One vote" | "Not everyone voted" | "Tie" | "Spread" | "No consensus" | "No numbers" | "No votes";
+export type ResultKind = "Consensus" | "One vote" | "Tie" | "Spread" | "No consensus" | "No numbers" | "No votes";
 
 export type Tally = {
   kind: ResultKind;
@@ -31,12 +31,13 @@ export const ballotIds = (votes: Record<string, string | null | undefined>, vote
 export const cardNumber = (card: string): number => (card === "½" ? 0.5 : card.trim() === "" ? NaN : Number(card));
 
 /**
- * One result model for the room and its shared screen. Unanimous (2+ voters,
- * nobody missing, no ? or coffee) is Consensus; anything else names the split.
+ * One result model for the room and its shared screen. Unanimous ballots (2+
+ * cards, no ? or coffee) are Consensus, whoever is missing; anything else
+ * names the split.
  * "?" is unsure and "coffee" is a break: counted apart. Every other deck card
  * (T-shirt sizes, "½") is a card, ordered by the deck; nothing is parsed or
- * averaged. A played value off the deck is its own card, after the deck's.
- * A room of one is "One vote", never Consensus. Nobody played a card: "No
+ * averaged. A played value off the deck is its own card, after the deck's, by label.
+ * One card played is "One vote", never Consensus. Nobody played a card: "No
  * votes"; only ? or coffee: "No numbers". An empty vote counts as missing.
  * Two or more cards with no card played twice is a "Spread", not a Tie.
  *
@@ -48,9 +49,13 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
   const ids = ballotIds(votes, voterIds);
   const played = ids.flatMap((id) => (votes[id] ? [votes[id]] : []));
   const missing = ids.filter((id) => !votes[id]);
-  const cards = [...new Set([...deck, ...played])].filter((v) => !SPECIALS.has(v));
+  // Deck order, then cards off the deck by label: never by who voted first.
+  const cards = [...new Set([...deck, ...[...played].sort()])].filter((v) => !SPECIALS.has(v));
   const counts: Record<string, number> = {};
-  for (const v of played) if (!SPECIALS.has(v)) counts[v] = (counts[v] ?? 0) + 1;
+  for (const v of cards) {
+    const c = played.filter((p) => p === v).length;
+    if (c) counts[v] = c;
+  }
   const unsure = played.filter((v) => v === "?").length;
   const coffee = played.filter((v) => v === "coffee").length;
   const base = { n: played.length, voters: ids.length, unsure, coffee, missing, counts };
@@ -61,14 +66,14 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
   const lo = onDeck[0];
   const hi = onDeck[onDeck.length - 1];
   const oneCard = lo === hi && !unsure && !coffee;
+  // From the ballots alone, as the server decides it: who else is on a
+  // viewer's roster never changes the badge; a missing voter is the note's.
   const kind: ResultKind =
-    ids.length === 1
+    played.length === 1
       ? "One vote"
-      : oneCard && !missing.length
+      : oneCard
         ? "Consensus"
-        : oneCard
-          ? "Not everyone voted"
-          : modes.length > 1
+        : modes.length > 1
             ? top === 1
               ? "Spread"
               : "Tie"
@@ -87,7 +92,8 @@ const fmt = (x: number, lo = -Infinity, hi = Infinity) => {
   let d = 2;
   let v = Math.round(x * 100) / 100;
   while ((v < lo || v > hi) && d < 8) v = Math.round(x * 10 ** ++d) / 10 ** d;
-  return String(v);
+  // Too small or too large to round in place: twelve significant digits.
+  return v < lo || v > hi || !Number.isFinite(v) ? String(Number(x.toPrecision(12))) : String(v);
 };
 
 export type ResultStats = {
@@ -130,11 +136,12 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   }
   const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
-  const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+  // Halves before the sum, and a running mean, so huge cards never overflow.
+  const median = nums.length % 2 ? nums[mid] : nums[mid - 1] / 2 + nums[mid] / 2;
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const mean = nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
   // An endpoint is the card played, as its face reads: 0.125, never 0.13.
   const face = (x: number) => Object.keys(r.counts).find((v) => cardNumber(v) === x)!;
   const stats = [

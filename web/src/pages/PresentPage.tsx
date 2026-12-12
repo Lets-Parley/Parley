@@ -350,10 +350,14 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
   const away = seated.filter((p) => !isVoter(p)).map((p) => safeDisplayName(p.name));
   const votedCount = voters.filter((p) => voted.has(p.userId)).length;
   const waiting = voters.filter((p) => !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
-  // The result waits for the last seat's turn to finish, not for a predicted time.
-  const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set());
-  if (!env.revealed && turned.size) setTurned(new Set());
-  const flipsDone = seated.every((p) => valueOf(p.userId) === undefined || turned.has(p.userId));
+  // The result waits for the last seat's turn to finish, not for a predicted
+  // time. Turns are counted per round: a late turn from a replaced round is ignored.
+  const roundKey = `${story?.id}:${env.state.roundVersion}:${env.revealed}`;
+  const [turned, setTurned] = useState<{ key: string; ids: ReadonlySet<string> }>(() => ({ key: roundKey, ids: new Set() }));
+  if (turned.key !== roundKey) setTurned({ key: roundKey, ids: new Set() });
+  const flipsDone = turned.key === roundKey && seated.every((p) => valueOf(p.userId) === undefined || turned.ids.has(p.userId));
+  // Past the nominal wave by this much, the result shows even if a turn never reports.
+  const fallbackMs = Math.max(0, ...seated.map((p, i) => (valueOf(p.userId) !== undefined ? plan.start[i] + plan.ms[i] : 0))) + RESULT_FALLBACK_MS;
 
   const count = story && voters.length === 0 ? (
     <>
@@ -435,7 +439,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
                   delay={plan.start[i]}
                   flipMs={plan.ms[i]}
                   watched={watched}
-                  onTurned={() => setTurned((was) => new Set(was).add(p.userId))}
+                  onTurned={() => setTurned((was) => (was.key === roundKey ? { key: roundKey, ids: new Set(was.ids).add(p.userId) } : was))}
                 />
               ))}
             </ul>
@@ -446,7 +450,7 @@ function Poker({ env, status, exit, meId }: { env: Envelope; status: ConnectionS
                 </div>
               )}
               {story && env.revealed ? (
-                <PokerResult env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} ready={flipsDone} meId={meId} />
+                <PokerResult key={roundKey} env={env} voters={voters} seated={seated} name={name} watched={watched} votes={votes} ready={flipsDone} fallbackMs={fallbackMs} meId={meId} />
               ) : story ? (
                 <div className="tt-p-count">{count}</div>
               ) : (
@@ -511,17 +515,20 @@ function PokerSeat({
   );
 }
 
+/** How long past the nominal wave a result waits for a turn that never reports. */
+const RESULT_FALLBACK_MS = 3000;
+
 const voteLabel = (v: string) => (v === "coffee" ? "coffee break" : v === "?" ? "unsure" : v);
 
 function PokerResult({
-  env, voters, seated, name, watched, votes, ready, meId,
+  env, voters, seated, name, watched, votes, ready, fallbackMs, meId,
 }: {
-  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; ready: boolean; meId?: string;
+  env: Envelope; voters: Person[]; seated: Person[]; name: (id: string) => string; watched: boolean; votes: { userId: string; value: string }[]; ready: boolean; fallbackMs: number; meId?: string;
 }) {
   const deck = env.state.deck.values;
   const byUser = Object.fromEntries(votes.map((v) => [v.userId, v.value]));
   const r = tally(byUser, voters.map((p) => p.userId), deck);
-  const stats = resultStats(r, name);
+  const stats = resultStats(r, name, env.state.deck.ordinal);
   const tie = r.modes.length > 1;
   const answer = tie ? r.modes.join(" / ") : (stats.card ?? r.modes[0] ?? null);
   // Every revealed ballot, whether or not its voter is on this viewer's roster.
@@ -532,10 +539,10 @@ function PokerResult({
   // The result waits, its space held, until the last card has finished turning.
   const [shown, setShown] = useState(!watched || motionReduced());
   useEffect(() => {
-    if (shown || !ready) return;
-    const t = setTimeout(() => setShown(true), RESULT_BEAT_MS);
+    if (shown) return;
+    const t = setTimeout(() => setShown(true), ready ? RESULT_BEAT_MS : fallbackMs);
     return () => clearTimeout(t);
-  }, [shown, ready]);
+  }, [shown, ready, fallbackMs]);
   useLayoutEffect(() => {
     const w = wrap.current;
     if (!shown || !watched || !w) return;

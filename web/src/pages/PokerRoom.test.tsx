@@ -4340,6 +4340,30 @@ describe("PokerRoom Tabletop table", () => {
     expect(r.said).toBe("Most 0.125, 2 of 3 votes. Median 0.125, mean 0.125, min 0.124, max 0.125. 0.124: 1 vote, 0.125: 2 votes.");
   });
 
+  it("calls unanimous ballots Consensus whoever else is on the roster, and notes who sat out", () => {
+    // Carrie is seated but offline with no card: a guest's roster would not name her.
+    const r = revealedWith([["dana", "5"], ["marcus", "5"]], { participants: [...room, carrie] });
+    expect(r.kind).toBe("Consensus");
+    expect(r.said).toBe("Most 5, 2 of 2 votes. 5: 2 votes. no card from Carrie.");
+  });
+
+  it("keeps Median and Mean in range for tiny and huge cards", () => {
+    const tiny = revealedWith([["dana", "1e-10"], ["marcus", "2e-10"]], { deck: { name: "custom", values: ["1e-10", "2e-10"], ordinal: false } });
+    // (1e-10 + 2e-10) / 2 = 1.5e-10: eight decimals round it to 0, under the Min.
+    expect(tiny.said).toBe("No repeats. Median 1.5e-10, mean 1.5e-10, min 1e-10, max 2e-10. 1e-10: 1 vote, 2e-10: 1 vote.");
+    tiny.view.unmount();
+    const huge = revealedWith([["dana", "1e307"], ["marcus", "2e307"]], { deck: { name: "custom", values: ["1e307", "2e307"], ordinal: false } });
+    // 1e307 + 2e307 overflows to Infinity; halves first: 1.5e307.
+    expect(huge.said).toBe("No repeats. Median 1.5e+307, mean 1.5e+307, min 1e307, max 2e307. 1e307: 1 vote, 2e307: 1 vote.");
+  });
+
+  it("names a tied endpoint by its deck order, not by who voted first", () => {
+    const deck = { name: "custom", values: ["0.5", "0.50", "2"], ordinal: false };
+    const r = revealedWith([["dana", "0.50"], ["marcus", "0.5"], ["carrie", "2"]], { deck, participants: [...room, carrie] });
+    expect(r.axis).toEqual(["0.5Min", "0.50", "2Max"]);
+    expect(r.said).toContain("min 0.5, max 2.");
+  });
+
   it("announces the result once, not again when a seat joins after the reveal", async () => {
     const r = revealedWith([["dana", "3"], ["marcus", "8"]]);
     const said = "No repeats. Median 5.5, mean 5.5, min 3, max 8. 3: 1 vote, 8: 1 vote.";

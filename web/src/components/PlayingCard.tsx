@@ -30,18 +30,30 @@ export function PlayingCard({
     pace.current = { ms: flipMs, settle };
     turnedRef.current = onTurned;
   }, [state, flipMs, settle, onTurned]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     const from = prev.current;
     prev.current = state;
     if (from === "back" && state === "face" && ref.current) {
       // The swap and a cancelled flip both settle on whatever the card is now,
       // not on the state that started the turn.
+      // The callback of the round that started this turn, not of a later one.
+      const done = turnedRef.current;
       void flip(ref.current, { swap: () => setShown(latest.current), ...pace.current }).then((status) => {
+        if (!mounted.current) return;
         if (status === "cancelled") setShown(latest.current);
-        turnedRef.current?.();
+        done?.();
       });
     } else {
       setShown(state);
+      // A card already face up, mounted that way, has no turn to wait for.
+      if (state === "face") turnedRef.current?.();
     }
   }, [state]);
   // Under reduced motion there is no turn to wait for: the face shows with the state.

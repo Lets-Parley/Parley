@@ -10,9 +10,10 @@ describe("tally", () => {
     expect(r.kind).toBe("Consensus");
   });
 
-  it("one card but a missing voter is Not everyone voted", () => {
+  it("one card with a missing voter is still Consensus: the ballots decide, the note names who sat out", () => {
     const r = tally({ a: "5", b: "5", c: "5" }, ids, FIB);
-    expect(r.kind).toBe("Not everyone voted");
+    expect(r.kind).toBe("Consensus");
+    expect(r.missing).toEqual(["d"]);
   });
 
   it("a room of one is One vote, never Consensus", () => {
@@ -52,7 +53,8 @@ describe("tally", () => {
 
   it("an empty vote is missing, not a card", () => {
     const r = tally({ a: "5", b: "5", c: "" }, ["a", "b", "c"], FIB);
-    expect(r.kind).toBe("Not everyone voted");
+    expect(r.kind).toBe("Consensus");
+    expect(r.missing).toEqual(["c"]);
   });
 
   it("one number plus coffee is No consensus", () => {
