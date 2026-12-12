@@ -124,7 +124,7 @@
         "site/src/assets/standup-round-dark.png",
         "docs/screenshot-standup.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
@@ -141,7 +141,7 @@
         "site/src/assets/blockers-roundup-light.png",
         "site/src/assets/blockers-roundup-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
@@ -196,7 +196,7 @@
         "site/src/assets/avatar-picker-light.png",
         "site/src/assets/avatar-picker-dark.png"
       ],
-      "shot_at": "6fde7015409458761f0d8b6851657afbdc1b799a",
+      "shot_at": "225f9500ba3d86112bead7803b6ed1f0933e17d5",
       "depicts": [
         "web/src/pages/ProfilePage.tsx",
         "web/src/components/FacePicker.tsx",
