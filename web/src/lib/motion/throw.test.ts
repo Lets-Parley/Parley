@@ -235,6 +235,52 @@ describe("throw engine", () => {
     expect(apex(100)).toBeGreaterThanOrEqual(125);
   });
 
+  it("the column rides down without slowing when the disc below rolls off", () => {
+    const world = createWorld();
+    for (const id of ["a", "b", "c"]) addDisc(world, ev(id, "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const { rows } = run(world, 130);
+    // From its first drop until it lands on the head (contact) or its support
+    // is gone, a rider's fall per frame never shrinks: the old engine read the
+    // receding support as a floor it hit, and b's 1.66px fall became 0.45px.
+    for (const id of ["b", "c"]) {
+      const a = rows.filter((r) => r.id === id);
+      const start = a.findIndex((r, i) => i > 0 && r.y - a[i - 1].y > 0.5);
+      for (let i = start + 1; i < a.length && a[i].y - a[i - 1].y > 0.3; i++) {
+        if (a[i].y >= 150) break; // reached the head
+        expect(a[i].y - a[i - 1].y, `${id}@${a[i].f}`).toBeGreaterThanOrEqual(a[i - 1].y - a[i - 2].y - 0.05);
+      }
+    }
+    expect(flags(rows)).toEqual([]);
+  });
+
+  it("a disc on a rolling one is carried the same way, then settles back to the middle", () => {
+    const world = createWorld();
+    addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const b = addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const xs: number[] = [];
+    for (let f = 0; f < 300 && b.mode !== "roll"; f++) { stepWorld(world); xs.push(b.x); }
+    // The bottom disc tips right (toward the middle at x 400). Friction drags the
+    // rider at least 5px after it before the dish brings it home; the old engine
+    // held it at exactly 300 while its support slid out from under it.
+    expect(Math.max(...xs)).toBeGreaterThan(305);
+    // Back in the middle (within the 1.5px a disc may tip from) before it tips itself.
+    expect(b.mode).toBe("roll");
+    expect(Math.abs(b.x - 300)).toBeLessThan(2);
+  });
+
+  it("a disc pushed up beside a full column stops at the felt's top rail", () => {
+    // Slots at 155 and 133 under a rail at y 100; a third disc lands beside
+    // the top one (x 305, y 133). The old push-up lifted it toward slot 2 (111),
+    // its top edge at 92: 8px through the rail. Now its center stops at 100 + 19.
+    const world = createWorld(), head = { ...meghan, top: 100 };
+    for (const id of ["a", "b"]) addDisc(world, ev(id, "kyle", "meghan"), head, kyle, "place", () => 0.5);
+    const c = addDisc(world, ev("c", "kyle", "meghan"), head, kyle, "place", () => 0.5);
+    Object.assign(c, { x: 305, y: 133, px: 305, py: 133 });
+    let top = Infinity;
+    for (let f = 0; f < 30; f++) { stepWorld(world); top = Math.min(top, c.y); }
+    expect(top).toBeGreaterThanOrEqual(119);
+  });
+
   it("reduced motion takes the slot above a resting disc", () => {
     const world = createWorld();
     addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "still", () => 0.5);

@@ -24,6 +24,8 @@ const ABOVE = 2;
 /** Seat dish radius, Coulomb friction, rolling resistance per frame. */
 const RD = 60, MU = 0.9, RES = 0.9;
 const E2 = 0.3, SLEEP_V = 1.2, TOP = 1.5;
+/** How much of a rolling support's sideways velocity a disc on it picks up per frame. */
+const CARRY = 0.08;
 const RAD = 180 / Math.PI;
 
 /**
@@ -108,8 +110,8 @@ function startRoll(b: Disc) {
   // Tips toward the middle of the table, where there is room: never out past the side rail.
   const dir = h.cx < h.w / 2 ? 1 : -1;
   b.th = Math.asin(Math.max(-0.98, Math.min(0.98, dx / R)));
-  // A nudge of about 1px a frame: it moves at once, it is not thrown.
-  b.w = (dir * 0.9) / R;
+  // A nudge of about 1px a frame, or the speed it already has that way: it moves at once, it is not thrown.
+  b.w = (dir * Math.max(0.9, dir * b.vx)) / R;
   b.mode = "roll"; b.slide = false; b.asleep = false;
 }
 
@@ -153,20 +155,32 @@ function stepDisc(world: World, b: Disc) {
     return;
   }
   if (b.asleep) {
-    const fl = floorOf(world, b);
-    if (fl - b.y <= 1.5) {
-      b.vy = fl - b.y; b.y = fl; b.vx = 0; settle(b); b.sleepN++;
-      const s = support(world, b);
-      if (!s.u && (b.wantLeave || b.sleepN * THROW_DT >= b.hold)) startRoll(b);
-      else if (Math.abs(b.x - s.sx) >= TOP + 0.5) { b.asleep = false; b.slide = true; }
+    const s = support(world, b);
+    // Friction with a support rolling away carries this disc along with it.
+    const carried = s.u?.mode === "roll";
+    if (carried) b.vx += (s.u!.x - s.u!.px - b.vx) * CARRY;
+    const x0 = b.x;
+    b.x += b.vx; rail(b);
+    const fl = floorOf(world, b), drop = fl - b.y;
+    // It stays on a floor that drops away no faster than gravity can follow.
+    if (drop <= Math.max(1.5, b.vy + THROW_G)) {
+      b.vy = drop; b.y = fl; b.contact = true; settle(b); b.sleepN++;
+      // Off the middle it slides back with the velocity it has; it tips only from the middle.
+      if (!carried && Math.abs(b.x - s.sx) >= TOP + 0.5) { b.asleep = false; b.slide = true; }
+      else if (!carried) {
+        b.vx = 0;
+        if (!s.u && (b.wantLeave || b.sleepN * THROW_DT >= b.hold)) startRoll(b);
+      }
       return;
     }
-    b.asleep = false; b.slide = false; // the floor went away: fall from exactly here
+    b.x = x0; b.asleep = false; b.slide = false; // the floor went away: fall from exactly here
   }
   const py = b.y;
   if (b.slide) {
     const s = support(world, b, py);
-    if (dish(s.sy, s.sx, b.x) - b.y > 1.5) b.slide = false;
+    // Told to leave while still sliding home on the head: it tips as it crosses the middle.
+    if (!s.u && b.wantLeave && Math.abs(b.x - s.sx) < TOP + 0.5) { startRoll(b); return stepDisc(world, b); }
+    if (dish(s.sy, s.sx, b.x) - b.y > Math.max(1.5, b.vy + THROW_G)) b.slide = false;
     else {
       b.vx = (b.vx - (THROW_G / RD) * (b.x - s.sx)) * RES; b.x += b.vx;
       const fl = dish(s.sy, s.sx, b.x), prevY = b.y;
@@ -176,22 +190,26 @@ function stepDisc(world: World, b: Disc) {
     }
   }
   b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va;
-  const fl = floorOf(world, b, py);
-  if (b.y >= fl && b.vy > 0) {
-    const vn = b.vy;
+  const s = support(world, b, py), fl = dish(s.sy, s.sx, b.x);
+  // Impacts are relative to the floor's own fall: a support dropping away is not hit.
+  const fv = s.u?.landed ? Math.max(0, s.u.y - s.u.py) : 0;
+  if (b.y >= fl && b.vy > fv) {
+    const vn = b.vy - fv;
     b.y = fl; b.contact = true;
     if (!b.landed) { b.landed = true; b.hit = { speed: vn, vx: b.vx }; }
-    b.vy = -vn * E2;
+    b.vy = fv - vn * E2;
     const fr = MU * (1 + E2) * vn; // Coulomb: at most mu times the normal impulse
     b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - fr); b.va *= 0.8;
-    if (Math.abs(b.vy) < SLEEP_V) { b.vy = 0; b.slide = true; }
+    if (vn * E2 < SLEEP_V) { b.vy = fv; b.slide = true; }
   }
   if (b.contact) settle(b);
-  // Resting on the table, the side rail stops it: it never slides out of sight.
-  if (b.landed) {
-    const lo = (h.xmin ?? -Infinity) + DISC / 2, hi = (h.xmax ?? Infinity) - DISC / 2;
-    if (b.x < lo || b.x > hi) { b.x = Math.max(lo, Math.min(hi, b.x)); b.vx = 0; }
-  }
+  if (b.landed) rail(b);
+}
+
+/** Resting on the table, the side rail stops it: it never slides out of sight. */
+function rail(b: Disc) {
+  const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2;
+  if (b.x < lo || b.x > hi) { b.x = Math.max(lo, Math.min(hi, b.x)); b.vx = 0; }
 }
 
 /** One 60Hz frame for every disc; the dead are dropped. */
@@ -214,13 +232,14 @@ export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y:
 export function stepWorld(world: World) {
   for (const b of world.discs) stepDisc(world, b);
   // Two that came down side by side on one seat: the newer is pushed up, a
-  // little a frame, until it rides the older; never more than 2px a frame.
+  // little a frame, until it rides the older; never more than 2px a frame,
+  // and never through the felt's top rail: it waits there for the column to drop.
   for (const b of world.discs) {
     if (!b.landed || b.mode !== "air") continue;
     for (const o of world.discs) {
       if (o === b || o.to !== b.to || o.seq > b.seq || !o.landed || o.mode !== "air") continue;
-      const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y);
-      if (gap > 0 && b.y > o.y - COLUMN_GAP) { b.y -= Math.min(2, gap + 0.5); b.vy = 0; b.asleep = false; b.slide = false; }
+      const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y), ceil = (b.head.top ?? -Infinity) + DISC / 2;
+      if (gap > 0 && b.y > o.y - COLUMN_GAP && b.y > ceil) { b.y = Math.max(ceil, b.y - Math.min(2, gap + 0.5)); b.vy = 0; b.asleep = false; b.slide = false; }
     }
   }
   world.discs = world.discs.filter((b) => !b.dead);
