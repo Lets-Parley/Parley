@@ -62,6 +62,21 @@ async function fits(canvasElement: HTMLElement) {
         await expect(inside(r, view), `${id} ${part} in viewport`).toBe(true);
       }
     }
+    // No two seats' avatar, name or card boxes overlap.
+    const seats = [...canvasElement.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
+      id: s.dataset.seatUser,
+      boxes: [...s.querySelectorAll("[data-seat-av], [data-seat-name], [data-seat-slot]")].map((e) => e.getBoundingClientRect()),
+    }));
+    for (const [i, a] of seats.entries()) {
+      for (const b of seats.slice(i + 1)) {
+        for (const p of a.boxes) {
+          for (const q of b.boxes) {
+            const hit = p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
+            await expect(hit, `${a.id} [${p.left},${p.right}]x[${p.top},${p.bottom}] overlaps ${b.id} [${q.left},${q.right}]x[${q.top},${q.bottom}]`).toBe(false);
+          }
+        }
+      }
+    }
   });
 }
 
@@ -98,6 +113,7 @@ export const Long8At1920 = long(8, 1920);
 export const Long12At390 = long(12, 390);
 export const Long12At1440 = long(12, 1440);
 export const Long12At1920 = long(12, 1920);
+export const Short12At1440: Story = { ...long(12, 1440), args: { seated: people(12, (i) => `Kai ${i + 1}`) } };
 
 const FACES = ["XXL-plus", "10000000", "XXL-plus", "10000000"];
 const faces = (w: 390 | 1440 | 1920): Story => ({

@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 import type { Story } from "../lib/api";
 import { blockerLinks, storyName, type SplitFan } from "../lib/splitFan";
 import { EstimateCard, StandingWords } from "./EstimateCard";
@@ -17,12 +17,38 @@ export type SplitRailProps = {
   cardRef?: (storyId: string, element: HTMLSpanElement | null) => void;
 };
 
+/** Scrolls only the rail, never the page, until the card sits inside its visible box; false while it has no box. */
+function revealInRail(card: HTMLElement) {
+  const rail = card.parentElement;
+  if (!rail?.clientWidth) return false;
+  // Layout offsets, not the box: a FLIP transform mid-flight would put the card where it is leaving from.
+  // The rail is position: relative, so offsetLeft is the card's start in the rail's scroll content.
+  const left = card.offsetLeft;
+  if (left >= rail.scrollLeft && left + card.offsetWidth <= rail.scrollLeft + rail.clientWidth) return true;
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The card's own start is one of the rail's snap points, so the scroll ends where the snap would put it.
+  rail.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+  return true;
+}
+
 /** The split folded to one row of stories while one of them is on the table. */
 export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function SplitRail(
   { fan, currentStoryId, canEdit, onDeal, showDetails = true, cardRef },
   ref,
 ) {
   const count = fan.planning.length;
+  const onTableRef = useRef<HTMLLIElement>(null);
+  // Reveal once per deal. A deal made while the phone Queue pane hides the table waits for the card's box;
+  // after that, a reflow or a swipe is the user's and the rail stays put.
+  useEffect(() => {
+    const card = onTableRef.current;
+    if (!card || revealInRail(card) || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (revealInRail(card)) observer.disconnect();
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [currentStoryId]);
   return (
     <ol ref={ref} data-split-rail="" data-fan-rail="" aria-label="Stories in this split">
       {fan.planning.map((story, index) => {
@@ -35,6 +61,7 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
         return (
           <li
             key={story.id}
+            ref={isOnTable ? onTableRef : undefined}
             data-rail-item=""
             data-fan-item={story.id}
             data-on-table={isOnTable ? "" : undefined}
