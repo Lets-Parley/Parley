@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useNavigate } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { api, type Deck, type Me, type SpaceView } from "../lib/api";
@@ -71,7 +71,7 @@ vi.mock("../lib/api", async () => {
         schedule = body;
         return { schedule: body };
       }
-      if (path === webhookUrl) {
+      if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
         if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
         if (method === "GET") return { url: webhook };
@@ -96,6 +96,11 @@ vi.mock("../lib/api", async () => {
         }
         if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
         return undefined;
+      }
+      // A second space for navigation tests: the same view under another slug.
+      if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/other")) {
+        if (path.endsWith("/standup-schedule")) return { schedule: null };
+        return { ...view, slug: "other", name: "Other Team" };
       }
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
       if (method === "POST" && path.endsWith("/passcode") && refusePasscode) {
@@ -1300,5 +1305,54 @@ describe("SpaceSettingsPage standup webhook", () => {
     expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Standup webhook" })).toBeNull();
     expect(calls.some(([, p]) => p === webhookUrl)).toBe(false);
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 2", () => {
+  const hookWrites = () => calls.filter(([m, p]) => p.endsWith("/standup-webhook") && m !== "GET");
+
+  function Go() {
+    const go = useNavigate();
+    return (
+      <>
+        <button type="button" onClick={() => void go("/o/acme/s/other/settings")}>to other</button>
+        <button type="button" onClick={() => void go("/o/acme/s/platform-team/settings")}>to platform</button>
+      </>
+    );
+  }
+
+  it("leaves no secret, draft or dialog behind when the owner moves to another space", async () => {
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: vi.fn(async () => {}) }, configurable: true });
+    renderApp(<>{routed}<Go /></>, { route: "/o/acme/s/platform-team/settings" });
+    // Visit both once, so neither shows a loading screen on the way back.
+    await screen.findByRole("textbox", { name: "Webhook URL" });
+    await userEvent.click(screen.getByRole("button", { name: "to other" }));
+    await screen.findByRole("heading", { name: "Other Team" });
+    await userEvent.click(screen.getByRole("button", { name: "to platform" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/a");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    await screen.findByRole("textbox", { name: "Signing secret" });
+    // Saved, so the field is clean; type a draft and open the rotate dialog too.
+    const field = screen.getByRole("textbox", { name: "Webhook URL" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "https://hooks.example.com/draft");
+    await userEvent.click(screen.getByRole("button", { name: "Save, new secret…" }));
+    screen.getByRole("dialog", { name: "Make a new signing secret?" });
+    fireEvent.click(screen.getByRole("button", { name: "to other" }));
+    await screen.findByRole("heading", { name: "Other Team" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull();
+    expect(screen.queryByText("s3cr3t-once")).toBeNull();
+    expect(screen.queryByDisplayValue("https://hooks.example.com/draft")).toBeNull();
+  });
+
+  it("routes a set through the rotate confirm when the server already has a webhook", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    // Another owner set one since the page loaded; the cache still says none.
+    webhook = "https://hooks.example.com/theirs";
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect(await screen.findByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
+    expect(hookWrites()).toEqual([]);
   });
 });

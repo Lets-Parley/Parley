@@ -449,8 +449,9 @@ operator's
 or the save is refused with that reason. The instance needs `PLUGIN_SECRET_KEY`;
 without it the row says webhooks are off and offers no form. Saving shows a
 signing secret **once**, until you copy it or leave; saving again, after a
-confirmation, mints a new one and the old one stops working. **Remove** stops
-the deliveries.
+confirmation, mints a new one and the old one stops working; a delivery
+already on its way may still carry the old signature. **Remove** stops new
+deliveries.
 
 Parley then posts three events for every standup in the space, live and async
 alike:

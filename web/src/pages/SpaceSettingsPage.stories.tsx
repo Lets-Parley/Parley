@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, userEvent, within } from "storybook/test";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
+import { oneEdge } from "../test/oneEdge";
 import { ToastProvider } from "../lib/ui";
 import type { SpaceView } from "../lib/api";
 
@@ -44,6 +45,8 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["standup-schedule", "acme", "platform"], {
     schedule: { weekdays: [1, 2, 3, 4, 5], openTime: "09:00", timezone: "America/New_York", windowMinutes: 240, enabled: true },
   });
+  // "fetch" leaves the webhook unseeded, so the story's stubbed fetch answers it.
+  if (parameters.webhook !== "fetch") qc.setQueryData(["standup-webhook", "acme", "platform"], { url: parameters.webhook ?? null });
   return (
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/o/acme/s/platform/settings"]}>
@@ -117,5 +120,67 @@ export const RotateInteraction: Story = {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "New code…" }));
     const dialog = within(document.body).getByRole("dialog", { name: "Make a new join code?" });
     await expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  },
+};
+
+const hookPath = "/api/orgs/acme/spaces/platform/standup-webhook";
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+/** Answers the webhook and guest-link calls a story makes; anything else is a 404. */
+const stubFetch = (hook: (method: string) => Response) => () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const path = String(input);
+    const method = init?.method ?? "GET";
+    if (path === hookPath) return hook(method);
+    if (method === "POST" && path.endsWith("/links")) return json(200, { id: "l9", token: "tok123", expiresAt: "2099-01-01T15:00:00.000Z" });
+    return json(404, { error: "not stubbed" });
+  };
+  return () => { globalThis.fetch = real; };
+};
+const integrations = (canvasElement: HTMLElement) => {
+  canvasElement.querySelector("#integrations")!.scrollIntoView();
+  return within(canvasElement.querySelector<HTMLElement>("#integrations")!);
+};
+const setHook = async (canvasElement: HTMLElement, url: string) => {
+  const row = integrations(canvasElement);
+  await userEvent.type(await row.findByRole("textbox", { name: "Webhook URL" }), url);
+  await userEvent.click(row.getByRole("button", { name: "Set webhook" }));
+  return row;
+};
+
+/** Integrations, nothing set yet: a URL field and Set webhook. */
+export const IntegrationsEmpty: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(integrations(canvasElement).getByRole("textbox", { name: "Webhook URL" })).toBeVisible();
+  },
+};
+/** The secret is shown once; it outranks a newly minted guest link for the piece edge. */
+export const IntegrationsSecret: Story = {
+  beforeEach: stubFetch((m) => (m === "PUT" ? json(200, { url: "https://hooks.example.com/standup", secret: "9f2c4e7a1b3d5f6080a2c4e6f8b0d2e4" }) : json(200, { url: null }))),
+  play: async ({ canvasElement }) => {
+    const row = await setHook(canvasElement, "https://hooks.example.com/standup");
+    await expect(await row.findByRole("textbox", { name: "Signing secret" })).toBeVisible();
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Create link" }));
+    await within(canvasElement).findByRole("textbox", { name: /Guest link for/ });
+    await oneEdge(canvasElement, /Copy secret/, false);
+  },
+};
+export const IntegrationsSecretPhone: Story = { ...IntegrationsSecret, globals: phone };
+/** No PLUGIN_SECRET_KEY on the instance: the server answers 503 and there is no form. */
+export const IntegrationsOff: Story = {
+  parameters: { webhook: "fetch" },
+  beforeEach: stubFetch(() => json(503, { error: "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted" })),
+  play: async ({ canvasElement }) => {
+    const row = integrations(canvasElement);
+    await expect(await row.findByText(/Webhooks are off on this instance/)).toBeVisible();
+    await expect(row.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
+  },
+};
+/** A host off the operator's allowlist: the refusal shows inline and no secret is minted. */
+export const IntegrationsRefused: Story = {
+  beforeEach: stubFetch((m) => (m === "PUT" ? json(400, { error: "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS" }) : json(200, { url: null }))),
+  play: async ({ canvasElement }) => {
+    const row = await setHook(canvasElement, "https://hooks.elsewhere.net/x");
+    await expect(await row.findByRole("alert")).toHaveTextContent(/STANDUP_WEBHOOK_HOSTS/);
   },
 };

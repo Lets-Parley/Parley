@@ -1932,14 +1932,26 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-door-ic] { width: 56px; height: 56px; }
 }
 /* One piece edge per view. A minted guest link, a dirty schedule or an open
-   dialog outranks Copy invite link; the outranked action goes quiet. */
+   dialog outranks Copy invite link, and a shown-once webhook secret outranks
+   a minted guest link; the outranked action goes quiet. */
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled,
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled,
-[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece {
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece {
   background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none;
+}
+/* Quieted, it still draws the focus ring. */
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece:focus-visible {
+  box-shadow: var(--tt-focus-ring);
 }
 [data-world="tabletop"] [data-link-new] { display: flex; flex-direction: column; gap: var(--tt-s2); padding: var(--tt-s3); border-radius: var(--tt-r-control); background: var(--tt-sunken); }
 [data-world="tabletop"] [data-empty-line] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); margin: 0; padding: var(--tt-s6) var(--tt-s5); text-align: center; color: var(--tt-ink-soft); font: 400 var(--tt-t-ui) var(--tt-font-sans); }

@@ -207,9 +207,10 @@ export function SpaceSettingsPage() {
                   )}
                 </div>
               </Band>
-              <Band id="integrations" title="Integrations" purpose="Where this space's standups are sent once they end.">
+              <Band id="integrations" title="Integrations" purpose="Where this space's standups are announced as they open, close and end.">
                 <div className="tt-card">
-                  <StandupWebhook org={org} slug={sp.slug} />
+                  {/* Keyed so a secret, draft or dialog never follows the owner to another space. */}
+                  <StandupWebhook key={`${org}/${sp.slug}`} org={org} slug={sp.slug} />
                 </div>
               </Band>
               <DangerBand
@@ -903,11 +904,18 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
     }
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     // Saving over a live webhook rotates its secret; the receiver must learn the new one.
-    if (current) setAsking("rotate");
-    else void save();
+    if (current) return setAsking("rotate");
+    // PUT is an upsert, so a cached "none set" could rotate a webhook another
+    // owner just set. Ask the server first; a short race remains, since the
+    // API has no conditional write.
+    setBusy(true);
+    const fresh = await hook.refetch();
+    setBusy(false);
+    if (fresh.data?.url) setAsking("rotate");
+    else if (!fresh.error) void save();
   }
 
   return (
@@ -928,7 +936,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
           <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{errText(hook.error, "Could not load the webhook.")}</p>
         ) : (
           <>
-            <form data-rowline="" onSubmit={submit}>
+            <form data-rowline="" onSubmit={(e) => void submit(e)}>
               <label className="tt-field" htmlFor={fieldId}>
                 Webhook URL
                 <input
@@ -942,7 +950,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
                   onChange={(e) => setDraft(e.target.value)}
                 />
               </label>
-              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || !value.trim()}>
+              <button type="submit" className="tt-btn tt-btn-quiet" disabled={busy || hook.isFetching || !value.trim()}>
                 {current ? <><TtIcon name="refresh" size={16} />Save, new secret…</> : <><TtIcon name="plus" size={16} />Set webhook</>}
               </button>
               {current && (
@@ -953,7 +961,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
             </form>
             {error && <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{error}</p>}
             {secret && (
-              <div data-link-new="">
+              <div data-link-new="" data-secret-new="">
                 <label className="tt-field" htmlFor={secretId}>Signing secret</label>
                 <div data-rowline="">
                   <input id={secretId} className="tt-input" readOnly value={secret} onFocus={(e) => e.target.select()} />
@@ -969,12 +977,12 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
       </div>
       {asking === "rotate" && (
         <ConfirmDialog title="Make a new signing secret?" action="Save, new secret" danger={false} onConfirm={() => void save()} onCancel={() => setAsking(null)}>
-          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old secret stops working at once. Deliveries fail the receiver's check until it has the new one." }]} />
+          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old secret stops working. A delivery already on its way may still be signed with it; after that, deliveries fail the receiver's check until it has the new one." }]} />
         </ConfirmDialog>
       )}
       {asking === "remove" && (
         <ConfirmDialog title="Remove the standup webhook?" action="Remove webhook" onConfirm={() => void remove()} onCancel={() => setAsking(null)}>
-          <Impact rows={[{ icon: "trash", tone: "warn", text: "Parley stops posting standups to it. You can set one again any time." }]} />
+          <Impact rows={[{ icon: "trash", tone: "warn", text: "Parley stops posting new standup events to it, though one already on its way may still arrive. You can set one again any time." }]} />
         </ConfirmDialog>
       )}
     </div>
