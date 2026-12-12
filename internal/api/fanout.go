@@ -92,15 +92,15 @@ func newInstanceID() string {
 
 // notify tells the other replicas that a session changed.
 //
-// Best-effort on purpose: the local broadcast has already happened by the time
-// this runs, so a failure here costs remote clients one update rather than
-// failing the mutation that the user just made successfully.
-func (a *app) notify(ctx context.Context, sessionID string) {
+// A failed send can be retried because peers rebuild the current snapshot.
+func (a *app) notify(ctx context.Context, sessionID string) bool {
 	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, a.instanceID+" "+sessionID)
 	if err != nil {
 		slog.Error("could not notify other replicas of a session change",
 			"session", sessionID, "error", err)
+		return false
 	}
+	return true
 }
 
 // notifyRevoke tells the other replicas to drop every WebSocket authenticated
@@ -286,15 +286,14 @@ func (a *app) listenOnce(ctx context.Context) error {
 			slog.Warn("ignoring malformed notification", "channel", n.Channel)
 			continue
 		}
-		// This replica already did the work locally when it handled the
-		// request. Acting on the echo would double every update for everyone
-		// connected here, and re-run a disconnect that is already done.
+		// The originating replica delivers through its own local path.
+		// Acting on the echo would double its updates and disconnects.
 		if from == a.instanceID {
 			continue
 		}
 		switch n.Channel {
 		case notifyChannel:
-			a.broadcastLocal(ctx, rest)
+			a.deliverRoom(ctx, rest, roomSnapshot)
 		case pluginChannel:
 			a.requestPluginReconcile()
 		case revokeChannel:
@@ -415,7 +414,7 @@ const (
 // anything, this one did.
 func (a *app) resyncLocalSessions(ctx context.Context) {
 	for _, sessionID := range a.hub.Sessions() {
-		a.broadcastLocal(ctx, sessionID)
+		a.deliverRoom(ctx, sessionID, roomSnapshot)
 	}
 }
 

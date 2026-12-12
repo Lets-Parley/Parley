@@ -6,7 +6,7 @@ description: What Parley emits, what it does not, and where to get the rest.
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go", "internal/api/links.go"]} />
+<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/room_delivery.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go", "internal/api/links.go"]} />
 
 This is a short page, and honestly so.
 
@@ -155,8 +155,7 @@ response always echoes the id that was used.
 
 Parley does run a handful of background goroutines, started from
 `cmd/parley/main.go` and `internal/api/router.go`. With `METRICS_ENABLED=true`,
-the listener's reconnects are also a counter; the others are still judged by
-their log line.
+the listener's reconnects and room delivery attempts also have counters.
 
 - **Session notification listener** (`router.go`, `a.listen`) — holds a
   dedicated Postgres connection open for `LISTEN`/`NOTIFY` fan-out between
@@ -164,6 +163,17 @@ their log line.
   dropped, reconnecting"` at `ERROR` with a growing `backoff`, which means the
   replica cannot re-establish its listen connection to Postgres.
   `parley_listener_reconnects_total` counts each of those drops.
+- **Room delivery retries** (`room_delivery.go`) — after a mutation commits,
+  the replica attempts the local snapshot and peer notification concurrently.
+  Notification has a one-second deadline. Snapshot delivery has one second for
+  I/O and admission to the WebSocket hub, plus the configured plugin slot and
+  invocation budget when a plugin host is present. Once the hub accepts an event,
+  it processes it in order. Socket writers have their own write deadlines.
+  Each path has a worker and at most 128 pending rooms. It retries a stable
+  failure up to three times. A newer failure for the same room gets its own retry
+  budget. Starting an attempt moves the room behind other rooms that are already
+  due. Snapshot retries read current state. A replica reconnecting its listener
+  resynchronizes the rooms it still holds.
 - **Presence sweeper** (`router.go`, `a.sweepPresence`) — clears stale
   presence rows on a fixed interval. Stuck: `"could not sweep stale presence
   rows"` at `ERROR` on every tick.
@@ -261,6 +271,8 @@ They describe this replica's pool only.
 | --- | --- | --- |
 | `parley_ws_connections` | gauge | WebSocket connections this process currently holds. Per replica, not cluster-wide. |
 | `parley_listener_reconnects_total` | counter | Times this replica's `LISTEN` connection dropped and began reconnecting. |
+| `parley_room_delivery_failures_total` | counter | Failed room delivery attempts on this replica, labeled `path="local"` or `path="notify"`. |
+| `parley_room_delivery_repairs_total` | counter | Pending room deliveries cleared after a successful send, with the same path labels. |
 | `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent. |
 | `parley_join_code_lookup_throttled_total` | counter | Times a join-code lookup was refused because the caller's hourly budget was spent. |
 | `parley_identity_throttled_total` | counter | Times open-mode identity creation or link redemption was refused by the hourly identity quota. |
