@@ -126,6 +126,19 @@ describe("StoryQueue progress", () => {
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 2 estimated");
   });
 
+  it("shows zero points for a settled story when other estimates are excluded", () => {
+    const list: Story[] = [
+      { ...stories[0], estimate: "0" },
+      { ...stories[1], estimate: "5", planningRole: "proposed" },
+      { ...stories[2], estimate: "8", estimateNeedsReview: true },
+    ];
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={list} currentStoryId={null} isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelector("[data-queue-meta] p")?.textContent).toBe("1 of 2 estimated0 points so far");
+  });
+
   it("marks a story that was dealt and left, but not one never dealt or the current one", () => {
     const list = [
       { ...stories[0], status: "voting" },
