@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +37,14 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 		}
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
 			return fakeJiraSearch(r)
+		}
+		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok {
+			key = strings.TrimSuffix(key, "?fields=summary")
+			if strings.HasPrefix(key, "GONE") {
+				return &plugin.FetchResponse{Status: 404, Body: []byte("UPSTREAM-SECRET")}, nil
+			}
+			body, _ := json.Marshal(map[string]any{"key": key, "fields": map[string]string{"summary": "Single " + key}})
+			return &plugin.FetchResponse{Status: 200, Body: body}, nil
 		}
 		return &plugin.FetchResponse{Status: 200, Body: []byte(`[{"id":"` + jiraSite + `","name":"Acme","url":"https://acme.atlassian.net","scopes":["read:jira-work"]}]`)}, nil
 	}
@@ -310,7 +319,13 @@ func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 		return &plugin.FetchResponse{Status: 500, Body: []byte("UPSTREAM-SECRET")}, nil
 	case "expired":
 		return &plugin.FetchResponse{Status: 401, Body: []byte("UPSTREAM-SECRET")}, nil
+	case "forbidden":
+		return &plugin.FetchResponse{Status: 403, Body: []byte("UPSTREAM-SECRET")}, nil
 	}
+	if strings.Contains(req.JQL, "GONE") {
+		return &plugin.FetchResponse{Status: 400, Body: []byte("UPSTREAM-SECRET")}, nil
+	}
+	summaries := map[string]string{"ABC-7": "a\u202eb c\u200bd", "ABC-8": "\u200b\u2028"}
 	if r.Headers["Authorization"] != "Bearer at" {
 		return &plugin.FetchResponse{Status: 401}, nil
 	}
@@ -321,6 +336,10 @@ func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 	var issues []issue
 	if inner, ok := strings.CutPrefix(req.JQL, "key in ("); ok {
 		for _, k := range strings.Split(strings.TrimSuffix(inner, ")"), ",") {
+			if sum, ok := summaries[k]; ok {
+				issues = append(issues, issue{k, map[string]string{"summary": sum}})
+				continue
+			}
 			issues = append(issues, issue{k, map[string]string{"summary": "Fix\u0007 " + k + strings.Repeat("x", 250)}})
 		}
 	} else {
@@ -401,7 +420,7 @@ func TestJiraSearchAndImport(t *testing.T) {
 	}
 
 	// Upstream failures: status only, never the body.
-	for jql, want := range map[string]int{"rate": 429, "boom": 502, "expired": 401} {
+	for jql, want := range map[string]int{"rate": 429, "boom": 502, "expired": 401, "forbidden": 409} {
 		req, _ := http.NewRequest("POST", e.srv.URL+base+"search", strings.NewReader(`{"jql":"`+jql+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(ada)
@@ -476,5 +495,37 @@ func TestJiraRoomOrgKindAndSite(t *testing.T) {
 	}
 	if *e.calls != before {
 		t.Fatalf("Atlassian was called %d times", *e.calls-before)
+	}
+}
+
+// One unreadable key does not sink the batch: the rest are read one by one,
+// and the missing ones are named. Titles lose format characters, and a ref
+// already queued in another case is skipped.
+func TestJiraImportMissingKeysTitlesAndCase(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	ctx := context.Background()
+	base := "/api/sessions/" + id + "/jira/"
+
+	resp, body := doJSON(t, e.srv, "POST", base+"search", `{"keys":["ABC-3","GONE-1"]}`, ada)
+	if resp.StatusCode != http.StatusOK || fmt.Sprint(body["missing"]) != "[GONE-1]" || len(body["issues"].([]any)) != 1 {
+		t.Fatalf("search by keys: %d %v", resp.StatusCode, body)
+	}
+	if _, err := e.pool.Exec(ctx, "insert into stories (session_id, title, ref, position) values ($1, 'manual', 'abc-9', 1)", id); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-3","GONE-1","ABC-9"]}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) || fmt.Sprint(body["missing"]) != "[GONE-1]" || fmt.Sprint(body["skipped"]) != "[ABC-9]" {
+		t.Fatalf("import with a missing key: %d %v", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-7","ABC-8"]}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(2) {
+		t.Fatalf("import: %d %v", resp.StatusCode, body)
+	}
+	for ref, want := range map[string]string{"ABC-3": "Single ABC-3", "ABC-7": "ab cd", "ABC-8": "ABC-8"} {
+		var title string
+		if err := e.pool.QueryRow(ctx, "select title from stories where session_id = $1 and ref = $2", id, ref).Scan(&title); err != nil || title != want {
+			t.Errorf("%s title = %q (%v), want %q", ref, title, err, want)
+		}
 	}
 }

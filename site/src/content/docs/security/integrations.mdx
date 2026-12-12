@@ -171,11 +171,13 @@ written back. Evidence against the criteria above:
   upstream call, and a non-poker room is refused (`TestJiraRoomOrgKindAndSite`).
   JQL goes to Jira untouched, so Jira enforces the user's own permissions. The
   server re-fetches chosen keys and ignores any client-sent title, strips
-  control characters and truncates summaries to 200 characters, skips keys
-  already in the room, and adds nothing if the batch would pass the story limit
-  (`TestJiraSearchAndImport`, `TestJiraImportLimitIsAllOrNothing`). Jira's
-  bodies are never shown or logged; a 401 asks the user to reconnect, and a 429
-  passes `Retry-After` through without retrying.
+  control, format (bidi and zero-width) and separator characters and truncates
+  summaries to 200 characters, skips keys already in the room in any case,
+  reports keys Jira did not return as missing, and adds nothing if the batch
+  would pass the story limit (`TestJiraSearchAndImport`,
+  `TestJiraImportMissingKeysTitlesAndCase`, `TestJiraImportLimitIsAllOrNothing`).
+  Jira's bodies are never shown or logged; a 401, 403 or 404 asks the user to
+  reconnect, and a 429 passes `Retry-After` through without retrying.
 - **Cached copies (4).** An imported key and title become stored copies in the
   room, readable by everyone in it, guests included, and the dialog says so
   before import. The copy is retained after upstream access is lost: a

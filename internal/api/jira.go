@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"net/http"
 	"strings"
 	"time"
@@ -205,6 +206,8 @@ func writeJiraError(w http.ResponseWriter, err error) {
 			w.Header().Set("Retry-After", rl.RetryAfter)
 		}
 		http.Error(w, `{"error":"Jira is busy, try again shortly"}`, http.StatusTooManyRequests)
+	case errors.Is(err, jira.ErrAccessChanged):
+		http.Error(w, `{"error":"Your Jira access to that site changed — reconnect","reconnect":true}`, http.StatusConflict)
 	case errors.Is(err, jira.ErrBadQuery):
 		http.Error(w, `{"error":"Jira refused that search"}`, http.StatusBadRequest)
 	default:
@@ -248,7 +251,23 @@ func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
 		writeJiraError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"issues": issues, "nextPageToken": next})
+	writeJSON(w, http.StatusOK, map[string]any{"issues": issues, "nextPageToken": next, "missing": missingKeys(body.Keys, issues)})
+}
+
+// missingKeys is what was asked for and not returned: absent, or hidden from
+// the caller. Always a list, never null.
+func missingKeys(asked []string, got []jira.Issue) []string {
+	have := map[string]bool{}
+	for _, i := range got {
+		have[i.Key] = true
+	}
+	missing := []string{}
+	for _, k := range asked {
+		if !have[k] && !slices.Contains(missing, k) {
+			missing = append(missing, k)
+		}
+	}
+	return missing
 }
 
 // jiraKeys validates and de-duplicates the chosen keys.
@@ -272,16 +291,21 @@ func jiraKeys(w http.ResponseWriter, raw []string) ([]string, bool) {
 	return keys, true
 }
 
-// jiraTitle strips control characters and cuts a summary to the title limit.
-func jiraTitle(summary string) string {
+// jiraTitle strips control and format characters (bidi overrides,
+// zero-widths) and line/paragraph separators, and cuts a summary to the title
+// limit. A summary with nothing left is titled by its key.
+func jiraTitle(summary, key string) string {
 	t := strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
 			return -1
 		}
 		return r
 	}, summary))
 	if utf8.RuneCountInString(t) > 200 {
 		t = strings.TrimSpace(string([]rune(t)[:200]))
+	}
+	if t == "" {
+		return key
 	}
 	return t
 }
@@ -312,7 +336,7 @@ func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 	}
 	stories := make([]poker.NewStory, 0, len(issues))
 	for _, i := range issues {
-		st := poker.NewStory{Title: jiraTitle(i.Summary), Ref: i.Key}
+		st := poker.NewStory{Title: jiraTitle(i.Summary, i.Key), Ref: i.Key}
 		if msg := poker.ValidStory(st.Title, st.Ref); msg != "" {
 			http.Error(w, `{"error":"`+msg+`"}`, http.StatusBadRequest)
 			return
@@ -337,6 +361,8 @@ func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not import"}`, http.StatusInternalServerError)
 		return
 	}
-	a.broadcastState(r.Context(), sess.ID)
-	writeJSON(w, http.StatusOK, map[string]any{"imported": len(stories) - len(skipped), "skipped": append([]string{}, skipped...)})
+	if len(stories) > len(skipped) {
+		a.broadcastState(r.Context(), sess.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"imported": len(stories) - len(skipped), "skipped": append([]string{}, skipped...), "missing": missingKeys(keys, issues)})
 }

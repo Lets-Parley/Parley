@@ -4518,7 +4518,7 @@ describe("PokerRoom Jira import", () => {
     const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
     await userEvent.click(await screen.findByRole("button", { name: "Import from Jira" }));
     expect(screen.getByText(/stored copies in this room\. Everyone in it can read them, guests included\. Disconnecting Jira does not delete them/)).toBeTruthy();
-    await userEvent.type(screen.getByLabelText("JQL search"), "project = PLAT");
+    await userEvent.type(screen.getByLabelText("Find issues"), "project = PLAT");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /PLAT-500/ }));
     await userEvent.click(screen.getByRole("button", { name: "Import 1" }));
@@ -4534,4 +4534,19 @@ describe("PokerRoom Jira import", () => {
     expect(within(queue).getByText("PLAT-500")).toBeTruthy();
     expect(within(queue).getByText("Imported from Jira")).toBeTruthy();
   });
+});
+
+it("retries a failed Jira status check instead of hiding Import for the session", async () => {
+  let first = true;
+  vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/jira/connection")) {
+      const bad = first;
+      first = false;
+      return Promise.resolve(new Response(JSON.stringify(bad ? { error: "x" } : { connected: true, sites: [], needsReconnect: false }), { status: bad ? 503 : 200 }));
+    }
+    return Promise.resolve(new Response("[]", { status: 200 }));
+  });
+  renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 10 }} />);
+  expect(await screen.findByRole("button", { name: "Import from Jira" }, { timeout: 4000 })).toBeTruthy();
 });

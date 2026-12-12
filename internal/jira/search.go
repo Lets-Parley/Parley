@@ -3,6 +3,7 @@ package jira
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -30,49 +31,72 @@ type RateLimitedError struct{ RetryAfter string }
 func (e *RateLimitedError) Error() string { return "jira rate limited the request" }
 
 // Fetch re-reads the issues with the given keys, which must match KeyRE.
+// If Jira refuses the batch (a key it does not have, or one the caller cannot
+// see), each key is read on its own and the unreadable ones are left out.
 func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) ([]Issue, error) {
 	for _, k := range keys {
 		if !KeyRE.MatchString(k) {
 			return nil, ErrBadQuery
 		}
 	}
-	issues, _, err := s.Search(ctx, orgID, userID, "key in ("+strings.Join(keys, ",")+")", "")
-	return issues, err
+	token, cloudID, err := s.token(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	issues, _, err := s.search(ctx, token, cloudID, "key in ("+strings.Join(keys, ",")+")", "")
+	if !errors.Is(err, ErrBadQuery) || len(keys) == 1 {
+		return issues, err
+	}
+	// ponytail: sequential, at most PageSize calls; bounded by the fetch timeout each.
+	issues = nil
+	for _, k := range keys {
+		resp, err := s.call(ctx, token, http.MethodGet, cloudID, "/rest/api/3/issue/"+k+"?fields=summary", nil)
+		if errors.Is(err, ErrAccessChanged) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var one struct {
+			Key    string `json:"key"`
+			Fields struct {
+				Summary string `json:"summary"`
+			} `json:"fields"`
+		}
+		if json.Unmarshal(resp, &one) != nil {
+			return nil, fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
+		}
+		issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary})
+	}
+	return issues, nil
 }
 
 // Search runs jql as the caller, so Jira enforces their permissions. The
 // query goes to Jira untouched.
 func (s *Store) Search(ctx context.Context, orgID, userID, jql, pageToken string) ([]Issue, string, error) {
-	token, cloudID, err := s.AccessToken(ctx, orgID, userID)
+	token, cloudID, err := s.token(ctx, orgID, userID)
 	if err != nil {
 		return nil, "", err
 	}
-	if !ValidCloudID(cloudID) {
-		return nil, "", ErrNotConnected
+	return s.search(ctx, token, cloudID, jql, pageToken)
+}
+
+func (s *Store) token(ctx context.Context, orgID, userID string) (string, string, error) {
+	token, cloudID, err := s.AccessToken(ctx, orgID, userID)
+	if err == nil && !ValidCloudID(cloudID) {
+		err = ErrNotConnected
 	}
+	return token, cloudID, err
+}
+
+func (s *Store) search(ctx context.Context, token, cloudID, jql, pageToken string) ([]Issue, string, error) {
 	body, _ := json.Marshal(map[string]any{
 		"jql": jql, "fields": []string{"summary"}, "maxResults": PageSize,
 		"nextPageToken": pageToken,
 	})
-	resp, err := s.fetch(ctx, plugin.FetchRequest{
-		Method: http.MethodPost, URL: "https://api.atlassian.com/ex/jira/" + cloudID + "/rest/api/3/search/jql",
-		Headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json"},
-		Body:    body, NoRedirect: true,
-	})
+	raw, err := s.call(ctx, token, http.MethodPost, cloudID, "/rest/api/3/search/jql", body)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: atlassian request failed", ErrUpstream)
-	}
-	// Bodies are never carried past here: only the status says what happened.
-	switch resp.Status {
-	case http.StatusOK:
-	case http.StatusUnauthorized:
-		return nil, "", ErrNeedsReconnect
-	case http.StatusTooManyRequests:
-		return nil, "", &RateLimitedError{RetryAfter: resp.Headers["retry-after"]}
-	case http.StatusBadRequest:
-		return nil, "", ErrBadQuery
-	default:
-		return nil, "", fmt.Errorf("%w: search answered %d", ErrUpstream, resp.Status)
+		return nil, "", err
 	}
 	var out struct {
 		Issues []struct {
@@ -83,7 +107,7 @@ func (s *Store) Search(ctx context.Context, orgID, userID, jql, pageToken string
 		} `json:"issues"`
 		NextPageToken string `json:"nextPageToken"`
 	}
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, "", fmt.Errorf("%w: unreadable search answer", ErrUpstream)
 	}
 	issues := make([]Issue, 0, len(out.Issues))
@@ -91,4 +115,34 @@ func (s *Store) Search(ctx context.Context, orgID, userID, jql, pageToken string
 		issues = append(issues, Issue{Key: i.Key, Summary: i.Fields.Summary})
 	}
 	return issues, out.NextPageToken, nil
+}
+
+// call sends one request to the chosen site. Bodies are never carried past
+// here on failure: only the status says what happened.
+func (s *Store) call(ctx context.Context, token, method, cloudID, path string, body []byte) ([]byte, error) {
+	headers := map[string]string{"Authorization": "Bearer " + token, "Accept": "application/json"}
+	if body != nil {
+		headers["Content-Type"] = "application/json"
+	}
+	resp, err := s.fetch(ctx, plugin.FetchRequest{
+		Method: method, URL: "https://api.atlassian.com/ex/jira/" + cloudID + path,
+		Headers: headers, Body: body, NoRedirect: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: atlassian request failed", ErrUpstream)
+	}
+	switch resp.Status {
+	case http.StatusOK:
+		return resp.Body, nil
+	case http.StatusUnauthorized:
+		return nil, ErrNeedsReconnect
+	case http.StatusForbidden, http.StatusNotFound:
+		return nil, ErrAccessChanged
+	case http.StatusTooManyRequests:
+		return nil, &RateLimitedError{RetryAfter: resp.Headers["retry-after"]}
+	case http.StatusBadRequest:
+		return nil, ErrBadQuery
+	default:
+		return nil, fmt.Errorf("%w: jira answered %d", ErrUpstream, resp.Status)
+	}
 }

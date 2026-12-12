@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { action, api, errorText, type Story } from "../lib/api";
+import { action, api, ApiError, errorText, type Story } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
 import type { JiraStatus } from "./JiraConnection";
@@ -179,11 +179,12 @@ export function StoryQueue({
   const [importing, setImporting] = useState(false);
   const say = useToast();
   // The profile's status call: a 404 (Jira off) or no connection hides Import.
+  // A server blip retries, and a later focus refetches.
   const jira = useQuery({
     queryKey: ["jira", orgSlug],
     queryFn: () => api<JiraStatus>("GET", `/api/orgs/${encodeURIComponent(orgSlug!)}/jira/connection`),
     enabled: isFacilitator && !!orgSlug,
-    retry: false,
+    retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status < 500),
   });
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;

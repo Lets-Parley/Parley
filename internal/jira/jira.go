@@ -39,6 +39,9 @@ var (
 	ErrNoSite = errors.New("no jira site chosen")
 	// ErrBadQuery means Jira refused the query itself (a 400).
 	ErrBadQuery = errors.New("jira refused the query")
+	// ErrAccessChanged is a 403 or 404 from the site: the caller's access to
+	// it, or to the issue, is not what it was.
+	ErrAccessChanged = errors.New("jira access changed")
 	// ErrUpstream is every Atlassian failure. The response body is never
 	// carried: an oauth2.RetrieveError embeds it in its Error().
 	ErrUpstream = errors.New("atlassian refused the request")

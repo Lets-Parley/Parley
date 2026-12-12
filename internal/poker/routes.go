@@ -147,7 +147,7 @@ func ValidStory(title, ref string) string { return storyIdentityError(title, ref
 
 // InsertStories appends stories in one transaction, as the facilitator
 // userID, all or nothing against limit (0 is unlimited). With skipKnownRefs,
-// a story whose ref is already in the session is skipped and its ref
+// a story whose ref is already in the session, in any case, is skipped and its ref
 // returned. The caller validates and broadcasts.
 func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string, limit int, stories []NewStory, skipKnownRefs bool) ([]string, error) {
 	var skipped []string
@@ -159,7 +159,7 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 				add = nil
 				for _, st := range stories {
 					var known bool
-					if err := tx.QueryRow(ctx, "select exists(select 1 from stories where session_id = $1 and ref = $2)", sessionID, st.Ref).Scan(&known); err != nil {
+					if err := tx.QueryRow(ctx, "select exists(select 1 from stories where session_id = $1 and lower(ref) = lower($2))", sessionID, st.Ref).Scan(&known); err != nil {
 						return err
 					}
 					if known {
