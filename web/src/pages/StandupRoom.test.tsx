@@ -1756,8 +1756,40 @@ describe("StandupRoom turn controls per role", () => {
     renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
     const done = screen.getByRole("button", { name: "Done" });
     await userEvent.click(done);
-    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 420))));
+    await userEvent.click(again);
     expect(done.getAttribute("data-pressed")).toBe("true");
+    send.mockRestore();
+  });
+
+  it("sends one POST when Done is clicked while a retry is pending", async () => {
+    let calls = 0;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input).includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      return ++calls === 1 ? Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })) : new Promise<Response>(() => {});
+    });
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    await userEvent.click(done);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 420))));
+    await userEvent.click(again);
+    await userEvent.click(done);
+    expect(calls).toBe(2);
+    send.mockRestore();
+  });
+
+  it("drops a failed Done and its Try again when the round restarts on the same speaker", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "boom" }), { status: 500 })),
+    );
+    const { rerender } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    rerender(<StandupRoom env={envelope({ version: 2, state: { ...midState(), speakerStartedAt: "2026-08-18T10:30:00Z" } as Envelope["state"] })} me={me} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     send.mockRestore();
   });
 

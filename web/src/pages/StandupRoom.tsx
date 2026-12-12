@@ -350,11 +350,14 @@ export function StandupRoom({
   // Where it failed, not just that it did. One string at the foot of the page
   // took failures from ready, start, next, skip and end alike — the same shape
   // the poker room shed in #223.
+  // One turn: the speaker and when they began, so a restart that opens on the
+  // same speaker is a new turn.
+  const turnKey = `${st.currentSpeakerId}:${st.speakerStartedAt}`;
   const [fail, setFail] = useState<(Fail & { where: Where; turn?: string | null }) | null>(null);
   // A turn action's error belongs to that turn: it goes when the turn does.
   useEffect(() => {
-    setFail((f) => (f?.turn !== undefined && f.turn !== st.currentSpeakerId ? null : f));
-  }, [st.currentSpeakerId]);
+    setFail((f) => (f?.turn !== undefined && f.turn !== turnKey ? null : f));
+  }, [turnKey]);
   // Which entry is on show. Read-only, and deliberately separate from the
   // viewer's own draft above: reusing that would autosave someone else's words
   // onto your row. Null means "follow the turn"; a pick holds against it, so a
@@ -406,8 +409,8 @@ export function StandupRoom({
   };
   // My own Done, once pressed, holds its fill in a pressed look through the exit.
   const [pressedKey, setPressedKey] = useState<string | null>(null);
-  const speakerNow = useRef(st.currentSpeakerId);
-  speakerNow.current = st.currentSpeakerId;
+  const turnNow = useRef(turnKey);
+  turnNow.current = turnKey;
   // The outcome on screen when the request goes (a retry sends the fresh one):
   // the server refuses a Done whose "who is next" has since changed.
   const nextNow = useRef<string | undefined>(undefined);
@@ -428,6 +431,7 @@ export function StandupRoom({
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
+    const turn = turnKey;
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
@@ -438,7 +442,7 @@ export function StandupRoom({
         if (mine !== turnReq.current) return;
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
         const refused = err instanceof ApiError && err.status === 409;
-        if (moved || speakerNow.current !== expected) {
+        if (moved || turnNow.current !== turn) {
           // The advance's broadcast may have been lost: fetch the state afresh.
           if (moved) {
             setPressedKey(null);
@@ -446,18 +450,17 @@ export function StandupRoom({
           }
           return;
         }
-        // The turn is still current: a Done that failed is not on its way out,
-        // and a click in the rest of the guard window should go through.
+        // The turn is still current: a Done that failed is not on its way out.
         setPressedKey(null);
-        clearTimeout(lockTimer.current);
-        lockedRef.current = false;
-        setLocked(false);
         // Who is next changed under us: fetch the room's state afresh.
         if (refused) void qc.invalidateQueries({ queryKey: ["session", env.id] });
         throw err;
       }
-    }, { turn: expected });
+    }, { turn, again: () => turnActionRef.current(name, { detail: 0 }) });
   };
+  // Try again goes through the same guarded entry as the click, from the latest render.
+  const turnActionRef = useRef(turnAction);
+  turnActionRef.current = turnAction;
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
   const [kudoTo, setKudoTo] = useState("");
@@ -686,7 +689,7 @@ export function StandupRoom({
 
   async function run(
     fn: () => Promise<unknown>,
-    { where = "round", retry = true, turn }: { where?: Where; retry?: boolean; turn?: string | null } = {},
+    { where = "round", retry = true, turn, again }: { where?: Where; retry?: boolean; turn?: string | null; again?: () => void } = {},
   ) {
     try {
       setFail(null);
@@ -695,7 +698,7 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
+      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ?? (() => run(fn, { where, retry, turn }))) : undefined });
       return false;
     }
   }
