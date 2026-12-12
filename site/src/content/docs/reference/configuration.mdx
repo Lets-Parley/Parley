@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go"]} />
+<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -291,7 +291,8 @@ at delivery time, however it is spelled.
 Lets a person connect their own Jira Cloud account in an org, over Atlassian
 OAuth 2.0 (3LO). Each operator registers their own Atlassian app with the
 callback `{BASE_URL}/auth/jira/callback` and the scopes `read:jira-work` and
-`offline_access`. Phase 1 stores the connection only; nothing reads Jira yet.
+`offline_access`. A connected facilitator can import Jira issues into a poker
+room's queue; nothing is written back to Jira.
 
 <EnvVar name="JIRA_OAUTH_CLIENT_ID" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
 The Atlassian app's client ID. Unset, the default, turns the Jira connection

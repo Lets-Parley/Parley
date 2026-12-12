@@ -123,29 +123,74 @@ func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 		http.Error(w, `{"error":"notes can be at most 2000 characters"}`, http.StatusBadRequest)
 		return
 	}
-	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
-		func(tx pgx.Tx, _ store.Session) error {
-			var count int
-			if err := tx.QueryRow(r.Context(), "select count(*) from stories where session_id = $1", ac.Session.ID).Scan(&count); err != nil {
-				return err
-			}
-			if ac.StoryLimit > 0 && count >= ac.StoryLimit {
-				return store.ErrQuotaExceeded
-			}
-			if _, err := tx.Exec(r.Context(), `
-				insert into stories (session_id, title, notes, ref, position)
-				values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
-				ac.Session.ID, title, body.Notes, ref); err != nil {
-				return err
-			}
-			_, err := tx.Exec(r.Context(), "update sessions set version = version + 1 where id = $1", ac.Session.ID)
-			return err
-		})
-	if err != nil {
+	if _, err := InsertStories(r.Context(), ac.Pool, ac.Session.ID, ac.UserID, ac.StoryLimit,
+		[]NewStory{{Title: title, Notes: body.Notes, Ref: ref}}, false); err != nil {
 		writeMutationError(r.Context(), w, err, "could not add story")
 		return
 	}
 	committed(w, r, ac)
+}
+
+// NewStory is one story to append to a session's queue.
+type NewStory struct{ Title, Notes, Ref string }
+
+// LimitError is a batch that would pass the story limit; Fit is how many
+// more the session can take.
+type LimitError struct{ Fit int }
+
+func (e *LimitError) Error() string { return fmt.Sprintf("only %d more stories fit", e.Fit) }
+func (e *LimitError) Unwrap() error { return store.ErrQuotaExceeded }
+
+// ValidStory is the story identity rule: a title or a ref, within bounds. It
+// answers the message to show, or "".
+func ValidStory(title, ref string) string { return storyIdentityError(title, ref) }
+
+// InsertStories appends stories in one transaction, as the facilitator
+// userID, all or nothing against limit (0 is unlimited). With skipKnownRefs,
+// a story whose ref is already in the session, in any case, is skipped and its ref
+// returned. The caller validates and broadcasts.
+func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string, limit int, stories []NewStory, skipKnownRefs bool) ([]string, error) {
+	var skipped []string
+	err := (&store.Sessions{Pool: pool}).WithActiveSession(ctx, sessionID, userID, true,
+		func(tx pgx.Tx, _ store.Session) error {
+			skipped = nil
+			add := stories
+			if skipKnownRefs {
+				add = nil
+				for _, st := range stories {
+					var known bool
+					if err := tx.QueryRow(ctx, "select exists(select 1 from stories where session_id = $1 and lower(ref) = lower($2))", sessionID, st.Ref).Scan(&known); err != nil {
+						return err
+					}
+					if known {
+						skipped = append(skipped, st.Ref)
+					} else {
+						add = append(add, st)
+					}
+				}
+			}
+			var count int
+			if err := tx.QueryRow(ctx, "select count(*) from stories where session_id = $1", sessionID).Scan(&count); err != nil {
+				return err
+			}
+			if limit > 0 && count+len(add) > limit {
+				return &LimitError{Fit: max(limit-count, 0)}
+			}
+			for _, st := range add {
+				if _, err := tx.Exec(ctx, `
+				insert into stories (session_id, title, notes, ref, position)
+				values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
+					sessionID, st.Title, st.Notes, st.Ref); err != nil {
+					return err
+				}
+			}
+			if len(add) == 0 {
+				return nil
+			}
+			_, err := tx.Exec(ctx, "update sessions set version = version + 1 where id = $1", sessionID)
+			return err
+		})
+	return skipped, err
 }
 
 // patchBody is the story edit's body; the story it edits travels in StoryID.

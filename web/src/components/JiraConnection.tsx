@@ -223,7 +223,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
       </>
     );
   } else {
-    body = row("Not connected", "Connect your own Jira Cloud account to this organization.", connectBtn("Connect Jira"));
+    body = row("Not connected", "Connect your own Jira Cloud account to this organization, so you can import Jira issues into a poker room as its facilitator.", connectBtn("Connect Jira"));
   }
 
   return (

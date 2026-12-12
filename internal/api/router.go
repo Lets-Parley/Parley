@@ -863,6 +863,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Get("/publication/reviews/{reviewId}/receipts", a.publicationHandler("receipts"))
 				r.With(rejectEnded).Post("/publication/reviews/{reviewId}/run", a.publicationHandler("run"))
 				r.Post("/publication/reviews/{reviewId}/verify", a.publicationHandler("verify"))
+				// Reading Jira as the facilitator, and copying chosen issues
+				// into the queue. The org is the room's; the connection is
+				// the caller's in that org.
+				r.With(rejectEnded, a.requireJira).Post("/jira/search", a.handleJiraSearch)
+				r.With(rejectEnded, a.requireJira).Post("/jira/import", a.handleJiraImport)
 			})
 			// What has UI to frame in this room. Open to anyone in it,
 			// guests included: it names installs and their grants, and a

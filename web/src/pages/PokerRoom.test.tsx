@@ -32,7 +32,7 @@ it("counts and deals only retained planning stories from a split", () => {
  */
 /** The calls a test is about: everything except the plugin-panel list. */
 function roomCalls(spy: { mock: { calls: unknown[][] } }) {
-  return spy.mock.calls.filter((c) => !String(c[0]).includes("/plugins/panels"));
+  return spy.mock.calls.filter((c) => !String(c[0]).includes("/plugins/panels") && !String(c[0]).includes("/jira/connection"));
 }
 
 function answering(response: Response) {
@@ -40,6 +40,7 @@ function answering(response: Response) {
     if (String(input).includes("/plugins/panels")) {
       return Promise.resolve(new Response("[]", { status: 200 }));
     }
+    if (String(input).includes("/jira/connection")) return Promise.resolve(new Response("", { status: 404 }));
     return Promise.resolve(response);
   };
 }
@@ -4488,4 +4489,64 @@ it("sets the ad hoc header in sans, not the ticket mono", () => {
   env.state.currentStoryId = "q";
   renderApp(<PokerRoom env={env} me={me} />);
   expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
+});
+
+describe("PokerRoom Jira import", () => {
+  const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 10 };
+  function jiraFetch(connected: boolean) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = (v: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(v), { status }));
+      if (url.includes("/plugins/panels")) return json([]);
+      if (url.includes("/jira/connection")) return connected ? json({ connected: true, sites: [], needsReconnect: false }) : json({ error: "not found" }, 404);
+      if (url.endsWith("/jira/search")) return json({ issues: [{ key: "PLAT-500", summary: "Imported from Jira" }], nextPageToken: "" });
+      if (url.endsWith("/jira/import")) return json({ imported: 1, skipped: [] });
+      return json({ error: "unexpected" }, 500);
+    });
+  }
+
+  it("is hidden when Jira is off or not connected", async () => {
+    const spy = jiraFetch(false);
+    renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
+    await waitFor(() => expect(spy.mock.calls.some((c) => String(c[0]).includes("/api/orgs/acme/jira/connection"))).toBe(true));
+    expect(screen.queryByRole("button", { name: "Import from Jira" })).toBeNull();
+  });
+
+  it("sends only the chosen keys, says what the copy means, and the queue shows the imported story", async () => {
+    const spy = jiraFetch(true);
+    const env = envelope({ facilitatorConnected: true });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Import from Jira" }));
+    expect(screen.getByText(/stored copies in this room\. Everyone in it can read them, guests included\. Disconnecting Jira does not delete them/)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Find issues"), "project = PLAT");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /PLAT-500/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Import 1" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import from Jira" })).toBeNull());
+    const sent = spy.mock.calls.find((c) => String(c[0]).endsWith("/jira/import"))!;
+    expect(JSON.parse(String((sent[1] as RequestInit).body))).toEqual({ keys: ["PLAT-500"] });
+
+    // The server's broadcast carries the stored copy back into the queue.
+    const after = envelope({ facilitatorConnected: true, version: 2 });
+    after.state.stories = [...env.state.stories, { id: "story-2", ref: "PLAT-500", title: "Imported from Jira", notes: "", position: 2, estimate: null, status: "pending", votedUserIds: [] }];
+    rerender(<PokerRoom env={after} me={dana} />);
+    const queue = screen.getByRole("complementary", { name: /Story queue/ });
+    expect(within(queue).getByText("PLAT-500")).toBeTruthy();
+    expect(within(queue).getByText("Imported from Jira")).toBeTruthy();
+  });
+});
+
+it("retries a failed Jira status check instead of hiding Import for the session", async () => {
+  let first = true;
+  vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/jira/connection")) {
+      const bad = first;
+      first = false;
+      return Promise.resolve(new Response(JSON.stringify(bad ? { error: "x" } : { connected: true, sites: [], needsReconnect: false }), { status: bad ? 503 : 200 }));
+    }
+    return Promise.resolve(new Response("[]", { status: 200 }));
+  });
+  renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 10 }} />);
+  expect(await screen.findByRole("button", { name: "Import from Jira" }, { timeout: 4000 })).toBeTruthy();
 });

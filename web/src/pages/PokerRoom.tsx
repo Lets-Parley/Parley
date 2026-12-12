@@ -1406,6 +1406,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         }}
         onContinueSplit={(parent) => void setDraftsParked(parent.id, false)}
         isFacilitator={isFacilitator && !ended && !overlap && status === "live"}
+        orgSlug={env.orgSlug}
         onQuickRound={quickRound}
         composing={isComposingStory}
         onComposingChange={setComposingStory}

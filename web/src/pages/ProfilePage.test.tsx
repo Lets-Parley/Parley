@@ -317,7 +317,7 @@ describe("/profile Jira section", () => {
     const s = await section();
     const btn = s.getByRole("button", { name: "Connect Jira" });
     expect(btn.getAttribute("aria-describedby")).toBeTruthy();
-    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Connect your own Jira Cloud account to this organization.");
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Connect your own Jira Cloud account to this organization, so you can import Jira issues into a poker room as its facilitator.");
     expect(s.queryByText(/Jira admin/)).toBeNull();
     expect(s.queryByRole("combobox", { name: "Organization" })).toBeNull();
   });
