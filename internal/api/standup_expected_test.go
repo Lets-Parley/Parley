@@ -61,7 +61,7 @@ func TestAsyncStandupWaitsOnMembersAndNamesDepartedAuthorsForGuests(t *testing.T
 
 	_, body := getRaw(t, srv, "/api/sessions/"+s, owner)
 	mineRoom := readRawRoom(t, body)
-	memberStateKeys := []string{"away", "changes", "closesAt", "commitments", "currentSpeakerId", "entries", "expected", "kudos", "mode", "secondsPerPerson", "speakerStartedAt"}
+	memberStateKeys := []string{"away", "changes", "closesAt", "commitments", "currentSpeakerId", "entries", "expected", "kudos", "mentionsRevision", "mode", "secondsPerPerson", "speakerStartedAt"}
 	if k := sortedKeys(mineRoom.State); !slices.Equal(k, memberStateKeys) {
 		t.Fatalf("member state keys = %v, want exactly %v", k, memberStateKeys)
 	}
