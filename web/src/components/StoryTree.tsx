@@ -171,7 +171,6 @@ export type StoryTreeProps = {
   onLeadChange?: (leads: boolean) => void;
 };
 
-const RAIL_ITEM_GAP_PX = 6;
 const ROW_CAPACITY = 4;
 const DRAFT_TILTS = [-1.2, 0.8, -0.6, 1.1, -0.9];
 
@@ -270,13 +269,6 @@ function SplitFanStage({
   const isGhostCardShown = canWrite && isComposerShown;
   const ghostTitle = sendingTitle ?? title;
   const storyOnTable = fan.children.find((story) => story.id === round.currentStoryId);
-  const tabledStoryId = storyOnTable?.id ?? null;
-  useEffect(() => {
-    const rail = isCollapsed ? row.current : null;
-    const currentItem = rail?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!rail || !currentItem || rail.scrollWidth <= rail.clientWidth) return;
-    rail.scrollLeft = Math.max(0, currentItem.offsetLeft - RAIL_ITEM_GAP_PX);
-  }, [isCollapsed, tabledStoryId]);
   const isResting = fan.isAdopted && !storyOnTable;
   const isRefusedByTracker = trackerRefusedAt === undoStateKey(fan);
   const canOfferUndo = canWrite && fan.isAdopted && !mayExistInTracker(receipts) && !isRefusedByTracker;
