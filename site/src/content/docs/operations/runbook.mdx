@@ -5,18 +5,23 @@ description: The failures people actually hit, and what each one means.
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "internal/hub/hub.go", "internal/api/fanout.go", "internal/db/migrate.go"]} />
+<VerifiedStamp source={["cmd/parley/main.go", "internal/hub/hub.go", "internal/api/fanout.go", "internal/db/migrate.go", "web/src/lib/socket.ts"]} />
 
 ### `docker compose up` fails with `set POSTGRES_PASSWORD in .env`
 
 Copy `.env.example` to `.env` and set a password. This is required on purpose;
 there is no default database password.
 
-### A permanent "reconnecting" banner
+### The room stays on "Connection lost"
 
-The WebSocket origin check is rejecting your browser. Set `BASE_URL` to the
-exact address in your address bar — scheme, host and port — and restart. Behind
-nginx, confirm the Upgrade and Connection headers from the
+The room shows this warning ten seconds after the socket first drops. Failed
+attempts retry in the background. Choose **Retry now** to start an attempt immediately.
+The warning clears when the room receives current state from the socket.
+
+If the warning persists while the app otherwise loads, check the WebSocket
+origin and proxy configuration. Set `BASE_URL` to the exact address in your
+address bar, including the scheme, host, and port, and restart. Behind nginx,
+confirm the Upgrade and Connection headers from the
 [reverse proxy](/operations/reverse-proxy/) config.
 
 ### You set a name, but every refresh forgets you

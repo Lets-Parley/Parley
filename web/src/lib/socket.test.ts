@@ -37,7 +37,7 @@ function connect() {
   const onEmote = vi.fn();
   const statuses: ConnectionStatus[] = [];
   const reasons: (string | undefined)[] = [];
-  const stop = connectSession({
+  const connection = connectSession({
     sessionId: "sess 1",
     onState,
     onKick,
@@ -47,7 +47,7 @@ function connect() {
       reasons.push(reason);
     },
   });
-  return { onState, onKick, onEmote, statuses, reasons, stop };
+  return { onState, onKick, onEmote, statuses, reasons, ...connection };
 }
 
 beforeEach(() => {
@@ -81,8 +81,8 @@ describe("connectSession", () => {
     const { onState, statuses } = connect();
     sockets[0].open();
     expect(statuses).toEqual(["live"]);
-    sockets[0].send('{"version":3}');
-    expect(onState).toHaveBeenCalledWith({ version: 3 });
+    sockets[0].send('{"id":"sess 1","version":3}');
+    expect(onState).toHaveBeenCalledWith({ id: "sess 1", version: 3 });
   });
 
   it("ignores an unparseable frame instead of tearing the room down", () => {
@@ -132,17 +132,67 @@ describe("connectSession", () => {
     expect(sockets).toHaveLength(opened + 1);
   });
 
-  it("resets the backoff once a connection succeeds", () => {
+  it("resets the backoff once the connection resynchronizes", () => {
     connect();
     for (let i = 0; i < 5; i++) {
       sockets[sockets.length - 1].drop();
       vi.advanceTimersByTime(15_000);
     }
     sockets[sockets.length - 1].open();
+    sockets[sockets.length - 1].send('{"id":"sess 1","version":3}');
     const before = sockets.length;
     sockets[before - 1].drop();
     vi.advanceTimersByTime(500);
     expect(sockets).toHaveLength(before + 1);
+  });
+
+  it.each([0, 1])("keeps the same stale deadline through repeated failures with jitter %s", (jitter) => {
+    vi.mocked(Math.random).mockReturnValue(jitter);
+    const { statuses } = connect();
+    sockets[0].open();
+    sockets[0].send('{"id":"sess 1","version":3}');
+    sockets[0].drop();
+    let elapsed = 0;
+    let attempts = 0;
+    while (attempts < 120) {
+      const delay = Math.min(15_000, 500 * 2 ** attempts) * (1 + jitter) / 2;
+      if (elapsed + delay >= 10_000) break;
+      elapsed += delay;
+      vi.advanceTimersByTime(delay);
+      sockets[++attempts].drop();
+    }
+    vi.advanceTimersByTime(9_999 - elapsed);
+    expect(statuses).not.toContain("stale");
+    vi.advanceTimersByTime(1);
+    expect(statuses.at(-1)).toBe("stale");
+
+    for (; attempts < 120; attempts++) {
+      vi.advanceTimersByTime(15_000);
+      sockets[sockets.length - 1].drop();
+      expect(statuses.at(-1)).toBe("stale");
+    }
+    expect(statuses.filter((s) => s === "stale")).toHaveLength(1);
+  });
+
+  it.each([false, true])("waits for a new room snapshot even if WebSocket open arrives (%s)", (opens) => {
+    const { statuses } = connect();
+    sockets[0].open();
+    sockets[0].send('{"id":"sess 1","version":3}');
+    sockets[0].drop();
+    vi.advanceTimersByTime(500);
+    if (opens) sockets[1].open();
+    vi.advanceTimersByTime(9_499);
+    expect(statuses.at(-1)).toBe("reconnecting");
+    vi.advanceTimersByTime(1);
+    expect(statuses.at(-1)).toBe("stale");
+    if (!opens) sockets[1].open();
+
+    sockets[1].send('{"kick":{"userId":"u7"}}');
+    sockets[1].send('{"id":"some-other-room","version":5}');
+    expect(statuses.at(-1)).toBe("stale");
+    sockets[1].send('{"id":"sess 1","version":4}');
+    expect(statuses.at(-1)).toBe("live");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("calls the board stale once it has been down long enough to distrust", () => {
@@ -160,6 +210,7 @@ describe("connectSession", () => {
     sockets[0].drop();
     vi.advanceTimersByTime(500);
     sockets[1].open();
+    sockets[1].send('{"id":"sess 1","version":3}');
     vi.advanceTimersByTime(60_000);
     expect(statuses).not.toContain("stale");
   });
@@ -201,6 +252,37 @@ describe("connectSession", () => {
     expect(statuses).toEqual(["live", "reconnecting"]);
     vi.advanceTimersByTime(500);
     expect(sockets).toHaveLength(2);
+  });
+
+  it("replaces a hanging retry and ignores late events from that socket", () => {
+    const { onState, retry, statuses, stop } = connect();
+    sockets[0].open();
+    sockets[0].drop();
+    vi.advanceTimersByTime(10_000);
+    expect(statuses.at(-1)).toBe("stale");
+
+    retry();
+    expect(sockets).toHaveLength(3);
+    expect(sockets[1].closed).toBe(true);
+    sockets[1].open();
+    sockets[1].send('{"id":"sess 1","version":6}');
+    sockets[1].drop(4001);
+    expect(onState).not.toHaveBeenCalled();
+    expect(statuses.at(-1)).toBe("stale");
+    expect(vi.getTimerCount()).toBe(0);
+
+    sockets[2].open();
+    onState.mockReturnValueOnce(false);
+    sockets[2].send('{"id":"sess 1","version":2}');
+    expect(statuses.at(-1)).toBe("stale");
+    sockets[2].send('{"id":"sess 1","version":6}');
+    expect(statuses.at(-1)).toBe("live");
+
+    sockets[2].drop();
+    stop();
+    vi.advanceTimersByTime(60_000);
+    expect(sockets).toHaveLength(3);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("leaves no timer behind after stop", () => {
@@ -265,8 +347,8 @@ describe("a room removal", () => {
   it("still routes ordinary envelopes to onState", () => {
     const { onState, onKick } = connect();
     sockets[0].open();
-    sockets[0].send(JSON.stringify({ id: "s1", version: 3 }));
-    expect(onState).toHaveBeenCalledWith({ id: "s1", version: 3 });
+    sockets[0].send(JSON.stringify({ id: "sess 1", version: 3 }));
+    expect(onState).toHaveBeenCalledWith({ id: "sess 1", version: 3 });
     expect(onKick).not.toHaveBeenCalled();
   });
 });
