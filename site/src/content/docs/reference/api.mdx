@@ -416,7 +416,8 @@ standup state says what that does: `turnEndsRound`, and when it is false,
 guest's roster). Neither field is sent outside such a round. A request may
 carry `expectedNextId`, the outcome the caller was shown (`""` when the round
 ends). If a roster change has altered it, the request is **409**, nothing is
-written, and the caller refetches its state. Starting the round again clears
+written, and the caller refetches its state. Removing an offline member can leave the displayed
+outcome stale until that refetch; the 409 keeps the result correct. Starting the round again clears
 every skip.
 
 No action may declare `GET` or `HEAD`; registering a kind that does is refused

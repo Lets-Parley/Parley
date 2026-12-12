@@ -1710,6 +1710,18 @@ describe("StandupRoom turn controls per role", () => {
     send.mockRestore();
   });
 
+  it("lets go of the pressed Done when its request is refused with a 409", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(
+      answering(new Response(JSON.stringify({ error: "who is next has changed" }), { status: 409 })),
+    );
+    renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+    const done = screen.getByRole("button", { name: "Done" });
+    await userEvent.click(done);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/who is next has changed/);
+    expect(done.hasAttribute("data-pressed")).toBe(false);
+    send.mockRestore();
+  });
+
   it("paints no error from a turn that has moved on by the time it fails", async () => {
     let fail!: () => void;
     const send = vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -4100,6 +4112,14 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.className).not.toContain("tt-btn-signal");
     expect(screen.getByTestId("next-speaker").textContent).toBe("");
+  });
+
+  it("says End turn, not Next, to a facilitator ending a turn whose outcome is absent", () => {
+    const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const st = { ...standupState("marcus"), turnEndsRound: undefined } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state: st })} me={dana} />);
+    expect(screen.getByRole("button", { name: "End turn" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   // A guest is told someone follows without being told who.

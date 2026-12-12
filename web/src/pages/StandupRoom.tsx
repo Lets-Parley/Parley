@@ -433,6 +433,8 @@ export function StandupRoom({
       } catch (err) {
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
         if (moved || speakerNow.current !== expected) return;
+        // The turn is still current: a Done that failed is not on its way out.
+        setPressedKey(null);
         // Who is next changed under us: fetch the room's state afresh.
         if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
         throw err;
@@ -901,7 +903,7 @@ export function StandupRoom({
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
         label: caughtEnds
           ? "Finish round"
-          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
+          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : caughtEnds === false ? "Next" : "End turn",
         signal: mineCaught && caughtEnds === false,
       }
     : null;
