@@ -162,10 +162,10 @@ function roomEnv(split: boolean): Envelope {
   return e;
 }
 const room: Decorator = (Story, { args }) => {
-  const { me, env } = args as { me: ComponentProps<typeof AppShell>["me"]; env: Envelope };
+  const { me, env: e } = args as { me: ComponentProps<typeof AppShell>["me"]; env: Envelope };
   return (
     <AppShell room orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" title="Sprint 34 planning"
-      me={me} members={env.participants} presence={env.presence} activeSessionId="sess-1">
+      me={me} members={e.participants} presence={e.presence} activeSessionId="sess-1">
       <Story />
     </AppShell>
   );
