@@ -167,6 +167,8 @@ export type StoryTreeProps = {
   isCollapsed?: boolean;
   onUndoStart?: () => void;
   onUndone?: (draftCount: number) => void;
+  /** Whether an open split panel holds the room's one lead; PokerRoom's pokerLead ranks it first. */
+  onLeadChange?: (leads: boolean) => void;
 };
 
 const RAIL_ITEM_GAP_PX = 6;
@@ -203,6 +205,7 @@ function SplitFanStage({
   isCollapsed = false,
   onUndoStart,
   onUndone,
+  onLeadChange,
 }: StoryTreeProps & { fan: SplitFan }) {
   const parent = fan.parent;
   const sessionId = env.id;
@@ -283,6 +286,20 @@ function SplitFanStage({
   const isUndoPanelShown = isUndoOpen && fan.isAdopted && canWrite;
   const storyCount = fan.children.length;
   const hasEnoughStories = storyCount >= 2;
+  // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split.
+  const treeLead = isUndoPanelShown
+    ? "undo"
+    : canWrite && isComposerShown && (isRoundEndOpen || isCancelOpen || hasEnoughStories)
+      ? "composer"
+      : null;
+  useEffect(() => {
+    onLeadChange?.(treeLead !== null);
+    return () => onLeadChange?.(false);
+  }, [treeLead, onLeadChange]);
+  const leadIf = (on: boolean, fill: "piece" | "danger") => ({
+    "data-lead": on || undefined,
+    className: `tt-btn tt-btn-${fill}` + (on ? "" : " tt-btn-flat"),
+  });
   const hasUnsentTitle = title.trim().length > 0;
   const commitReason = sendingTitle !== null
     ? "Adding your stories"
@@ -1064,7 +1081,7 @@ function SplitFanStage({
               </p>
               <p>The round that is on the table for it ends. Its votes are kept.</p>
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void commit(true)}>
+                <button type="button" {...leadIf(treeLead === "composer", "danger")} disabled={isPending} onClick={() => void commit(true)}>
                   Split and end the round
                 </button>
                 <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepRound}>
@@ -1092,7 +1109,7 @@ function SplitFanStage({
                   : `${parent.ref || briefNameOf(storyName(parent))} stays one story. Removed drafts can be brought back from this view.`}
               </p>
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void cancelDraft()}>
+                <button type="button" {...leadIf(treeLead === "composer", "danger")} disabled={isPending} onClick={() => void cancelDraft()}>
                   Discard drafts
                 </button>
                 <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepDrafting}>
@@ -1108,7 +1125,7 @@ function SplitFanStage({
               {commitReason && <span data-reason="">{commitReason}</span>}
               <button
                 type="button"
-                className="tt-btn tt-btn-piece"
+                {...leadIf(treeLead === "composer", "piece")}
                 aria-keyshortcuts="Control+Enter Meta+Enter"
                 title="Ctrl+Enter"
                 disabled={!hasEnoughStories || isPending}
@@ -1187,7 +1204,7 @@ function SplitFanStage({
             ref={undoTrigger}
             type="button"
             data-undo-trigger=""
-            className="tt-btn tt-btn-danger"
+            className="tt-btn tt-btn-danger tt-btn-flat"
             aria-expanded={isUndoOpen}
             onClick={() => (isUndoOpen ? closeUndo() : openUndo())}
           >
@@ -1217,7 +1234,7 @@ function SplitFanStage({
               <p role="alert" data-split-alert="">
                 {undoRefusalText}
               </p>
-              <button key="close" ref={undoClose} type="button" className="tt-btn tt-btn-quiet" onClick={closeUndo}>
+              <button key="close" ref={undoClose} type="button" {...leadIf(true, "piece")} onClick={closeUndo}>
                 Close
               </button>
             </>
@@ -1226,7 +1243,7 @@ function SplitFanStage({
               <p>{undoSplitSentence(fan)}</p>
               {storyOnTable && <p>The round on {briefNameOf(storyName(storyOnTable))} ends. Its votes are kept.</p>}
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void undoSplit()}>
+                <button type="button" {...leadIf(true, "danger")} disabled={isPending} onClick={() => void undoSplit()}>
                   <TtIcon name="replay" size={16} />
                   Undo split
                 </button>

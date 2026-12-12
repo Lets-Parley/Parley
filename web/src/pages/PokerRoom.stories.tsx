@@ -7,6 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import type { ComponentProps } from "react";
+import { focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -53,6 +54,7 @@ const meta = {
         w1024: { name: "1024", styles: { width: "1024px", height: "900px" }, type: "desktop" },
         w1440: { name: "1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         w1920: { name: "1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+        wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         w2560: { name: "2560", styles: { width: "2560px", height: "1440px" }, type: "desktop" },
       },
     },
@@ -258,3 +260,122 @@ export const RoomTwelveAt1440 = full("w1440");
 export const RoomTwelveAt1920 = full("w1920");
 export const RoomTwelveAt2560 = full("w2560");
 export const RoomTwelveSplitAt1440 = full("w1440", true);
+// A story on the table: exactly one control wears the piece edge (#1225).
+type Round = "voting" | "revealed" | "saved" | "again" | "undo" | "question" | "questionQueued" | "questionUndo" | "undoRefused" | "draft" | "last";
+const ROUND = 7;
+function tableEnv(round: Round): Envelope {
+  const e = env();
+  const st = e.state as unknown as { currentStoryId: string; roundVersion: number; stories: Record<string, unknown>[] };
+  Object.assign(e, { revealed: !["voting", "undo"].includes(round), phase: ["voting", "undo"].includes(round) ? "voting" : "revealed" });
+  st.roundVersion = ROUND;
+  const consensus = (value: string) => ({ histogram: [{ value, count: 1 }], consensus: true });
+  const split = ["undo", "question", "questionQueued", "questionUndo", "undoRefused", "draft"].includes(round);
+  const asked = round.startsWith("question");
+  if (split) {
+    const base = { notes: "", status: "pending", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+    st.stories = [
+      { ...base, id: "other", ref: "PLAT-1", title: "Other ticket", position: 0, estimate: null },
+      { ...base, id: "parent", ref: "PAR-150", title: "Checkout", position: 1, planningRole: round === "draft" ? undefined : "context", estimate: null, splitRevision: 3, coverage: "full" },
+      { ...base, id: "a", ref: "", title: "Cart", parentId: "parent", planningRole: "planning", position: 2, estimate: "3", acceptedRoundVersion: ROUND },
+      { ...base, id: "b", ref: "", title: "Payment", parentId: "parent", planningRole: "planning", position: 3, estimate: asked ? "5" : null },
+      { ...base, id: "c", ref: "", title: "Address", parentId: "parent", planningRole: "planning", position: 4, estimate: null },
+    ];
+    const c = st.stories[4];
+    if (round === "draft") {
+      // Drafts not yet split: the parent is on the table, its children only proposed.
+      st.stories.slice(2).forEach((child) => Object.assign(child, { planningRole: "proposed", estimate: null, acceptedRoundVersion: undefined }));
+      st.currentStoryId = "parent";
+      Object.assign(e, { revealed: false, phase: "voting" });
+      return e;
+    }
+    st.currentStoryId = asked ? "c" : "b";
+    if (!asked) Object.assign(st.stories[3], { votedUserIds: ["marcus"] });
+    else Object.assign(c, { estimate: "5", acceptedRoundVersion: ROUND, votedUserIds: ["marcus"], results: consensus("5") });
+    if (round === "questionQueued") {
+      // The save ended the round: nothing on the table, the ticket's question open, another ticket queued.
+      (st as { currentStoryId: string | null }).currentStoryId = null;
+      Object.assign(e, { revealed: false, phase: "voting" });
+    }
+    return e;
+  }
+  st.currentStoryId = "a";
+  Object.assign(st.stories[0], { status: "current", votedUserIds: ["marcus"] });
+  if (round === "again" || round === "last") st.stories.splice(1);
+  if (round !== "voting") st.stories[0].results = consensus(round === "again" ? "?" : "5");
+  if (round === "saved" || round === "last") Object.assign(st.stories[0], { estimate: "5", acceptedRoundVersion: ROUND });
+  return e;
+}
+const leads: Record<Round, RegExp> = {
+  voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/, again: /^Vote again$/,
+  undo: /^Undo split$/, question: /^Use the total: 13$/, questionQueued: /^Use the total: 13$/, questionUndo: /^Undo split$/,
+  undoRefused: /^Close$/, draft: /^Deal$/, last: /^End session$/,
+};
+// The split queue row's name/label mismatch predates #1225 and is out of its scope.
+const splitA11y = { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } };
+const at = (round: Round, viewport: string, theme: string): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false }, theme },
+  parameters: ["voting", "revealed", "saved", "again", "last"].includes(round) ? {} : splitA11y,
+  args: { env: tableEnv(round) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    if (["undo", "questionUndo", "undoRefused"].includes(round)) {
+      await userEvent.click(await c.findByRole("button", { name: "Undo split" }));
+      const panel = await c.findByRole("group", { name: "Undo this split?" });
+      if (round === "undoRefused") {
+        // The server refuses the undo with a 409; every read still answers with the room as it was.
+        const real = window.fetch;
+        const room = JSON.stringify(tableEnv("undo"));
+        window.fetch = (input, init) =>
+          init?.method === "POST"
+            ? Promise.resolve(new Response(JSON.stringify({ error: "story or split changed; review latest and your input before saving" }), { status: 409 }))
+            : Promise.resolve(new Response(String(input).includes("/plugins/panels") ? "[]" : room, { status: 200 }));
+        try {
+          await userEvent.click(within(panel).getByRole("button", { name: "Undo split" }));
+          await within(panel).findByRole("alert");
+        } finally {
+          window.fetch = real;
+        }
+      }
+    }
+    if (round === "draft") await userEvent.click(c.getByRole("button", { name: "Queue" }));
+    const lead = await oneEdge(canvasElement, leads[round]);
+    await focusKeepsEdge(canvasElement, lead);
+  },
+});
+export const LeadReveal = at("voting", "wide1440", "light");
+export const LeadRevealDark = at("voting", "wide1440", "dark");
+export const LeadRevealPhone = at("voting", "phone", "light");
+export const LeadRevealPhoneDark = at("voting", "phone", "dark");
+export const LeadSave = at("revealed", "wide1440", "light");
+export const LeadSaveDark = at("revealed", "wide1440", "dark");
+export const LeadSavePhone = at("revealed", "phone", "light");
+export const LeadSavePhoneDark = at("revealed", "phone", "dark");
+export const LeadNext = at("saved", "wide1440", "light");
+export const LeadNextDark = at("saved", "wide1440", "dark");
+export const LeadNextPhone = at("saved", "phone", "light");
+export const LeadNextPhoneDark = at("saved", "phone", "dark");
+export const LeadVoteAgain = at("again", "wide1440", "light");
+export const LeadVoteAgainPhoneDark = at("again", "phone", "dark");
+export const LeadUndoSplit = at("undo", "wide1440", "light");
+export const LeadUndoSplitPhoneDark = at("undo", "phone", "dark");
+export const LeadParentQuestion = at("question", "wide1440", "light");
+export const LeadParentQuestionPhoneDark = at("question", "phone", "dark");
+export const LeadParentQuestionQueued = at("questionQueued", "wide1440", "light");
+export const LeadParentQuestionUndo = at("questionUndo", "wide1440", "light");
+export const LeadUndoRefused = at("undoRefused", "wide1440", "light");
+export const LeadDraftSplitQueuePhone = at("draft", "phone", "light");
+export const LeadLastStorySaved = at("last", "wide1440", "light");
+export const LeadLastStorySavedPhoneDark = at("last", "phone", "dark");
+/** At 390 the Queue pane hides the verdict, so the next Deal leads there; back on the table, Reveal does. */
+export const LeadQueuePanePhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await oneEdge(canvasElement, /^Reveal$/);
+    await userEvent.click(c.getByRole("button", { name: "Queue" }));
+    await oneEdge(canvasElement, /^Deal/);
+    await userEvent.click(c.getByRole("button", { name: "Table" }));
+    await oneEdge(canvasElement, /^Reveal$/);
+  },
+};

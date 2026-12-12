@@ -104,6 +104,19 @@ const FOCUS_HANDOFF_MS = 2000;
 const FINISH_TYPING = "Add or clear what you typed first";
 const FINISH_RENAMING = "Save or cancel the rename first";
 
+/**
+ * The one control that leads the poker view (#1151, #1225), in priority order:
+ * an open split panel, the parent-estimate question, the round verdict, then a
+ * Deal. Nothing else wears the piece edge; each candidate takes its `lead`.
+ */
+function pokerLead(view: { facilitator: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
+  if (!view.facilitator) return null;
+  if (view.queuePane) return "deal";
+  if (view.splitPanel) return "split";
+  if (view.question) return "question";
+  return view.verdict ? "verdict" : "deal";
+}
+
 function readSplitShown(storageKey: string): boolean {
   try {
     return window.sessionStorage.getItem(storageKey) === "1";
@@ -188,6 +201,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
   const [confirmRemove, setConfirmRemove] = useState<Person | null>(null);
@@ -737,13 +751,24 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
   );
 
+  const lead = pokerLead({
+    facilitator: isFacilitator && !ended,
+    queuePane: phone && pane === "queue",
+    splitPanel: Boolean(fan) && treeLeads,
+    question: Boolean(questionFan),
+    // An empty table's Next story leads only on a phone; on a desktop the queue's Deal beside it does (#1223).
+    verdict: Boolean(current || (phone && fan && !questionFan && nextStory)),
+  });
+  const verdictLeads = lead === "verdict";
+  const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
     <button
       key="next-story"
       data-after-reveal=""
-      className={(phone && !current ? buttonLead : buttonPrimary) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
+      data-lead={verdictLeads || undefined}
+      className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || undefined}
       onClick={() => requestDeal(nextStory)}
@@ -756,7 +781,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {!env.revealed ? (
         <button
           key="reveal"
-          className={buttonPrimary}
+          data-lead={verdictLeads || undefined}
+          className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current || (current.votedUserIds.length === 0)}
           aria-disabled={isAnswerPending || undefined}
@@ -773,7 +799,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <span className="tt-badge tt-badge-go tt-badge-wrap tt-badge-lg">
               Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
-            {nextStoryButton}
+            {/* Nothing left to deal: ending the session is what is left to do. */}
+            {nextStoryButton || (!questionFan && (
+              <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
+                End session
+              </button>
+            ))}
           </>
         ) : (
           // Nothing to offer when the room only played "?" or coffee:
@@ -783,7 +814,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <button
               key="save"
               data-after-reveal=""
-              className={buttonGo}
+              data-lead={verdictLeads || undefined}
+              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonGo}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => {
@@ -811,7 +843,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" data-after-reveal="" className={buttonPrimary} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmReset(true)}>
               Vote again
             </button>
           ))}
@@ -1058,7 +1090,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           {questionTotal !== null && (
             <button
               type="button"
-              className={buttonQuiet + " min-h-[44px]"}
+              data-lead={lead === "question" || undefined}
+              className={leadClass(lead === "question") + " min-h-[44px]"}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => void recordTotalFor(questionFan)}
             >
@@ -1067,7 +1100,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
           <button
             type="button"
-            className={buttonQuiet + " min-h-[44px]"}
+            data-lead={(lead === "question" && questionTotal === null) || undefined}
+            className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
               if (isAnswerInFlight.current) return;
@@ -1184,7 +1218,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {/* A phone shows the table pane, not the queue: the next Deal leads
                 here, at the top, unless a split's own Next story already does. */}
             {phone && !current && !fan && dealNext && (
-              <button type="button" className={buttonLead + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+              <button type="button" data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
                 <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
               </button>
             )}
@@ -1225,6 +1259,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onRetryRefresh={room.retryRefresh}
             onReflow={reflowFan}
             onDeal={requestDeal}
+            onLeadChange={setTreeLeads}
             estimateCards={st.deck.values.filter(card => card !== "?" && card !== "coffee")}
             onSetEstimate={async (story, estimate) => {
               try {
@@ -1412,6 +1447,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         stories={planningStories}
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
+        leadDeal={lead === "deal" && (!phone || pane === "queue")}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {

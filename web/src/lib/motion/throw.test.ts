@@ -128,20 +128,14 @@ describe("throw engine", () => {
     expect(world.discs).toHaveLength(0);
   });
 
-  it("reduced motion: placed in its slot, no travel, fades in 140ms and out 90ms after 1.8s", () => {
+  it("reduced motion: whole in its slot at once, no travel, gone outright after 1.8s", () => {
     const world = createWorld();
     const d = addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "still", () => 0.5);
-    expect(d.x).toBe(300);
-    expect(d.y).toBe(155);
-    expect(d.op).toBe(0);
+    expect([d.x, d.y, d.op]).toEqual([300, 155, 1]);
     const { rows } = run(world, 120);
-    expect(new Set(rows.map((r) => `${r.x},${r.y}`)).size).toBe(1);
-    // 140ms is 8.4 frames: fully in at frame 9 (index 8).
-    expect(rows[7].op).toBeLessThan(1);
-    expect(rows[8].op).toBe(1);
-    // Out starts at 1800ms (frame 108) and takes 90ms (5.4 frames).
-    expect(rows[107].op).toBe(1);
-    expect(rows.length).toBe(113);
+    expect(new Set(rows.map((r) => `${r.x},${r.y},${r.op}`))).toEqual(new Set(["300,155,1"]));
+    // 1800ms is 108 frames of 16.67ms: shown on 107 steps, gone on the 108th.
+    expect(rows.length).toBe(107);
     expect(d.dead).toBe(true);
   });
 
@@ -152,10 +146,13 @@ describe("throw engine", () => {
     const small: Head = { cx: 780, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
     const from: Head = { cx: 520, cy: 108, r: 20, w: 1440, fall: 200, top: 26, cap: 2 };
     for (const i of [0, 1, 2]) addDisc(world, ev(`n${i}`, "kyle", "meghan"), small, from, "fly", rnd);
-    run(world, 120);
-    // They may touch on arrival; once settled, every pair is a column apart.
-    const [p, q] = world.discs.filter((d) => d.landed && d.mode === "air");
-    expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
+    const { rows } = run(world, 80);
+    // Two fit; the third finds the column full and falls away behind the seats, never faded.
+    expect(rows.some((r) => r.mode === "free")).toBe(true);
+    expect(rows.every((r) => r.op === 1)).toBe(true);
+    // They may touch on arrival; once settled, the ones resting are a column apart.
+    const rest = world.discs.filter((d) => d.landed && d.mode === "air");
+    for (const p of rest) for (const q of rest) if (p !== q) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(21);
   });
 
   it("at the table's edge: it rests inside the side rail and tips toward the middle", () => {
@@ -233,6 +230,122 @@ describe("throw engine", () => {
     // A clip at y 100: the center stays 19 + 6 below it, at 125 or lower.
     expect(apex()).toBeLessThan(125);
     expect(apex(100)).toBeGreaterThanOrEqual(125);
+  });
+
+  it("the column rides down without slowing when the disc below rolls off", () => {
+    const world = createWorld();
+    const [a, b] = ["a", "b", "c"].map((id) => addDisc(world, ev(id, "kyle", "meghan"), meghan, kyle, "place", () => 0.5));
+    const log: { a: number; b: number; contact: boolean; free: boolean }[] = [];
+    for (let f = 0; f < 90; f++) { stepWorld(world); log.push({ a: a.y - a.py, b: b.y - b.py, contact: b.contact, free: a.mode === "free" }); }
+    // a tips on frame 65 and rolls. Each tick its fall grows by less than g
+    // (0.45px; the largest step, frames 86 to 87, is 2.359 to 2.789, +0.430),
+    // so b stays on it, falling exactly as far: the old engine read the
+    // receding support as a floor it hit, and b's 1.66px fall became 0.45px.
+    for (let f = 66; f <= 87; f++) {
+      expect(log[f].contact, `f${f}`).toBe(true);
+      expect(Math.abs(log[f].b - log[f].a), `f${f}`).toBeLessThan(0.01);
+      expect(log[f].b, `f${f}`).toBeGreaterThanOrEqual(log[f - 1].b);
+    }
+    // Frame 88: a leaves the head (its contact force reaches zero). Free fall
+    // would take b 2.787 + 0.45 = 3.24px, but the head's dish is nearer: b lands
+    // on it, at the dish height for where it is, 155 - dx^2 / 120.
+    expect([log[87].free, log[88].free]).toEqual([false, true]);
+    expect(log[88].contact).toBe(true);
+    expect(log[88].b).toBeLessThan(3.24);
+    expect(b.y).toBeCloseTo(155 - (b.x - 300) ** 2 / 120, 1);
+    expect(log[89].b).toBeLessThan(0.1);
+  });
+
+  it("a disc on a rolling one is carried the same way, then settles back to the middle", () => {
+    const world = createWorld();
+    addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const b = addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const xs: number[] = [];
+    for (let f = 0; f < 300 && b.mode !== "roll"; f++) { stepWorld(world); xs.push(b.x); }
+    // The bottom disc tips right (toward the middle at x 400). Friction drags the
+    // rider at least 5px after it before the dish brings it home; the old engine
+    // held it at exactly 300 while its support slid out from under it.
+    expect(Math.max(...xs)).toBeGreaterThan(305);
+    // Back in the middle (within the 1.5px a disc may tip from) before it tips itself.
+    expect(b.mode).toBe("roll");
+    expect(Math.abs(b.x - 300)).toBeLessThan(2);
+  });
+
+  // The 390 standup, measured in the browser: felt 16..374 x 16..324, rail 6,
+  // heads of radius 23, a two-disc cap. Clips: x 22..368, top 22.
+  const SEATS: Record<string, [number, number]> = { carrie: [66.8, 123], kyle: [152.3, 123], yolanda: [237.8, 123], derek: [323.3, 123], meghan: [66.8, 223] };
+  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368 });
+
+  /** Every tick, every disc painted inside the rails, and nothing lifted faster than a bounce once it has touched down. */
+  function inBounds(rows: Row[], label: string) {
+    const by: Record<string, Row[]> = {};
+    for (const r of rows) (by[r.id] ??= []).push(r);
+    for (const id in by) {
+      let touched = false;
+      for (const [i, r] of by[id].entries()) {
+        // A 19px disc center keeps 19px inside each clip: x 41..349, y from 41.
+        expect(r.x, `${label} ${id}@${r.f} x`).toBeGreaterThanOrEqual(41 - 1e-9);
+        expect(r.x, `${label} ${id}@${r.f} x`).toBeLessThanOrEqual(349 + 1e-9);
+        expect(r.y, `${label} ${id}@${r.f} y`).toBeGreaterThanOrEqual(41 - 1e-9);
+        const rise = i > 0 ? by[id][i - 1].y - r.y : 0, fell = i > 1 ? by[id][i - 1].y - by[id][i - 2].y : 0;
+        // On a contact tick, a position correction plus at most a bounce (3px): the correction stops a
+        // fall (at most last fall + g), slides up a dish (steepest slope 38 / 60 = 0.633 of the ground
+        // covered), or is the side-by-side push (2px a tick). Never a lift from nowhere.
+        const slid = i > 0 ? 0.634 * Math.abs(r.x - by[id][i - 1].x) : 0;
+        if (r.contact) expect(rise, `${label} ${id}@${r.f} correction`).toBeLessThanOrEqual(Math.max(Math.max(0, fell) + 0.45, slid, 2) + 3 + 1e-9);
+        // Otherwise, once it has touched down, the fastest rise is a bounce: E2 (0.3) of an impact of at most 10px a tick, 3px.
+        else if (touched) expect(rise, `${label} ${id}@${r.f} rise`).toBeLessThanOrEqual(3);
+        touched ||= r.contact;
+      }
+    }
+  }
+
+  it("bursts at every 390 seat, over a sweep of seeds, stay inside the rails", () => {
+    const ids = Object.keys(SEATS);
+    for (const seed of [1, 7, 1162, 1434, 1795]) {
+      for (const to of ids) {
+        // A self emote, then three throws from the other seats on the next three ticks.
+        const world = createWorld(), rnd = mulberry(seed), others = ids.filter((i) => i !== to);
+        const throwAt = (from: string, i: string) => () => {
+          const d = addDisc(world, ev(i, from, to), seat(to), seat(from), "fly", rnd);
+          // Thrown on receipt and painted whole at once: no throw waits.
+          expect([d.mode, d.op]).toEqual(["air", 1]);
+        };
+        const at: Record<number, () => void> = { 0: throwAt(to, "s") };
+        for (const k of [1, 2, 3]) at[k] = throwAt(others[Math.floor(rnd() * others.length)], `t${k}`);
+        const { rows } = run(world, 900, at);
+        expect(world.discs, `seed ${seed} at ${to}`).toHaveLength(0);
+        inBounds(rows, `seed ${seed} at ${to}`);
+      }
+      // Across the table, edge to edge.
+      const world = createWorld();
+      addDisc(world, ev("x", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(seed));
+      inBounds(run(world, 600).rows, `seed ${seed} derek to carrie`);
+    }
+  });
+
+  it("a floor dropping away faster than gravity lets go: it falls 0.45px, not the floor's 1.2px", () => {
+    const head = { ...meghan }, world = createWorld();
+    const d = addDisc(world, ev("a", "kyle", "meghan"), head, kyle, "place", () => 0.5);
+    for (let f = 0; f < 5; f++) stepWorld(world);
+    head.cy += 1.2;
+    stepWorld(world);
+    // From rest, one tick of free fall is g = 0.45px; the old engine snapped it the full 1.2px and called it contact.
+    expect(d.y - 155).toBeCloseTo(0.45, 6);
+    expect([d.contact, d.asleep, d.slide]).toEqual([false, false, false]);
+  });
+
+  it("told to leave with nothing under it, a rider falls to the head before it tips", () => {
+    const world = createWorld();
+    addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    const b = addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "place", () => 0.5);
+    // The disc below is gone (rolled off), the rider sliding in the middle at slot 1 (133).
+    world.discs = [b];
+    Object.assign(b, { asleep: false, slide: true, wantLeave: true });
+    stepWorld(world);
+    // One tick of fall from rest (0.45px), not a jump to the head 22px down.
+    expect(b.y - 133).toBeCloseTo(0.45, 6);
+    expect(b.mode).toBe("air");
   });
 
   it("reduced motion takes the slot above a resting disc", () => {
