@@ -17,13 +17,19 @@ export class ApiError extends Error {
   }
 }
 
+/** An HTTP success that does not match the expected response. */
+export class ApiProtocolError extends Error {
+  readonly status?: number;
+  constructor(status?: number) {
+    super("The server sent an unreadable response.");
+    this.name = "ApiProtocolError";
+    this.status = status;
+  }
+}
+
 /**
- * A request that never reached the server at all.
- *
- * It extends TypeError because that is what `fetch` itself rejects with, so a
- * caller that discriminates on TypeError keeps working — but it is a distinct
- * type, which is what lets errorText tell a dead connection apart from an
- * ordinary TypeError thrown by our own code further up the call.
+ * Fetch returned no HTTP response. A write may still have reached the server.
+ * Extend TypeError to preserve the existing contract for callers of fetch.
  */
 export class NetworkError extends TypeError {}
 
@@ -55,7 +61,7 @@ export function getBearer(): string {
   return bearer;
 }
 
-export async function api<T = unknown>(
+async function request(
   method: string,
   path: string,
   body?: unknown,
@@ -65,7 +71,8 @@ export async function api<T = unknown>(
    * it came from without the plugin ever holding a credential of its own.
    */
   extraHeaders?: Record<string, string>,
-): Promise<T> {
+  signal?: AbortSignal,
+): Promise<Response> {
   let resp: Response;
   try {
     resp = await fetch(path, {
@@ -77,28 +84,71 @@ export async function api<T = unknown>(
         ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch (e) {
     // Offline, DNS failure, TLS refusal, the server simply gone. Retagged so
     // the browser's own wording never reaches a screen.
     throw new NetworkError(e instanceof Error ? e.message : "network failure");
   }
-  if (resp.status === 204) return undefined as T;
-  const text = await resp.text();
-  let data: unknown;
-  try {
-    data = text ? JSON.parse(text) : undefined;
-  } catch {
-    data = undefined;
-  }
   if (!resp.ok) {
-    const msg =
-      (data as { error?: string } | undefined)?.error ?? "Something went wrong talking to the server.";
+    // Legacy handlers send JSON errors with a text/plain media type.
+    const data = await readJSON(resp);
+    const error = data as { error?: unknown; fields?: Record<string, string> } | null | undefined;
+    const msg = typeof error?.error === "string" ? error.error : "Something went wrong talking to the server.";
     const ra = Number(resp.headers?.get("Retry-After"));
-    const fields = (data as { fields?: Record<string, string> } | undefined)?.fields;
-    throw new ApiError(resp.status, msg, Number.isFinite(ra) && ra > 0 ? ra : undefined, fields, data);
+    throw new ApiError(resp.status, msg, Number.isFinite(ra) && ra > 0 ? ra : undefined, error?.fields, data);
+  }
+  return resp;
+}
+
+async function readJSON(resp: Response): Promise<unknown> {
+  try {
+    return JSON.parse(await resp.text());
+  } catch {
+    return undefined;
+  }
+}
+
+export async function api<T = unknown>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const resp = await request(method, path, body, extraHeaders, signal);
+  const isRead = method.toUpperCase() === "GET";
+  const isIdentity = path === "/api/me" && (isRead || method === "POST");
+  const isSpaceCreate = method === "POST" && path === "/api/spaces";
+  if (resp.status === 204) {
+    // Older mutation callers still share the JSON and no-content paths.
+    if (isRead || isIdentity || isSpaceCreate) throw new ApiProtocolError(resp.status);
+    return undefined as T;
+  }
+  const data = await readJSON(resp);
+  if (data === undefined || (isIdentity && !isMe(data)) ||
+      (isRead && path === "/api/spaces" && !isMembershipList(data))) {
+    throw new ApiProtocolError(resp.status);
   }
   return data as T;
+}
+
+/** Use for routes whose success contract has no body. */
+export async function apiNoContent(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<void> {
+  const resp = await request(method, path, body);
+  if (resp.status !== 204) throw new ApiProtocolError(resp.status);
+}
+
+function isMe(value: unknown): value is Me {
+  const me = value as Partial<Me> | null;
+  return !!me && typeof me.id === "string" && !!me.id.trim() &&
+    typeof me.name === "string" && Number.isFinite(me.avatarHue) &&
+    (me.linkSessionId === undefined || (typeof me.linkSessionId === "string" && !!me.linkSessionId.trim()));
 }
 
 /** avatarIcon is a client-side id, opaque to the server; empty means unset. */
@@ -209,6 +259,18 @@ export type Membership = {
   /** A thank-you to you is unread here. Yes or no, never a count. */
   kudoWaiting?: boolean;
 };
+function isMembershipList(value: unknown): value is Membership[] {
+  const slug = /^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?$/;
+  return Array.isArray(value) && value.every((space: Partial<Membership> | null) =>
+    !!space && typeof space.slug === "string" && slug.test(space.slug) &&
+    typeof space.orgSlug === "string" && slug.test(space.orgSlug) &&
+    typeof space.name === "string" && typeof space.protected === "boolean" &&
+    (space.open === undefined || Number.isFinite(space.open)) &&
+    (space.here === undefined || Number.isFinite(space.here)) &&
+    (space.kudoWaiting === undefined || typeof space.kudoWaiting === "boolean"),
+  );
+}
+
 /**
  * One space in an org's directory.
  *
@@ -504,10 +566,10 @@ export function action<T = unknown>(
 /** Shows an emote over the caller's seat. Not stored; 429 when sent too fast. */
 /** A self emote, or a throw at `to`. */
 export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Promise<void> {
-  return api<void>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to } : { emote });
+  return apiNoContent("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to } : { emote });
 }
 
 /** Whether others may throw at you in this room. Writes only your own row. */
 export function setThrowPref(sessionId: string, acceptsThrows: boolean): Promise<void> {
-  return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
+  return apiNoContent("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
 }

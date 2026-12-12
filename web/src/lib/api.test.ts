@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, action, api, errorText } from "./api";
+import { ApiError, NetworkError, action, api, apiNoContent, errorText } from "./api";
 
 function reply(status: number, body?: string, ok?: boolean) {
   return {
@@ -25,13 +25,13 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("api", () => {
   it("parses a JSON body", async () => {
-    fetchMock().mockResolvedValue(reply(200, '{"id":"u1","name":"Dana"}'));
-    await expect(api("GET", "/api/me")).resolves.toEqual({ id: "u1", name: "Dana" });
+    fetchMock().mockResolvedValue(reply(200, '{"id":"u1","name":"Dana","avatarHue":40}'));
+    await expect(api("GET", "/api/me")).resolves.toEqual({ id: "u1", name: "Dana", avatarHue: 40 });
   });
 
   it("sends no body and no content type on a bare GET", async () => {
     const f = fetchMock().mockResolvedValue(reply(200, "{}"));
-    await api("GET", "/api/me");
+    await api("GET", "/api/auth");
     const init = f.mock.calls[0][1]!;
     expect(init.body).toBeUndefined();
     expect(init.headers).toEqual({});
@@ -39,7 +39,7 @@ describe("api", () => {
   });
 
   it("serializes a body and declares its type", async () => {
-    const f = fetchMock().mockResolvedValue(reply(200, "{}"));
+    const f = fetchMock().mockResolvedValue(reply(201, '{"id":"u1","name":"Dana","avatarHue":40}'));
     await api("POST", "/api/me", { name: "Dana" });
     const init = f.mock.calls[0][1]!;
     expect(init.body).toBe('{"name":"Dana"}');
@@ -49,13 +49,43 @@ describe("api", () => {
   it("returns without touching the body on 204", async () => {
     const text = vi.fn();
     fetchMock().mockResolvedValue({ status: 204, ok: true, text } as unknown as Response);
-    await expect(api("DELETE", "/api/me")).resolves.toBeUndefined();
+    await expect(apiNoContent("DELETE", "/api/me")).resolves.toBeUndefined();
     expect(text).not.toHaveBeenCalled();
   });
 
-  it("treats an empty 200 body as no data rather than a parse failure", async () => {
+  it("requires the declared success status for a no-content route", async () => {
     fetchMock().mockResolvedValue(reply(200, ""));
-    await expect(api("POST", "/api/sessions/1/actions/reveal")).resolves.toBeUndefined();
+    await expect(apiNoContent("DELETE", "/api/me")).rejects.toMatchObject({ name: "ApiProtocolError", status: 200 });
+  });
+
+  it.each([
+    ["<html>private diagnostics</html>", "text/html"],
+    ["", "application/json"],
+    ["{", "application/json"],
+    ['{"name":"Dana","avatarHue":40}', "application/json"],
+    ['{"id":false,"name":"Dana","avatarHue":40}', "application/json"],
+  ])("rejects an unreadable or invalid identity response", async (body, contentType) => {
+    fetchMock().mockResolvedValue(new Response(body, { headers: { "Content-Type": contentType } }));
+    const error = await failure(api("GET", "/api/me"));
+    expect(error.name).toBe("ApiProtocolError");
+    expect(error.message).toBe("The server sent an unreadable response.");
+  });
+
+  it("preserves status, field errors and retry timing on the legacy error media type", async () => {
+    fetchMock().mockResolvedValue(new Response('{"error":"Try again","fields":{"name":"Choose a different name"}}', {
+      status: 429, headers: { "Content-Type": "text/plain", "Retry-After": "7" },
+    }));
+    const error = await failure(api("POST", "/api/spaces"));
+    expect(error).toMatchObject({
+      status: 429, retryAfter: 7, message: "Try again", fields: { name: "Choose a different name" },
+    });
+  });
+
+  it("rejects 204 for JSON reads and space creation", async () => {
+    fetchMock().mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(api("GET", "/api/auth")).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
+    await expect(api("GET", "/api/spaces")).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
+    await expect(api("POST", "/api/spaces", { name: "Example" })).rejects.toMatchObject({ name: "ApiProtocolError", status: 204 });
   });
 
   it("raises the server's own message, carrying the status", async () => {

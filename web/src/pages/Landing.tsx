@@ -14,7 +14,10 @@ import { Link, matchPath, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
+  ApiProtocolError,
   errorText,
+  NetworkError,
   type Membership,
   type OrgMembership,
   type Person,
@@ -535,6 +538,8 @@ function sameOriginPath(raw: string): string | null {
   }
 }
 
+type PendingCreate = { name: string; org?: string; accountId?: string; conflict?: boolean };
+
 export function Landing() {
   const navigate = useNavigate();
   const me = useMe();
@@ -550,7 +555,10 @@ export function Landing() {
   const fullAccount = isFullAccount(me.data);
   const mine = useQuery({
     queryKey: ["my-spaces"],
-    queryFn: () => api<Membership[]>("GET", "/api/spaces"),
+    queryFn: ({ signal }) => {
+      const deadline = AbortSignal.timeout(10_000);
+      return api<Membership[]>("GET", "/api/spaces", undefined, undefined, AbortSignal.any([signal, deadline]));
+    },
     enabled: fullAccount,
     retry: false,
   });
@@ -583,10 +591,19 @@ export function Landing() {
   const [busy, setBusy] = useState(false);
   // A stranger's create is a quiet second path behind "Start a space".
   const [createOpen, setCreateOpen] = useState(false);
-  // Only a create that never reached the server is worth pressing again. When
-  // navigate fails after a successful create, the latch stays shut and a retry
-  // button would be inert next to an error — the list link is the way on.
   const [canRetry, setCanRetry] = useState(false);
+  const [createUncertain, setCreateUncertain] = useState<PendingCreate | null>(null);
+  const [checkedSpaces, setCheckedSpaces] = useState(false);
+  const pendingCreate = useRef<PendingCreate | null>(null);
+  const refreshSpaces = mine.refetch;
+  const checkCreatedSpace = useCallback(async (attempt: PendingCreate) => {
+    setCheckedSpaces(false);
+    // A resumed create may finish while the initial list is still loading.
+    await qc.cancelQueries({ queryKey: ["my-spaces"], exact: true });
+    if (pendingCreate.current !== attempt) return;
+    const result = await refreshSpaces();
+    if (pendingCreate.current === attempt) setCheckedSpaces(result.isSuccess);
+  }, [qc, refreshSpaces]);
   const fieldId = useId();
   const inviteHelpId = useId();
   const orgFieldId = useId();
@@ -610,27 +627,45 @@ export function Landing() {
   // it (and busy), which is the ordinary in-flight-guard behavior.
   const creating = useRef(false);
   const doCreate = useCallback(
-    async (spaceName: string, org?: string) => {
-      if (creating.current) return;
+    async (spaceName: string, org?: string, retry?: PendingCreate) => {
+      if (creating.current || (pendingCreate.current && pendingCreate.current !== retry)) return;
       creating.current = true;
       setBusy(true);
       setError("");
       setCanRetry(false);
-      let sp: SpaceView;
+      let address: string;
       try {
-        sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const slug = /^[a-z0-9-]+$/;
+        if (typeof sp?.slug !== "string" || !slug.test(sp.slug) ||
+            typeof sp.orgSlug !== "string" || !slug.test(sp.orgSlug)) {
+          throw new ApiProtocolError();
+        }
+        address = spacePath(sp.orgSlug, sp.slug);
       } catch (e) {
-        creating.current = false;
         setBusy(false);
+        if (retry || e instanceof ApiProtocolError || e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
+          const conflict = e instanceof ApiError && e.status === 409 && e.message === "that space name is taken — pick another";
+          const attempt = { name: spaceName, org, accountId: me.data?.id, conflict };
+          pendingCreate.current = attempt;
+          setCreateUncertain(attempt);
+          setFind("");
+          setOrgFilter("");
+          if (retry && e instanceof ApiError && e.status < 500 && !conflict) setError(errorText(e));
+          void checkCreatedSpace(attempt);
+          creating.current = false;
+          return;
+        }
+        creating.current = false;
         setCanRetry(true);
         setError(errorText(e));
         return;
       }
-      // Past this line the space exists on the server. Anything that goes
-      // wrong from here is a problem with showing it, not with making it, so
-      // the latch stays shut: a second press must never buy a second space.
+      // A valid create receipt settles the attempt even if navigation fails.
+      pendingCreate.current = null;
+      setCreateUncertain(null);
       try {
-        navigate(spacePath(sp.orgSlug ?? "", sp.slug));
+        navigate(address);
       } catch (e) {
         // The space is real but we could not go there. Refresh the list so it
         // shows up as a link rather than leaving the visitor on a dead page
@@ -642,16 +677,24 @@ export function Landing() {
         // sentence that is true for them; the stack goes to the console for
         // whoever runs the server.
         console.error(e);
-        qc.invalidateQueries({ queryKey: ["my-spaces"] });
-        setBusy(false);
-        setError("The space was created, but we couldn't open it. It's in your list below.");
-        return;
+        void qc.invalidateQueries({ queryKey: ["my-spaces"] });
+        setName("");
+        setError("The space was created, but we couldn't open it. Check your spaces for it.");
       }
       creating.current = false;
       setBusy(false);
     },
-    [navigate, qc],
+    [checkCreatedSpace, me.data?.id, navigate, qc],
   );
+
+  function finishChecking(attempt: PendingCreate) {
+    if (creating.current || !checkedSpaces || pendingCreate.current !== attempt) return;
+    pendingCreate.current = null;
+    setCreateUncertain(null);
+    setCheckedSpaces(false);
+    setError("");
+    setName("");
+  }
 
   // Signing in is a full page navigation, so the submit that triggered it never
   // ran. Coming back with a name still pending finishes that create instead of
@@ -993,7 +1036,7 @@ export function Landing() {
                     <button
                       type="submit"
                       className={buttonPrimary + " shrink-0"}
-                      disabled={!name.trim() || busy}
+                      disabled={!name.trim() || busy || (createUncertain !== null && !ownPath)}
                     >
                       {busy ? "Creating…" : ownPath ? "Open that space" : "Create a space"}
                     </button>
@@ -1005,6 +1048,29 @@ export function Landing() {
                   </form>
                 )}
 
+                {createUncertain && (
+                  <div className="tt-alert flex flex-wrap items-center gap-3">
+                    <p role="alert">
+                      {createUncertain.conflict
+                        ? "That name is already in use in the same org. Check your spaces for it."
+                        : "Your space may have been created. Check your spaces for it."}
+                    </p>
+                    <button type="button" className={buttonQuiet + " font-bold"} onClick={() => void checkCreatedSpace(createUncertain)} disabled={mine.isFetching || busy}>
+                      Refresh your spaces
+                    </button>
+                    {checkedSpaces && createUncertain.org && createUncertain.accountId && createUncertain.accountId === me.data?.id && !createUncertain.conflict && (
+                      <button type="button" className={buttonQuiet + " font-bold"} disabled={busy || mine.isFetching}
+                        onClick={() => void doCreate(createUncertain.name, createUncertain.org, createUncertain)}>
+                        Retry the same create
+                      </button>
+                    )}
+                    {checkedSpaces && (
+                      <button type="button" className={buttonQuiet} onClick={() => finishChecking(createUncertain)} disabled={busy || mine.isFetching}>
+                        Done checking
+                      </button>
+                    )}
+                  </div>
+                )}
                 {error && (
                   <p id={errorId} role="alert" className="tt-alert flex items-center gap-3">
                     <span>{error}</span>

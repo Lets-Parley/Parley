@@ -36,7 +36,7 @@ vi.mock("../lib/api", async () => {
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: vi.fn(async (method: string, path: string) => {
+    api: vi.fn(async (method: string, path: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal) => {
       if (path === "/api/me") {
         if (method === "POST") {
           signedIn = true;
@@ -48,6 +48,7 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/auth") return { mode: authMode };
       if (path === "/api/orgs") return myOrgs;
       if (path === "/api/spaces" && method === "GET") {
+        if (useRealList) return actual.api(method, path, body, headers, signal);
         if (holdList) await holdList;
         if (listFails) throw new Error("Could not list your spaces.");
         return mySpaces;
@@ -55,6 +56,7 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/spaces") {
         if (holdCreate) await holdCreate;
         if (createFails) throw new Error("Could not create the space.");
+        if (createReply) return actual.api(method, path, body, headers, signal);
         return createResult;
       }
       if (path.includes("/plugins/panels")) return [];
@@ -96,10 +98,10 @@ const createdSpace = {
   orgSlug: "acme",
   protected: false,
 };
-// What POST /api/spaces resolves with. Normally the new space; a test sets it
-// to undefined to stand in for a 2xx with an empty or unparseable body, which
-// lib/api resolves as undefined.
+// What the mock POST /api/spaces resolves with, including missing fields.
 let createResult: unknown = createdSpace;
+let createReply = false;
+let useRealList = false;
 
 const pendingKey = "parley:pending-space";
 const stash = (name: string, at = Date.now()) =>
@@ -141,6 +143,8 @@ beforeEach(() => {
   holdList = null;
   spaceDetail = { slug: "platform-team", name: "Platform Team", protected: true, members: [], sessions: [] };
   createResult = createdSpace;
+  createReply = false;
+  useRealList = false;
   myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
   mySpaces = [];
   sessionStorage.clear();
@@ -490,7 +494,7 @@ describe("Landing", () => {
     createResult = undefined;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await screen.findByText(/couldn't open it/i);
+    await screen.findByText(/may have been created/i);
     expect(spaceCalls()).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -612,10 +616,8 @@ describe("Landing", () => {
     const open = screen.getByRole("button", { name: "Create a space" });
     await userEvent.click(open);
 
-    // The space exists; only the navigate blew up, on a body with no slug.
-    // What the reader is told is that the space was made and is in their list —
-    // the exception names a field, which is for the console, not for them.
-    await screen.findByText(/couldn't open it/i);
+    // A response missing the address leaves the result uncertain.
+    await screen.findByText(/may have been created/i);
     expect(screen.queryByText(/slug/)).toBeNull();
     expect(spaceCalls()).toHaveLength(1);
     expect(navigate).not.toHaveBeenCalled();
@@ -627,6 +629,158 @@ describe("Landing", () => {
     // The space is real, so it must not be stranded: the list refreshes and
     // offers it as a link rather than leaving an error and an inert button.
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+  });
+
+  it("refreshes spaces after a committed create with an unreadable HTTP response", async () => {
+    createReply = true;
+    const post = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      mySpaces = [createdSpace];
+      return new Response("<html>private upstream page</html>", { status: 201, headers: { "Content-Type": "text/html" } });
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/may have been created/i);
+      expect(screen.queryByText(/private upstream page/i)).toBeNull();
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Refresh your spaces" }));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(spaceCalls()).toHaveLength(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it.each([
+    ["object envelope", () => new Response("{}")],
+    ["invalid row", () => new Response('[{"name":11}]')],
+    ["HTML", () => new Response("<html>private upstream page</html>")],
+    ["empty 200", () => new Response(null)],
+    ["204", () => new Response(null, { status: 204 })],
+  ] as const)("retains the prior list when the reconciliation read receives %s", async (_, reply) => {
+    mySpaces = [{ ...createdSpace, name: "Existing space" }];
+    createReply = true;
+    let goodList = false;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        return new Response("broken response", { status: 201 });
+      }
+      return goodList ? new Response(JSON.stringify(mySpaces)) : reply();
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Attempted space");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/couldn't load your spaces/i);
+      expect(within(screen.getByRole("list", { name: /your spaces/i })).getByText("Existing space")).toBeTruthy();
+      expect(screen.queryByText(/private upstream page/i)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry the same create" })).toBeNull();
+      expect(spaceCalls()).toHaveLength(1);
+
+      goodList = true;
+      await userEvent.click(screen.getByRole("button", { name: "Refresh your spaces" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Done checking" }));
+      expect(screen.queryByText(/may have been created/i)).toBeNull();
+      expect((await createField() as HTMLInputElement).value).toBe("");
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("aborts a stalled recovery read and lets the reader refresh again", async () => {
+    createReply = true;
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    let pendingSignal: AbortSignal | null | undefined;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        return Promise.resolve(new Response("broken response", { status: 201 }));
+      }
+      pendingSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        pendingSignal?.addEventListener("abort", () => reject(pendingSignal?.reason), { once: true });
+      });
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Attempted space");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      const refresh = await screen.findByRole("button", { name: "Refresh your spaces" }) as HTMLButtonElement;
+      await waitFor(() => expect(refresh.disabled).toBe(true));
+      expect(timeout).toHaveBeenCalledWith(10_000);
+      expect(pendingSignal?.aborted).toBe(false);
+      await act(async () => deadline.abort());
+      await waitFor(() => expect(refresh.disabled).toBe(false));
+      expect(pendingSignal?.aborted).toBe(true);
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      timeout.mockRestore();
+      wire.mockRestore();
+    }
+  });
+
+  it("replaces a list read that started before a resumed create finished", async () => {
+    stash("Platform Team");
+    useRealList = true;
+    createReply = true;
+    let firstSignal: AbortSignal | null | undefined;
+    let reads = 0;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
+      if (init?.method === "POST") return Promise.resolve(new Response("broken response", { status: 201 }));
+      if (++reads > 1) return Promise.resolve(new Response(JSON.stringify([createdSpace])));
+      firstSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason), { once: true });
+      });
+    });
+    try {
+      renderApp(<Landing />);
+      await screen.findByRole("button", { name: "Done checking" });
+      expect(firstSignal?.aborted).toBe(true);
+      expect(reads).toBe(2);
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("retries only the original name and org by hand and reconciles a slug conflict", async () => {
+    createReply = true;
+    const posts: unknown[] = [];
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        posts.push(JSON.parse(String(init.body)));
+        if (posts.length === 1) throw new TypeError("connection ended after sending");
+        return new Response('{"error":"that space name is taken — pick another"}', { status: 409 });
+      }
+      return new Response(JSON.stringify(posts.length === 1 ? [] : [createdSpace]));
+    });
+    try {
+      renderApp(<Landing />);
+      const field = await createField();
+      await userEvent.type(field, "Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/may have been created/i);
+      const retry = await screen.findByRole("button", { name: "Retry the same create" });
+      expect(posts).toEqual([{ name: "Platform Team", org: "acme" }]);
+
+      await userEvent.clear(field);
+      await userEvent.type(field, "Changed input");
+      await userEvent.click(retry);
+      await screen.findByText(/name is already in use in the same org/i);
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      expect(posts).toEqual([{ name: "Platform Team", org: "acme" }, { name: "Platform Team", org: "acme" }]);
+      expect(screen.queryByRole("button", { name: "Retry the same create" })).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      wire.mockRestore();
+    }
   });
 
   // The latch is an in-flight guard, not a permanent seal: after a successful
