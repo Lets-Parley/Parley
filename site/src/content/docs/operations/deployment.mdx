@@ -37,6 +37,20 @@ Three of its defaults are deliberate and worth knowing before you change them:
   crosses a major release leaves the data directory unreadable. See
   [Upgrading](/operations/upgrading/).
 
+### App settings in Compose
+
+Set `DECK_LIMIT_PER_SPACE`, `KUDO_LIMIT_PER_SPACE`, and `WS_MAX_PER_TOKEN` in
+`.env` to change the room limits. Their defaults are 20, 500, and 8. Set
+`METRICS_ENABLED=true` to enable Prometheus scraping and keep `/metrics` off the
+public ingress. It defaults to `false`. Run `docker compose up -d` to apply
+changes to the running service.
+
+Compose uses `.env` to substitute values into the manifest. To pass a setting
+that the app service does not list, such as an OIDC issuer, add it to
+`services.app.environment` in a Compose override file and pass that file with
+`-f` after the main manifest. `POSTGRES_PASSWORD` initializes Postgres and
+supplies the password in Parley's generated `DATABASE_URL`.
+
 ### Container hardening
 
 Compose and the [Kubernetes manifest](/operations/kubernetes/) do **not** carry
