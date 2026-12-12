@@ -59,9 +59,8 @@ platform team required:
   </TabItem>
   <TabItem label="One server">
     Compose, a domain, and a reverse proxy in front — one box your whole team
-    points at, no cluster. Parley is one process and a database, so this is the
-    shape it is built for, and a small cloud instance carries a team of a few
-    dozen. Check it through the proxy your team will use:
+    points at, no cluster. Parley is one process and a Postgres database.
+    Check it through the proxy your team will use:
     `curl -fsS https://parley.example.com/readyz`.
     [One server](/operations/single-server/)
   </TabItem>
