@@ -261,9 +261,22 @@ They describe this replica's pool only.
 | --- | --- | --- |
 | `parley_ws_connections` | gauge | WebSocket connections this process currently holds. Per replica, not cluster-wide. |
 | `parley_listener_reconnects_total` | counter | Times this replica's `LISTEN` connection dropped and began reconnecting. |
+| `parley_room_delivery_stage_seconds` | histogram | SQL commit for poker votes, snapshot build, JSON encode by audience, WebSocket data write, and cross-replica notification arrival. |
+| `parley_room_delivery_coalesced_total` | counter | Local snapshot requests covered by another rebuild. |
+| `parley_room_delivery_notifications_received_total` | counter | Room-change notifications received from other replicas. |
 | `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent. |
 | `parley_join_code_lookup_throttled_total` | counter | Times a join-code lookup was refused because the caller's hourly budget was spent. |
 | `parley_identity_throttled_total` | counter | Times open-mode identity creation or link redemption was refused by the hourly identity quota. |
+
+The delivery histogram's labels are `stage`, `audience`, and `outcome`.
+Its `vote_commit` stage covers the SQL COMMIT call. `state_build` covers
+the room snapshot read, and `encode` covers member or guest JSON generation.
+`socket_write` covers the server's WebSocket data write. `notify_arrival`
+measures from before submitting the Postgres notification to the moment a
+second replica's listener receives it. That stage requires synchronized
+clocks and metrics-enabled senders and receivers. Notifications missing a
+timestamp still increment the receipt counter. Measure client decode and
+browser rendering separately.
 
 Request rate and latency still come from the reverse proxy, which already sees
 every request. `/readyz` remains the blackbox availability probe.

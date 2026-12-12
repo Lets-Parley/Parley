@@ -164,6 +164,10 @@ type Hub struct {
 	tokensMu sync.Mutex
 	tokens   map[string]int
 
+	// OnTextWrite observes an application frame's socket write. Set it before
+	// serving, and keep it nonblocking with respect to the application.
+	OnTextWrite func(guest bool, elapsed time.Duration, err error)
+
 	// OnPresenceChange fires (debounced) after connects/disconnects settle.
 	OnPresenceChange func(sessionID string)
 	// OnJoin records durable session belonging. It runs on attach after
@@ -896,9 +900,13 @@ func (h *Hub) writer(c *Conn) {
 			if !c.beginWrite() {
 				continue
 			}
-			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
+			start := time.Now()
+			c.ws.SetWriteDeadline(start.Add(writeDeadline))
 			err := c.writeMessage(websocket.TextMessage, msg)
 			c.finishWrite()
+			if h.OnTextWrite != nil {
+				h.OnTextWrite(c.guest, time.Since(start), err)
+			}
 			if err != nil {
 				h.detach(c)
 				return

@@ -456,6 +456,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
 		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
+		a.hub.OnTextWrite = a.metrics.observeTextWrite
 	}
 
 	root := chi.NewRouter()

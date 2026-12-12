@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 )
 
 // notifyChannel carries session ids between replicas. The payload is only an id
-// and the sender's instance: every replica rebuilds the envelope from the
-// database itself, so no session state ever crosses the wire and the 8KB
+// and the sender's instance with an optional timestamp. Each replica rebuilds
+// the envelope from the database, so no session state ever crosses the wire and the 8KB
 // payload cap is never in play.
 const notifyChannel = "parley_session"
 
@@ -96,7 +97,12 @@ func newInstanceID() string {
 // this runs, so a failure here costs remote clients one update rather than
 // failing the mutation that the user just made successfully.
 func (a *app) notify(ctx context.Context, sessionID string) {
-	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, a.instanceID+" "+sessionID)
+	sender := a.instanceID
+	if a.metrics != nil {
+		// Keep the room id in the second field for listeners from older versions.
+		sender += "@" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, sender+" "+sessionID)
 	if err != nil {
 		slog.Error("could not notify other replicas of a session change",
 			"session", sessionID, "error", err)
@@ -289,11 +295,16 @@ func (a *app) listenOnce(ctx context.Context) error {
 		// This replica already did the work locally when it handled the
 		// request. Acting on the echo would double every update for everyone
 		// connected here, and re-run a disconnect that is already done.
+		var sent string
+		if n.Channel == notifyChannel {
+			from, sent, _ = strings.Cut(from, "@")
+		}
 		if from == a.instanceID {
 			continue
 		}
 		switch n.Channel {
 		case notifyChannel:
+			a.metrics.observeNotificationArrival(sent)
 			a.broadcastLocal(ctx, rest)
 		case pluginChannel:
 			a.requestPluginReconcile()

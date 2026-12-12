@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -20,10 +21,12 @@ type ActionCtx struct {
 	// use it rather than Hub, which only sees the clients attached here.
 	Presence *store.Presence
 	// Broadcast pushes a fresh envelope to everyone watching the session.
-	Broadcast  func(ctx context.Context, sessionID string)
-	Session    store.Session
-	UserID     string
-	StoryLimit int
+	Broadcast func(ctx context.Context, sessionID string)
+	// ObserveVoteCommit records the duration and outcome of poker's SQL COMMIT.
+	ObserveVoteCommit func(time.Duration, error)
+	Session           store.Session
+	UserID            string
+	StoryLimit        int
 	// KudoLimit is the space's cap on kudos, alongside StoryLimit and read the
 	// same way: the limits live on the API app, and an action reaches them
 	// only through here.

@@ -16,6 +16,9 @@ import (
 // through without checking whether METRICS_ENABLED was set.
 type metrics struct {
 	registry           *prometheus.Registry
+	deliveryStages     *prometheus.HistogramVec
+	deliveryCoalesced  prometheus.Counter
+	deliveryArrivals   prometheus.Counter
 	listenerReconnects prometheus.Counter
 	passcodeThrottled  prometheus.Counter
 	identityThrottled  prometheus.Counter
@@ -26,6 +29,19 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 	reg := prometheus.NewRegistry()
 	m := &metrics{
 		registry: reg,
+		deliveryStages: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "parley_room_delivery_stage_seconds",
+			Help:    "Duration of room delivery stages, including the poker vote SQL commit.",
+			Buckets: []float64{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+		}, []string{"stage", "audience", "outcome"}),
+		deliveryCoalesced: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_room_delivery_coalesced_total",
+			Help: "Local snapshot requests already covered by a pending or completed rebuild.",
+		}),
+		deliveryArrivals: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_room_delivery_notifications_received_total",
+			Help: "Room change notifications received from other replicas.",
+		}),
 		listenerReconnects: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "parley_listener_reconnects_total",
 			Help: "Times this replica's session-notification LISTEN connection dropped and began reconnecting.",
@@ -45,6 +61,9 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 	}
 	reg.MustRegister(
 		collectors.NewGoCollector(),
+		m.deliveryStages,
+		m.deliveryCoalesced,
+		m.deliveryArrivals,
 		m.listenerReconnects,
 		m.passcodeThrottled,
 		m.identityThrottled,

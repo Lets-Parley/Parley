@@ -49,6 +49,7 @@ func (a *app) broadcastLocal(ctx context.Context, sessionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sent >= mine {
+		a.metrics.countCoalescedDelivery()
 		return
 	}
 	began := c.asked.Load()
@@ -97,7 +98,9 @@ func (r *roomCasts) leave(sessionID string, c *roomCast) {
 // broadcastNow builds the room's envelope and sends it, and reports whether
 // it did.
 func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
+	start := a.metrics.deliveryStart()
 	env, err := a.kinds.BuildEnvelope(ctx, a.pool, a.presence, a.sessions, sessionID)
+	a.metrics.observeDeliverySince("state_build", "shared", start, err)
 	// The room is gone — deleted outright, or cascaded away with its space.
 	// Every replica reaches this through the same notification, so this one
 	// branch closes the sockets cluster-wide. Nothing else would: unlike a
@@ -111,7 +114,9 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 		slog.Error("could not build session state for broadcast", "session", sessionID, "error", err)
 		return false
 	}
+	start = a.metrics.deliveryStart()
 	payload, err := json.Marshal(env)
+	a.metrics.observeDeliverySince("encode", "member", start, err)
 	if err != nil {
 		slog.Error("could not marshal session state", "session", sessionID, "error", err)
 		return false
@@ -120,7 +125,9 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 	// guest payload is built even when nobody in the room is one — the hub
 	// owns the connections, and asking it first would be a second round trip
 	// through its event loop for every broadcast.
+	start = a.metrics.deliveryStart()
 	guestPayload, err := json.Marshal(env.RedactForGuest(""))
+	a.metrics.observeDeliverySince("encode", "guest", start, err)
 	if err != nil {
 		slog.Error("could not marshal redacted session state", "session", sessionID, "error", err)
 		return false
