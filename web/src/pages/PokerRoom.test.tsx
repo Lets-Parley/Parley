@@ -4353,8 +4353,38 @@ describe("PokerRoom Tabletop table", () => {
     expect(tiny.said).toBe("No repeats. Median 1.5e-10, mean 1.5e-10, min 1e-10, max 2e-10. 1e-10: 1 vote, 2e-10: 1 vote.");
     tiny.view.unmount();
     const huge = revealedWith([["dana", "1e307"], ["marcus", "2e307"]], { deck: { name: "custom", values: ["1e307", "2e307"], ordinal: false } });
-    // 1e307 + 2e307 overflows to Infinity; halves first: 1.5e307.
+    // Two decimals multiply 1.5e307 by 100, which overflows to Infinity; twelve significant digits instead.
     expect(huge.said).toBe("No repeats. Median 1.5e+307, mean 1.5e+307, min 1e307, max 2e307. 1e307: 1 vote, 2e307: 1 vote.");
+  });
+
+  it("keeps Median and Mean in range at the extremes of a double", () => {
+    const wide = revealedWith([["dana", "-1e308"], ["marcus", "1e308"]], { deck: { name: "custom", values: ["-1e308", "1e308"], ordinal: false } });
+    // The sum is 0, finite, so both are 0 / 2 = 0; a running mean overflowed to Infinity.
+    expect(wide.said).toBe("No repeats. Median 0, mean 0, min -1e308, max 1e308. -1e308: 1 vote, 1e308: 1 vote.");
+    wide.view.unmount();
+    const deck = { name: "custom", values: ["5e-324", "1e-323"], ordinal: false };
+    const tiny = revealedWith([["dana", "5e-324"], ["marcus", "5e-324"], ["carrie", "5e-324"], ["derek", "1e-323"]], { deck, participants: [...room, carrie, derek] });
+    // Median (5e-324 + 5e-324) / 2 = 5e-324; halving first rounded each half to 0.
+    // Mean 2.5e-323 / 4 rounds to the nearest double, 5e-324.
+    expect(tiny.said).toBe("Most 5e-324, 3 of 4 votes. Median 5e-324, mean 5e-324, min 5e-324, max 1e-323. 5e-324: 3 votes, 1e-323: 1 vote.");
+  });
+
+  it("orders faces by the deck, never by object key order", () => {
+    const deck = { name: "custom", values: ["01", "1", "2"], ordinal: false };
+    const r = revealedWith([["dana", "1"], ["marcus", "01"], ["carrie", "2"]], { deck, participants: [...room, carrie] });
+    expect(r.axis).toEqual(["01Min", "1", "2Max"]);
+    expect(r.said).toContain("min 01, max 2.");
+    r.view.unmount();
+    // Off the deck, 10 and 2 sort by label in the strip and the tally alike.
+    const off = revealedWith([["dana", "2"], ["marcus", "10"]], { deck: { name: "custom", values: ["1"], ordinal: false } });
+    expect(off.axis).toEqual(["1", "10Max", "2Min"]);
+    expect(off.said).toContain("10: 1 vote, 2: 1 vote.");
+  });
+
+  it("treats a face named toString as a face", () => {
+    const r = revealedWith([["dana", "toString"], ["marcus", "toString"]], { deck: { name: "custom", values: ["toString", "M"], ordinal: false } });
+    expect(r.kind).toBe("Consensus");
+    expect(r.lab).toBe("Most 2 of 2Consensus");
   });
 
   it("names a tied endpoint by its deck order, not by who voted first", () => {

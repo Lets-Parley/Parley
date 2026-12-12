@@ -9,7 +9,10 @@ export type Tally = {
   coffee: number;
   /** Voter ids with no card. */
   missing: string[];
+  /** Per face; no prototype, so a face named "toString" is only a face. */
   counts: Record<string, number>;
+  /** Every non-special face in one order for every view: the deck's, then off-deck faces by label. */
+  faces: string[];
   /** Eligible voters. */
   voters: number;
   /** Most-picked cards, in deck order. */
@@ -51,14 +54,14 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
   const missing = ids.filter((id) => !votes[id]);
   // Deck order, then cards off the deck by label: never by who voted first.
   const cards = [...new Set([...deck, ...[...played].sort()])].filter((v) => !SPECIALS.has(v));
-  const counts: Record<string, number> = {};
+  const counts: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const v of cards) {
     const c = played.filter((p) => p === v).length;
     if (c) counts[v] = c;
   }
   const unsure = played.filter((v) => v === "?").length;
   const coffee = played.filter((v) => v === "coffee").length;
-  const base = { n: played.length, voters: ids.length, unsure, coffee, missing, counts };
+  const base = { n: played.length, voters: ids.length, unsure, coffee, missing, counts, faces: cards };
   const onDeck = cards.filter((v) => counts[v]);
   if (!onDeck.length) return { ...base, kind: played.length ? "No numbers" : "No votes", modes: [], top: 0, lo: null, hi: null };
   const top = Math.max(...onDeck.map((v) => counts[v]));
@@ -136,18 +139,26 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   }
   const allNumeric = nums.length === Object.values(r.counts).reduce((a, b) => a + b, 0);
   const mid = nums.length >> 1;
-  // Halves before the sum, and a running mean, so huge cards never overflow.
-  const median = nums.length % 2 ? nums[mid] : nums[mid - 1] / 2 + nums[mid] / 2;
+  // The sum when it is finite, else halves or a running mean, so huge cards never overflow.
+  const pair = nums[mid - 1] + nums[mid];
+  const median = nums.length % 2 ? nums[mid] : Number.isFinite(pair) ? pair / 2 : nums[mid - 1] / 2 + nums[mid] / 2;
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  const mean = nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
-  // An endpoint is the card played, as its face reads: 0.125, never 0.13.
-  const face = (x: number) => Object.keys(r.counts).find((v) => cardNumber(v) === x)!;
+  const sum = nums.reduce((a, b) => a + b, 0);
+  const mean = Number.isFinite(sum) ? sum / nums.length : nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
+  // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
+  const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
+  // A value no rounding keeps in the lane is clamped to the nearer end's face.
+  const inLane = (x: number) => {
+    const v = fmt(x, lo, hi);
+    const n = cardNumber(v);
+    return n >= lo && n <= hi ? v : n > hi ? face(hi) : face(lo);
+  };
   const stats = [
     { label: "Most", value: most },
-    { label: "Median", value: fmt(median, lo, hi) },
-    { label: "Mean", value: fmt(mean, lo, hi) },
+    { label: "Median", value: inLane(median) },
+    { label: "Mean", value: inLane(mean) },
     ...(lo === hi
       ? []
       : [

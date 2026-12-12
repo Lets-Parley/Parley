@@ -33,8 +33,11 @@ export function PlayingCard({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    const el = ref.current;
     return () => {
       mounted.current = false;
+      // A superseded turn stops with its card.
+      el?.getAnimations?.().forEach((x) => x.cancel());
     };
   }, []);
   useEffect(() => {

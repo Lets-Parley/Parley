@@ -117,6 +117,11 @@ describe("PresentPage", () => {
     await expectNoViolations(container);
   });
 
+  it("tells a screen reader who played no card, as the room does", () => {
+    show(poker(true));
+    expect(document.querySelector(".tt-p-meta .sr-only")?.textContent).toBe("Most 13, 1 of 1 votes. no card from Marcus Okonjo.");
+  });
+
   it("makes the answer the hero with the title second, rendered at once on a view opened after the reveal", () => {
     show(poker(true));
     const num = screen.getByText("13", { selector: "[data-present-answer]" });
@@ -696,7 +701,7 @@ describe("PresentPage shared screen", () => {
     }
   });
 
-  it("shows the result by the fallback when a turn never reports", () => {
+  it("at the fallback sets every card face up before the result, from the wave planned at the reveal", () => {
     vi.useFakeTimers();
     const proto = Element.prototype as unknown as { animate?: unknown };
     const had = proto.animate;
@@ -706,16 +711,61 @@ describe("PresentPage shared screen", () => {
       const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
       mockEnv = poker(true);
       view.rerender(<PresentPage />);
-      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
-      // Dana's 300ms turn plus the 3000ms fallback: 3300ms.
+      // Mid-wave the chair passes to Marcus: Dana's planned 0ms start and 300ms turn stand.
       act(() => {
-        vi.advanceTimersByTime(3299);
+        vi.advanceTimersByTime(100);
+      });
+      mockEnv = { ...poker(true), facilitatorId: "marcus" };
+      view.rerender(<PresentPage />);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      // 300ms turn + 3000ms fallback forces the faces at 3300ms; the result follows the 90ms beat.
+      act(() => {
+        vi.advanceTimersByTime(3199);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(89);
       });
       expect(shown()).toBeNull();
       act(() => {
         vi.advanceTimersByTime(1);
       });
       expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a replacement round's result at once when the same voter plays again", async () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // Round 2, already revealed: Dana again, now 8.
+      const next = poker(true);
+      next.version = 2;
+      next.state.roundVersion = 2;
+      next.state.stories[0].votes = [{ userId: "dana", value: "8" }];
+      mockEnv = next;
+      view.rerender(<PresentPage />);
+      await act(async () => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(screen.getByText("8", { selector: "[data-present-answer]" }).closest("[data-shown]")).not.toBeNull();
       view.unmount();
     } finally {
       proto.animate = had;

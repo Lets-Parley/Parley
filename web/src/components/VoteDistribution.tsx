@@ -7,7 +7,6 @@ import { CardFace } from "./PlayingCard";
 
 export type VotePerson = { name: string; hue: number; icon?: string };
 
-const SPECIALS = new Set(["?", "coffee"]);
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 /** Px between stacked avatars (md disc 38 + 3 gap). */
 const ROW = 41;
@@ -132,7 +131,7 @@ export function VoteDistribution({
     return () => ro.disconnect();
   }, []);
   // The deck, then any card played off it, as the tally orders them.
-  const deckFaces = [...new Set([...deck, ...Object.keys(t.counts)])].filter((f) => !SPECIALS.has(f));
+  const deckFaces = t.faces;
   const faces = fitFaces(deckFaces, t.counts, width);
   const numeric = !ordinal && faces.every((f) => Number.isFinite(num(f)));
   const n = faces.length;
