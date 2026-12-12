@@ -41,7 +41,7 @@ import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
-import { RING_INSET, ringHeight, ringInsetX, ringWidth } from "../lib/ring";
+import { RING_INSET, ringHeight, ringInsetX, ringSeatsHeight, ringWidth } from "../lib/ring";
 
 /** The hand sinking out of the dock at the reveal. */
 export const HAND_LEAVE_MS = 260;
@@ -682,15 +682,17 @@ export function Table({
       // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
       const ix = ringInsetX(seats);
       field.style.setProperty("--ring-ix", `${ix}px`);
+      // Many seats on a short field would meet: it grows until no two do.
+      const W = field.offsetWidth;
+      const apart = ringSeatsHeight(W, seats, ix);
       if (!box) {
         field.style.removeProperty("--ring-cw");
-        return field.style.removeProperty("--ring-h");
+        return field.style.setProperty("--ring-h", `${apart}px`);
       }
       // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
-      const W = field.offsetWidth;
       const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix);
       field.style.setProperty("--ring-cw", `${w}px`);
-      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight }, ix)}px`);
+      field.style.setProperty("--ring-h", `${Math.max(apart, ringHeight(W, seats, { w, h: box.offsetHeight }, ix))}px`);
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;

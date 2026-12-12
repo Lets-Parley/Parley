@@ -756,7 +756,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    the wrapped ranks. */
 @media (min-width: 1024px) and (min-height: 880px) {
   [data-world="tabletop"] [data-felt] { padding: 0; }
-  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(360px, calc(100vh - 525px), 640px); padding: 0; }
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: max(clamp(360px, calc(100vh - 525px), 640px), var(--ring-h, 0px)); padding: 0; }
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
   [data-world="tabletop"] [data-felt] [data-seat-user] {
