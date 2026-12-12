@@ -454,8 +454,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Smoke test the published quickstart on a clean Docker host
-        run: scripts/tests/release-quickstart-test.sh --live
       - name: Build image
         run: docker build --pull --build-arg VERSION=ci-test --tag parley:ci .
       - name: Smoke test first run

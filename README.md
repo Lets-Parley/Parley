@@ -172,8 +172,9 @@ published release metadata, then waits for readiness.
   image=ghcr.io/lets-parley/parley
   mkdir parley
   cd parley
+  trap 'rm -f release.json docker-compose.yml .env.example .env; cd ..; rmdir parley' EXIT
 
-  curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$tag" -o release.json
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/$repo/releases/tags/$tag" -o release.json
   checksum=$(jq -er --arg name "$asset" '
     .assets[] | select(.name == $name) | .digest | strings |
     select(test("^sha256:[a-f0-9]{64}$"))
@@ -183,9 +184,9 @@ published release metadata, then waits for readiness.
     select(startswith("- image `" + $tag_image + "` @ `")) |
     split("`")[3] | select(test("^sha256:[a-f0-9]{64}$"))
   ' release.json) || { printf 'Missing published image digest for %s\n' "$tag" >&2; exit 1; }
-  curl -fsSL "https://github.com/$repo/releases/download/$tag/$asset" -o docker-compose.yml
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://github.com/$repo/releases/download/$tag/$asset" -o docker-compose.yml
   printf '%s  %s\n' "${checksum#sha256:}" docker-compose.yml | shasum -a 256 -c -
-  curl -fsSL "https://raw.githubusercontent.com/$repo/$tag/.env.example" -o .env.example
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://raw.githubusercontent.com/$repo/$tag/.env.example" -o .env.example
   password=$(openssl rand -hex 24)
   sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$password/" .env.example > .env
 
@@ -193,6 +194,11 @@ published release metadata, then waits for readiness.
   if [ "$actual" != "$image@$digest" ]; then
     printf 'Expected image %s@%s; got %s\n' "$image" "$digest" "$actual" >&2
     exit 1
+  fi
+  trap - EXIT
+  if [ "${PARLEY_PREPARE_ONLY:-0}" = 1 ]; then
+    printf 'Verified %s in %s\n' "$actual" "$PWD"
+    exit 0
   fi
   docker compose up -d --wait --wait-timeout 120
   curl -fsS http://localhost:8080/readyz
@@ -507,11 +513,11 @@ docker compose up -d
 
 ## Upgrading
 
-**Parley:** back up the database first — migrations are forward-only and there
-is no down path. Then bump the tag in `docker-compose.yml` and `docker compose
-pull && docker compose up -d`. Migrations run automatically at boot. Rolling *back* an image is only safe if the newer
-version didn't add migrations — if it did, Parley refuses to start with a
-message telling you so; restore from backup instead.
+**Compose:** follow the [verified upgrade procedure](https://www.letsparley.io/operations/upgrading/#upgrade-a-tagged-compose-install).
+Back up Postgres and your deployment files, verify the new release manifest, and
+replace it in the existing project directory. Keep your `.env` and Compose
+project name so the install continues using its current data volume. If the
+upgrade ran migrations and you need to roll back, restore the matching backup.
 
 **On Kubernetes:** re-run the install as an upgrade, pinning the new chart
 version and keeping the values you set the first time, then confirm the pods

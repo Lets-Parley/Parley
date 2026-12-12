@@ -1,0 +1,26 @@
+name: Published Compose install smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag to test (defaults to the documentation pin)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compose-install:
+    name: published Compose and docker run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run both quickstarts against the published release
+        env:
+          PARLEY_SMOKE_TAG: ${{ inputs.tag }}
+        run: scripts/tests/release-quickstart-test.sh --live

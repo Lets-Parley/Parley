@@ -9,15 +9,35 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
 ## Parley
 
-For an install from a digest-qualified Compose asset, save the current
-manifest and configuration and take a
-[database backup](/operations/backups-and-recovery/). Download and verify the
-new manifest in a separate directory using the
-[tagged quickstart](/quickstart/#on-your-own-machine) through the asset
-checksum step. Compare the image with the new release receipt and review
-settings and volume changes. Replace the original manifest in its existing
-project directory, keep its `.env`, and run `docker compose up -d --wait`.
-Confirm `/readyz` and `/version`. Migrations run at boot.
+### Upgrade a tagged Compose install
+
+1. Save your current manifest and configuration somewhere private. Take a
+   [database backup](/operations/backups-and-recovery/) and verify you can restore it.
+2. In a separate staging directory, run the
+   [tagged quickstart](/quickstart/#on-your-own-machine) with the desired
+   `tag` and `export PARLEY_PREPARE_ONLY=1`. It checks the release checksum and
+   rendered image digest, then prints the path to the verified manifest.
+3. Review local manifest customizations and reapply them to the staged copy.
+   Keep the verified app image reference and your current Postgres volume
+   mapping. Return to the existing Compose project directory for the commands
+   below. Keep its `.env`, project name, and any usual Compose override files.
+   Add your usual Compose flags to each command if you use those overrides.
+
+```sh
+(
+  set -eu
+  next=/absolute/path/to/staging/parley/docker-compose.yml
+  test -f .env
+  docker compose --project-directory "$PWD" -f "$next" config --quiet
+  cp "$next" docker-compose.yml.next
+  mv docker-compose.yml.next docker-compose.yml
+  docker compose up -d --wait --wait-timeout 120
+)
+```
+
+Confirm `/readyz` and `/version` at your existing Parley URL. Migrations run
+at boot. If the upgrade fails after migrations, use the complete recovery
+procedure below with the saved manifest and matching database backup.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually
