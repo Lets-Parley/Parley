@@ -98,3 +98,39 @@ func TestLinkGuestLeavingKeepsItsStandupEntry(t *testing.T) {
 		t.Errorf("the guest's standup entry was swept when it left: %v", standupState(env)["entries"])
 	}
 }
+
+// Owner decision on #1128: the facilitator's poker CSV keeps a link guest's
+// display name and revealed ballot after the link is revoked, exactly as it
+// does after the guest leaves. The seat goes; the attribution stays.
+func TestRevokedLinkGuestStaysInTheFacilitatorCSV(t *testing.T) {
+	srv := testServer(t)
+	fac, id, guest := mintAndRedeem(t, srv, "Revoked Guest CSV Space")
+
+	story := addStory(t, srv, id, "Story", fac)
+	selectStory(t, srv, id, story, fac)
+	if resp, body := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/vote",
+		`{"storyId":"`+story+`","value":"8"}`, guest); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("guest vote: got %d, want 204 (%v)", resp.StatusCode, body)
+	}
+	if resp, _ := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/reveal", "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("reveal: %d", resp.StatusCode)
+	}
+
+	_, list := doJSON(t, srv, "GET", "/api/sessions/"+id+"/links", "", fac)
+	linkID := list["links"].([]any)[0].(map[string]any)["id"].(string)
+	if resp, _ := doJSON(t, srv, "DELETE", "/api/sessions/"+id+"/links/"+linkID, "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke: got %d, want 204", resp.StatusCode)
+	}
+
+	// The revoked guest is out of the room and cannot fetch the export itself.
+	if got, err := requestStatus(srv, "GET", "/api/sessions/"+id+"/export.csv", "", guest); err != nil || got != http.StatusNotFound {
+		t.Errorf("revoked guest export: got %d, want %d (%v)", got, http.StatusNotFound, err)
+	}
+	csvResp, csv := fetchCSV(t, srv, id, fac)
+	if csvResp.StatusCode != http.StatusOK {
+		t.Fatalf("export after revoke: %d", csvResp.StatusCode)
+	}
+	if !strings.Contains(csv, "Gus: 8") {
+		t.Errorf("the revoked guest's name and ballot are missing from the CSV:\n%s", csv)
+	}
+}
