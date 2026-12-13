@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { CreateOrgDialog } from "./CreateOrgDialog";
 import { DecksPanel } from "./DecksPanel";
 import { LinkPanel } from "./LinkPanel";
@@ -10,7 +10,7 @@ import { NameGate } from "./NameGate";
 import { SplitPublication } from "./SplitPublication";
 import type { Envelope } from "../lib/api";
 import { ToastProvider } from "../lib/ui";
-import { dialogLeads } from "../test/oneEdge";
+import { dialogLeads, oneEdge } from "../test/oneEdge";
 
 /** Seeds what each dialog asks for, so a story makes no request. */
 const providers: Decorator = (Story, { parameters }) => {
@@ -78,3 +78,45 @@ const pubEnv = { id: "s1", endedAt: null, state: { stories: [], dependencies: []
 const pubRender = () => <SplitPublication env={pubEnv} />;
 export const PublicationPhone: Story = { render: pubRender, ...publication[0] };
 export const PublicationWide: Story = { render: pubRender, ...publication[1] };
+
+/** Connected: Review publication leads until the payload is shown, then Approve and publish takes over. One lead at each step (#1310). */
+const binding = { Destination: "acme/web", IssueType: "Task", ParentID: "12", ParentDisposition: "native", ProjectID: "P1", FieldID: "F1", Mapping: { "3": "3" } };
+const answer = (url: string, method = "GET") =>
+  url.endsWith("/connection")
+    ? { available: true, binding, writeConsent: true }
+    : method === "POST" && url.endsWith("/preview")
+      ? { ID: "r1", Fingerprint: "f", Binding: binding, Steps: [] }
+      : [];
+const connectedEnv = {
+  id: "s1",
+  endedAt: null,
+  state: {
+    stories: [
+      { id: "p", title: "Checkout", planningRole: "context" },
+      { id: "c", title: "Cart", parentId: "p", planningRole: "planning" },
+    ],
+    dependencies: [],
+    deck: { name: "fibonacci", values: ["1", "2", "3"] },
+  },
+} as unknown as Envelope;
+const steps = dialogLeads(/^Review publication for Checkout$/, async (body) => {
+  window.fetch = (async (url: string, init?: RequestInit) =>
+    new Response(JSON.stringify(answer(String(url), init?.method)), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  await userEvent.click(await within(body).findByRole("button", { name: /GitHub/ }));
+  await within(body).findByRole("button", { name: /^Review publication/ });
+}).map((s) => ({
+  render: () => <SplitPublication env={connectedEnv} />,
+  ...s,
+  play: async (ctx: { canvasElement: HTMLElement }) => {
+    await s.play(ctx);
+    const body = ctx.canvasElement.ownerDocument.body;
+    await userEvent.click(within(body).getByRole("button", { name: /^Review publication/ }));
+    await within(body).findByRole("button", { name: /^Approve and publish/ });
+    await oneEdge(body, /^Approve and publish Checkout$/);
+    await userEvent.click(within(body).getByRole("checkbox", { name: /I approve this exact payload/ }));
+    await expect(within(body).getByRole("button", { name: /^Approve and publish/ })).toBeEnabled();
+    await oneEdge(body, /^Approve and publish Checkout$/);
+  },
+}));
+export const PublicationStepsPhone: Story = steps[0];
+export const PublicationStepsWide: Story = steps[1];

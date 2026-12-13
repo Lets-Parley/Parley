@@ -268,8 +268,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn-quiet:hover { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 [data-world="tabletop"] .tt-btn-danger { background: var(--tt-stop-solid); color: var(--tt-stop-solid-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn:active { transform: translateY(2px); }
-/* A held lead keeps its edge: the view never drops to none mid-press (#1327). */
-[data-world="tabletop"] .tt-btn:not([data-lead]):active { box-shadow: 0 0 0 transparent; }
+[data-world="tabletop"] .tt-btn:not([data-lead], :focus-visible):active { box-shadow: 0 0 0 transparent; }
 [data-world="tabletop"] .tt-btn:focus-visible { box-shadow: var(--tt-focus-ring); }
 /* A plain button on the felt takes the felt ink: --tt-ink on felt is 2.2:1. */
 [data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
@@ -2364,8 +2363,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-pl-blank="slot"] [data-pcard] { box-shadow: none; outline: 2px dashed rgb(255 255 255 / 0.3); outline-offset: -2px; }
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-played-row] { gap: 3px; }
-  [data-world="tabletop"] [data-pl] { width: 72px; } /* "unestimated" at 12px is 71px: the column holds the longest caption (#1327). */
-  [data-world="tabletop"] [data-pl] > span { font-size: 12px; line-height: 15px; white-space: normal; overflow-wrap: normal; }
+  [data-world="tabletop"] [data-pl] { width: 58px; }
+  /* Five 58px columns fit 390 in one row; a caption longer than its column ("unestimated") breaks inside it (#1327). */
+  [data-world="tabletop"] [data-pl] > span { font-size: 12px; line-height: 15px; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
 }
 @media (min-width: 1440px) {

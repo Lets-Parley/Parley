@@ -49,7 +49,9 @@ export const PhoneCaptions: Story = {
   globals: { viewport: { value: "phone", isRotated: false } },
   play: async ({ canvasElement }) => {
     const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
-    await expect(cards.length).toBeGreaterThan(1);
+    await expect(cards.length).toBe(5);
+    // All five in one row: a 4+1 wrap strands the last card (#1310).
+    await expect(new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top))).size).toBe(1);
     for (const card of cards)
       for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
         await expect(getComputedStyle(span).fontSize).toBe("12px");

@@ -154,8 +154,10 @@ export const LiveLabelsAt390: Story = {
     votedUserIds: ["p0"],
   },
   play: async ({ canvasElement }) => {
-    const labels = [...canvasElement.querySelectorAll<HTMLElement>("span, div")].filter((el) => /^(voted|.*away|spectators)$/i.test(el.childNodes.length === 1 ? (el.textContent ?? "").trim() : ""));
-    await expect(labels.map((l) => l.textContent?.trim())).toEqual(expect.arrayContaining(["voted", "spectators"]));
+    // Every element holding text of its own, however many nodes it has (the away count is several).
+    const own = (el: Element) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+    const labels = [...canvasElement.querySelectorAll<HTMLElement>("*")].filter((el) => own(el) && el.checkVisibility() && !el.closest("[data-avatar-disc]"));
+    await expect(labels.map(own)).toEqual(expect.arrayContaining(["voted", "spectators", expect.stringMatching(/away/)]));
     for (const l of labels) await expect(parseFloat(getComputedStyle(l).fontSize), `${l.textContent}`).toBeGreaterThanOrEqual(12);
   },
 };

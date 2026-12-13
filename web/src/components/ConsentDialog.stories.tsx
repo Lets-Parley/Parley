@@ -1,5 +1,6 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { within } from "storybook/test";
 import { ConsentDialog } from "./ConsentDialog";
 import { dialogLeads } from "../test/oneEdge";
 
@@ -61,3 +62,14 @@ export const NoCapabilities: Story = {
 const [installPhone, installWide] = dialogLeads(/Install$/);
 export const LeadInstallPhone: Story = { ...Install, ...installPhone };
 export const LeadInstallWide: Story = { ...Install, ...installWide };
+
+/** Unseeded, the preview still loading: Install already holds the lead, waiting disabled (#1310). */
+const waits = dialogLeads(/^Install$/);
+const loading = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (() => new Promise<Response>(() => {})) as typeof fetch) };
+export const LeadLoadingPhone: Story = { ...loading, ...waits[0] };
+export const LeadLoadingWide: Story = { ...loading, ...waits[1] };
+/** A failed preview leaves Close the only action, and it leads (#1310). */
+const fails = dialogLeads(/^Close$/, async (body) => void (await within(body).findByRole("alert")));
+const failing = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (async () => new Response(JSON.stringify({ error: "preview refused" }), { status: 500, headers: { "Content-Type": "application/json" } })) as typeof fetch) };
+export const LeadFailedPhone: Story = { ...failing, ...fails[0] };
+export const LeadFailedWide: Story = { ...failing, ...fails[1] };

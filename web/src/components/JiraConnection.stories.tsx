@@ -200,8 +200,11 @@ const quietHandoff = (globals?: Story["globals"]): Story => ({
     const seen = await frames;
     const quiet = seen.at(-1)!;
     await expect(quiet.fill).not.toBe(rest.fill);
+    // From the first frame that leaves rest, every frame is quiet: no frame between, no flicker back.
+    const from = seen.findIndex((f) => f.fill !== rest.fill || f.ink !== rest.ink);
     for (const [i, f] of seen.entries()) {
-      await expect([rest, quiet].some((e) => e.fill === f.fill && e.ink === f.ink), `frame ${i} is at rest or quiet: ${f.fill} ${f.ink}`).toBe(true);
+      const want = i < from ? rest : quiet;
+      await expect(want.fill === f.fill && want.ink === f.ink, `frame ${i} is ${i < from ? "at rest" : "quiet"}: ${f.fill} ${f.ink}`).toBe(true);
       await expect(f.ratio, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
     }
     await oneEdge(canvasElement, /^Save$/, false);

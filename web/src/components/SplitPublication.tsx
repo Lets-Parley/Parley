@@ -118,7 +118,7 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
      {children.map(child=><label key={child.id} className="flex min-h-11 items-center gap-3"><input type="checkbox" className="tt-check" checked={selected.includes(child.id)} onChange={event=>{setSelected(event.target.checked?[...selected,child.id]:selected.filter(id=>id!==child.id));invalidate();}} />Publish {name(child.id)}</label>)}
     </fieldset>
     {pending.map(edge=><div key={edge.id}><p>{name(edge.dependentId)} is blocked by {name(edge.blockerId)}.</p><div className="flex flex-wrap gap-2"><button type="button" className={`tt-btn tt-btn-quiet ${target}`} onClick={()=>{setSelected([...selected,edge.blockerId]);invalidate();}}>Include {name(edge.blockerId)}</button><span className="flex min-h-11 items-center">Leave dependency pending by keeping this selection.</span></div></div>)}
-    <button type="button" disabled={busy||!parent||selected.length===0} data-lead="" className={`tt-btn tt-btn-piece ${target}`} onClick={()=>void perform(async()=>{setReview(await api<Review>("POST",root+"/preview",{parentId,children:selected}));setConsent(false);})}>Review publication for {parent?.title??'context parent'}</button>
+    <button type="button" disabled={busy||!parent||selected.length===0} data-lead={review?undefined:""} className={`tt-btn ${review?'tt-btn-quiet':'tt-btn-piece'} ${target}`} onClick={()=>void perform(async()=>{setReview(await api<Review>("POST",root+"/preview",{parentId,children:selected}));setConsent(false);})}>Review publication for {parent?.title??'context parent'}</button>
    </>}
    {review&&<section aria-label="Actual reviewed payload" className="space-y-3">
     <h3 className="text-lg font-semibold">Actual payload and destination</h3>

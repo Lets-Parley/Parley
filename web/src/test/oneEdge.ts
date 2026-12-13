@@ -308,6 +308,9 @@ export function dialogLeads(label: RegExp, open?: (body: HTMLElement) => Promise
       await open?.(body);
       await waitFor(() => expect(topDialog()).not.toBeNull());
       const lead = await oneEdge(body, label, walk);
+      // The edge is seen: nothing covers the lead or its shadow, and an enabled lead's text is AA on its fill.
+      await expect(unoccluded(lead), "the lead or its edge is covered").toBe(true);
+      if (!lead.matches(':disabled, [aria-disabled="true"]')) await expect(contrastOf(lead)).toBeGreaterThanOrEqual(4.5);
       // Without the walk (user-event cannot step past a <summary>), focus is checked on the lead itself.
       if (!walk) await focusKeepsEdge(body, lead);
     },

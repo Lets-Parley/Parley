@@ -40,7 +40,16 @@ describe("tabletop.css component rules", () => {
     const pressDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
       .filter(([, , body]) => /box-shadow/.test(body))
       .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((s) => s.trim()))
-      .filter((s) => s.includes(":active") && !s.includes(":not([data-lead])"));
+      .filter((s) => s.includes(":active") && !/:not\([^)]*\[data-lead\]/.test(s));
     expect(pressDrops).toEqual([]);
+  });
+
+  it("never lets a press take a focus ring: Space held on a focused Cancel keeps it (#1310)", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const ringDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /box-shadow/.test(body))
+      .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((s) => s.trim()))
+      .filter((s) => s.includes(":active") && !s.includes(":focus-visible"));
+    expect(ringDrops).toEqual([]);
   });
 });
