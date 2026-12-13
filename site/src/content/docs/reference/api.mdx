@@ -88,10 +88,12 @@ but the signed-in caller, nothing is written and the answer is 409:
 ```
 
 A body with neither field, or a null or non-boolean value, is 400. Both default
-to false. Every write bumps a per-account `settingsVersion`, which
-`GET /api/me`, this answer, and the avatar answer carry; a client drops any
-answer older than the newest version it has seen. A refused save does not
-bump it, and a link guest's answer omits it. The settings are private to the identity response: neither setting is
+to false. Every change to either setting bumps a per-account
+`settingsVersion` (the database bumps it, whichever code wrote the row), and
+every identity answer for an ordinary account carries it: `GET /api/me`, this
+answer, the avatar answer, and `POST /api/me`. A client ignores the settings in
+any answer at or below the newest version it has seen. A refused save or one
+that changes nothing leaves it as it was, and a link guest's answer omits it. The settings are private to the identity response: neither setting is
 included in member rosters, participant lists, or plugin session payloads.
 
 ### Choosing an avatar

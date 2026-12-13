@@ -17,19 +17,30 @@ type Slot = {
   inFlight: boolean | null;
   /** Bumped by every PATCH, so a recovery read older than one is not believed. */
   sends: number;
+  /** A click in this tab since the PATCH in flight began: only that is sent again. */
+  clicked: boolean;
   /** A failed save is re-sent at most once per choice. */
   retried: boolean;
   waiters: { resolve: (me: Me) => void; reject: (e: unknown) => void }[];
 };
 const slots = new Map<string, Slot>();
 const keyOf = (user: string, field: Setting) => `${user} ${field}`;
-/** The newest settings version seen for each person. An answer older than it says nothing about settings. */
-const newest = new Map<string, number>();
-/** Records `me`'s settings version and says whether its settings are the newest seen for that person. */
-function isNewest(me: Me) {
-  const v = me.settingsVersion ?? -1;
-  if (v < (newest.get(me.id) ?? -1)) return false;
-  newest.set(me.id, v);
+type Settings = Pick<Me, "settingsVersion" | "notificationSounds" | "announceThrows">;
+/** The newest settings seen for each person, by server version. */
+const newest = new Map<string, Settings>();
+/**
+ * Records `me` when its version is above every one seen for that person, and
+ * makes it the confirmed baseline of each of their slots. An answer at or
+ * below that version says nothing new about settings.
+ */
+function observe(me: Me) {
+  // ponytail: an answer without a version (a link guest, an older server) carries no order, so it is believed.
+  if (me.settingsVersion !== undefined) {
+    const seen = newest.get(me.id)?.settingsVersion;
+    if (seen !== undefined && me.settingsVersion <= seen) return false;
+    newest.set(me.id, { settingsVersion: me.settingsVersion, notificationSounds: me.notificationSounds, announceThrows: me.announceThrows });
+  }
+  for (const s of slots.values()) if (s.user === me.id) s.confirmed = me[s.field] ?? false;
   return true;
 }
 
@@ -44,19 +55,15 @@ function tellOtherTabs() {
 }
 
 /**
- * A server answer to write over `shown`. Settings older than the newest seen
- * are not believed, and a setting whose save is in flight or not yet
- * confirmed keeps the value this tab is showing: the server has not caught up.
+ * A server answer to write over `shown`. Its settings are replaced by the
+ * newest seen for its person, whoever the cache holds, and a setting whose
+ * save is in flight or not yet confirmed keeps the value this tab is showing.
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me {
-  const believed = isNewest(fresh);
-  if (!shown || shown.id !== fresh.id) return fresh;
-  const kept = { ...fresh };
-  if (!believed) kept.settingsVersion = shown.settingsVersion;
-  for (const field of ["notificationSounds", "announceThrows"] as const) {
-    const s = slots.get(keyOf(fresh.id, field));
-    if (believed && s) s.confirmed = fresh[field] ?? false;
-    if (!believed || (s && (s.inFlight !== null || s.desired !== s.confirmed))) kept[field] = shown[field];
+  const kept = observe(fresh) ? { ...fresh } : { ...fresh, ...newest.get(fresh.id) };
+  if (!shown || shown.id !== fresh.id) return kept;
+  for (const s of slots.values()) {
+    if (s.user === fresh.id && (s.inFlight !== null || s.desired !== s.confirmed)) kept[s.field] = shown[s.field];
   }
   return kept;
 }
@@ -105,6 +112,7 @@ function send(qc: QueryClient, s: Slot) {
   if (!stillHere(qc, s)) return;
   const sent = s.desired;
   s.inFlight = sent;
+  s.clicked = false;
   s.sends++;
   // The server refuses (409) a save for anyone but the signed-in person, so a tab that has not caught up never writes there.
   api<Me>("PATCH", "/api/me/settings", { userId: s.user, [s.field]: sent }).then(
@@ -113,12 +121,13 @@ function send(qc: QueryClient, s: Slot) {
       tellOtherTabs();
       if (me?.id && me.id !== s.user) return lost(qc, s, true);
       // Recorded even when the person is gone, so their older answers stay older.
-      const believed = !!me && isNewest(me);
+      if (me) observe(me);
       if (!stillHere(qc, s)) return;
-      if (believed) s.confirmed = sent;
-      if (s.desired !== s.confirmed) return send(qc, s);
+      if (s.clicked && s.desired !== s.confirmed) return send(qc, s);
+      // No click since this PATCH began: the newest server value stands.
+      s.desired = s.confirmed;
       show(qc, s, s.confirmed);
-      finish(s, { me });
+      finish(s, { me: { ...me, ...newest.get(s.user) } });
     },
     (e: unknown) => {
       s.inFlight = null;
@@ -147,7 +156,7 @@ async function recover(qc: QueryClient, s: Slot, e: unknown) {
   if (s.sends !== tag || s.inFlight !== null || slots.get(keyOf(s.user, s.field)) !== s) return;
   if (truth && truth.id !== s.user) return lost(qc, s, true);
   if (!stillHere(qc, s)) return;
-  if (truth && isNewest(truth)) s.confirmed = truth[s.field] ?? false;
+  if (truth) observe(truth);
   if ((!truth || s.desired !== s.confirmed) && !s.retried) {
     s.retried = true;
     return send(qc, s);
@@ -180,12 +189,13 @@ function save(qc: QueryClient, field: Setting, enabled: boolean, rendered: strin
   const key = keyOf(user, field);
   let s = slots.get(key);
   if (!s) {
-    s = { user, field, desired: enabled, confirmed: current[field] ?? false, inFlight: null, sends: 0, retried: false, waiters: [] };
+    s = { user, field, desired: enabled, confirmed: current[field] ?? false, inFlight: null, clicked: false, sends: 0, retried: false, waiters: [] };
     slots.set(key, s);
   }
   // A replaced caller is told the newer choice, so it never acts as if its own was saved.
   for (const w of s.waiters.splice(0)) w.resolve({ ...current, [field]: enabled });
   s.desired = enabled;
+  s.clicked = true;
   s.retried = false;
   show(qc, s, enabled);
   const slot = s;

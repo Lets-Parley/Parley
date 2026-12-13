@@ -534,7 +534,7 @@ describe("/profile Jira section", () => {
           // Read before the settings write commits, answered whenever released.
           const before = me();
           await profile.p;
-          return json(path === "/api/me/avatar" ? { ...before, avatarIcon: WREN } : { ...before, name: "Carrie W.", settingsVersion: undefined });
+          return json(path === "/api/me/avatar" ? { ...before, avatarIcon: WREN } : { ...before, name: "Carrie W." });
         }
         if (path === "/api/me" && method === "GET") return json(me());
         return json({});

@@ -266,7 +266,9 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.setSessionCookie(w, plain)
-		writeJSON(w, http.StatusOK, toMeResponse(u))
+		me := toMeResponse(u)
+		me.SettingsVersion = &u.SettingsVersion
+		writeJSON(w, http.StatusOK, me)
 		return
 	}
 
@@ -292,7 +294,9 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 		Event: "auth.signin", ActorUserID: u.ID, ActorSubject: "open", Target: u.ID,
 	})
 	a.setSessionCookie(w, plain)
-	writeJSON(w, http.StatusCreated, toMeResponse(u))
+	me := toMeResponse(u)
+	me.SettingsVersion = &u.SettingsVersion
+	writeJSON(w, http.StatusCreated, me)
 }
 
 func (a *app) handleDeleteMe(w http.ResponseWriter, r *http.Request) {

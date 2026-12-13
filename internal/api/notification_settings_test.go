@@ -167,6 +167,9 @@ func TestSettingsVersionRisesWithEveryWrite(t *testing.T) {
 	if _, body := doJSON(t, srv, http.MethodPatch, "/api/me/avatar", `{"icon":"ada"}`, ada); version(body) != float64(2) {
 		t.Errorf("avatar answer settingsVersion = %v, want 2", version(body))
 	}
+	if _, body := doJSON(t, srv, http.MethodPost, "/api/me", `{"name":"Ada L"}`, ada); version(body) != float64(2) {
+		t.Errorf("rename answer settingsVersion = %v, want 2", version(body))
+	}
 	if _, other := doJSON(t, srv, http.MethodGet, "/api/me", "", mel); version(other) != float64(0) {
 		t.Errorf("another user's settingsVersion = %v, want 0", version(other))
 	}

@@ -424,9 +424,9 @@ func (s *Users) Rename(ctx context.Context, userID, name string, oldTokenHash, n
 
 	var u User
 	if err := tx.QueryRow(ctx,
-		"update users set name = $2 where id = $1 returning id, name, avatar_icon, notification_sounds, announce_throws",
+		"update users set name = $2 where id = $1 returning id, name, avatar_icon, notification_sounds, announce_throws, settings_version",
 		userID, name,
-	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows); err != nil {
+	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion); err != nil {
 		return User{}, err
 	}
 	// The replacement is copied from the old row in the statement itself, so
@@ -449,13 +449,12 @@ func (s *Users) Rename(ctx context.Context, userID, name string, oldTokenHash, n
 }
 
 // SetSettings writes every given setting in one statement, leaving nil ones as
-// they are, and returns both as saved with the settings version that write
-// produced. Every write of these settings must bump settings_version here.
+// they are, and returns both as saved with their settings version. The
+// users_settings_version trigger bumps that version when a value changes.
 func (s *Users) SetSettings(ctx context.Context, userID string, sounds, announce *bool) (User, error) {
 	u := User{ID: userID}
 	err := s.Pool.QueryRow(ctx, `update users
-		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws),
-		    settings_version = settings_version + 1
+		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws)
 		where id = $1 returning notification_sounds, announce_throws, settings_version`, userID, sounds, announce).
 		Scan(&u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion)
 	return u, err

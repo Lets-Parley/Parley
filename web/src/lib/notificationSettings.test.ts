@@ -329,7 +329,7 @@ describe("settings saves", () => {
     const qc = await signedIn();
     const on = saveAnnounceThrows(qc, false, me.id).catch(() => {});
     // Another tab turned it On; this tab's read sees that while its Off is in flight.
-    server = { ...me, announceThrows: true };
+    server = { ...me, announceThrows: true, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(false);
     getMode = "fail";
@@ -397,10 +397,71 @@ describe("settings saves", () => {
     expect(shown(qc, "announceThrows")).toBe(true);
     // A read that starts afterwards is believed.
     getMode = "ok";
-    server = { ...server, announceThrows: false };
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(false);
   });
+
+  it("never publishes an equal version with a different value over the one seen", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    server = { ...server, announceThrows: false };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
+  it("sends a queued choice when another setting's newer answer lands first", async () => {
+    const qc = await signedIn();
+    void saveAnnounceThrows(qc, true, me.id);
+    const off = saveAnnounceThrows(qc, false, me.id);
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // The server commits announcements On (v1), then sounds (v2); the v2 answer arrives first.
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    const v1 = { ...server };
+    commit(1);
+    await sounds;
+    pending[0].resolve(v1);
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    expect(pending[2].body).toMatchObject({ announceThrows: false });
+    commit(2);
+    await off;
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("settles to another tab's later choice instead of sending an answered click again", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    const v1 = { ...server };
+    // Another tab turns it Off (v2), and this tab reads that.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    pending[0].resolve(v1);
+    void on.catch(() => {});
+    await settle();
+    await settle();
+    expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  for (const cache of ["nobody", "someone else"] as const) {
+    it(`never publishes an older answer for a person while the cache shows ${cache}`, async () => {
+      const qc = await signedIn();
+      const stale = { ...server };
+      const on = saveAnnounceThrows(qc, true, me.id);
+      commit(0);
+      await on;
+      qc.setQueryData(["me"], cache === "nobody" ? null : { ...me, id: `${me.id}-mel`, name: "Mel" });
+      getMode = "held";
+      const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
+      await vi.waitFor(() => expect(gets).toHaveLength(1));
+      gets[0].resolve(stale);
+      await act(() => refetch);
+      expect(qc.getQueryData<Me>(["me"])).toMatchObject({ id: me.id, announceThrows: true, settingsVersion: 1 });
+    });
+  }
 
   it("never sends for a link guest, who has no settings", async () => {
     const qc = new QueryClient();
@@ -426,7 +487,7 @@ describe("settings saves", () => {
     expect(shown(qc, "announceThrows")).toBe(false);
     // Another tab turns it on; this tab's focus refetch must show it.
     getMode = "ok";
-    server = { ...me, announceThrows: true };
+    server = { ...me, announceThrows: true, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(true);
     expect(result.current.data?.announceThrows).toBe(true);
@@ -478,10 +539,10 @@ describe("settings saves", () => {
     const qc = room();
     const sounds = saveNotificationSounds(qc, true, me.id);
     const announce = saveAnnounceThrows(qc, true, me.id);
-    pending[0].resolve({ ...me, notificationSounds: true, announceThrows: false });
+    pending[0].resolve({ ...me, notificationSounds: true, announceThrows: false, settingsVersion: 1 });
     await sounds;
     expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
-    pending[1].resolve({ ...me, notificationSounds: true, announceThrows: true });
+    pending[1].resolve({ ...me, notificationSounds: true, announceThrows: true, settingsVersion: 2 });
     await announce;
     expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
   });
