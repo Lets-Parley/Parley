@@ -66,7 +66,7 @@ reject them. Their own protection is the `state` value in the sign-in cookie.
   { method: "GET", path: "/api/me", auth: "session", purpose: "Current identity: id, name, avatar hue, chosen avatar icon, and notificationSounds. A link guest always receives notificationSounds: false; it also receives linkSessionId and linkExpiresAt." },
   { method: "POST", path: "/api/me", auth: "public", purpose: "Create or rename an anonymous identity, rotating the session token. Refused with 403 in oidc mode. A rename whose cookie was already rotated away answers 401 {error: session ended} — the same as GET /api/me for a cookie that no longer resolves — rather than 500 or a new identity. It leaves the cookie alone: the concurrent rename that won has already set a fresh one on the same browser." },
   { method: "PATCH", path: "/api/me/avatar", auth: "session", purpose: "Set the caller's chosen avatar. Permitted in both auth modes. Open to a link guest, writing only the guest's own avatar." },
-  { method: "PATCH", path: "/api/me/settings", auth: "session", purpose: "Set notificationSounds for the caller without rotating the session token. Ordinary open-mode and OIDC users only; signed-link guests receive 403." },
+  { method: "PATCH", path: "/api/me/settings", auth: "session", purpose: "Set notificationSounds and/or announceThrows for the caller without rotating the session token. Ordinary open-mode and OIDC users only; signed-link guests receive 403. 409 when an optional userId names anyone but the caller." },
   { method: "DELETE", path: "/api/me", auth: "session", purpose: "Sign out. Deletes the caller's own token row, synchronously closes its WebSockets with code 1008, and clears the cookie. Open to a link guest — it is how a guest leaves the room and stops the cookie outliving the visit." },
   { method: "GET", path: "/api/me/ics", auth: "session", purpose: "Whether the caller has a personal standup calendar, as {active} and, when active, remindMinutes. Never the token or the URL. A link guest gets 403." },
   { method: "POST", path: "/api/me/ics", auth: "session", purpose: "Mint or replace the personal calendar feed: {remindMinutes} from 0 to 1440. Answers {url, remindMinutes}. The url holds the token and is returned only here. A link guest gets 403." },
@@ -77,16 +77,19 @@ reject them. Their own protection is the `state` value in the sign-in cookie.
   { method: "GET", path: "/ics/{token}", auth: "token", purpose: "The caller's standup calendar (text/calendar). No cookie. A missing or revoked token is 404. Lists async windows that are still open and scheduled slots for the next 14 days, each with one alarm at the minted offset. The description is only the link." },
 ]} />
 
-`PATCH /api/me/settings` requires an explicit boolean and answers with the same
-identity body as `GET /api/me`:
+`PATCH /api/me/settings` takes `notificationSounds`, `announceThrows`, or both,
+each an explicit boolean, and answers with the same identity body as
+`GET /api/me`. A field left out keeps its saved value. An optional `userId`
+names the account the client believes it is saving for; when it names anyone
+but the signed-in caller, nothing is written and the answer is 409:
 
 ```json
-{ "notificationSounds": true }
+{ "notificationSounds": true, "announceThrows": false }
 ```
 
-Missing, null, and non-boolean values are 400. The setting is private to the
-identity response: it is not included in member rosters, participant lists, or
-plugin session payloads.
+A body with neither field, or a null or non-boolean value, is 400. Both default
+to false. The settings are private to the identity response: neither setting is
+included in member rosters, participant lists, or plugin session payloads.
 
 ### Choosing an avatar
 
@@ -330,7 +333,8 @@ existence is never disclosed.
   { method: "DELETE", path: "/api/sessions/{id}", auth: "facilitator", purpose: "Close the session — it ends, its history stays, and it can be reopened. Idempotent. To discard one, see DELETE /api/orgs/{org}/spaces/{slug}/sessions/{id}, which is owner-only." },
   { method: "POST", path: "/api/sessions/{id}/reopen", auth: "facilitator", purpose: "Reopen a closed session." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}. A property of a member, not of a kind, so it is a core route rather than an action." },
-  { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "React on your own seat with {emote}, or throw it at someone with {emote, to}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica, gets <code>{emote: {id, userId, emote, to}}</code> (<code>to</code> omitted for your own seat). A <code>to</code> who is not connected, not seated, a spectator, unknown or malformed gets one identical 404; someone who opted out gets 403. Four token buckets, counted per replica: you 3 at once then 1 per 1.5s; you at one person 2 then 1 per 5s; one person from everyone 3 then 1 per 3s; the room 30 then 10 per second. Over a limit is 429 with <code>Retry-After</code> and a <code>limit</code> field. Open to link guests and embedded sessions; refused once the room is closed." },
+  { method: "POST", path: "/api/sessions/{id}/emote", auth: "member", purpose: "React on your own seat with {emote}, or throw it at someone with {emote, to}: one of thumbs-up, party, laugh, thinking, heart; anything else is 400. Nothing is stored. Every socket in the room, on every replica running this version, gets <code>{emote: {id, userId, emote, to, throwsOn}}</code> (<code>to</code> omitted for your own seat; <code>throwsOn</code> is the room's throws switch as the server read it when it accepted the emote). A <code>to</code> equal to your own id counts as a self emote. While the facilitator has turned throws off for the room, any other <code>to</code> answers 403 <code>throws are off in this room</code>, before the target is looked up. The guarantee covers acceptance only: a throw accepted before the switch commits may still arrive, and none is accepted after it, but a request that read the switch as on can still get a target-specific refusal or a 429 before its final check. During a rolling upgrade, a replica on the previous version does not check the switch, and replicas still on the previous version do not show emotes relayed from upgraded replicas until every replica runs this version. A <code>to</code> who is not connected, not seated, a spectator, unknown or malformed gets one identical 404; someone who opted out gets 403. Four token buckets, counted per replica: you 3 at once then 1 per 1.5s; you at one person 2 then 1 per 5s; one person from everyone 3 then 1 per 3s; the room 30 then 10 per second. Over a limit is 429 with <code>Retry-After</code> and a <code>limit</code> field. Open to link guests and embedded sessions; refused once the room is closed." },
+  { method: "PUT", path: "/api/sessions/{id}/throws", auth: "facilitator", purpose: "Set {enabled} for the whole room: whether anyone may throw at anyone. On by default; a throw sent after the switch-off commits answers 403, and self emotes still work. A throw already in flight that read the switch as on may still get a target-specific refusal, a 404 or a 429 instead, and one accepted before the commit may still arrive. Facilitator authority and the room state are rechecked at the write: a former facilitator gets 403 and a closed room 409. Shown to everyone as <code>throwsEnabled</code> on the envelope. Refused to link guests and embedded sessions, and once the room is closed." },
   { method: "PUT", path: "/api/sessions/{id}/throw-pref", auth: "member", purpose: "Set {acceptsThrows} for yourself in this room. Writes only your own seat; 409 before you have joined the room. Shown to everyone as <code>acceptsThrows</code> on the participant. Open to link guests and embedded sessions; refused once the room is closed." },
   { method: "POST", path: "/api/sessions/{id}/links", auth: "facilitator or space owner", purpose: "Mint a signed link for this room. Refused with 409 once the room is closed, including a close that commits while the mint waits. A 503 with `Retry-After: 1` means the room, its space or your membership was locked by another write in flight, or a lock wait passed 2 seconds; retry. The reply carries the plain token exactly once — nothing can read it again." },
   { method: "GET", path: "/api/sessions/{id}/links", auth: "member", purpose: "List this room's links: ids, expiry, revocation and redemption counts. Never tokens." },
@@ -416,8 +420,14 @@ standup state says what that does: `turnEndsRound`, and when it is false,
 guest's roster). Neither field is sent outside such a round. A request may
 carry `expectedNextId`, the outcome the caller was shown (`""` when the round
 ends). If a roster change has altered it, the request is **409**, nothing is
-written, and the caller refetches its state. Starting the round again clears
-every skip.
+written, and the caller refetches its state. Removing an offline member can leave the displayed
+outcome stale until that refetch; the 409 keeps the result correct. Starting the round again clears
+every skip. A request may also carry `speakerStartedAt`, the start of the turn
+it means to end, as served in the standup state. If the live turn started at a
+different time, the request is **409**. A retry sent before a restart that
+opens on the same speakers therefore cannot end the new turn. A request without
+the field, or with `"speakerStartedAt": null`, is not checked this way. A value
+that is not an RFC 3339 timestamp is **400**.
 
 No action may declare `GET` or `HEAD`; registering a kind that does is refused
 at startup. Every action is a write, and the cross-site guard exempts `GET` on
@@ -764,8 +774,9 @@ as the close reason. It is a distinct code from `1008` on purpose: `1008` means
 the space is gone for them, `4001` means this meeting is, and they may rejoin.
 
 Two event frames are not envelopes and carry no version: `{kick: {userId}}`
-when someone is removed, and `{emote: {id, userId, emote, to}}` when someone
-reacts on their seat or throws at someone. Neither is stored.
+when someone is removed, and `{emote: {id, userId, emote, to, throwsOn}}` when someone
+reacts on their seat or throws at someone. `throwsOn` is the room's throws
+switch as the server read it when it accepted the emote. Neither is stored.
 
 ## Anything else
 

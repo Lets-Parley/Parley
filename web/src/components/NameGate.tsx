@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, keepStampsFor, listenForNotificationChanges, readStamp } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -28,6 +28,9 @@ export function useAuthMode() {
  * that already holds a link-bound identity keeps this from asking a route it
  * knows it is refused.
  */
+/** When each `/api/me` answer's read started, for the merge at cache-write time. */
+const readAt = new WeakMap<Me, number>();
+
 export function useMe(enabled = true) {
   const qc = useQueryClient();
   const query = useQuery({
@@ -35,11 +38,13 @@ export function useMe(enabled = true) {
     queryKey: ["me"],
     queryFn: async () => {
       try {
+        const since = readStamp();
         const me = await api<Me>("GET", "/api/me");
         // Link guests are a one-room capability, not an open-mode seat to
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
+        readAt.set(me, since);
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
@@ -48,6 +53,11 @@ export function useMe(enabled = true) {
         }
         throw e;
       }
+    },
+    // Merged as the cache is written, not when the read returns: a save can end in between.
+    structuralSharing: (old: unknown, fresh: unknown) => {
+      if (fresh === null) keepStampsFor(undefined);
+      return fresh && readAt.has(fresh as Me) ? keepPendingSettings(fresh as Me, old as Me | null | undefined, readAt.get(fresh as Me)!) : fresh;
     },
     staleTime: Infinity,
     retry: false,

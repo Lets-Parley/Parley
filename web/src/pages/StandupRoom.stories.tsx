@@ -1,12 +1,12 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { StandupRoom, type StandupEntry } from "./StandupRoom";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope, Person } from "../lib/api";
 import { useEffect, useState } from "react";
-import { focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, focusKeepsEdge, oneEdge as leadOne, probe } from "../test/oneEdge";
 
 const people: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
@@ -101,6 +101,35 @@ const turnBarFocus = (state: "aria-disabled" | "data-pressed"): Story["play"] =>
 };
 export const NextPendingFocus: Story = { play: turnBarFocus("aria-disabled") };
 export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
+/** A pressed Done keeps its own fill while the lock marks it aria-disabled, never the gray locked look. */
+const pressedKeepsFill: Story["play"] = async ({ canvasElement }) => {
+  const bar = await waitFor(() => {
+    const b = canvasElement.querySelector<HTMLElement>('[data-turn-bar="shown"]');
+    if (!b) throw new Error("turn bar not shown");
+    return b;
+  }, { timeout: 4000 });
+  const btn = bar.querySelector<HTMLButtonElement>("button:last-of-type")!;
+  await new Promise((r) => setTimeout(r, 800));
+  const before = getComputedStyle(btn);
+  const fill = [before.backgroundColor, before.color];
+  // The Done request hangs, so the press and its lock hold while the fill is read.
+  const realFetch = window.fetch;
+  window.fetch = (input, init) => (String(input).includes("/actions/") ? new Promise<Response>(() => {}) : realFetch(input, init));
+  try {
+    btn.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect([btn.hasAttribute("data-pressed"), btn.getAttribute("aria-disabled")]).toEqual([true, "true"]));
+    // Past any color transition, read while the lock still holds.
+    void getComputedStyle(btn).backgroundColor;
+    btn.getAnimations().forEach((x) => x.finish());
+    const after = getComputedStyle(btn);
+    await expect([btn.getAttribute("aria-disabled"), btn.hasAttribute("data-pressed"), after.backgroundColor, after.color]).toEqual(["true", true, ...fill]);
+  } finally {
+    window.fetch = realFetch;
+  }
+};
+export const DonePressedKeepsFill: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: pressedKeepsFill };
+export const DonePressedKeepsFillDark: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, globals: { theme: "dark" }, play: pressedKeepsFill };
 /** Nothing on the page may push it wider than the window. */
 const noSidewaysScroll: Story["play"] = async () => {
   await new Promise((r) => setTimeout(r, 300));
@@ -141,6 +170,9 @@ const room = (over: Partial<Envelope> & { speaker?: string; turnEndsRound?: bool
   Object.assign(e.state as object, { turnEndsRound: turnEndsRound ?? false }, speaker ? { currentSpeakerId: speaker } : {});
   return e;
 };
+/** The marigold Done: the signal fill holds through the press as well. */
+export const DonePressedKeepsSignal: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: pressedKeepsFill };
+export const DonePressedKeepsSignalDark: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, globals: { theme: "dark" }, play: pressedKeepsFill };
 const offline = { facilitatorConnected: false, facilitatorOfflineSince: new Date(Date.now() - 120_000).toISOString() };
 /** The lead, alone in its view; the marigold Done resolves to the signal fill. */
 const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasElement }) => {
@@ -150,6 +182,16 @@ const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasEl
 };
 const yolanda = { id: "yolanda", name: "Yolanda Pierce", avatarHue: 120 };
 export const LeadNext: Story = { globals: wide, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+/** An edge never transitions: box-shadow is off every button's transition list, so a handoff never overlaps two leads (#1270). */
+export const NonLeadTransition: Story = {
+  globals: wide,
+  args: { env: room() },
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /^Next|^Finish Kyle/, false);
+    const skip = canvasElement.querySelector<HTMLElement>(".tt-btn:not([data-lead])")!;
+    await expect(getComputedStyle(skip).transitionProperty.split(", ")).not.toContain("box-shadow");
+  },
+};
 export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhone: Story = { globals: phone, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
@@ -173,6 +215,32 @@ export const LeadClaim: Story = { globals: wide, args: { env: room(offline), me:
 export const LeadClaimDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhone: Story = { globals: phone, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+/** End standup asks first: the dialog is the document's one lead, and the page's has dropped its edge on the first frame. */
+const confirmEnd = (globals: Story["globals"]): Story => ({
+  globals,
+  args: { env: room({ phase: "done" }) },
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /End standup/, false);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /End standup/ }));
+    await within(document.body).findByRole("dialog", { name: "End this standup?" });
+    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
+    await leadOne(document.body, /End standup/, [/Close/, /Keep going/, /End standup/]);
+  },
+});
+/** Keep going returns the page's lead at full strength on the first frame. */
+export const DismissEnd: Story = {
+  globals: wide,
+  args: { env: room({ phase: "done" }) },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /End standup/ }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "End this standup?" });
+    await expect(await edgesAfterDismiss(() => userEvent.click(within(dialog).getByRole("button", { name: "Keep going" })))).toEqual(["End standup"]);
+  },
+};
+export const ConfirmEnd: Story = confirmEnd(wide);
+export const ConfirmEndDark: Story = confirmEnd({ ...wide, theme: "dark" });
+export const ConfirmEndPhone: Story = confirmEnd(phone);
+export const ConfirmEndPhoneDark: Story = confirmEnd({ ...phone, theme: "dark" });
 export const LeadEnd: Story = { globals: wide, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
 export const LeadEndDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
 export const LeadEndPhone: Story = { globals: phone, args: { env: room({ phase: "done" }) }, play: lead(/End standup/) };
