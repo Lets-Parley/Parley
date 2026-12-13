@@ -18,7 +18,7 @@ vi.mock("./api", async (orig) => ({
     : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
     : new Promise<Me>((resolve) => gets.push({ resolve }))),
 }));
-const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, waitingSaves, writeMe } = await import("./notificationSettings");
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, seenVersions, waitingSaves, writeMe } = await import("./notificationSettings");
 const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
 const { notificationAudio } = await import("./notificationAudio");
 const { useMe } = await import("../components/NameGate");
@@ -51,14 +51,20 @@ const room = () => {
 };
 const shown = (qc: QueryClient, f: Field) => qc.getQueryData<Me>(["me"])?.[f];
 const patches = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "PATCH");
+/** What the server's trigger does: the version rises only when a setting changes. */
+const written = (body: Partial<Me>): Me => {
+  const next = { ...server, ...body };
+  const changed = next.notificationSounds !== server.notificationSounds || next.announceThrows !== server.announceThrows;
+  return { ...next, settingsVersion: (server.settingsVersion ?? 0) + (changed ? 1 : 0) };
+};
 /** Settles a PATCH the way the server would: it commits what it was sent. */
 const commit = (i: number) => {
-  server = { ...server, ...pending[i].body, settingsVersion: (server.settingsVersion ?? 0) + 1 };
+  server = written(pending[i].body);
   pending[i].resolve({ ...server });
 };
 /** The PATCH reached the server and committed, but its answer was lost. */
 const commitLost = (i: number) => {
-  server = { ...server, ...pending[i].body, settingsVersion: (server.settingsVersion ?? 0) + 1 };
+  server = written(pending[i].body);
   pending[i].reject(new Error("offline"));
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -402,6 +408,50 @@ describe("settings saves", () => {
     expect(shown(qc, "announceThrows")).toBe(false);
   });
 
+  it("ignores the settings in an unversioned answer once a version was seen", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    // An old pod's avatar reply: no version, and the Off it read before the save.
+    writeMe(qc, { ...me, settingsVersion: undefined, avatarIcon: "a-0052030" });
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ avatarIcon: "a-0052030", announceThrows: true, settingsVersion: 1 });
+  });
+
+  it("publishes every setting of a newer save reply, not only the saved one", async () => {
+    const qc = await signedIn();
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // Another tab turned announcements On first (v1); the sounds save lands at v2.
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    commit(0);
+    await sounds;
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true, settingsVersion: 2 });
+  });
+
+  it("settles to another tab's later choice after a lost reply instead of sending again", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    commitLost(0);
+    // Another tab turned it Off (v2) before the recovery read.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    void on;
+    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    await settle();
+    expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("forgets the versions of everyone the cache no longer shows", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    expect(seenVersions()).toBe(1);
+    getMode = "signedOut";
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(seenVersions()).toBe(0);
+  });
+
   it("never publishes an equal version with a different value over the one seen", async () => {
     const qc = await signedIn();
     const on = saveAnnounceThrows(qc, true, me.id);
@@ -526,8 +576,10 @@ describe("settings saves", () => {
     const { result } = renderHook(() => useMe(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeTruthy());
     const saving = saveAnnounceThrows(qc, true, me.id);
+    // Another tab turned sounds Off.
+    server = { ...server, notificationSounds: false, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
-    expect(qc.getQueryData(["me"])).toMatchObject({ announceThrows: true, notificationSounds: true });
+    expect(qc.getQueryData(["me"])).toMatchObject({ announceThrows: true, notificationSounds: false });
     commit(0);
     await saving;
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));

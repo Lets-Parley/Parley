@@ -28,16 +28,22 @@ const keyOf = (user: string, field: Setting) => `${user} ${field}`;
 type Settings = Pick<Me, "settingsVersion" | "notificationSounds" | "announceThrows">;
 /** The newest settings seen for each person, by server version. */
 const newest = new Map<string, Settings>();
+export const seenVersions = () => newest.size;
+/** Versions are kept only for the person the cache shows; any other identity, or nobody, drops them. */
+export function keepVersionsFor(id: string | undefined) {
+  for (const k of newest.keys()) if (k !== id) newest.delete(k);
+}
 /**
  * Records `me` when its version is above every one seen for that person, and
  * makes it the confirmed baseline of each of their slots. An answer at or
- * below that version says nothing new about settings.
+ * below that version says nothing new about settings. An answer without a
+ * version (a link guest, or a server from before versions) is believed only
+ * while no version has been seen for that person.
  */
 function observe(me: Me) {
-  // ponytail: an answer without a version (a link guest, an older server) carries no order, so it is believed.
+  const seen = newest.get(me.id);
+  if (me.settingsVersion === undefined ? seen : seen && me.settingsVersion <= (seen.settingsVersion ?? -1)) return false;
   if (me.settingsVersion !== undefined) {
-    const seen = newest.get(me.id)?.settingsVersion;
-    if (seen !== undefined && me.settingsVersion <= seen) return false;
     newest.set(me.id, { settingsVersion: me.settingsVersion, notificationSounds: me.notificationSounds, announceThrows: me.announceThrows });
   }
   for (const s of slots.values()) if (s.user === me.id) s.confirmed = me[s.field] ?? false;
@@ -60,6 +66,7 @@ function tellOtherTabs() {
  * save is in flight or not yet confirmed keeps the value this tab is showing.
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me {
+  keepVersionsFor(fresh.id);
   const kept = observe(fresh) ? { ...fresh } : { ...fresh, ...newest.get(fresh.id) };
   if (!shown || shown.id !== fresh.id) return kept;
   for (const s of slots.values()) {
@@ -79,6 +86,11 @@ export function writeMe(qc: QueryClient, fresh: Me) {
   qc.setQueryData<Me | null>(["me"], keepPendingSettings(fresh, shown));
 }
 
+/** Writes the newest settings seen into the cache, while it holds this person, keeping any still pending. */
+function publish(qc: QueryClient, user: string) {
+  qc.setQueryData<Me | null>(["me"], (m) => (m && m.id === user ? keepPendingSettings({ ...m, ...newest.get(user) }, m) : m));
+}
+
 /** Writes one setting into the cache, only while it still holds this person. */
 function show(qc: QueryClient, s: Slot, v: boolean) {
   qc.setQueryData<Me | null>(["me"], (m) => (m && m.id === s.user ? { ...m, [s.field]: v } : m));
@@ -91,6 +103,14 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
     if ("me" in outcome) w.resolve(outcome.me);
     else w.reject(outcome.error);
   }
+}
+
+/** Ends a slot on the newest server value, showing every setting of a newer answer. */
+function settle(qc: QueryClient, s: Slot, newer: boolean, outcome: { me: Me } | { error: unknown }) {
+  s.desired = s.confirmed;
+  show(qc, s, s.confirmed);
+  if (newer) publish(qc, s.user);
+  finish(s, outcome);
 }
 
 /** The slot's person is gone: nothing more is sent for them, and the identity is read again. */
@@ -121,13 +141,10 @@ function send(qc: QueryClient, s: Slot) {
       tellOtherTabs();
       if (me?.id && me.id !== s.user) return lost(qc, s, true);
       // Recorded even when the person is gone, so their older answers stay older.
-      if (me) observe(me);
+      const newer = !!me && observe(me);
       if (!stillHere(qc, s)) return;
       if (s.clicked && s.desired !== s.confirmed) return send(qc, s);
-      // No click since this PATCH began: the newest server value stands.
-      s.desired = s.confirmed;
-      show(qc, s, s.confirmed);
-      finish(s, { me: { ...me, ...newest.get(s.user) } });
+      settle(qc, s, newer, { me: { ...me, ...newest.get(s.user) } });
     },
     (e: unknown) => {
       s.inFlight = null;
@@ -156,14 +173,15 @@ async function recover(qc: QueryClient, s: Slot, e: unknown) {
   if (s.sends !== tag || s.inFlight !== null || slots.get(keyOf(s.user, s.field)) !== s) return;
   if (truth && truth.id !== s.user) return lost(qc, s, true);
   if (!stillHere(qc, s)) return;
-  if (truth) observe(truth);
-  if ((!truth || s.desired !== s.confirmed) && !s.retried) {
+  const newer = !!truth && observe(truth);
+  // An unknown server value, or a click since the failed PATCH began, is sent once more.
+  if ((!truth || (s.clicked && s.desired !== s.confirmed)) && !s.retried) {
     s.retried = true;
     return send(qc, s);
   }
-  show(qc, s, s.confirmed);
+  // The save did not take unless the server now holds the choice; either way the server value stands.
   const me = qc.getQueryData<Me | null>(["me"]);
-  finish(s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
+  settle(qc, s, newer, truth && me && s.desired === s.confirmed ? { me: { ...me, ...newest.get(s.user) } } : { error: e });
 }
 
 /** Callers still waiting on a save, across every setting: at most one each. */

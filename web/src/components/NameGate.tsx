@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, keepVersionsFor, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -47,6 +47,8 @@ export function useMe(enabled = true) {
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
+          // The server says nobody: no one's versions are kept.
+          keepVersionsFor(undefined);
           if (e.message === "session ended") noteSessionEnded();
           return null;
         }
