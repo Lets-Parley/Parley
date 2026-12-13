@@ -113,6 +113,25 @@ export type ResultStats = {
 };
 
 /**
+ * The mean when the direct sum overflows: every term scaled by a power of two
+ * (exact) to within ±1, then a Neumaier-compensated sum, so a 1 among ±1e308
+ * cards still counts.
+ */
+function scaledMean(nums: number[], max: number) {
+  const k = Math.ceil(Math.log2(max));
+  const down = 2 ** -k;
+  let s = 0;
+  let c = 0;
+  for (const x of nums) {
+    const y = x * down;
+    const t = s + y;
+    c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
+    s = t;
+  }
+  return ((s + c) / nums.length) * 2 ** (k - 1) * 2;
+}
+
+/**
  * The result as labeled stats over numeric cards only. "?", coffee and
  * missing voters stay out of the math and are named in the note. An
  * `ordinal` deck reports Most and its range (Min, Max in deck order), never
@@ -145,10 +164,8 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  // The direct sum when finite; past that, a sum scaled by the largest magnitude keeps every term within ±1.
   const sum = nums.reduce((a, x) => a + x, 0);
-  const scale = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
-  const mean = Number.isFinite(sum) ? sum / nums.length : (nums.reduce((a, x) => a + x / scale, 0) / nums.length) * scale;
+  const mean = Number.isFinite(sum) ? sum / nums.length : scaledMean(nums, Math.max(Math.abs(lo), Math.abs(hi)));
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.

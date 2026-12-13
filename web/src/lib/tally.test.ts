@@ -210,6 +210,12 @@ describe("resultStats", () => {
 });
 
 describe("resultStats near the float limit", () => {
+  it("the overflow fallback keeps a small vote: -1e308, -1e308, 1, 1e308, 1e308 average 0.2", () => {
+    const deck = ["-1e308", "1", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "1", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.2");
+  });
+
   it("an ordinary mean keeps its rounding: six 0s, a 2 and a 13 is 1.875, shown 1.88", () => {
     const deck = ["0", "0.5", "1", "2", "3", "5", "8", "13", "20", "40", "100"];
     const ids8 = ["a", "b", "c", "d", "e", "f", "g", "h"];
