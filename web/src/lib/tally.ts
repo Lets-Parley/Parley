@@ -95,8 +95,10 @@ const fmt = (x: number, lo = -Infinity, hi = Infinity) => {
   let d = 2;
   let v = Math.round(x * 100) / 100;
   while ((v < lo || v > hi) && d < 8) v = Math.round(x * 10 ** ++d) / 10 ** d;
-  // Too small or too large to round in place: twelve significant digits.
-  return v < lo || v > hi || !Number.isFinite(v) ? String(Number(x.toPrecision(12))) : String(v);
+  // Too small or too large to round in place: twelve significant digits, or x itself when those leave the lane.
+  if (!(v < lo || v > hi || !Number.isFinite(v))) return String(v);
+  const t = Number(x.toPrecision(12));
+  return t < lo || t > hi ? String(x) : String(t);
 };
 
 export type ResultStats = {
@@ -115,18 +117,18 @@ export type ResultStats = {
 /**
  * The mean when the direct sum overflows: a Neumaier-compensated sum of each
  * card over the count, so no term overflows and a small card among ±1e308
- * cards still counts.
+ * cards still counts. Halved so rounding in the sum cannot pass the maximum.
  */
 function compensatedMean(nums: number[]) {
   let s = 0;
   let c = 0;
   for (const x of nums) {
-    const y = x / nums.length;
+    const y = x / nums.length / 2;
     const t = s + y;
     c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
     s = t;
   }
-  return s + c;
+  return (s + c) * 2;
 }
 
 /**

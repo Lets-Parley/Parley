@@ -241,4 +241,17 @@ describe("resultStats near the float limit", () => {
     // (-1e308 + 3 × 1e308) / 4 = 5e307; the plain sum and the running mean both overflow.
     expect(Number(mean) / 1e307).toBeCloseTo(5, 6);
   });
+  it("a mean at the double maximum stays finite: one 1.7976931348623155e308 and eight 1.7976931348623157e308 average the maximum", () => {
+    const lo = "1.7976931348623155e308";
+    const hi = "1.7976931348623157e308";
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    const r = tally({ a: lo, b: hi, c: hi, d: hi, e: hi, f: hi, g: hi, h: hi, i: hi }, ids, [lo, hi]);
+    // (lo + 8 × max) / 9 is within a rounding step of max, so the mean reads as max.
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.7976931348623157e+308");
+  });
+  it("all votes at the double maximum is a unanimous round: Most alone, no mean", () => {
+    const hi = "1.7976931348623157e308";
+    const r = tally({ a: hi, b: hi, c: hi }, ["a", "b", "c"], [hi]);
+    expect(resultStats(r).stats).toEqual([{ label: "Most", value: `${hi} (3 of 3)` }]);
+  });
 });
