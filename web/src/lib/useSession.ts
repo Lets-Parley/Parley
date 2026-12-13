@@ -49,9 +49,16 @@ export function useSession(
     });
   }
 
-  // Counts snapshots that caught this client up after a reconnect: whatever
-  // they show happened while it was away.
-  const [resyncs, setResyncs] = useState(0);
+  // The first snapshot accepted after a reconnect, by either transport: what
+  // it shows happened while this client was away. Set where the snapshot is
+  // accepted, so the render that shows it carries the marker too.
+  const resyncing = useRef(false);
+  const catchUp = useRef<{ version: number } | null>(null);
+  const accept = (env: Envelope) => {
+    if (!resyncing.current) return;
+    resyncing.current = false;
+    catchUp.current = { version: env.version };
+  };
 
   const query = useQuery({
     queryKey: ["session", id],
@@ -64,7 +71,9 @@ export function useSession(
     structuralSharing: (oldData, newData) => {
       const o = oldData as Envelope | undefined;
       const n = newData as Envelope;
-      return o && o.version > n.version ? o : n;
+      if (o && o.version > n.version) return o;
+      accept(n);
+      return n;
     },
   });
 
@@ -74,7 +83,6 @@ export function useSession(
     if (!active) return;
     let previousFrame: Envelope | undefined;
     let reconnecting = false;
-    let resyncing = false;
     const stop = connectSession({
       sessionId: id,
       onState: (frame) => {
@@ -88,13 +96,11 @@ export function useSession(
         }
         // Drop anything older than what we already show — a refetch racing a
         // broadcast must never regress the board.
-        qc.setQueryData<Envelope>(["session", id], (prev) =>
-          prev && prev.version > env.version ? prev : env,
-        );
-        if (resyncing) {
-          resyncing = false;
-          setResyncs((n) => n + 1);
-        }
+        qc.setQueryData<Envelope>(["session", id], (prev) => {
+          if (prev && prev.version > env.version) return prev;
+          accept(env);
+          return env;
+        });
       },
       onEmote: (reaction) =>
         setReactions((prev) => {
@@ -110,7 +116,7 @@ export function useSession(
         if (s === "reconnecting") {
           previousFrame = undefined;
           reconnecting = true;
-          resyncing = true;
+          resyncing.current = true;
         }
         if (s === "kicked") setKickReason(reason ?? "");
         if (s === "live") {
@@ -125,5 +131,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked, resyncs, reactions: reactions.session === id ? reactions.list : [] };
+  return { ...query, status, kickReason, kicked, catchUp: catchUp.current, reactions: reactions.session === id ? reactions.list : [] };
 }

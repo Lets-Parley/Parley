@@ -112,7 +112,7 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
       roomUrl={given ? null : `/session/${encodeURIComponent(id)}`}
       meId={meId}
       reactions={session.reactions}
-      resyncs={session.resyncs}
+      catchUp={session.catchUp}
     />
   );
 }
@@ -122,13 +122,13 @@ export function PresentPage({ id: given }: { id?: string } = {}) {
  * falls back to; null on the Meet stage, which has no Exit.
  */
 export function PresentView({
-  env, isLoading = false, status, kindHint = null, roomUrl, meId, reactions = NO_REACTIONS, resyncs = 0,
+  env, isLoading = false, status, kindHint = null, roomUrl, meId, reactions = NO_REACTIONS, catchUp = null,
 }: {
   env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null; meId?: string;
   /** Throws as the room's stage receives them; drawn only while the room allows throws. */
   reactions?: ReceivedReaction[];
-  /** Bumps when a snapshot catches this view up after a reconnect. */
-  resyncs?: number;
+  /** The snapshot that caught this view up after a reconnect; a new object each time. */
+  catchUp?: { version: number } | null;
 }) {
   const kind: Kind = (env?.kind ?? kindHint) === "standup" ? "standup" : "poker";
   const exitable = roomUrl !== null;
@@ -187,7 +187,7 @@ export function PresentView({
       {/* The room's own stage and engine; `present` draws without menus or announcements, and a shared screen has no "you" to ring. */}
       <ThrowsProvider sessionId={env.id} meId="" people={env.participants} reactions={reactions} live={false} present>
       {env.kind === "poker" ? (
-        env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} meId={meId} resyncs={resyncs} />
+        env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} meId={meId} catchUp={catchUp} />
       ) : env.kind === "standup" ? (
         <Standup env={env} live={live} exit={exitLink} />
       ) : (
@@ -325,7 +325,7 @@ const landing: Keyframe[] = Array.from({ length: 33 }, (_, i) => {
   return { transform: `scale(${(1 + 0.04 * s).toFixed(4)}, ${(1 - 0.07 * s).toFixed(4)})` };
 });
 
-function Poker({ env, status, exit, meId, resyncs }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string; resyncs: number }) {
+function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string; catchUp: { version: number } | null }) {
   const st = env.state;
   const story = st.stories.find((s) => s.id === st.currentStoryId);
   const fan = splitFanOf(st, focusedParentId(st, null));
@@ -353,13 +353,6 @@ function Poker({ env, status, exit, meId, resyncs }: { env: Envelope; status: Co
   // reloaded or reconnected after it renders the result at once.
   const [watched, setWatched] = useState(!env.revealed);
   if (!env.revealed && !watched) setWatched(true);
-  // A reveal first seen in the snapshot that catches up after a reconnect
-  // was missed, not watched.
-  const [resynced, setResynced] = useState(resyncs);
-  if (resyncs !== resynced) {
-    setResynced(resyncs);
-    if (env.revealed) setWatched(false);
-  }
   const name = (id: string) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone");
   // Who the round waits on: everyone online, plus anyone who played and left.
   // An away seat with no card is not holding the table up.
@@ -379,6 +372,13 @@ function Poker({ env, status, exit, meId, resyncs }: { env: Envelope; status: Co
     return { key: roundKey, revealedAt: Date.now(), at: new Map(seated.map((p, i) => [p.userId, { start: plan.start[i], ms: plan.ms[i] }])) };
   };
   const [planned, setPlanned] = useState(planWave);
+  // A reveal first seen in the snapshot that catches up after a reconnect was
+  // missed, not watched. One already on screen keeps its wave.
+  const [caught, setCaught] = useState(catchUp);
+  if (catchUp !== caught) {
+    setCaught(catchUp);
+    if (env.revealed && planned.key !== roundKey) setWatched(false);
+  }
   const wave = planned.key === roundKey ? planned : planWave();
   if (wave !== planned) setPlanned(wave);
   const slot = (id: string) => wave.at.get(id) ?? { start: 0, ms: 470 };
@@ -425,9 +425,9 @@ function Poker({ env, status, exit, meId, resyncs }: { env: Envelope; status: Co
   const leavingRef = useRef<HTMLDivElement>(null);
   const wasRevealed = useRef(env.revealed);
   useLayoutEffect(() => {
-    if (env.revealed && !wasRevealed.current && lastCount.current && !motionReduced()) setLeaving(lastCount.current);
+    if (env.revealed && !wasRevealed.current && lastCount.current && watched && !motionReduced()) setLeaving(lastCount.current);
     wasRevealed.current = env.revealed;
-  }, [env.revealed]);
+  }, [env.revealed, watched]);
   useLayoutEffect(() => {
     if (!leaving) return;
     const t = setTimeout(() => setLeaving(null), sink(leavingRef.current));

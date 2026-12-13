@@ -13,9 +13,9 @@ let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
-let mockResyncs = 0;
+let mockCatchUp: { version: number } | null = null;
 vi.mock("../lib/useSession", () => ({
-  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, resyncs: mockResyncs })),
+  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
 
 let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
@@ -27,7 +27,7 @@ vi.mock("../lib/api", async (orig) => ({
 beforeEach(() => {
   mockStatus = "live";
   mockReactions = [];
-  mockResyncs = 0;
+  mockCatchUp = null;
   mockMe = () => Promise.reject(new Error("signed out"));
 });
 
@@ -147,24 +147,71 @@ describe("PresentPage", () => {
 
   it("shows a reveal missed during a disconnect at once, and still plays the next live one", () => {
     const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+    const seatFaces = (f: string) => document.querySelectorAll(`.tt-p-seat [data-pcard="${f}"]`).length;
     mockEnv = poker(false);
     const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
     mockStatus = "reconnecting";
     view.rerender(<PresentPage />);
     // The catch-up snapshot after the reconnect carries the reveal.
     mockStatus = "live";
-    mockResyncs = 1;
     mockEnv = { ...poker(true), version: 2 };
+    mockCatchUp = { version: 2 };
     view.rerender(<PresentPage />);
     expect(shown()).not.toBeNull();
-    expect(screen.getByRole("img", { name: "card 13" })).toBeTruthy();
+    expect(seatFaces("face")).toBe(1);
+    expect(seatFaces("back")).toBe(0);
+    // The count is simply gone, not falling through the felt.
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
     // The next round is revealed live: the wave plays again.
     mockEnv = { ...poker(false), version: 3, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
     view.rerender(<PresentPage />);
     mockEnv = { ...poker(true), version: 4, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
     view.rerender(<PresentPage />);
     expect(shown()).toBeNull();
-    expect(screen.getByRole("img", { name: "face-down card" })).toBeTruthy();
+    expect(seatFaces("back")).toBe(1);
+  });
+
+  it("keeps a live reveal's wave and fallback when a reconnect repeats the same round mid-wave", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      const backs = () => document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length;
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockEnv = { ...poker(true), version: 2 };
+      mockCatchUp = { version: 2 };
+      view.rerender(<PresentPage />);
+      // Dana's turn is still running: her card has not jumped face up.
+      expect(backs()).toBe(1);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      act(() => {
+        vi.advanceTimersByTime(3199);
+      });
+      expect(backs()).toBe(1);
+      // The fallback armed at the reveal still fires at 3300ms.
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(backs()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
   });
 
   it("names a split with labeled stats and counts votes before the reveal", () => {

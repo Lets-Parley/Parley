@@ -174,6 +174,45 @@ describe("useSession", () => {
     );
   });
 
+  it.each(["http", "socket"] as const)(
+    "marks the first snapshot after a reconnect as catch-up in the same render, %s first",
+    async (first) => {
+      const seen: [number | undefined, number | undefined][] = [];
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const fetched: unknown[] = [envelope(5)];
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () => ({ status: 200, ok: true, text: async () => JSON.stringify(fetched[fetched.length - 1]) }) as Response,
+      );
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const { result } = renderHook(
+        () => {
+          const r = useSession("sess-1");
+          seen.push([r.data?.version, r.catchUp?.version]);
+          return r;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data).toBeTruthy());
+      expect(result.current.catchUp).toBeNull();
+      act(() => hub.onStatus("reconnecting"));
+      fetched.push(envelope(6, "missed"));
+      if (first === "socket") act(() => hub.onState(envelope(6, "missed")));
+      act(() => hub.onStatus("live"));
+      await waitFor(() => expect(result.current.data).toMatchObject({ version: 6 }));
+      if (first === "http") act(() => hub.onState(envelope(6, "missed")));
+      await qc.refetchQueries({ queryKey: ["session", "sess-1"] });
+      // Every render showing the missed snapshot already carries its marker.
+      const shown = seen.filter(([v]) => v === 6);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown.every(([, c]) => c === 6)).toBe(true);
+      const marker = result.current.catchUp;
+      // A later live frame is not catch-up.
+      act(() => hub.onState(envelope(7)));
+      await waitFor(() => expect(result.current.data).toMatchObject({ version: 7 }));
+      expect(result.current.catchUp).toBe(marker);
+    },
+  );
+
   it("surfaces the socket status to the caller", async () => {
     const { result } = mount();
     await waitFor(() => expect(result.current.data).toBeTruthy());
