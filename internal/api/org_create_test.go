@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,41 +79,105 @@ func TestOperatorCreatesAnOrgThatAClaimJoins(t *testing.T) {
 	}
 }
 
-func TestCreateOrgRefusesEveryoneButTheOperator(t *testing.T) {
+// Anyone signed in through OIDC creates an org without a claim value and lands
+// in it as its admin, audited in the default org's log.
+func TestAnyOIDCUserCreatesAnUnclaimedOrg(t *testing.T) {
 	idp := newFakeIdP(t)
 	s := randomSlugSuffix(t)
 	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
 	ctx := context.Background()
-	try := func(who string, c *http.Cookie) {
-		t.Helper()
-		slug := "x" + strings.ReplaceAll(who, " ", "") + s
-		if code, out := createOrgReq(t, srv, c, slug, "X", slug); code != http.StatusForbidden {
-			t.Errorf("%s: got %d %v, want 403", who, code, out)
+	idp.subject, idp.extra = "nobody-"+s, nil
+	c := signIn(t, srv, idp)
+	id := userIDOf(t, srv, c)
+
+	code, out := createOrgReq(t, srv, c, "mine-"+s, "Mine", "")
+	if code != http.StatusCreated || out["slug"] != "mine-"+s {
+		t.Fatalf("create = %d %v, want 201", code, out)
+	}
+	org, err := (&store.Orgs{Pool: pool}).BySlug(ctx, "mine-"+s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := memberships(t, pool, id)[org.ID]; got != store.OrgRoleAdmin {
+		t.Fatalf("creator's role = %q, want admin", got)
+	}
+	var unclaimed bool
+	var audits int
+	if err := pool.QueryRow(ctx, `
+		select o.claim_value is null and o.created_by = $1,
+		       (select count(*) from org_audit_log l join orgs d on d.id = l.org_id
+		        where d.slug = 'default' and l.action = 'org.create' and l.actor_id = $1)
+		from orgs o where o.id = $2`, id, org.ID).Scan(&unclaimed, &audits); err != nil || !unclaimed || audits != 1 {
+		t.Fatalf("unclaimed+creator = %v, audit rows = %d (%v); want true, 1", unclaimed, audits, err)
+	}
+}
+
+// A non-operator who sends a claim value is refused, so nobody can capture an
+// identity-provider group: neither an unregistered one nor an existing org's.
+func TestCreateOrgRefusesAClaimFromANonOperator(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
+	op, _ := operatorSignIn(t, srv, pool, idp, "op-"+s)
+	if code, _ := createOrgReq(t, srv, op, "held-"+s, "Held", "held-"+s); code != http.StatusCreated {
+		t.Fatalf("seed create = %d", code)
+	}
+	idp.subject, idp.extra = "member-"+s, map[string]any{"groups": []any{"default"}}
+	member := signIn(t, srv, idp)
+	for _, claim := range []string{"engineering-" + s, "held-" + s} {
+		slug := "grab-" + claim
+		if code, out := createOrgReq(t, srv, member, slug, "Grab", claim); code != http.StatusForbidden || out["field"] != "claimValue" {
+			t.Errorf("claim %q: got %d %v, want 403 naming claimValue", claim, code, out)
 		}
 		if orgCount(t, pool, slug) != 0 {
-			t.Errorf("%s: an org was written", who)
+			t.Errorf("claim %q: an org was written", claim)
 		}
 	}
-
-	// A default-org member.
-	idp.subject, idp.extra = "member-"+s, map[string]any{"groups": []any{"default"}}
-	try("member", signIn(t, srv, idp))
-
-	// An admin of a non-default org only.
-	idp.subject, idp.extra = "other-"+s, nil
-	other := signIn(t, srv, idp)
-	if _, err := pool.Exec(ctx, "insert into org_members (org_id, user_id, role) values ($1, $2, 'admin')",
-		newOrgRow(t, pool), userIDOf(t, srv, other)); err != nil {
-		t.Fatal(err)
+	// Whoever the provider puts in engineering still maps to no org.
+	idp.subject, idp.extra = "eng-"+s, map[string]any{"groups": []any{"engineering-" + s}}
+	if got := memberships(t, pool, userIDOf(t, srv, signIn(t, srv, idp))); len(got) != 0 {
+		t.Fatalf("engineering holder's memberships = %v, want none", got)
 	}
-	try("other admin", other)
+}
 
-	// A revoked default-org admin.
+func TestCreateOrgRefusesARevokedMember(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
 	revoked, revokedID := operatorSignIn(t, srv, pool, idp, "revoked-"+s)
-	if _, err := pool.Exec(ctx, "update org_members set revoked_at = now() where user_id = $1", revokedID); err != nil {
+	if _, err := pool.Exec(context.Background(), "update org_members set revoked_at = now() where user_id = $1", revokedID); err != nil {
 		t.Fatal(err)
 	}
-	try("revoked admin", revoked)
+	for _, claim := range []string{"", "r" + s} {
+		if code, out := createOrgReq(t, srv, revoked, "r"+s, "R", claim); code != http.StatusForbidden {
+			t.Errorf("revoked, claim %q: got %d %v, want 403", claim, code, out)
+		}
+	}
+	if orgCount(t, pool, "r"+s) != 0 {
+		t.Fatal("a revoked member wrote an org")
+	}
+}
+
+// The default cap is 3 for a non-operator; the operator is exempt.
+func TestCreateOrgCapsNonOperators(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
+	op, _ := operatorSignIn(t, srv, pool, idp, "op-"+s)
+	idp.subject, idp.extra = "user-"+s, nil
+	user := signIn(t, srv, idp)
+	for i, want := range []int{201, 201, 201, 403} {
+		slug := fmt.Sprintf("u%d-%s", i, s)
+		if code, out := createOrgReq(t, srv, user, slug, "U", ""); code != want {
+			t.Errorf("user create %d: got %d %v, want %d", i+1, code, out, want)
+		}
+	}
+	for i := range 4 {
+		slug := fmt.Sprintf("o%d-%s", i, s)
+		if code, out := createOrgReq(t, srv, op, slug, "O", slug); code != http.StatusCreated {
+			t.Errorf("operator create %d: got %d %v, want 201", i+1, code, out)
+		}
+	}
 }
 
 func TestCreateOrgIsRefusedInOpenMode(t *testing.T) {

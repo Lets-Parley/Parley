@@ -158,6 +158,9 @@ auth:
     # the pair rather than a user id because the account does not exist until
     # then. Without it nobody is an admin and nobody can create the first org.
     bootstrapAdmin: ""
+    # PARLEY_MAX_ORGS_PER_USER — how many orgs one signed-in user other than
+    # the instance operator may create. Empty leaves Parley's default, 3.
+    maxOrgsPerUser: ""
 
 # TRUST_PROXY_HEADERS. An Ingress terminates the connection, so without this every visitor arrives
 # wearing the controller's address and the room-code throttle counts the whole

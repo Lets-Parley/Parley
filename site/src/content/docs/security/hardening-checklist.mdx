@@ -226,7 +226,7 @@ successful hardened release. Releases v0.1.0 through v0.2.1 were not backfilled.
 ## What you cannot harden
 
 - **The instance operator is a default-org admin, not a separate account.**
-  An operator manages the plugin catalog and creates orgs; see
+  An operator manages the plugin catalog and creates orgs with a claim value (any other OIDC user may create up to `PARLEY_MAX_ORGS_PER_USER` orgs without one); see
   [Instance operator](/security/authorization/#instance-operator). Space ownership is per space
   (a space can have several owners) and stops at that boundary: only an owner
   may promote, demote, or remove a member, but any member may still change or

@@ -23,8 +23,12 @@ function fieldText(err: unknown, field: Field): string {
   return msg.charAt(0).toUpperCase() + msg.slice(1);
 }
 
-/** The instance operator's form for a new org. The creator becomes its first admin. */
-export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
+/**
+ * The form for a new org; the creator becomes its first admin. Only the
+ * instance operator may set a claim value (withClaim), so everyone else's org
+ * gets its members from invites.
+ */
+export function CreateOrgDialog({ onClose, withClaim = false }: { onClose: () => void; withClaim?: boolean }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState<string | null>(null);
   const [claim, setClaim] = useState("");
@@ -55,10 +59,12 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
       const org = await api<{ slug: string; name: string; claimValue: string }>("POST", orgsApi, {
         name: name.trim(),
         slug: shownSlug,
-        claimValue: claim,
+        ...(withClaim && { claimValue: claim }),
       });
       await qc.invalidateQueries({ queryKey: ["my-orgs"] });
-      say(`Created ${org.name}. People whose sign-in carries “${org.claimValue}” join at their next sign-in.`);
+      say(org.claimValue
+        ? `Created ${org.name}. People whose sign-in carries “${org.claimValue}” join at their next sign-in.`
+        : `Created ${org.name}. You're its admin.`);
       onClose();
       void navigate(orgPath(org.slug));
     } catch (err) {
@@ -108,7 +114,7 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
             : "Lowercase letters, digits and hyphens. It goes in the org's web address.", {
           maxLength: 64,
         })}
-        {field("claimValue", "Claim value", claim, setClaim, "Everyone whose sign-in carries this exact value joins this org at their next sign-in. It comes from your identity provider's org claim (groups unless OIDC_ORG_CLAIM says otherwise). Case-sensitive.", {
+        {withClaim && field("claimValue", "Claim value", claim, setClaim, "Everyone whose sign-in carries this exact value joins this org at their next sign-in. It comes from your identity provider's org claim (groups unless OIDC_ORG_CLAIM says otherwise). Case-sensitive.", {
           maxLength: 256,
           spellCheck: false,
           autoCapitalize: "off",
@@ -116,7 +122,7 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
         {errors.form && <p role="alert" className="tt-alert">{errors.form}</p>}
         <div data-dialog-foot="">
           <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || !claim}>
+          <button type="submit" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || (withClaim && !claim)}>
             Create organization
           </button>
         </div>

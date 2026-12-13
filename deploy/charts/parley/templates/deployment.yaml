@@ -167,6 +167,10 @@ spec:
             - name: PARLEY_BOOTSTRAP_ADMIN
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.auth.oidc.maxOrgsPerUser }}
+            - name: PARLEY_MAX_ORGS_PER_USER
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.auth.oidc.existingSecret }}
             - name: OIDC_CLIENT_SECRET
               valueFrom:

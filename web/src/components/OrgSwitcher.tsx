@@ -71,7 +71,7 @@ export function OrgSwitcher({ orgs, current }: { orgs: OrgMembership[]; current:
         </>
       )}
     </ActionMenu>
-    {creating && <CreateOrgDialog onClose={() => setCreating(false)} />}
+    {creating && <CreateOrgDialog withClaim onClose={() => setCreating(false)} />}
     </>
   );
 }

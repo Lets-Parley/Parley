@@ -629,6 +629,13 @@ on is a **revoked** membership, which stays revoked and logs a warning — undo
 the revocation first, then sign in again.
 </EnvVar>
 
+<EnvVar name="PARLEY_MAX_ORGS_PER_USER" default="3" badValue="Refuses to start unless it is a positive integer">
+How many orgs one signed-in person may create, counted over the orgs they
+created that still exist. Any OIDC user can create an org with no claim value
+from the app; this caps it. The instance operator is exempt. The count is taken
+inside the creating transaction, so parallel creates cannot exceed it.
+</EnvVar>
+
 ## Variables that do not exist
 
 Worth stating, because they are natural guesses:

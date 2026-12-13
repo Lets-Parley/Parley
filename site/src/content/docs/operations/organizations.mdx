@@ -5,7 +5,7 @@ description: Creating orgs, pointing them at your provider's groups, and the cla
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0068_orgs_created_by.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
 
 Every space belongs to an organization. A single-team instance needs to know
 nothing about them: there is one org, called `default`, everybody is in it, and
@@ -112,30 +112,35 @@ Unset both once your orgs carry their own claim values.
 
 ## Creating an org
 
-The [instance operator](/security/authorization/#instance-operator) creates
-orgs. That is whoever is an admin of the default org — usually the person
+Anyone signed in through your identity provider can create an org. Someone
+who belongs to no org yet sees **Create an org** on the empty landing page; the
+[instance operator](/security/authorization/#instance-operator) — whoever is an
+admin of the default org, usually the person
 [`PARLEY_BOOTSTRAP_ADMIN`](/reference/configuration/#PARLEY_BOOTSTRAP_ADMIN)
-named — on an instance with sign-in configured. Open the org name at the start
-of the breadcrumb and choose **New organization…**. Nobody else sees that item,
-and the server refuses anyone else who calls
-[`POST /api/orgs`](/reference/api/) directly.
+named — also opens the org name at the start of the breadcrumb and chooses
+**New organization…**.
 
-The form asks for three things:
+The form asks for:
 
 - **Name** is what people see, 1 to 64 characters.
 - **Slug** is what appears in every URL. It is suggested from the name and you
   can edit it: lowercase letters, digits and hyphens, starting and ending with
   a letter or digit, up to 64 characters, and unique. The form shows the
   address it makes, such as `/o/platform`.
-- **Claim value** is the value your provider sends in `OIDC_ORG_CLAIM`. It is
-  matched **exactly and case-sensitively**: `Platform` and `platform` are
-  different orgs, and a trailing space is refused rather than trimmed. Copy it
-  from a real `id_token`. It is unique across orgs, may not be empty, and may
-  not be `default` or the default org's own claim value.
+- **Claim value**, for the operator only, is the value your provider sends in
+  `OIDC_ORG_CLAIM`. It is matched **exactly and case-sensitively**: `Platform`
+  and `platform` are different orgs, and a trailing space is refused rather
+  than trimmed. Copy it from a real `id_token`. It is unique across orgs, may
+  not be empty, and may not be `default` or the default org's own claim value.
 
-You become the new org's first admin, and the page takes you there. Everyone
-else whose sign-in carries the claim value becomes a member at their **next**
-sign-in; nobody is added before that. Creating an org is recorded as
+You become the new org's first admin, and the page takes you there. With a
+claim value, everyone else whose sign-in carries it becomes a member at their
+**next** sign-in. An org created by anyone but the operator has **no** claim
+value — the server refuses one — so its members come from invites and manual
+adds, and nobody can take over an existing group with it. Each such person may
+create at most
+[`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
+orgs (default 3); the operator has no cap. Creating an org is recorded as
 **Created an org** in the default org's audit log.
 
 **Open mode is not supported.** It has one org and no operator, so the item is
