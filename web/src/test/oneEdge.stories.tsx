@@ -59,3 +59,19 @@ export const VeiledByStylesheet: Story = {
     await expect(save.seen).toBe(false);
   },
 };
+
+/** A pointer-less, childless layer painted only by a gradient still covers the lead. */
+export const VeiledByGradient: Story = {
+  render: () => (
+    <div data-world="tabletop" style={{ padding: 24, position: "relative" }}>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead="">
+        Save
+      </button>
+      <div style={{ position: "absolute", inset: 0, backgroundImage: "linear-gradient(var(--tt-ground), var(--tt-ground))", pointerEvents: "none" }} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const [save] = paintedNow(canvasElement);
+    await expect(save.seen).toBe(false);
+  },
+};

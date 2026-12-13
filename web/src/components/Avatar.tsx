@@ -5,11 +5,15 @@ import { crops, discHue, discLightness, faceSrc, parseFace } from "../lib/face";
 
 const sizes = avatarSizes;
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** At most two graphemes after uppercasing: "ß" becomes "SS", and the disc only holds two. */
+const two = (s: string) => [...graphemes.segment(s.toUpperCase())].slice(0, 2).map((g) => g.segment).join("");
+
 export function initialsOf(name: string): string {
   const parts = safeDisplayName(name).trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  if (parts.length === 1) return two(parts[0].slice(0, 2));
+  return two(parts[0][0] + parts[parts.length - 1][0]);
 }
 
 /**

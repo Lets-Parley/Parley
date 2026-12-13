@@ -189,7 +189,7 @@ const unoccluded = (el: Element) => {
     // An open modal is in the top layer: only what is inside it can cover its controls.
     if (modal && !modal.contains(c)) return false;
     // An empty, unfilled layer paints nothing.
-    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)") return false;
+    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(c).backgroundImage === "none") return false;
     if (!c.inert && c.getAttribute("aria-hidden") !== "true" && getComputedStyle(c).pointerEvents !== "none") return false;
     const o = c.getBoundingClientRect();
     if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom + 2) return false;

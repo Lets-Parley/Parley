@@ -53,3 +53,27 @@ export const Offline: Story = {
   },
 };
 export const OfflineDark: Story = { ...Offline, globals: { theme: "dark" } };
+
+/** Initials that grow when uppercased ("ßß" is "SSSS") still fit the smallest discs at the 12px floor. */
+export const ExpandingInitials: Story = {
+  decorators: [tabletop],
+  render: () => (
+    <div style={{ display: "flex", gap: 12 }}>
+      <Avatar name="ßß" size="xs" />
+      <Avatar name="ßß" size="sm" />
+      <Avatar name="ß ß" size="xs" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const discs = [...canvasElement.querySelectorAll<HTMLElement>("[data-avatar-disc]")];
+    await expect(discs).toHaveLength(3);
+    for (const disc of discs) {
+      const text = [...disc.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const [r, d] = [range.getBoundingClientRect(), disc.getBoundingClientRect()];
+      await expect(parseFloat(getComputedStyle(disc).fontSize)).toBeGreaterThanOrEqual(12);
+      await expect(r.left >= d.left && r.right <= d.right, `${text.textContent} [${r.width}] fits its ${d.width}px disc`).toBe(true);
+    }
+  },
+};

@@ -11,9 +11,9 @@ import { SplitPublication } from "./SplitPublication";
 import type { Envelope } from "../lib/api";
 import { ToastProvider } from "../lib/ui";
 import { KINDS } from "../lib/kinds";
-import { NewSessionModal, RoomManageModal } from "../pages/SpacePage";
+import { InviteStrip, NewSessionModal, RoomManageModal } from "../pages/SpacePage";
 import type { SessionSummary } from "../lib/api";
-import { dialogLeads, oneEdge } from "../test/oneEdge";
+import { contrastOf, dialogLeads, edgedControls, oneEdge } from "../test/oneEdge";
 
 /** Seeds what each dialog asks for, so a story makes no request. */
 const providers: Decorator = (Story, { parameters }) => {
@@ -145,3 +145,36 @@ export const ManageRoomWide: Story = { render: manageRender, ...manage[1] };
 const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room" }))));
 export const DeleteRoomPhone: Story = { render: manageRender, ...deleting[0] };
 export const DeleteRoomWide: Story = { render: manageRender, ...deleting[1] };
+
+/** The open Invite popover beside a populated space's New room: Copy invite link is filled but flat, so New room keeps the one edge. */
+export const InviteOpen: Story = {
+  render: () => (
+    <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16, alignItems: "flex-start" }}>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead="">New room</button>
+      <InviteStrip url="https://parley.example/s/acme/platform" passcode="" onCopyInvite={() => {}} copied={false} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(edgedControls(canvasElement).map((b) => b.textContent)).toEqual(["New room"]);
+  },
+};
+
+/** While the connection loads, the waiting lead is disabled, and its own text still reads at AA. */
+export const PublicationConnectingReadable: Story = {
+  render: pubRender,
+  play: async ({ canvasElement }) => {
+    await connecting[1].play({ canvasElement });
+    const waiting = within(canvasElement.ownerDocument.body).getByRole("button", { name: "Checking the connection…" });
+    await expect(waiting).toBeDisabled();
+    await expect(contrastOf(waiting)).toBeGreaterThanOrEqual(4.5);
+  },
+};
+
+/** The connection never loads: Close publication review is the dialog's one lead. */
+const refused = dialogLeads(/^Close publication review$/, async (body) => {
+  window.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch;
+  await userEvent.click(await within(body).findByRole("button", { name: /GitHub/ }));
+  await within(body).findByRole("alert");
+});
+export const PublicationRefusedPhone: Story = { render: pubRender, ...refused[0] };
+export const PublicationRefusedWide: Story = { render: pubRender, ...refused[1] };

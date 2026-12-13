@@ -975,7 +975,7 @@ function Gate({
  * instead. An open space has no code to show, so the strip says so in the same
  * one line rather than rendering a bordered panel around the word "Open".
  */
-function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
+export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
   const linkId = useId();
   const codeId = useId();
@@ -990,7 +990,7 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
         <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
         <button
           type="button"
-          className="tt-btn tt-btn-piece"
+          className="tt-btn tt-btn-piece tt-btn-flat"
           title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
           onClick={onCopyInvite}
         >
