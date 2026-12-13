@@ -100,6 +100,6 @@ A compiled plugin module is never closed under a call. `Host.module` hands out a
 
 <a id="broadcast"></a>
 
-## `broadcastLocal` holds the room mutex across build and send
+## `broadcastLocal` holds the room gate across build and send
 
-A room's broadcasts are built and sent one at a time, and a broadcast may be skipped. `broadcastLocal` (`internal/api/sessions.go`) holds a per-room mutex across the build and the send, so the last frame sent is the newest state. It returns without building when a broadcast that began after it was asked for has already been sent. Do not move the send outside that mutex, and do not remove the skip: a state build per change is what exhausted the plugin call slots in an ordinary room.
+A room's broadcasts are built and admitted to the hub one at a time, and a broadcast may be skipped. `broadcastLocal` (`internal/api/sessions.go`) holds a per-room gate until the hub owner accepts the snapshot. The hub processes the event before accepting the next one, so the newest state goes last. A broadcast can skip building when a later-starting build covered it. A state build per change exhausted the plugin call slots in an ordinary room.
