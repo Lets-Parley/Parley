@@ -270,6 +270,33 @@ describe("resultStats near the float limit", () => {
   it("the fallback mean takes min and max of 200000 votes without a spread", () => {
     expect(compensatedMean(Array<number>(200000).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
   });
+  it("the fallback mean of a 0 and eight 2^1021 cards is 2^1024 / 9, no NaN from the aggregate overflow", () => {
+    expect(compensatedMean([0, ...Array<number>(8).fill(2 ** 1021)])).toBe((8 / 9) * 2 ** 1021);
+  });
+  it("the fallback mean rounds once: (1 - 2^-54 - 2^-108) / 8 is (1 - 2^-53) / 8, shown 0.12", () => {
+    const B = 2 ** 1023;
+    const nums = [-B, -B, B, B, 1 - 2 ** -53, 2 ** -54, -(2 ** -108), 0];
+    expect(compensatedMean(nums)).toBe((1 - 2 ** -53) / 8);
+    const f = nums.map(String);
+    const r = tally(Object.fromEntries(f.map((v, i) => ["abcdefgh"[i], v])), [..."abcdefgh"], [...new Set(f)]);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.12");
+  });
+  it("a midpoint between two doubles rounds to even: 1 and 1 + 2^-52 give 1; 1 + 2^-52 and 1 + 2^-51 give 1 + 2^-51", () => {
+    expect(compensatedMean([1, 1 + 2 ** -52])).toBe(1);
+    expect(compensatedMean([1 + 2 ** -52, 1 + 2 ** -51])).toBe(1 + 2 ** -51);
+  });
+  it("a subnormal mean rounds on the unit grid: 1 and 2 units give 2 units, 1, 1 and 2 units give 1 unit", () => {
+    expect(compensatedMean([5e-324, 1e-323])).toBe(1e-323);
+    expect(compensatedMean([5e-324, 5e-324, 1e-323])).toBe(5e-324);
+  });
+  it("the fallback mean of small integers equals the sum over the count", () => {
+    let seed = 12345;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+    for (let t = 0; t < 200; t++) {
+      const nums = Array.from({ length: 1 + (next() % 20) }, () => (next() % 2000001) - 1000000);
+      expect(compensatedMean(nums)).toBe(nums.reduce((a, x) => a + x, 0) / nums.length);
+    }
+  });
   it("a subnormal vote among ±1e308 votes still shows a mean of 0", () => {
     const deck = ["-1e308", "4.4e-323", "1e308"];
     const r = tally({ a: "-1e308", b: "-1e308", c: "4.4e-323", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
