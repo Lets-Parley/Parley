@@ -368,6 +368,8 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 	}
 	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
 	cfg.MaxConns = 16
+	app := "cap-" + s
+	cfg.ConnConfig.RuntimeParams["application_name"] = app
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -393,14 +395,24 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 	// which is the overlap the cap must survive.
 	userID := userIDOf(t, srv, cookies[0])
 	ctx := context.Background()
+	srv.Client().Timeout = 30 * time.Second
+	var wg sync.WaitGroup
+	// Cleanups run last-in first-out: the holder rolls back (a no-op once
+	// committed) before the requests are waited on, so an early exit cannot
+	// leave them blocked behind it.
+	t.Cleanup(wg.Wait)
 	holder, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = holder.Rollback(rctx)
+	})
 	if _, err := holder.Exec(ctx, "select 1 from users where id = $1 for update", userID); err != nil {
 		t.Fatal(err)
 	}
-	var wg sync.WaitGroup
 	outs := make([]map[string]any, len(codes))
 	for i := range codes {
 		wg.Add(1)
@@ -409,6 +421,8 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 			codes[i], outs[i] = createOrgReq(t, srv, cookies[i], fmt.Sprintf("rr%d-%s", i, s), "R", "")
 		}()
 	}
+	// Only this test's server connections count, so an unrelated waiter
+	// elsewhere in the database cannot release the holder early.
 	deadline := time.Now().Add(20 * time.Second)
 	for waiting := 0; waiting < len(codes); {
 		if time.Now().After(deadline) {
@@ -416,7 +430,7 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 		}
 		if err := pool.QueryRow(ctx, `
 			select count(*) from pg_stat_activity
-			where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			where application_name = $1 and wait_event_type = 'Lock'`, app).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 	}
