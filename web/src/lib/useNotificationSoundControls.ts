@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me } from "./api";
 import { errorText } from "./api";
@@ -14,6 +14,11 @@ export function useNotificationSoundControls(
   const say = useToast();
   const [saving, setSaving] = useState(false);
   const audioRequest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
   const enabled = me?.notificationSounds ?? false;
 
   async function toggle() {
@@ -26,14 +31,11 @@ export function useNotificationSoundControls(
       onBlockedChange(false);
     }
     setSaving(true);
-    qc.setQueryData<Me | null>(["me"], (current) =>
-      current ? { ...current, notificationSounds: next } : current,
-    );
     try {
       await saveNotificationSounds(qc, next);
       if (next) {
         void activation?.then(async (ready) => {
-          if (request !== audioRequest.current) return;
+          if (request !== audioRequest.current || !mounted.current) return;
           onBlockedChange(!ready);
           if (ready) await notificationAudio.play("poker-start");
         });
@@ -42,7 +44,7 @@ export function useNotificationSoundControls(
       // The save already showed what the server holds; the pre-click value is a guess.
       say(errorText(error));
     } finally {
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   }
 
