@@ -69,6 +69,7 @@ func resolvePrincipal(users *store.Users, federatedOnly bool, bearer func(*http.
 								AvatarIcon:         sess.User.AvatarIcon,
 								NotificationSounds: sess.User.NotificationSounds,
 								AnnounceThrows:     sess.User.AnnounceThrows,
+								SettingsVersion:    sess.User.SettingsVersion,
 								LinkSessionID:      sess.User.LinkSessionID,
 								Subject:            sess.User.Subject,
 								Embedded:           sess.Embedded,

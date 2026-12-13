@@ -6,7 +6,7 @@ import type { Me } from "./api";
 
 /** PATCHes wait here to be settled by the test; a GET answers with `server`, or as `getMode` says. */
 const pending: { body: Partial<Me>; resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
-const gets: { resolve: (me: Me) => void }[] = [];
+const gets: { resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
 let server: Me;
 let getMode: "ok" | "fail" | "held" | "signedOut" = "ok";
 vi.mock("./api", async (orig) => ({
@@ -16,9 +16,9 @@ vi.mock("./api", async (orig) => ({
     : getMode === "ok" ? Promise.resolve({ ...server })
     : getMode === "fail" ? Promise.reject(new Error("still offline"))
     : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
-    : new Promise<Me>((resolve) => gets.push({ resolve }))),
+    : new Promise<Me>((resolve, reject) => gets.push({ resolve, reject }))),
 }));
-const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, stampCount, waitingSaves, writeMe, readStamp } = await import("./notificationSettings");
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, seenVersions, waitingSaves, watchSignOut, writeMe } = await import("./notificationSettings");
 const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
 const { notificationAudio } = await import("./notificationAudio");
 const { useMe } = await import("../components/NameGate");
@@ -32,7 +32,7 @@ const other = (f: Field): Field => (f === "announceThrows" ? "notificationSounds
 let seat = 0;
 let me: Me;
 beforeEach(() => {
-  me = { id: `carrie-${++seat}`, name: "Carrie Lawson", avatarHue: 30, notificationSounds: false, announceThrows: false };
+  me = { id: `carrie-${++seat}`, name: "Carrie Lawson", avatarHue: 30, notificationSounds: false, announceThrows: false, settingsVersion: 0 };
   server = { ...me };
   vi.mocked(api).mockClear();
 });
@@ -51,14 +51,20 @@ const room = () => {
 };
 const shown = (qc: QueryClient, f: Field) => qc.getQueryData<Me>(["me"])?.[f];
 const patches = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "PATCH");
+/** What the server's trigger does: the version rises only when a setting changes. */
+const written = (body: Partial<Me>): Me => {
+  const next = { ...server, ...body };
+  const changed = next.notificationSounds !== server.notificationSounds || next.announceThrows !== server.announceThrows;
+  return { ...next, settingsVersion: (server.settingsVersion ?? 0) + (changed ? 1 : 0) };
+};
 /** Settles a PATCH the way the server would: it commits what it was sent. */
 const commit = (i: number) => {
-  server = { ...server, ...pending[i].body };
+  server = written(pending[i].body);
   pending[i].resolve({ ...server });
 };
 /** The PATCH reached the server and committed, but its answer was lost. */
 const commitLost = (i: number) => {
-  server = { ...server, ...pending[i].body };
+  server = written(pending[i].body);
   pending[i].reject(new Error("offline"));
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -204,12 +210,47 @@ describe("settings saves", () => {
   const signedIn = async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    watchSignOut(qc);
     const { result } = renderHook(() => useMe(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeTruthy());
     vi.mocked(api).mockClear();
     return qc;
   };
   const getsSent = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "GET").length;
+
+  it("never lets a profile answer older than a confirmed save reset it while the next save is in flight", async () => {
+    const qc = await signedIn();
+    // An avatar answer read before the first save committed: Off, at version 0.
+    const avatarAnswer = { ...server, avatarIcon: "a-0052030" };
+    void saveAnnounceThrows(qc, true, me.id);
+    const off = saveAnnounceThrows(qc, false, me.id);
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    writeMe(qc, avatarAnswer);
+    getMode = "fail";
+    pending[1].reject(new ApiError(409, "signed in as someone else"));
+    await expect(off).rejects.toThrow("Signed out");
+    await settle();
+    // The saved value is On; the refused Off must not roll back past it.
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
+  it("never lets a profile answer older than a fresh read undo it after switching away and back", async () => {
+    const qc = await signedIn();
+    const ada = me;
+    const avatarAnswer = { ...server, avatarIcon: "a-0052030" };
+    const on = saveAnnounceThrows(qc, true, ada.id);
+    // Mel is signed in before Ada's save answers.
+    qc.setQueryData(["me"], { ...ada, id: `${ada.id}-mel`, name: "Mel" });
+    commit(0);
+    await expect(on).rejects.toThrow("Signed out");
+    // Ada is back, and the identity read shows her saved On.
+    await vi.waitFor(() => expect(qc.getQueryData<Me>(["me"])?.id).toBe(ada.id));
+    expect(shown(qc, "announceThrows")).toBe(true);
+    writeMe(qc, avatarAnswer);
+    expect(qc.getQueryData<Me>(["me"])?.avatarIcon).toBe("a-0052030");
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
 
   it("stops sending once a response names someone else, and a click before the identity read lands names the old person", async () => {
     const qc = await signedIn();
@@ -270,7 +311,7 @@ describe("settings saves", () => {
     await vi.waitFor(() => expect(getsSent()).toBeGreaterThan(0));
   });
 
-  it("keeps the current person's completion stamp when the previous person's save ends late", async () => {
+  it("keeps the current person's saved value when the previous person's save ends late", async () => {
     const qc = await signedIn();
     const ada = me.id;
     const adaSave = saveAnnounceThrows(qc, true, ada).catch(() => {});
@@ -280,10 +321,10 @@ describe("settings saves", () => {
     getMode = "held";
     const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
     await vi.waitFor(() => expect(gets).toHaveLength(1));
-    pending[1].resolve({ ...mel, announceThrows: true });
+    pending[1].resolve({ ...mel, announceThrows: true, settingsVersion: 1 });
     await melSave;
     // Ada's answer arrives after the cache moved on.
-    pending[0].resolve({ ...me, announceThrows: true });
+    pending[0].resolve({ ...me, announceThrows: true, settingsVersion: 1 });
     await adaSave;
     // The Mel read left before Mel's save committed and still says Off.
     gets[0].resolve({ ...mel, announceThrows: false });
@@ -295,7 +336,7 @@ describe("settings saves", () => {
     const qc = await signedIn();
     const on = saveAnnounceThrows(qc, false, me.id).catch(() => {});
     // Another tab turned it On; this tab's read sees that while its Off is in flight.
-    server = { ...me, announceThrows: true };
+    server = { ...me, announceThrows: true, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(false);
     getMode = "fail";
@@ -313,43 +354,12 @@ describe("settings saves", () => {
     expect(patches()).toHaveLength(0);
   });
 
-  it("drops every completion stamp when a read finds nobody signed in", async () => {
-    const qc = await signedIn();
-    const on = saveAnnounceThrows(qc, true, me.id);
-    commit(0);
-    await on;
-    expect(stampCount()).toBeGreaterThan(0);
-    getMode = "signedOut";
-    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
-    expect(qc.getQueryData(["me"])).toBeNull();
-    expect(stampCount()).toBe(0);
-  });
-
   it("never writes a late profile answer once the cache shows nobody", async () => {
     const qc = await signedIn();
-    const since = readStamp();
     // Signed out while the avatar or name write was in flight.
     qc.setQueryData(["me"], null);
-    writeMe(qc, { ...me, avatarIcon: "a-0052030" }, since);
+    writeMe(qc, { ...me, avatarIcon: "a-0052030" });
     expect(qc.getQueryData(["me"])).toBeNull();
-  });
-
-  it("keeps completion stamps only for the person the cache shows", async () => {
-    const qc = room();
-    const on = saveAnnounceThrows(qc, true, me.id);
-    commit(0);
-    await on;
-    expect(stampCount()).toBeGreaterThan(0);
-    // The seat expires and a new one is minted; the old stamps go with it.
-    qc.setQueryData(["me"], null);
-    const next: Me = { ...me, id: `${me.id}-next` };
-    qc.setQueryData(["me"], next);
-    me = next;
-    server = { ...next };
-    const again = saveNotificationSounds(qc, true, next.id);
-    commit(1);
-    await again;
-    expect(stampCount()).toBe(1);
   });
 
   it("stops and reads the identity again when a recovery read names someone else", async () => {
@@ -394,10 +404,199 @@ describe("settings saves", () => {
     expect(shown(qc, "announceThrows")).toBe(true);
     // A read that starts afterwards is believed.
     getMode = "ok";
-    server = { ...server, announceThrows: false };
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(false);
   });
+
+  it("ignores the settings in an unversioned answer once a version was seen", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    // An old pod's avatar reply: no version, and the Off it read before the save.
+    writeMe(qc, { ...me, settingsVersion: undefined, avatarIcon: "a-0052030" });
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ avatarIcon: "a-0052030", announceThrows: true, settingsVersion: 1 });
+  });
+
+  it("publishes every setting of a newer save reply, not only the saved one", async () => {
+    const qc = await signedIn();
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // Another tab turned announcements On first (v1); the sounds save lands at v2.
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    commit(0);
+    await sounds;
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true, settingsVersion: 2 });
+  });
+
+  it("settles to another tab's later choice after a lost reply instead of sending again", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commitLost(0);
+    // Another tab turned it Off (v2) before the recovery read.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    await expect(on).rejects.toThrow("offline");
+    await settle();
+    expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("sends the queued click again when an old pod's unversioned read-back says nothing", async () => {
+    const qc = await signedIn();
+    void saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    void saveAnnounceThrows(qc, false, me.id).catch(() => {});
+    commitLost(0);
+    // The recovery read is answered by a pod from before versions, and happens to match the queued Off.
+    server = { ...server, announceThrows: false, settingsVersion: undefined };
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].body).toMatchObject({ announceThrows: false });    commit(1);
+    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("shows the newest snapshot after a newer reply that was followed by a failed retry", async () => {
+    // No identity read of its own, so only the save path can show the other tab's sounds.
+    const qc = room();
+    void saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    void saveAnnounceThrows(qc, false, me.id).catch(() => {});
+    // Another tab turns sounds On (v1); this tab's On lands at v2, and its queued Off then fails twice.
+    server = { ...server, notificationSounds: true, settingsVersion: 1 };
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    getMode = "fail";
+    pending[1].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    pending[2].reject(new Error("offline"));
+    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    await settle();
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: true, notificationSounds: true, settingsVersion: 2 });
+  });
+
+  it("keeps the current version when a superseded read answers 401", async () => {
+    const qc = await signedIn();
+    getMode = "held";
+    const first = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    const second = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(2));
+    gets[1].resolve({ ...me, announceThrows: true, settingsVersion: 2 });
+    await act(() => second);
+    const { ApiError: E } = await import("./api");
+    gets[0].reject(new E(401, "unauthorized"));
+    await act(() => first.catch(() => {}));
+    expect(seenVersions()).toBe(1);
+    writeMe(qc, { ...me, announceThrows: false, settingsVersion: 1 });
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: true, settingsVersion: 2 });
+  });
+
+  it("shows the pre-click value after both attempts fail, before any versioned reply", async () => {
+    const qc = room();
+    const announce = saveAnnounceThrows(qc, true, me.id);
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // An old pod answers the sounds save without a version.
+    pending[1].resolve({ ...me, notificationSounds: true, settingsVersion: undefined });
+    await sounds;
+    getMode = "fail";
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    pending[2].reject(new Error("offline"));
+    await expect(announce).rejects.toThrow("offline");
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("re-reads after a save reply without a version once one was seen, so the cache and the promise agree", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    // Another tab's Off is read at v2 while this On is still held.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    // An old pod answers the On without a version.
+    pending[0].resolve({ ...me, announceThrows: true, settingsVersion: undefined });
+    await expect(on).rejects.toThrow();
+    await settle();
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: false, settingsVersion: 2 });
+  });
+
+  it("drops every version when a read that finds nobody is written, with no identity hook mounted", async () => {
+    const qc = room();
+    watchSignOut(qc);
+    writeMe(qc, { ...me, settingsVersion: 1 });
+    expect(seenVersions()).toBe(1);
+    await qc.fetchQuery({ queryKey: ["me"], queryFn: async () => null, staleTime: 0 });
+    expect(seenVersions()).toBe(0);
+  });
+
+  it("forgets the versions of everyone the cache no longer shows", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    expect(seenVersions()).toBe(1);
+    getMode = "signedOut";
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(seenVersions()).toBe(0);
+  });
+
+  it("never publishes an equal version with a different value over the one seen", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    server = { ...server, announceThrows: false };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
+  it("sends a queued choice when another setting's newer answer lands first", async () => {
+    const qc = await signedIn();
+    void saveAnnounceThrows(qc, true, me.id);
+    const off = saveAnnounceThrows(qc, false, me.id);
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // The server commits announcements On (v1), then sounds (v2); the v2 answer arrives first.
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    const v1 = { ...server };
+    commit(1);
+    await sounds;
+    pending[0].resolve(v1);
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    expect(pending[2].body).toMatchObject({ announceThrows: false });
+    commit(2);
+    await off;
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("settles to another tab's later choice instead of sending an answered click again", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    server = { ...server, announceThrows: true, settingsVersion: 1 };
+    const v1 = { ...server };
+    // Another tab turns it Off (v2), and this tab reads that.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    pending[0].resolve(v1);
+    void on.catch(() => {});
+    await settle();
+    await settle();
+    expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  for (const cache of ["nobody", "someone else"] as const) {
+    it(`never publishes an older answer for a person while the cache shows ${cache}`, async () => {
+      const qc = await signedIn();
+      const stale = { ...server };
+      const on = saveAnnounceThrows(qc, true, me.id);
+      commit(0);
+      await on;
+      qc.setQueryData(["me"], cache === "nobody" ? null : { ...me, id: `${me.id}-mel`, name: "Mel" });
+      getMode = "held";
+      const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
+      await vi.waitFor(() => expect(gets).toHaveLength(1));
+      gets[0].resolve(stale);
+      await act(() => refetch);
+      expect(qc.getQueryData<Me>(["me"])).toMatchObject({ id: me.id, announceThrows: true, settingsVersion: 1 });
+    });
+  }
 
   it("never sends for a link guest, who has no settings", async () => {
     const qc = new QueryClient();
@@ -423,7 +622,7 @@ describe("settings saves", () => {
     expect(shown(qc, "announceThrows")).toBe(false);
     // Another tab turns it on; this tab's focus refetch must show it.
     getMode = "ok";
-    server = { ...me, announceThrows: true };
+    server = { ...me, announceThrows: true, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
     expect(shown(qc, "announceThrows")).toBe(true);
     expect(result.current.data?.announceThrows).toBe(true);
@@ -462,8 +661,10 @@ describe("settings saves", () => {
     const { result } = renderHook(() => useMe(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeTruthy());
     const saving = saveAnnounceThrows(qc, true, me.id);
+    // Another tab turned sounds Off.
+    server = { ...server, notificationSounds: false, settingsVersion: 1 };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
-    expect(qc.getQueryData(["me"])).toMatchObject({ announceThrows: true, notificationSounds: true });
+    expect(qc.getQueryData(["me"])).toMatchObject({ announceThrows: true, notificationSounds: false });
     commit(0);
     await saving;
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
@@ -475,10 +676,10 @@ describe("settings saves", () => {
     const qc = room();
     const sounds = saveNotificationSounds(qc, true, me.id);
     const announce = saveAnnounceThrows(qc, true, me.id);
-    pending[0].resolve({ ...me, notificationSounds: true, announceThrows: false });
+    pending[0].resolve({ ...me, notificationSounds: true, announceThrows: false, settingsVersion: 1 });
     await sounds;
     expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
-    pending[1].resolve({ ...me, notificationSounds: true, announceThrows: true });
+    pending[1].resolve({ ...me, notificationSounds: true, announceThrows: true, settingsVersion: 2 });
     await announce;
     expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
   });
