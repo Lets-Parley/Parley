@@ -987,6 +987,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     />
   );
   // During a round, and always on a phone, the split's quieter controls fold into one menu so the table keeps the screen.
+  // Folded, the split names its waiting drafts wherever it can be opened from.
+  const draftCue = fan && isSplitCollapsed && fan.drafted.length ? ` · ${draftStoriesText(fan.drafted.length)}` : "";
   const splitToggleButton = fan && canCollapseSplit && (
     <button
       type="button"
@@ -997,7 +999,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-neutral-control=""
       onClick={() => showSplit(isSplitCollapsed)}
     >
-      {isSplitCollapsed ? `Show the split${fan.drafted.length ? ` · ${draftStoriesText(fan.drafted.length)}` : ""}` : "Hide the split"}
+      {isSplitCollapsed ? `Show the split${draftCue}` : "Hide the split"}
     </button>
   );
   const splitExtras = fan && (
@@ -1027,7 +1029,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <>
       {(!phone || !isSplitExtrasShown) && splitToggleButton}
       {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
-        <ActionMenu label="Split options" triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"} trigger={<><span>Split</span><MoreGlyph /></>}>
+        <ActionMenu
+          label={`Split options${draftCue}`}
+          triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
+          trigger={<><span>Split{draftCue}</span><MoreGlyph /></>}>
           {(close) => (
             <div className="flex flex-col" onClick={close}>
               {phone && splitToggleButton}

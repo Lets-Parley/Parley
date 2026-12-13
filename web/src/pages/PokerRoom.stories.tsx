@@ -6,7 +6,7 @@ import { PokerRoom } from "./PokerRoom";
 import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
-import type { ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge } from "../test/oneEdge";
 
 const now = new Date().toISOString();
@@ -160,16 +160,16 @@ function roomEnv(split: Split): Envelope {
   e.presence = e.participants.map((p) => p.userId);
   const st = e.state;
   if (split) {
-    const child = { parentId: "p", planningRole: "planning" };
-    const stories = [
-      { ...story("p", "Checkout redesign", 1), planningRole: "context", coverage: "full" },
-      { ...story("c1", "Cart API", 2), ...child, status: "voting", votedUserIds: split === "fresh" ? [] : VOTED },
-      { ...story("c2", "Payment form", 3), ...child },
-      { ...story("c3", "Receipt email", 4), ...child },
+    const base = { ref: "", notes: "", estimate: null, status: "pending", votedUserIds: [] as string[], parentId: "p", planningRole: "planning" } as const;
+    const stories: WireStory[] = [
+      { ...base, id: "p", title: "Checkout redesign", position: 1, parentId: undefined, planningRole: "context", coverage: "full" },
+      { ...base, id: "c1", title: "Cart API", position: 2, status: "voting", votedUserIds: split === "fresh" ? [] : VOTED },
+      { ...base, id: "c2", title: "Payment form", position: 3 },
+      { ...base, id: "c3", title: "Receipt email", position: 4 },
+      ...(split === "proposed" ? [{ ...base, id: "c4", title: "Refund flow", position: 5, planningRole: "proposed" as const }] : []),
     ];
-    if (split === "proposed") stories.push({ ...story("c4", "Refund flow", 5), parentId: "p", planningRole: "proposed" });
-    Object.assign(stories[0], { splitRevision: stories.length });
-    st.stories = stories as WireStory[];
+    stories[0].splitRevision = stories.length;
+    st.stories = stories;
     st.roundVersion = 3;
     st.currentStoryId = "c1";
   } else {
@@ -355,8 +355,67 @@ async function denseReads(c: HTMLElement) {
 }
 export const DenseSeatsReadAt1440 = splitAt1440("light", denseReads);
 export const DenseSeatsReadAt1440Dark = splitAt1440("dark", denseReads);
-export const DenseSeatsReadLongWordAt1440 = splitAt1440("light", denseReads, "longword");
-export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", denseReads, "longword");
+/** The 64-character name still lets the room fit at 1440: no overflow, the hand in view, no seat on another. */
+async function longWordFits(c: HTMLElement) {
+  await denseReads(c);
+  const f = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
+  const nm = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-name]')!;
+  await expect(f.hasAttribute("data-overflow"), `no overflow: field ${box(f.getBoundingClientRect())} name ${box(nm.getBoundingClientRect())} hand ${box(c.querySelector("[data-poker-hand]")!.getBoundingClientRect())}`).toBe(false);
+  await waitFor(() => handInView(c));
+  await roomFits(c, false);
+}
+export const DenseSeatsReadLongWordAt1440 = splitAt1440("light", longWordFits, "longword");
+export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", longWordFits, "longword");
+/** And at 390: nothing clipped across, every seat clear of the hand once scrolled to. */
+export const LongWordAt390 = splitAt("phone", "longword", "light", (c) => roomFits(c, true));
+export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roomFits(c, true));
+
+/** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
+async function phoneDraftCue(c: HTMLElement) {
+  const trigger = await within(c).findByRole("button", { name: "Split options · 1 draft story" });
+  await expect(trigger.textContent).toContain("Split · 1 draft story");
+  const r = trigger.getBoundingClientRect();
+  await expect(r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, `trigger ${box(r)} across`).toBe(true);
+  for (const e of [trigger, ...trigger.querySelectorAll<HTMLElement>("*")]) await expect(e.scrollWidth <= e.clientWidth + 0.5, "trigger text unclipped").toBe(true);
+  await roomFits(c, true);
+}
+export const SplitProposedPhone = splitAt("phone", "proposed", "light", phoneDraftCue);
+export const SplitProposedPhoneDark = splitAt("phone", "proposed", "dark", phoneDraftCue);
+
+/**
+ * Reveal pressed and its answer pending (aria-disabled) keeps the one edge, also when the
+ * only vote is taken back while it waits (#1266).
+ */
+function LiveRoom(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { retract?: () => void }).retract = () =>
+      setEnv((was) => ({ ...was, version: was.version + 1, state: { ...was.state, stories: was.state.stories.map((x) => (x.id === "c1" ? { ...x, votedUserIds: [] } : x)) } }));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+const pendingEdge = (theme: "light" | "dark"): Story => ({
+  ...splitAt1440(theme, async () => {}),
+  render: (args) => <LiveRoom {...args} />,
+  play: async ({ canvasElement: c }) => {
+    const real = window.fetch;
+    window.fetch = (input, init) => (init?.method === "POST" ? new Promise<Response>(() => {}) : real(input, init));
+    try {
+      const reveal = await within(c).findByRole("button", { name: /^Reveal/ });
+      await userEvent.click(reveal);
+      await waitFor(() => expect(reveal.getAttribute("aria-disabled")).toBe("true"));
+      await oneEdge(c, /^Reveal$/, false);
+      (window as unknown as { retract: () => void }).retract();
+      await new Promise((r) => setTimeout(r, 200));
+      await expect(reveal.getAttribute("aria-disabled")).toBe("true");
+      await oneEdge(c, /^Reveal$/, false);
+    } finally {
+      window.fetch = real;
+    }
+  },
+});
+export const SplitRevealPendingOneEdge = pendingEdge("light");
+export const SplitRevealPendingOneEdgeDark = pendingEdge("dark");
 
 /**
  * Resizing across the density breakpoint refits at once (#1266). In the layout pass the

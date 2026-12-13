@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ThrowsProvider } from "../components/Throws";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
 import { makePerson, pageStatus, renderApp } from "../test/render";
@@ -3197,6 +3197,18 @@ describe("estimating a committed split one story after another", () => {
       expect(screen.getAllByText("Added elsewhere").length).toBeGreaterThan(0);
     });
 
+    it("lands on a neutral place, not on a button, when a live update replaces the focused rail", async () => {
+      const { env } = committed({ revealed: false });
+      story(env, "a").votedUserIds = ["dana"];
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      within(rail()).getByRole("button", { name: /^Deal Payment/ }).focus();
+      view.rerender(<PokerRoom env={{ ...env, version: env.version + 1, state: { ...env.state, currentStoryId: "other" } }} me={me} />);
+      await waitFor(() => expect(document.querySelector("[data-fan-rail]")).toBeNull());
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+      expect(document.activeElement?.tagName).not.toBe("BUTTON");
+      expect(document.activeElement?.tagName).not.toBe("INPUT");
+    });
+
     describe("Reveal before the first vote (#1266)", () => {
       it.each([
         ["desktop", false],
@@ -3207,12 +3219,15 @@ describe("estimating a committed split one story after another", () => {
         const { env } = committed({ revealed: false });
         renderApp(<PokerRoom env={env} me={me} />);
         spy.mockClear();
-        const reveal = screen.getAllByRole("button", { name: /^Reveal/ })[0];
-        await userEvent.click(reveal);
+        await userEvent.click(screen.getAllByRole("button", { name: /^Reveal/ })[0]);
         expect(await screen.findByText("No votes to reveal yet")).toBeTruthy();
-        reveal.focus();
+        cleanup();
+        // A fresh render, so the Enter's status cannot be the click's.
+        renderApp(<PokerRoom env={env} me={me} />);
+        expect(screen.queryByText("No votes to reveal yet")).toBeNull();
+        screen.getAllByRole("button", { name: /^Reveal/ })[0].focus();
         await userEvent.keyboard("{Enter}");
-        await waitFor(() => expect(screen.getAllByText("No votes to reveal yet").length).toBeGreaterThan(0));
+        expect(await screen.findByText("No votes to reveal yet")).toBeTruthy();
         expect(spy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
       });
 

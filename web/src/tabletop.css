@@ -280,6 +280,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
+/* The lead while its answer is pending (aria-disabled) keeps its piece and edge, as a pressed one does: the view keeps its one edge. */
+[data-world="tabletop"] .tt-btn-piece[data-lead][aria-disabled="true"]:not(:disabled) { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
+[data-world="tabletop"] .tt-btn-piece[data-lead][aria-disabled="true"]:not(:disabled):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
 /* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
@@ -818,6 +821,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    (a name can be one 64-character word) breaks inside itself. Never clamped, so no part of
    a name is hidden (#1266). */
 [data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { display: block; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+/* A word longer than the column (Seat marks it data-long-word) runs under the avatar and the
+   card, at 11px, so even a 64-character first name shows whole in three lines and the
+   dense ranks keep their height. */
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { grid-column: 1 / span 2; grid-row: 4; width: 142px; max-width: 142px; font-size: 11px; line-height: 14px; }
 /* The D puck sits off the 32px disc's corner, clear of the initials. */
 [data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; font-size: 10px; }
 /* Past even the dense ranks (data-overflow) the hand leaves the viewport's
