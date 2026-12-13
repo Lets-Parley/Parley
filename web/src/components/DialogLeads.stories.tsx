@@ -43,6 +43,9 @@ const createOrg = dialogLeads(/^Create organization$/);
 const createOrgRender = () => <CreateOrgDialog onClose={() => {}} />;
 export const CreateOrgPhone: Story = { render: createOrgRender, ...createOrg[0] };
 export const CreateOrgWide: Story = { render: createOrgRender, ...createOrg[1] };
+const createOrgClaimRender = () => <CreateOrgDialog withClaim onClose={() => {}} />;
+export const CreateOrgWithClaimPhone: Story = { render: createOrgClaimRender, ...createOrg[0] };
+export const CreateOrgWithClaimWide: Story = { render: createOrgClaimRender, ...createOrg[1] };
 
 const nameGate = dialogLeads(/^Take a seat$/);
 const gateRender = () => <NameGate onCancel={() => {}} />;

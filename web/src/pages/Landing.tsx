@@ -28,6 +28,7 @@ import { catalogPath, orgPath, pluginsPath, spaceApi, spacePath } from "../lib/p
 import { kindLabel } from "../lib/kinds";
 import { useMe, useAuthMode, NameGate, clearSessionMemory } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
+import { CreateOrgDialog } from "../components/CreateOrgDialog";
 import { Logo } from "../components/Brand";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 // Only an org with plugins renders anything here; keep it off the entry chunk.
@@ -586,6 +587,7 @@ export function Landing() {
   });
   const orgs = myOrgs.data ?? [];
   const noOrg = fullAccount && myOrgs.isSuccess && orgs.length === 0;
+  const [creatingOrg, setCreatingOrg] = useState(false);
   // Which org the list is showing. Null is "all of them", which is what a
   // single-org instance always shows — there is nothing to switch between.
   const [orgFilter, setOrgFilter] = useState<string | null>(null);
@@ -907,11 +909,24 @@ export function Landing() {
             className="tt-card w-full max-w-md px-5 py-4"
           >
             <h2 className="font-display text-xl">You're signed in, but not in an org yet</h2>
-            <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
-              Spaces live inside an org, and your account isn't in one. Ask an
-              administrator to add you — they map your identity provider's groups
-              onto the orgs on this instance.
-            </p>
+            {mode.data?.mode === "oidc" ? (
+              <>
+                <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                  Spaces live inside an org, and your account isn't in one. Create
+                  your own to start on your own, or wait for someone to add you.
+                </p>
+                <button type="button" className={buttonPrimary + " mt-3"} onClick={() => setCreatingOrg(true)}>
+                  Create an org
+                </button>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                Spaces live inside an org, and your account isn't in one. Ask an
+                administrator to add you — they map your identity provider's groups
+                onto the orgs on this instance.
+              </p>
+            )}
+            {creatingOrg && <CreateOrgDialog onClose={() => setCreatingOrg(false)} />}
             <p className="mt-3 text-sm text-(color:--tt-ink-soft) text-pretty">
               Signed in as <span className="font-bold">{me.data?.name}</span>.
             </p>

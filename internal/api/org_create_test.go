@@ -2,13 +2,18 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lets-parley/parley/internal/auth"
+	"github.com/lets-parley/parley/internal/dbtest"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -78,41 +83,105 @@ func TestOperatorCreatesAnOrgThatAClaimJoins(t *testing.T) {
 	}
 }
 
-func TestCreateOrgRefusesEveryoneButTheOperator(t *testing.T) {
+// Anyone signed in through OIDC creates an org without a claim value and lands
+// in it as its admin, audited in the default org's log.
+func TestAnyOIDCUserCreatesAnUnclaimedOrg(t *testing.T) {
 	idp := newFakeIdP(t)
 	s := randomSlugSuffix(t)
 	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
 	ctx := context.Background()
-	try := func(who string, c *http.Cookie) {
-		t.Helper()
-		slug := "x" + strings.ReplaceAll(who, " ", "") + s
-		if code, out := createOrgReq(t, srv, c, slug, "X", slug); code != http.StatusForbidden {
-			t.Errorf("%s: got %d %v, want 403", who, code, out)
+	idp.subject, idp.extra = "nobody-"+s, nil
+	c := signIn(t, srv, idp)
+	id := userIDOf(t, srv, c)
+
+	code, out := createOrgReq(t, srv, c, "mine-"+s, "Mine", "")
+	if code != http.StatusCreated || out["slug"] != "mine-"+s {
+		t.Fatalf("create = %d %v, want 201", code, out)
+	}
+	org, err := (&store.Orgs{Pool: pool}).BySlug(ctx, "mine-"+s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := memberships(t, pool, id)[org.ID]; got != store.OrgRoleAdmin {
+		t.Fatalf("creator's role = %q, want admin", got)
+	}
+	var unclaimed bool
+	var audits int
+	if err := pool.QueryRow(ctx, `
+		select o.claim_value is null and o.created_by = $1,
+		       (select count(*) from org_audit_log l join orgs d on d.id = l.org_id
+		        where d.slug = 'default' and l.action = 'org.create' and l.actor_id = $1)
+		from orgs o where o.id = $2`, id, org.ID).Scan(&unclaimed, &audits); err != nil || !unclaimed || audits != 1 {
+		t.Fatalf("unclaimed+creator = %v, audit rows = %d (%v); want true, 1", unclaimed, audits, err)
+	}
+}
+
+// A non-operator who sends a claim value is refused, so nobody can capture an
+// identity-provider group: neither an unregistered one nor an existing org's.
+func TestCreateOrgRefusesAClaimFromANonOperator(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
+	op, _ := operatorSignIn(t, srv, pool, idp, "op-"+s)
+	if code, _ := createOrgReq(t, srv, op, "held-"+s, "Held", "held-"+s); code != http.StatusCreated {
+		t.Fatalf("seed create = %d", code)
+	}
+	idp.subject, idp.extra = "member-"+s, map[string]any{"groups": []any{"default"}}
+	member := signIn(t, srv, idp)
+	for _, claim := range []string{"engineering-" + s, "held-" + s} {
+		slug := "grab-" + claim
+		if code, out := createOrgReq(t, srv, member, slug, "Grab", claim); code != http.StatusForbidden || out["field"] != "claimValue" {
+			t.Errorf("claim %q: got %d %v, want 403 naming claimValue", claim, code, out)
 		}
 		if orgCount(t, pool, slug) != 0 {
-			t.Errorf("%s: an org was written", who)
+			t.Errorf("claim %q: an org was written", claim)
 		}
 	}
-
-	// A default-org member.
-	idp.subject, idp.extra = "member-"+s, map[string]any{"groups": []any{"default"}}
-	try("member", signIn(t, srv, idp))
-
-	// An admin of a non-default org only.
-	idp.subject, idp.extra = "other-"+s, nil
-	other := signIn(t, srv, idp)
-	if _, err := pool.Exec(ctx, "insert into org_members (org_id, user_id, role) values ($1, $2, 'admin')",
-		newOrgRow(t, pool), userIDOf(t, srv, other)); err != nil {
-		t.Fatal(err)
+	// Whoever the provider puts in engineering still maps to no org.
+	idp.subject, idp.extra = "eng-"+s, map[string]any{"groups": []any{"engineering-" + s}}
+	if got := memberships(t, pool, userIDOf(t, srv, signIn(t, srv, idp))); len(got) != 0 {
+		t.Fatalf("engineering holder's memberships = %v, want none", got)
 	}
-	try("other admin", other)
+}
 
-	// A revoked default-org admin.
+func TestCreateOrgRefusesARevokedMember(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
 	revoked, revokedID := operatorSignIn(t, srv, pool, idp, "revoked-"+s)
-	if _, err := pool.Exec(ctx, "update org_members set revoked_at = now() where user_id = $1", revokedID); err != nil {
+	if _, err := pool.Exec(context.Background(), "update org_members set revoked_at = now() where user_id = $1", revokedID); err != nil {
 		t.Fatal(err)
 	}
-	try("revoked admin", revoked)
+	// The empty-claim path is the one only the revocation gate refuses.
+	if code, out := createOrgReq(t, srv, revoked, "r"+s, "R", ""); code != http.StatusForbidden ||
+		out["error"] != "your membership was revoked, so you cannot create an org" {
+		t.Errorf("revoked: got %d %v, want 403 naming the revocation", code, out)
+	}
+	if orgCount(t, pool, "r"+s) != 0 {
+		t.Fatal("a revoked member wrote an org")
+	}
+}
+
+// The default cap is 3 for a non-operator; the operator is exempt.
+func TestCreateOrgCapsNonOperators(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	srv, pool := oidcServerMapping(t, idp, "", BootstrapAdmin{})
+	op, _ := operatorSignIn(t, srv, pool, idp, "op-"+s)
+	idp.subject, idp.extra = "user-"+s, nil
+	user := signIn(t, srv, idp)
+	for i, want := range []int{201, 201, 201, 403} {
+		slug := fmt.Sprintf("u%d-%s", i, s)
+		if code, out := createOrgReq(t, srv, user, slug, "U", ""); code != want {
+			t.Errorf("user create %d: got %d %v, want %d", i+1, code, out, want)
+		}
+	}
+	for i := range 4 {
+		slug := fmt.Sprintf("o%d-%s", i, s)
+		if code, out := createOrgReq(t, srv, op, slug, "O", slug); code != http.StatusCreated {
+			t.Errorf("operator create %d: got %d %v, want 201", i+1, code, out)
+		}
+	}
 }
 
 func TestCreateOrgIsRefusedInOpenMode(t *testing.T) {
@@ -150,6 +219,7 @@ func TestCreateOrgConflictsAndInvalidInputNameTheField(t *testing.T) {
 		{"b" + s, "B", " padded", http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", strings.Repeat("c", 257), http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", "default", http.StatusBadRequest, "claimValue"},
+		{"b" + s, "B", "", http.StatusBadRequest, "claimValue"},
 		{"b" + s, "a\x00b", "c" + s, http.StatusBadRequest, "name"},
 		{"b" + s, "B", "c\x00" + s, http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", "default\u200b", http.StatusBadRequest, "claimValue"},
@@ -283,5 +353,106 @@ func TestInstanceOperatorRefusesEmbeddedAndLinkGuestPrincipals(t *testing.T) {
 		if _, got, err := a.instanceOperator(ctx, c.p); err != nil || got != c.want {
 			t.Errorf("%s: instanceOperator = %v, %v; want %v, nil", name, got, err, c.want)
 		}
+	}
+}
+
+// The cap holds even where the database defaults to repeatable read: the
+// create pins its own isolation, so the count sees the creates it waited on.
+func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	_ = testPool(t)
+	cfg, err := pgxpool.ParseConfig(dbtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	cfg.MaxConns = 16
+	app := "cap-" + s
+	cfg.ConnConfig.RuntimeParams["application_name"] = app
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	srv := testServerWith(t, pool, Options{
+		AllowedOrigin: "http://example.test",
+		AuthMode:      ModeOIDC,
+		OIDC: auth.New(auth.Config{
+			Issuer: idp.URL, ClientID: "parley-test", RedirectURL: "http://example.test/auth/callback",
+		}),
+	})
+	idp.subject, idp.extra = "rr-"+s, nil
+	// One session per request: concurrent use of one session row is its own
+	// serialization conflict under repeatable read, unrelated to the cap.
+	codes := make([]int, 8)
+	cookies := make([]*http.Cookie, len(codes))
+	for i := range cookies {
+		cookies[i] = signIn(t, srv, idp)
+	}
+	// Hold the creator's row so every create blocks on it. Under repeatable
+	// read each one has then taken its snapshot before the first commit,
+	// which is the overlap the cap must survive.
+	userID := userIDOf(t, srv, cookies[0])
+	// Every database call below shares one 20s deadline.
+	deadline := time.Now().Add(20 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	t.Cleanup(cancel)
+	srv.Client().Timeout = 30 * time.Second
+	var wg sync.WaitGroup
+	// Cleanups run last-in first-out: the holder rolls back (a no-op once
+	// committed) before the requests are waited on, so an early exit cannot
+	// leave them blocked behind it.
+	t.Cleanup(wg.Wait)
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = holder.Rollback(rctx)
+	})
+	if _, err := holder.Exec(ctx, "select 1 from users where id = $1 for update", userID); err != nil {
+		t.Fatal(err)
+	}
+	outs := make([]map[string]any, len(codes))
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i], outs[i] = createOrgReq(t, srv, cookies[i], fmt.Sprintf("rr%d-%s", i, s), "R", "")
+		}()
+	}
+	// Only this test's server connections count, so an unrelated waiter
+	// elsewhere in the database cannot release the holder early.
+	for waiting := 0; waiting < len(codes); {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d creates reached the lock", waiting)
+		}
+		if err := pool.QueryRow(ctx, `
+			select count(*) from pg_stat_activity
+			where application_name = $1 and wait_event_type = 'Lock'`, app).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	created, capped := 0, 0
+	for i, c := range codes {
+		switch {
+		case c == http.StatusCreated:
+			created++
+		case c == http.StatusForbidden && outs[i]["error"] == store.ErrOrgCapReached.Error():
+			capped++
+		}
+	}
+	if capped != 5 {
+		t.Errorf("cap refusals = %d (%v %v), want 5", capped, codes, outs)
+	}
+	if created != 3 {
+		t.Fatalf("parallel creates under repeatable read: %d created (%v), want 3", created, codes)
 	}
 }

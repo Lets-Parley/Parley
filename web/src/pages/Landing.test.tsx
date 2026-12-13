@@ -46,6 +46,10 @@ vi.mock("../lib/api", async () => {
         return signedIn ? me : null;
       }
       if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs" && method === "POST") {
+        const b = body as { name: string; slug: string };
+        return { slug: b.slug, name: b.name, claimValue: "" };
+      }
       if (path === "/api/orgs") return myOrgs;
       if (path === "/api/spaces" && method === "GET") {
         if (useRealList) return actual.api(method, path, body, headers, signal);
@@ -1142,9 +1146,37 @@ describe("Landing across orgs", () => {
     renderApp(<Landing />);
 
     const dead = await screen.findByRole("region", { name: "No org yet" });
-    expect(within(dead).getByText(/ask an administrator/i)).toBeTruthy();
     expect(within(dead).getByText("Marcus Okonjo")).toBeTruthy();
     expect(screen.queryByPlaceholderText(/Platform Team/)).toBeNull();
+  });
+
+  // Anyone signed in through OIDC may make their own org: no claim value (only
+  // the operator may set one), and they land in it as its admin.
+  it("offers an account in no org to create one, without a claim value", async () => {
+    myOrgs = [];
+    mySpaces = [];
+    renderApp(<Landing />);
+
+    const dead = await screen.findByRole("region", { name: "No org yet" });
+    expect(within(dead).queryByText(/ask an administrator/i)).toBeNull();
+    await userEvent.click(within(dead).getByRole("button", { name: "Create an org" }));
+    expect(screen.queryByRole("textbox", { name: "Claim value" })).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Night Shift");
+    await userEvent.click(screen.getByRole("button", { name: "Create organization" }));
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/night-shift"));
+    const posts = vi.mocked(api).mock.calls.filter((c) => c[0] === "POST" && c[1] === "/api/orgs");
+    expect(posts.map((c) => c[2])).toEqual([{ name: "Night Shift", slug: "night-shift" }]);
+  });
+
+  it("offers no org create in open mode", async () => {
+    authMode = "open";
+    myOrgs = [];
+    mySpaces = [];
+    renderApp(<Landing />);
+
+    const dead = await screen.findByRole("region", { name: "No org yet" });
+    expect(within(dead).queryByRole("button", { name: "Create an org" })).toBeNull();
   });
 
   // The resume runs on its own, with no click behind it, so a caller in no org

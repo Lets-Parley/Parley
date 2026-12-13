@@ -90,6 +90,8 @@ type app struct {
 	// bootstrapAdmin is the (issuer, subject) pair an operator granted admin
 	// of the default org from configuration.
 	bootstrapAdmin BootstrapAdmin
+	// maxOrgsPerUser is Options.MaxOrgsPerUser, or its default.
+	maxOrgsPerUser int
 	orgMu          sync.Mutex
 	defaultOrg     store.Org
 	// custody is the org admin's surface over the org's spaces. It lives in
@@ -132,6 +134,9 @@ type Options struct {
 	// BootstrapAdmin, when set, is granted admin of the default org the first
 	// time that identity signs in. Ignored outside ModeOIDC.
 	BootstrapAdmin BootstrapAdmin
+	// MaxOrgsPerUser caps the orgs one user other than the instance operator
+	// may create (PARLEY_MAX_ORGS_PER_USER). Zero means DefaultMaxOrgsPerUser.
+	MaxOrgsPerUser int
 	// Version is the build's version string; "dev" when left unset.
 	Version string
 	// TrustProxyHeaders reads X-Forwarded-For only from hops in
@@ -353,6 +358,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.oidc = opts.OIDC
 		a.bootstrapAdmin = opts.BootstrapAdmin
 	}
+	a.maxOrgsPerUser = cmp.Or(opts.MaxOrgsPerUser, DefaultMaxOrgsPerUser)
 	listenCtx := opts.Context
 	if listenCtx == nil {
 		listenCtx = context.Background()
@@ -652,9 +658,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// orgs and spaces does this cookie reach", which is the question
 			// the landing page asks before it knows an org to ask within.
 			r.Get("/orgs", a.handleListMyOrgs)
-			// Creating an org is the instance operator's. Open mode is
-			// refused before the operator check reads the store.
-			r.With(a.refuseOpenMode, a.requireInstanceOperator).Post("/orgs", a.handleCreateOrg)
+			// Any signed-in OIDC user may create an org; only the instance
+			// operator may give it a claim value. Open mode is refused before
+			// anything reads the store.
+			r.With(a.refuseOpenMode).Post("/orgs", a.handleCreateOrg)
 			r.Get("/spaces", a.handleListMySpaces)
 			r.Post("/spaces", a.handleCreateSpace)
 			// The instance plugin catalog. Reading it takes membership of
