@@ -424,8 +424,9 @@ export function StandupRoom({
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
   const turnReq = useRef(0);
-  // Unmounting ends every request's claim on this page: none may speak after.
-  useEffect(() => {
+  // Unmounting ends every request's claim on this page, in the commit that
+  // removes it: none may speak after.
+  useLayoutEffect(() => {
     const req = turnReq;
     const stall = stallTimer;
     return () => {
@@ -742,7 +743,9 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined });
+      const next = { where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined };
+      // A turn's error never displaces one it does not own, such as a failed End.
+      setFail((f) => (turn !== undefined && f && f.turn !== turn ? f : next));
       return false;
     }
   }

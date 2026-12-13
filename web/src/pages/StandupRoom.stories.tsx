@@ -101,7 +101,7 @@ const turnBarFocus = (state: "aria-disabled" | "data-pressed"): Story["play"] =>
 };
 export const NextPendingFocus: Story = { play: turnBarFocus("aria-disabled") };
 export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
-/** A pressed Done keeps its own fill while the lock marks it aria-disabled, never the grey locked look. */
+/** A pressed Done keeps its own fill while the lock marks it aria-disabled, never the gray locked look. */
 const pressedKeepsFill: Story["play"] = async ({ canvasElement }) => {
   const bar = await waitFor(() => {
     const b = canvasElement.querySelector<HTMLElement>('[data-turn-bar="shown"]');
@@ -170,6 +170,9 @@ const room = (over: Partial<Envelope> & { speaker?: string; turnEndsRound?: bool
   Object.assign(e.state as object, { turnEndsRound: turnEndsRound ?? false }, speaker ? { currentSpeakerId: speaker } : {});
   return e;
 };
+/** The marigold Done: the signal fill holds through the press as well. */
+export const DonePressedKeepsSignal: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: pressedKeepsFill };
+export const DonePressedKeepsSignalDark: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, globals: { theme: "dark" }, play: pressedKeepsFill };
 const offline = { facilitatorConnected: false, facilitatorOfflineSince: new Date(Date.now() - 120_000).toISOString() };
 /** The lead, alone in its view; the marigold Done resolves to the signal fill. */
 const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasElement }) => {

@@ -2042,6 +2042,66 @@ describe("StandupRoom turn controls per role", () => {
     }
   });
 
+  it("keeps a failed End standup's error when the cap and a late answer follow it", async () => {
+    vi.useFakeTimers();
+    let refuse!: () => void;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (String(input).includes("/actions/next")) {
+        return new Promise<Response>((res) => { refuse = () => res(new Response(JSON.stringify({ error: "the turn has already moved on" }), { status: 409 })); });
+      }
+      if (init?.method === "DELETE") return Promise.resolve(new Response(JSON.stringify({ error: "could not end" }), { status: 500 }));
+      return Promise.resolve(new Response("[]", { status: 200 }));
+    });
+    try {
+      renderApp(<StandupRoom env={envelope({ facilitatorId: "marcus", state: midState() })} me={me} />);
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      openSessionActions();
+      fireEvent.click(screen.getByRole("menuitem", { name: "End room" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
+      await act(async () => {});
+      expect(document.body.textContent).toMatch(/could not end/);
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      expect(document.body.textContent).toMatch(/could not end/);
+      await act(async () => refuse());
+      expect(document.body.textContent).toMatch(/could not end/);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  for (const late of [204, 409] as const) {
+    it(`leaves a remounted room's own pending press alone when the old room's request answers ${late}`, async () => {
+      const settles: Array<() => void> = [];
+      const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        String(input).includes("/plugins/panels")
+          ? Promise.resolve(new Response("[]", { status: 200 }))
+          : new Promise<Response>((res) => { settles.push(() => res(late === 204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify({ error: "who is next has changed" }), { status: 409 }))); }),
+      );
+      const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+      try {
+        const first = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await act(async () => {});
+        first.unmount();
+        renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+        const done = screen.getByRole("button", { name: "Done" });
+        fireEvent.click(done);
+        await act(async () => {});
+        expect(settles).toHaveLength(2);
+        invalidate.mockClear();
+        await act(async () => settles[0]());
+        expect(invalidate).not.toHaveBeenCalled();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect([done.getAttribute("data-pressed"), done.getAttribute("aria-disabled")]).toEqual(["true", "true"]);
+      } finally {
+        invalidate.mockRestore();
+        send.mockRestore();
+      }
+    });
+  }
+
   it("refetches on a 409 even when the turn restarted under the request", async () => {
     let refuse!: () => void;
     const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
