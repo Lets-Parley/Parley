@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge, probe } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -344,8 +344,11 @@ async function denseReads(c: HTMLElement) {
     await expect(t.scrollWidth <= t.clientWidth, `"${name}" not clipped across`).toBe(true);
     await expect(clip.left >= seat.left - 0.5 && clip.right <= seat.right + 0.5 && clip.bottom <= seat.bottom + 0.5, `"${name}" ${box(clip)} inside its seat ${box(seat)}`).toBe(true);
     await expect(t.getAttribute("title")).toBe(name);
+    await expect(parseFloat(getComputedStyle(t).fontSize), `"${name}" at the 12px floor`).toBeGreaterThanOrEqual(12);
   }
-  const dot = c.querySelector<HTMLElement>("[data-facilitator-dot]")!.getBoundingClientRect();
+  const puck = c.querySelector<HTMLElement>("[data-facilitator-dot]")!;
+  await expect(parseFloat(getComputedStyle(puck, "::after").fontSize), "D at the 12px floor").toBeGreaterThanOrEqual(12);
+  const dot = puck.getBoundingClientRect();
   const av = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-av]')!;
   const walker = document.createTreeWalker(av, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/^[A-Z]{1,3}$/.test(n.textContent?.trim() ?? "") ? 1 : 3) });
   const range = document.createRange();
@@ -372,8 +375,11 @@ export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roo
 
 /** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
 async function phoneDraftCue(c: HTMLElement) {
-  const trigger = await within(c).findByRole("button", { name: "Split options · 1 draft story" });
-  await expect(trigger.textContent).toContain("Split · 1 draft story");
+  const trigger = await within(c).findByRole("button", { name: /1 draft story/ });
+  const shown = trigger.textContent!.trim();
+  await expect(shown).toBe("Split · 1 draft story");
+  // Label in name: the accessible name carries the visible text verbatim, in order.
+  await expect(trigger.getAttribute("aria-label") ?? shown).toContain(shown);
   const r = trigger.getBoundingClientRect();
   await expect(r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, `trigger ${box(r)} across`).toBe(true);
   for (const e of [trigger, ...trigger.querySelectorAll<HTMLElement>("*")]) await expect(e.scrollWidth <= e.clientWidth + 0.5, "trigger text unclipped").toBe(true);
@@ -923,3 +929,38 @@ export const LeadRemoveChild = removeChild("wide1440", "light");
 export const LeadRemoveChildDark = removeChild("wide1440", "dark");
 export const LeadRemoveChildPhone = removeChild("phone", "light");
 export const LeadRemoveChildPhoneDark = removeChild("phone", "dark");
+
+/** Reconnecting after a save, Next story cannot deal: not pending, so it keeps the unavailable look and no edge (#1266). */
+export const LeadNextReconnecting: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme: "light" },
+  args: { env: tableEnv("saved"), status: "reconnecting" },
+  play: async ({ canvasElement: c }) => {
+    const next = await within(c).findByRole("button", { name: /^Next story/ });
+    await expect(next.getAttribute("aria-disabled")).toBe("true");
+    await expect(next.hasAttribute("data-pending")).toBe(false);
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(c), "no edge on an unavailable control").toHaveLength(0);
+    await expect(getComputedStyle(next).backgroundColor).not.toBe(probe(c, "backgroundColor", "var(--tt-action)"));
+  },
+};
+
+/** A pressed Save, its answer pending, keeps the one edge (#1266). */
+const pendingSave = (theme: "light" | "dark"): Story => ({
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme },
+  args: { env: tableEnv("revealed") },
+  play: async ({ canvasElement: c }) => {
+    const real = window.fetch;
+    window.fetch = (input, init) => (init?.method === "POST" ? new Promise<Response>(() => {}) : real(input, init));
+    try {
+      // Settled first, so the press lands on the resting lead.
+      const save = await oneEdge(c, /^Save 5 to story$/, false);
+      await userEvent.click(save);
+      await waitFor(() => expect(save.getAttribute("data-pending")).toBe("true"));
+      await oneEdge(c, /^Save 5 to story$/, false);
+    } finally {
+      window.fetch = real;
+    }
+  },
+});
+export const LeadSavePending = pendingSave("light");
+export const LeadSavePendingDark = pendingSave("dark");

@@ -771,6 +771,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-lead={verdictLeads || undefined}
       className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
+      data-pending={(isAnswerPending && status === "live") || undefined}
       aria-disabled={isAnswerPending || status !== "live" || undefined}
       onClick={() => requestDeal(nextStory)}
     >
@@ -786,6 +787,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current}
+          data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
           onClick={(e) => { if (isAnswerPending) return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
@@ -819,6 +821,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               data-lead={verdictLeads || undefined}
               className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonGo}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => {
                 const value = hero.save!;
@@ -1030,7 +1033,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {(!phone || !isSplitExtrasShown) && splitToggleButton}
       {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
         <ActionMenu
-          label={`Split options${draftCue}`}
+          label={`Split${draftCue} options`}
           triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
           trigger={<><span>Split{draftCue}</span><MoreGlyph /></>}>
           {(close) => (
@@ -1053,6 +1056,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         <button
           type="button"
           className={buttonQuiet + " min-h-[44px]"}
+          data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           onClick={() => void recordTotalFor(fan)}
         >
@@ -1099,6 +1103,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               type="button"
               data-lead={lead === "question" || undefined}
               className={leadClass(lead === "question") + " min-h-[44px]"}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => void recordTotalFor(questionFan)}
             >
@@ -1109,6 +1114,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             type="button"
             data-lead={(lead === "question" && questionTotal === null) || undefined}
             className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
               if (isAnswerInFlight.current) return;
@@ -1122,6 +1128,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ref={leaveChoice}
             type="button"
             className={buttonQuiet + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => void leaveParentUnestimated(questionFan)}
           >

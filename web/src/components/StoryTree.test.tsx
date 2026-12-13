@@ -1341,3 +1341,17 @@ it.each([
   expect(composer().value).toBe(status ? "" : "Half a tit");
   if (status) expect(screen.getByText(status)).toBeTruthy();
 });
+
+it("keeps the composer and its Adding status while a refresh briefly takes write access away (#1266)", async () => {
+  const user = userEvent.setup();
+  vi.mocked(action).mockImplementation(() => new Promise(() => {}));
+  const room = splitRoom([...adoptedSplit([childStory("API"), childStory("UI")]), childStory("Draft")], { currentStoryId: null });
+  const view = renderApp(<FanHarness room={room} />);
+  await user.type(composer(), "Refunds{Enter}");
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} canEdit={false} />);
+  expect(composer()).toBeTruthy();
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} />);
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+});
