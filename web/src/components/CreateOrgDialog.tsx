@@ -25,8 +25,8 @@ function fieldText(err: unknown, field: Field): string {
 
 /**
  * The form for a new org; the creator becomes its first admin. Only the
- * instance operator may set a claim value (withClaim), so everyone else's org
- * gets its members from invites.
+ * instance operator may set a claim value (withClaim); anyone else's org holds
+ * only its creator until the operator gives it one.
  */
 export function CreateOrgDialog({ onClose, withClaim = false }: { onClose: () => void; withClaim?: boolean }) {
   const [name, setName] = useState("");
