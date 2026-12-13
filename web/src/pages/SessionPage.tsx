@@ -95,10 +95,6 @@ function SessionRoom({ id }: { id: string }) {
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const toast = useToast();
-  const setAnnounceOthers = useCallback(
-    (on: boolean) => void saveAnnounceThrows(qc, on).catch(() => toast("Couldn't change that. Try again.")),
-    [qc, toast],
-  );
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
@@ -137,6 +133,11 @@ function SessionRoom({ id }: { id: string }) {
   }
   const needsName = !guest && !me.isLoading && me.data === null;
   const identity = liveIdentity ?? (needsName ? keptIdentity : null);
+  // Bound to the person the toggle renders for, which under the expired-session overlay is the kept identity.
+  const setAnnounceOthers = useCallback(
+    (on: boolean) => void saveAnnounceThrows(qc, on, identity?.id).catch(() => toast("Couldn't change that. Try again.")),
+    [qc, toast, identity?.id],
+  );
   const sounds = useNotificationSoundControls(identity, setAudioBlocked);
 
   async function prepareRemint() {

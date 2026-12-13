@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
+import { waitingSaves } from "../lib/notificationSettings";
 
 type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean };
 
@@ -507,32 +508,94 @@ describe("/profile Jira section", () => {
     expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it("keeps a sound choice in flight when an avatar save answers with the old value", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const path = String(input);
-      const method = init?.method ?? "GET";
-      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
-      const me = { id: "avatar-carrie", name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: false, announceThrows: false };
-      if (path === "/api/auth") return json({ mode: "open" });
-      if (path === "/api/orgs") return json([]);
-      if (path === "/api/me/settings") {
-        await held;
-        return json({ ...me, notificationSounds: true });
-      }
-      if (path === "/api/me/avatar") return json({ ...me, avatarIcon: WREN });
-      if (path === "/api/me" && method === "GET") return json(me);
-      return json({});
+  for (const via of ["avatar", "name"] as const) {
+    /** Sounds start Off; the settings PATCH and the profile write each answer when released. */
+    const profileServer = (id: string) => {
+      const gate = () => { let release!: () => void; const p = new Promise<void>((r) => (release = r)); return { p, open: release }; };
+      const settings = gate();
+      const profile = gate();
+      let sounds = false;
+      const who = { id };
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const path = String(input);
+        const method = init?.method ?? "GET";
+        const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+        const me = () => ({ id: who.id, name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: sounds, announceThrows: false });
+        if (path === "/api/auth") return json({ mode: "open" });
+        if (path === "/api/orgs") return json([]);
+        if (path === "/api/me/settings") {
+          await settings.p;
+          sounds = true;
+          return json(me());
+        }
+        if (path === "/api/me/avatar" || (path === "/api/me" && method === "POST")) {
+          // Read before the settings write commits, answered whenever released.
+          const before = me();
+          await profile.p;
+          return json(path === "/api/me/avatar" ? { ...before, avatarIcon: WREN } : { ...before, name: "Carrie W." });
+        }
+        if (path === "/api/me" && method === "GET") return json(me());
+        return json({});
+      });
+      const { queryClient } = renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
+      return { settings, profile, who, queryClient };
+    };
+    const edit = async () => {
+      if (via === "avatar") await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
+      else await userEvent.type(await screen.findByLabelText("Display name"), "!");
+      await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    };
+    const soundsOn = () => (screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked;
+
+    it(`keeps a sound choice in flight when ${via === "avatar" ? "an" : "a"} ${via} save answers with the old value`, async () => {
+      const { settings, profile } = profileServer(`${via}-carrie`);
+      await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
+      await edit();
+      profile.open();
+      await waitFor(() => expect(live()).toBe("Profile saved"));
+      expect(soundsOn()).toBe(true);
+      settings.open();
     });
-    renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
-    await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
-    await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
-    await waitFor(() => expect(wearsWren()).toBe(true));
-    expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
-    release();
-  });
+
+    it(`keeps a confirmed sound choice when ${via === "avatar" ? "an" : "a"} ${via} save read before it answers after it`, async () => {
+      const { settings, profile } = profileServer(`late-${via}-carrie`);
+      await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
+      await edit();
+      settings.open();
+      // The settings save has ended: its slot is gone, so only the completion stamp can mask the late answer.
+      await waitFor(() => expect(waitingSaves()).toBe(0));
+      profile.open();
+      await waitFor(() => expect(live()).toBe("Profile saved"));
+      expect(soundsOn()).toBe(true);
+    });
+
+    it(`never writes ${via === "avatar" ? "an" : "a"} ${via} answer for someone the tab no longer shows`, async () => {
+      const { settings, profile, who, queryClient } = profileServer(`gone-${via}-carrie`);
+      const written: string[] = [];
+      queryClient.getQueryCache().subscribe((e) => {
+        if (e.type === "updated" && e.query.queryKey[0] === "me") written.push((e.query.state.data as { id?: string } | null)?.id ?? "nobody");
+      });
+      settings.open();
+      await screen.findByRole("switch", { name: "Notification sounds" });
+      await edit();
+      // Another tab signs in as someone else; this tab's focus refetch shows them.
+      who.id = `next-${via}-carrie`;
+      const getsBefore = () => vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u) === "/api/me" && (i?.method ?? "GET") === "GET").length;
+      const before = getsBefore();
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(getsBefore()).toBeGreaterThan(before));
+      await act(async () => {});
+      const afterFocus = getsBefore();
+      expect(written.at(-1)).toBe(`next-${via}-carrie`);
+      const from = written.length;
+      // The held profile answer names the person it was sent for, not the one shown now: it is read again instead of written.
+      profile.open();
+      await waitFor(() => expect(getsBefore()).toBeGreaterThan(afterFocus));
+      await act(async () => {});
+      // While the cache held the next person, the old answer was never written.
+      expect(written.slice(from)).not.toContain(`gone-${via}-carrie`);
+    });
+  }
 
   it("shows sounds On when a save outlives its deadline and then commits", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

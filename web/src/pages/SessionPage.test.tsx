@@ -268,7 +268,7 @@ describe("SessionPage wiring", () => {
     const item = screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ });
     expect(item.getAttribute("aria-checked")).toBe("false");
     await userEvent.click(item);
-    expect(api).toHaveBeenCalledWith("PATCH", "/api/me/settings", { announceThrows: true });
+    expect(api).toHaveBeenCalledWith("PATCH", "/api/me/settings", expect.objectContaining({ announceThrows: true }));
     await userEvent.click(await seat());
     await waitFor(() => expect(screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ }).getAttribute("aria-checked")).toBe("true"));
   });
@@ -340,9 +340,9 @@ describe("SessionPage wiring", () => {
     expect(button.getAttribute("aria-pressed")).toBe("false");
     await userEvent.click(button);
     await waitFor(() =>
-      expect(vi.mocked(api)).toHaveBeenCalledWith("PATCH", "/api/me/settings", {
+      expect(vi.mocked(api)).toHaveBeenCalledWith("PATCH", "/api/me/settings", expect.objectContaining({
         notificationSounds: true,
-      }),
+      })),
     );
   });
 

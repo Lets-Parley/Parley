@@ -6,7 +6,7 @@ import { describeFace, faceId, faceLabel, parseFace, presets, type Face } from "
 import { squash } from "../lib/motion";
 import { useMotionPreference } from "../lib/motionPreference";
 import { notificationAudio } from "../lib/notificationAudio";
-import { keepPendingSettings, saveNotificationSounds } from "../lib/notificationSettings";
+import { readStamp, saveNotificationSounds, writeMe } from "../lib/notificationSettings";
 import { useDocumentTitle, useTheme, useToast } from "../lib/ui";
 import { AdminFrame } from "../components/AdminFrame";
 import { Avatar } from "../components/Avatar";
@@ -113,8 +113,9 @@ function ProfileEditor({ me }: { me: Me }) {
     setLive("Saving");
     if (tried.face) {
       try {
+        const since = readStamp();
         const updated = await api<Me>("PATCH", "/api/me/avatar", { icon: face });
-        qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(updated, m));
+        writeMe(qc, updated, since);
         setStored((s) => ({ ...s, face }));
       } catch {
         failed.face = true;
@@ -123,8 +124,9 @@ function ProfileEditor({ me }: { me: Me }) {
     // Last: it rotates the session cookie.
     if (tried.name) {
       try {
+        const since = readStamp();
         const updated = await api<Me>("POST", "/api/me", { name: trimmed });
-        qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(updated, m));
+        writeMe(qc, updated, since);
         setStored((s) => ({ ...s, name: trimmed }));
       } catch {
         failed.name = true;
@@ -337,7 +339,7 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
                 // The save shows the choice and then what the server holds; nothing to roll back here.
-                saveNotificationSounds(qc, on).catch((err) => {
+                saveNotificationSounds(qc, on, me.id).catch((err) => {
                   say(errorText(err));
                 });
               }}

@@ -32,10 +32,12 @@ export function useNotificationSoundControls(
     }
     setSaving(true);
     try {
-      await saveNotificationSounds(qc, next);
-      if (next) {
+      const saved = await saveNotificationSounds(qc, next, me?.id);
+      if (next && saved.notificationSounds) {
         void activation?.then(async (ready) => {
           if (request !== audioRequest.current || !mounted.current) return;
+          // Another tab or control may have turned sounds Off while audio was starting.
+          if (!qc.getQueryData<Me | null>(["me"])?.notificationSounds) return;
           onBlockedChange(!ready);
           if (ready) await notificationAudio.play("poker-start");
         });
@@ -49,8 +51,11 @@ export function useNotificationSoundControls(
   }
 
   async function recover() {
+    const clicked = me?.id;
     const ready = await notificationAudio.activate();
     if (!mounted.current) return;
+    const now = qc.getQueryData<Me | null>(["me"]);
+    if (!now?.notificationSounds || now.id !== clicked) return;
     onBlockedChange(!ready);
     if (ready) await notificationAudio.play("poker-start");
   }
