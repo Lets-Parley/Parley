@@ -6,7 +6,7 @@
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
-      "shot_at": "cb772b2e6b190f2bd71b41bddedfad1360c40575",
+      "shot_at": "dc43284c6a39a37aa9d36d503fc846b9c20e9725",
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
