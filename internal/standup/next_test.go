@@ -206,6 +206,9 @@ func TestAdvanceRefusesAStaleTurnAfterRestart(t *testing.T) {
 	if code := roundCall(t, pool, sess, ids[0], next, body); code != http.StatusConflict {
 		t.Fatalf("stale retry after restart: %d, want 409", code)
 	}
+	if code := roundCall(t, pool, sess, ids[0], next, `{"speakerStartedAt":"yesterday"}`); code != http.StatusBadRequest {
+		t.Fatalf("malformed speakerStartedAt: %d, want 400", code)
+	}
 	if who, v := speakerAndVersion(t, pool, sess.ID); who != ids[0] || v != before {
 		t.Fatalf("after a refused retry: speaker %s version %d, want Ann at %d", who, v, before)
 	}
@@ -217,5 +220,9 @@ func TestAdvanceRefusesAStaleTurnAfterRestart(t *testing.T) {
 	body = `{"expectedSpeakerId":"` + ids[0] + `","expectedNextId":"` + ids[1] + `","speakerStartedAt":` + string(stamp) + `}`
 	if code := roundCall(t, pool, sess, ids[0], next, body); code != http.StatusNoContent {
 		t.Fatalf("matching turn: %d", code)
+	}
+	// An explicit null is the same as leaving the field out.
+	if code := roundCall(t, pool, sess, ids[0], next, `{"expectedSpeakerId":"`+ids[1]+`","speakerStartedAt":null}`); code != http.StatusNoContent {
+		t.Fatalf("null speakerStartedAt: %d", code)
 	}
 }

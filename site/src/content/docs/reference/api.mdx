@@ -423,7 +423,8 @@ every skip. A request may also carry `speakerStartedAt`, the start of the turn
 it means to end, as served in the standup state. If the live turn started at a
 different time, the request is **409**. A retry sent before a restart that
 opens on the same speakers therefore cannot end the new turn. A request without
-the field is not checked this way.
+the field, or with `"speakerStartedAt": null`, is not checked this way. A value
+that is not an RFC 3339 timestamp is **400**.
 
 No action may declare `GET` or `HEAD`; registering a kind that does is refused
 at startup. Every action is a write, and the cross-site guard exempts `GET` on

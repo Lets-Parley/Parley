@@ -395,6 +395,8 @@ export function StandupRoom({
   // The turn lock holds until the request has settled as well as the beat has
   // passed, so a slow retry cannot race a second Done.
   const busyRef = useRef(false);
+  const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(stallTimer.current), []);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
@@ -441,7 +443,6 @@ export function StandupRoom({
     const expected = st.currentSpeakerId;
     const turn = turnKey;
     const startedAt = st.speakerStartedAt;
-    let stall: ReturnType<typeof setTimeout> | undefined;
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
@@ -450,10 +451,26 @@ export function StandupRoom({
         // A stalled response would hold the lock forever: after a while the
         // press is given up and offered again. The server's turn check refuses
         // the old request if it lands after a retry.
+        const req = action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt });
+        let timedOut = false;
+        // A late answer still speaks for the latest press: a success or a 409
+        // takes back the timeout's error, and a 409 refetches the room.
+        req.then(
+          () => timedOut && mine === turnReq.current && setFail(null),
+          (late: unknown) => {
+            if (!timedOut || mine !== turnReq.current || !(late instanceof ApiError && late.status === 409)) return;
+            void qc.invalidateQueries({ queryKey: ["session", env.id] });
+            setFail(null);
+          },
+        );
         await Promise.race([
-          action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt }),
+          req,
           new Promise((_, reject) => {
-            stall = setTimeout(() => reject(new NetworkError("turn request timed out")), TURN_TIMEOUT_MS);
+            clearTimeout(stallTimer.current);
+            stallTimer.current = setTimeout(() => {
+              timedOut = true;
+              reject(new NetworkError("turn request timed out"));
+            }, TURN_TIMEOUT_MS);
           }),
         ]);
       } catch (err) {
@@ -467,7 +484,7 @@ export function StandupRoom({
         if (moved || turnNow.current !== turn) return;
         throw err;
       } finally {
-        clearTimeout(stall);
+        clearTimeout(stallTimer.current);
         if (mine === turnReq.current) {
           busyRef.current = false;
           setBusy(false);
@@ -1305,7 +1322,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && (!myTurn || busy)) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
