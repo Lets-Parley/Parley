@@ -96,6 +96,7 @@ import {
   splitFanOf,
   splitParents,
   undoneSentence,
+  queueDealIds,
 } from "../lib/splitFan";
 import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
 
@@ -180,7 +181,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // as live (and inert), then the summary enters. Opened ended, no exit.
   // `overlap`: the last pieces are still falling while the summary rises in over them.
   const [exit, setExit] = useState<"none" | "exiting" | "overlap" | "done">("none");
-  if (env.endedAt !== null && justEnded && exit === "none") setExit("exiting");
+  // The summary comes in on the first exit frame, over the falling table, so it leads from that frame on (#1325).
+  if (env.endedAt !== null && justEnded && exit === "none") setExit("overlap");
   else if (env.endedAt === null && exit !== "none") setExit("none");
   const exiting = exit === "exiting" || exit === "overlap";
   const overlap = exit === "overlap";
@@ -202,6 +204,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // One close point for the room's dialogs: once the room ends, none can act, so none stays to hold the view's only
+  // edge from the summary (#1325). A dropped connection closes the confirms too; the editors keep what was typed.
+  const roomEnded = exiting || env.endedAt !== null;
+  if ((roomEnded || status !== "live") && (confirmEnd || confirmReset || dealReview)) {
+    setConfirmEnd(false);
+    setConfirmReset(false);
+    setDealReview(null);
+  }
+  if (roomEnded && (estimateEditor || scopeEditor || isComposingStory)) {
+    setEstimateEditor(null);
+    setScopeEditor(null);
+    setComposingStory(false);
+  }
   const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
@@ -220,16 +235,22 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const revealedOnLoad = useRef(env.revealed);
   // At the reveal the hand sinks out of the dock before the strip takes its
   // place, rather than cutting to it in one frame.
+  const verdictFocus = useRef(false);
   const [handGone, setHandGone] = useState(env.revealed);
   if (!env.revealed && handGone) setHandGone(false);
   useEffect(() => {
     if (!env.revealed || handGone) return;
-    const id = setTimeout(() => setHandGone(true), motionReduced() ? 0 : HAND_LEAVE_MS);
+    const id = setTimeout(() => {
+      // Focus on the temporary row's Save follows it to the docked Save, which replaces it (#1325).
+      if (document.activeElement?.closest("[data-dock-act]")) verdictFocus.current = true;
+      setHandGone(true);
+    }, motionReduced() ? 0 : HAND_LEAVE_MS);
     return () => clearTimeout(id);
   }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
   // Revealed, a phone's hand sits after the results in the flow, never over the chart.
   const docked = env.revealed && handGone;
+
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
@@ -264,7 +285,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Reveal pressed from the keyboard: its button is swapped out, so focus
   // moves to what replaces it (Save, or Vote again) rather than to the body.
   const revealByKey = useRef(false);
-  const verdictFocus = useRef(false);
   const wasRevealed = useRef(env.revealed);
   if (env.revealed !== wasRevealed.current) {
     wasRevealed.current = env.revealed;
@@ -507,7 +527,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }, []);
   useEffect(() => {
     if (!exiting) return;
-    const parts = [...(stage.current?.children ?? [])] as HTMLElement[];
+    // The summary arrives with the exit and leads from its first frame: it is not one of the falling pieces.
+    const parts = ([...(stage.current?.children ?? [])] as HTMLElement[]).filter((el) => !el.hasAttribute("data-summary-slot"));
     const drops: Animation[] = [];
     for (const [i, el] of parts.entries()) {
       if (typeof el.animate !== "function") continue;
@@ -753,14 +774,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   const lead = pokerLead({
     facilitator: isFacilitator,
-    ended,
+    // The summary leads from the frame it comes in, while the old table is still falling, so the exit never paints none or two (#1325).
+    ended: ended || overlap,
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
     // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
     verdict: Boolean(current || (status === "live" && (phone || !dealNext) && fan && !questionFan && nextStory)),
   });
-  const verdictLeads = lead === "verdict";
+  // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
+  const verdictLeads = lead === "verdict" && status === "live";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
@@ -790,7 +813,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
-          onClick={(e) => { if (isAnswerPending) return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
+          onClick={(e) => { if (isAnswerPending || status !== "live") return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
@@ -1217,7 +1240,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <ErrorRow fail={fail} onDismiss={() => setFail(null)} />
         </div>
       )}
-      <div ref={stage} hidden={phone && !ended && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+      <div ref={stage} hidden={phone && !ended && !overlap && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
           data-fan-item="strip"
@@ -1274,6 +1297,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onReflow={reflowFan}
             onDeal={requestDeal}
             onLeadChange={setTreeLeads}
+            mayLead={!overlap}
             estimateCards={st.deck.values.filter(card => card !== "?" && card !== "coffee")}
             onSetEstimate={async (story, estimate) => {
               try {
@@ -1365,7 +1389,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Every story has an estimate</p>
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(planningStories, st.stories, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
               <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
                 Add a story
               </button>
@@ -1442,7 +1466,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-20 lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
             {phone && claim}
             {env.revealed && handGone ? (
-              <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
+              <div style={{ animation: "dock-in 240ms var(--ease-settle) both" }}>
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
                 {phone && roundVerdict && (
                   <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2">
@@ -1453,10 +1477,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ) : (
             // While it leaves, the hand is the one you last saw, exactly: the
             // reveal's own changes (no pick, "Votes revealed") never show in it.
-            <div inert={env.revealed} style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
+            <div inert={env.revealed} style={env.revealed ? { animation: `${phone ? "hand-drop" : "hand-leave"} ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
               {...(env.revealed ? leavingHand.current : handView)}
-              action={phone ? roundVerdict : undefined}
+              action={phone && !env.revealed ? roundVerdict : undefined}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>
@@ -1465,6 +1489,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               }
             />
             </div>
+            )}
+            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325), its edge clear of the screen bottom. */}
+            {phone && env.revealed && !handGone && roundVerdict && (
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 py-2">
+                {roundVerdict}
+              </div>
             )}
           </div>
         )}
@@ -1524,7 +1554,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
             </button>
-            <button className={buttonPrimary + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
+            <button data-lead={(isFacilitator && !ended && status === "live") || undefined} className={(isFacilitator && !ended && status === "live" ? buttonLead : buttonPrimary) + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
           </div>
         </Modal>
       )}
@@ -1547,6 +1577,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setEstimateEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!estimateCard || !isFacilitator || ended || status !== "live"}
               onClick={async () => {
@@ -1576,6 +1607,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setScopeEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!scopeTitle.trim() || !isFacilitator || ended}
               onClick={async () => {
@@ -1649,6 +1681,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Keep them
             </button>
             <button
+              data-lead=""
               className={buttonDanger}
               onClick={async () => {
                 const target = confirmRemove;

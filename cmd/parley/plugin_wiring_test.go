@@ -426,6 +426,7 @@ func TestEveryOptionMainCanSetIsActuallySet(t *testing.T) {
 		EmbedProviders:      []api.EmbedProvider{{Name: "meet"}},
 		JiraClientID:        "cid",
 		JiraClientSecret:    "cs",
+		MaxOrgsPerUser:      2,
 	}
 	opts := apiOptions(t.Context(), cfg, true, &plugin.Store{}, &plugin.Host{}, &plugin.BundleStore{})
 

@@ -849,11 +849,11 @@ export function Table({
           >
             {votedCount}
             <span className="text-[var(--tt-felt-ink-soft)]"> / {canVote}</span>
-            <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+            <span className="ml-2 align-middle text-xs uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               voted
             </span>
             {away > 0 && (
-              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+              <span className="ml-2 align-middle text-xs uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
                 · {away} away
               </span>
             )}
@@ -1008,7 +1008,7 @@ export function Table({
             data-testid="spectator-rail"
             className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/60 pt-3"
           >
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+            <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               spectators
             </div>
             {spectators.map((p) => (

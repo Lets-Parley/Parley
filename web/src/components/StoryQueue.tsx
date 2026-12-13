@@ -5,7 +5,7 @@ import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueParts } from "../lib/splitFan";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueDealIds, queueParts } from "../lib/splitFan";
 import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
@@ -42,11 +42,17 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     ghost.removeAttribute("aria-labelledby");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
+    ghost.setAttribute("data-queue-ghost", "");
+    // Under the live queue, so nothing it draws covers the incoming lead's edge (#1325).
+    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "0", pointerEvents: "none" });
+    Object.assign(el.style, { position: "relative", zIndex: "1" });
+    // Reopened, the live queue rises into place on a spring: no pop, and no fade on its lead.
+    if (!ended && !motionReduced()) el.animate(QUEUE_SPRING.map((x) => ({ transform: `translateY(${(16 * x).toFixed(1)}px)` })), { duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
+    // The old queue drops away, gathering speed as it goes; the new one is there at full strength under it,
+    // so a lead in it has its edge from the first frame (#1325).
+    ghost.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${motionReduced() ? 0 : 16}px)` }], { duration: ms, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
     const from = easing.current ? shown : prev.h;
     easing.current?.cancel();
     easing.current = null;
@@ -225,12 +231,7 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
-  const dealIds = isFacilitator
-    ? [
-        ...groups.filter((p) => p.planningRole !== "context" && p.id !== currentStoryId).map((p) => p.id),
-        ...standalone.filter((s) => (!s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0) && s.id !== currentStoryId).map((s) => s.id),
-      ]
-    : [];
+  const dealIds = isFacilitator ? queueDealIds(stories, allStories, currentStoryId) : [];
   const next = nextDeal(stories, allStories, currentStoryId)?.id;
   const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
   const addLeads = leadAdd && dealIds.length === 0;
@@ -290,7 +291,7 @@ export function StoryQueue({
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
             {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
           </div>
-          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-(color:--tt-ink-mute)">
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[12px] font-medium text-(color:--tt-ink-mute)">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
@@ -337,7 +338,7 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block text-[11px] text-(color:--tt-ink-mute)">
+              <span className="block text-[12px] text-(color:--tt-ink-mute)">
                 {parent.ref ? <span className="font-mono">{parent.ref}</span> : "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
@@ -369,7 +370,7 @@ export function StoryQueue({
           >
             <span className="min-w-0 flex-1">
               <span
-                className={"block text-[11px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
+                className={"block text-[12px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
                 {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
@@ -544,7 +545,7 @@ function StoryComposer({
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
             {busy ? "Adding…" : "Add to queue"}
           </button>
         </div>

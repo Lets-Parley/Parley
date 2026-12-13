@@ -422,6 +422,21 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 		if err != nil && !errors.Is(err, ErrNotAMember) {
 			return err
 		}
+		if errors.Is(err, ErrNotAMember) {
+			// A self-service org (no claim value, not the default org) has no
+			// claim anyone could join by, so a tombstone there protects
+			// nothing; it would only let its admin reach an outsider. Whether
+			// the account exists is not disclosed.
+			var selfService bool
+			if err := tx.QueryRow(ctx,
+				"select claim_value is null and slug <> 'default' from orgs where id = $1",
+				scope.OrgID).Scan(&selfService); err != nil {
+				return fmt.Errorf("reading the org's claim: %w", err)
+			}
+			if selfService {
+				return ErrNotAMember
+			}
+		}
 		if current == orgRoleAdmin && admins < 2 {
 			return ErrLastAdmin
 		}

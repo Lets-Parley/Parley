@@ -34,12 +34,14 @@ import (
 
 type app struct {
 	// casts orders each room's broadcasts; see broadcastLocal.
-	casts     roomCasts
-	pool      *pgxpool.Pool
-	users     *store.Users
-	spaces    *store.Spaces
-	sessions  *store.Sessions
-	schedules *standup.Schedules
+	casts           roomCasts
+	deliveryCtx     context.Context
+	deliveryRetries [roomDeliveryPaths]roomRetries
+	pool            *pgxpool.Pool
+	users           *store.Users
+	spaces          *store.Spaces
+	sessions        *store.Sessions
+	schedules       *standup.Schedules
 	// webhooks is nil unless PLUGIN_SECRET_KEY is set: a signing secret
 	// that cannot be stored encrypted is not stored at all.
 	publications *publication.Connections
@@ -90,6 +92,8 @@ type app struct {
 	// bootstrapAdmin is the (issuer, subject) pair an operator granted admin
 	// of the default org from configuration.
 	bootstrapAdmin BootstrapAdmin
+	// maxOrgsPerUser is Options.MaxOrgsPerUser, or its default.
+	maxOrgsPerUser int
 	orgMu          sync.Mutex
 	defaultOrg     store.Org
 	// custody is the org admin's surface over the org's spaces. It lives in
@@ -132,6 +136,9 @@ type Options struct {
 	// BootstrapAdmin, when set, is granted admin of the default org the first
 	// time that identity signs in. Ignored outside ModeOIDC.
 	BootstrapAdmin BootstrapAdmin
+	// MaxOrgsPerUser caps the orgs one user other than the instance operator
+	// may create (PARLEY_MAX_ORGS_PER_USER). Zero means DefaultMaxOrgsPerUser.
+	MaxOrgsPerUser int
 	// Version is the build's version string; "dev" when left unset.
 	Version string
 	// TrustProxyHeaders reads X-Forwarded-For only from hops in
@@ -353,6 +360,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.oidc = opts.OIDC
 		a.bootstrapAdmin = opts.BootstrapAdmin
 	}
+	a.maxOrgsPerUser = cmp.Or(opts.MaxOrgsPerUser, DefaultMaxOrgsPerUser)
 	listenCtx := opts.Context
 	if listenCtx == nil {
 		listenCtx = context.Background()
@@ -382,14 +390,12 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		}
 	}
 
-	// Router tolerates a nil pool — /version answers without a database, and
-	// tests use that. Nothing below here may assume otherwise.
-	if pool != nil {
-		go a.listen(listenCtx)
-		go a.sweepPresence(listenCtx)
-	}
 	bgCtx, stopBackground := context.WithCancel(listenCtx)
 	background := &sync.WaitGroup{}
+	a.deliveryCtx = bgCtx
+	for path := range a.deliveryRetries {
+		a.deliveryRetries[path].pending = make(map[string]roomRetry)
+	}
 	if a.pluginReconcile != nil {
 		background.Go(func() { a.runPluginReconcile(bgCtx) })
 	}
@@ -456,6 +462,15 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
 		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
+	}
+
+	// Set up the hub and metrics before background delivery can use them.
+	// A nil pool still supports /version without starting database work.
+	if pool != nil {
+		background.Go(func() { a.listen(bgCtx) })
+		background.Go(func() { a.sweepPresence(bgCtx) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomSnapshot) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomNotify) })
 	}
 
 	root := chi.NewRouter()
@@ -652,9 +667,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// orgs and spaces does this cookie reach", which is the question
 			// the landing page asks before it knows an org to ask within.
 			r.Get("/orgs", a.handleListMyOrgs)
-			// Creating an org is the instance operator's. Open mode is
-			// refused before the operator check reads the store.
-			r.With(a.refuseOpenMode, a.requireInstanceOperator).Post("/orgs", a.handleCreateOrg)
+			// Any signed-in OIDC user may create an org; only the instance
+			// operator may give it a claim value. Open mode is refused before
+			// anything reads the store.
+			r.With(a.refuseOpenMode).Post("/orgs", a.handleCreateOrg)
 			r.Get("/spaces", a.handleListMySpaces)
 			r.Post("/spaces", a.handleCreateSpace)
 			// The instance plugin catalog. Reading it takes membership of

@@ -101,7 +101,7 @@ describe("PokerSummary", () => {
     expect(screen.getByText("2 others voted, then left")).toBeTruthy();
   });
 
-  it("starts the entrance fully transparent", () => {
+  it("rises in at full strength, so Download CSV's edge never fades (#1325)", () => {
     const frames: Keyframe[][] = [];
     Element.prototype.animate = function (f: Keyframe[]) { frames.push(f); return {} as Animation; } as typeof Element.prototype.animate;
     try {
@@ -109,7 +109,8 @@ describe("PokerSummary", () => {
     } finally {
       delete (Element.prototype as Partial<Element>).animate;
     }
-    expect(frames[0][0].opacity).toBe(0);
+    expect(frames[0].some((f) => "opacity" in f)).toBe(false);
+    expect(frames[0][0].transform).not.toBe(frames[0].at(-1)!.transform);
   });
 
   it("says the room had no stories, with no table", () => {

@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge, probe } from "../test/oneEdge";
+import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -149,7 +149,8 @@ const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
 // splitRevision counts the adoption and every child added. "proposed" adds a child typed
 // since, not yet committed; "fresh" deals the child before anyone has voted; "longword"
 // gives the local seat a 64-character first name with no hyphen, the longest a name can be.
-type Split = false | "adopted" | "proposed" | "fresh" | "longword";
+// "longwords" gives two adjacent peers 17- and 16-character one-word first names.
+type Split = false | "adopted" | "proposed" | "fresh" | "longword" | "longwords";
 type WireStory = Envelope["state"]["stories"][number];
 const LONG_ME = "Maximiliana-Anastasia Okonjo";
 const LONG_WORD = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft".slice(0, 64);
@@ -157,6 +158,7 @@ const localName = (split: Split) => (split === "longword" ? LONG_WORD : split ? 
 function roomEnv(split: Split): Envelope {
   const e = env();
   e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: i ? name : localName(split), avatarHue: (i * 37) % 360, spectator: false }));
+  if (split === "longwords") [e.participants[1].name, e.participants[2].name] = ["Konstantinopoulos Lawson", "Bartholomaeusine Brennan"];
   e.presence = e.participants.map((p) => p.userId);
   const st = e.state;
   if (split) {
@@ -293,7 +295,7 @@ const handInView = async (c: HTMLElement) => {
     await expect(inPort, `hand card ${box(r)} in the scrollport without scrolling`).toBe(true);
   }
 };
-const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+const splitAt = (w: "phone" | "w1024" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
   ...full(w, split),
   globals: { viewport: { value: w, isRotated: false }, theme },
   play: async ({ canvasElement }) => {
@@ -372,6 +374,42 @@ export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", longWordFits
 /** And at 390: nothing clipped across, every seat clear of the hand once scrolled to. */
 export const LongWordAt390 = splitAt("phone", "longword", "light", (c) => roomFits(c, true));
 export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roomFits(c, true));
+/** Two adjacent dense seats with long one-word names: no overlap, no clip, no seat pushed off its row, at 1440 and the narrowest felt. */
+async function adjacentLongWords(c: HTMLElement) {
+  await expect(c.querySelector('[data-seat-user="p1"] [data-seat-name-text]')?.getAttribute("title")).toBe("Konstantinopoulos Lawson");
+  await denseReads(c);
+  await roomFits(c, false);
+  const [p1, p2] = ["p1", "p2"].map((id) => c.querySelector<HTMLElement>(`[data-seat-user="${id}"]`)!.getBoundingClientRect());
+  await expect(Math.abs(p1.top - p2.top), `p1 ${box(p1)} and p2 ${box(p2)} share a row`).toBeLessThan(1);
+  await expect(Math.min(Math.abs(p1.right - p2.left), Math.abs(p2.right - p1.left)), "side by side").toBeLessThan(40);
+}
+export const AdjacentLongWordsAt1440 = splitAt("w1440", "longwords", "light", adjacentLongWords);
+export const AdjacentLongWordsAt1440Dark = splitAt("w1440", "longwords", "dark", adjacentLongWords);
+export const AdjacentLongWordsAt1024 = splitAt("w1024", "longwords", "light", adjacentLongWords);
+/** On a phone the two long names read whole too: rendered, unclipped, inside their seats, at the 12px floor. */
+async function phoneLongWords(c: HTMLElement) {
+  await roomFits(c, true);
+  for (const [id, name] of [["p1", "Konstantinopoulos Lawson"], ["p2", "Bartholomaeusine Brennan"]]) {
+    const t = c.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-name-text]`)!;
+    await expect(t.textContent, `${id} shows its first name`).toContain(name.split(" ")[0]);
+    await expect(t.getAttribute("title")).toBe(name);
+    for (let e: HTMLElement | null = t; e && e !== c; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      await expect([cs.display, cs.visibility, cs.opacity], `"${name}" seen`).not.toSatisfy(([d, v, o]: string[]) => d === "none" || v !== "visible" || o !== "1");
+    }
+    await expect(t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight + 0.5, `"${name}" not clipped`).toBe(true);
+    const r = t.getBoundingClientRect();
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    await expect(r.left >= seat.left - 0.5 && r.right <= seat.right + 0.5, `"${name}" ${box(r)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(parseFloat(getComputedStyle(t).fontSize)).toBeGreaterThanOrEqual(12);
+    // Scrolled to, the name's center is the name itself, not the fixed hand over it.
+    t.scrollIntoView({ block: "center" });
+    const m = t.getBoundingClientRect();
+    const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+    await expect(!!hit && t.contains(hit), `"${name}" center shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
+  }
+}
+export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", phoneLongWords);
 
 /** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
 async function phoneDraftCue(c: HTMLElement) {
@@ -543,10 +581,14 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
   args: { env: tableEnv(round) },
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, leads[round], false);
-    await userEvent.click(within(canvasElement).getByRole("button", { name: open }));
+    // The dialog's action has its edge at full strength on the first frame: it does not fade in with the dialog (#1315).
+    await oneLeadPainted(await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open }))), action);
     await within(document.body).findByRole("dialog");
-    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
+    // The dialog still enters with motion, not a pop-in.
+    await pressEscape();
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await entersWithMotion(() => userEvent.click(within(canvasElement).getByRole("button", { name: open })), "dialog[data-modal][open]");
   },
 });
 /** Escape returns the page's lead at full strength on the first frame. */
@@ -682,11 +724,10 @@ export const LeadSplitCommittedUndo: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const next = await oneEdge(canvasElement, /^Next story/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    // The outgoing edge is gone on the first frame, and the incoming one is there at full strength.
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    // The outgoing edge is gone at once, not fading out under the incoming one.
-    await expect(next.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
-    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await expect(next).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };
@@ -731,10 +772,46 @@ export const LeadQueuedDealUndo: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const deal = await oneEdge(canvasElement, /^Deal/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(deal).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
+  },
+};
+
+/** Keep the split hands the edge back to the queued Deal on the first frame, at full strength: no fade in (#1307). */
+export const LeadKeepSplitDeal: Story = {
+  ...LeadQueuedDealUndo,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await oneEdge(canvasElement, /^Deal/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    const keep = await c.findByRole("button", { name: "Keep the split" });
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(keep)), /^Deal/);
+    await oneEdge(canvasElement, /^Deal/);
+  },
+};
+
+/** Ending the session while a queued Deal leads at 1440: no frame paints two edges as the queue crossfades out and the summary's Download CSV comes in (#1315). */
+function EndsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    const w = window as unknown as { endRoom?: () => void; reopenRoom?: () => void };
+    w.endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
+    w.reopenRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null }));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadEndWhileDealLeads: Story = {
+  ...LeadQueuedDealUndo,
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Deal/, false);
+    // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
+    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger.
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+    await oneLeadEveryFrame(frames.map((f) => f.painted), { to: /Download CSV$/, leads: frames.map((f) => f.leads) });
+    await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
 
@@ -755,6 +832,27 @@ export const LeadTableNoDealDark = tableNoDeal("wide1440", "dark", /Add story$/)
 export const LeadTableNoDealPhone = tableNoDeal("phone", "light", /^Add a story$/);
 export const LeadTableNoDealPhoneDark = tableNoDeal("phone", "dark", /^Add a story$/);
 
+/** A split parent left without an estimate: at 390 the idle panel does not claim every story has one (#1307). */
+export const LeadSplitLeftUnestimatedPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: {
+    env: (() => {
+      const e = committedEnv();
+      const [parent, ...kids] = (e.state as unknown as { stories: Record<string, unknown>[] }).stories;
+      parent.parentEstimateAnsweredRevision = 3;
+      for (const k of kids) Object.assign(k, { estimate: "5", status: "estimated" });
+      return e;
+    })(),
+    me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 },
+  },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Add a story$/, false);
+    await expect(canvasElement).not.toHaveTextContent(/Every story has an estimate/);
+    await expect(canvasElement).toHaveTextContent(/Nothing left to deal/);
+  },
+};
+
 /** A grouped parent's Deal handing its edge to Undo split drops it at once (#1270). */
 export const LeadGroupedDealUndo: Story = {
   ...lone(() => {
@@ -770,9 +868,9 @@ export const LeadGroupedDealUndo: Story = {
     const c = within(canvasElement);
     const deal = await oneEdge(canvasElement, /^Deal/, false);
     await expect(deal).toHaveAccessibleName("Deal Refunds");
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(deal).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };
@@ -790,12 +888,17 @@ export const EdgedControlsCountsHidden: Story = {
     Object.assign(seat, { className: "tt-btn", textContent: "Held seat" });
     seat.setAttribute("data-seat-btn", "");
     seat.setAttribute("aria-disabled", "true");
-    host.append(inert, seat);
+    // A native-disabled control a regression paints with the edge is counted too (#1325).
+    const off = document.createElement("button");
+    Object.assign(off, { className: "tt-btn tt-btn-piece", textContent: "Disabled piece", disabled: true });
+    off.style.boxShadow = "var(--tt-edge-piece)";
+    host.append(inert, seat, off);
     try {
-      await expect(edgedControls(canvasElement).length).toBe(before + 2);
+      await expect(edgedControls(canvasElement).length).toBe(before + 3);
     } finally {
       inert.remove();
       seat.remove();
+      off.remove();
     }
   },
 };
@@ -846,7 +949,12 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
   args: { env: tableEnv("voting") },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(await c.findByRole("button", { name: "Split this story" }));
+    const split = await c.findByRole("button", { name: "Split this story" });
+    // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
+    const painted = firstFrame(canvasElement, async () => {});
+    // It still rises in: a pop-in fails.
+    await entersWithMotion(() => userEvent.click(split), "[data-split-composer]");
+    await oneLeadPainted(await painted, /^Add$/);
     await oneEdge(canvasElement, /^Add$/, false);
     // The composer rises in; axe reads contrast once it rests.
     await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
@@ -865,9 +973,8 @@ export const LeadParentQuestionUndoInstant: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const use = await oneEdge(canvasElement, /^Use the total/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
-    await expect(use.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
-    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
+    await expect(use).not.toHaveAttribute("data-lead");
   },
 };
 
@@ -964,3 +1071,326 @@ const pendingSave = (theme: "light" | "dark"): Story => ({
 });
 export const LeadSavePending = pendingSave("light");
 export const LeadSavePendingDark = pendingSave("dark");
+
+/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
+async function framesAfter(act: () => void, ms: number) {
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
+  await new Promise<void>((done) => {
+    const t0 = performance.now();
+    const tick = () => {
+      const ghost = document.querySelector("[data-queue-ghost]");
+      const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
+      const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
+      const docked = !!document.querySelector("[data-poker-hand].static");
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]"), leads: leadsNow(document.body) });
+      if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+      else done();
+    };
+    act();
+    requestAnimationFrame(tick);
+  });
+  return frames;
+}
+/** Reopening an ended room: the queue enters at full strength, so Deal's edge is painted from its first frame, and the outgoing summary copy moves as it leaves (#1325). */
+export const LeadReopenDeal: Story = {
+  ...LeadQueuedDealUndo,
+  args: { ...LeadQueuedDealUndo.args, env: { ...LeadQueuedDealUndo.args!.env!, endedAt: now } },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    const frames = await framesAfter(() => (window as unknown as { reopenRoom: () => void }).reopenRoom(), 500);
+    // Every frame, the first included: one lead, Download CSV handing straight to Deal.
+    await oneLeadEveryFrame(frames.map((f) => f.painted));
+    await expect(frames.at(-1)!.painted[0].name).toBe("Deal");
+    // The live queue rises in on a spring: it does not pop.
+    await expect(new Set(frames.map((f) => f.queue)).size).toBeGreaterThan(1);
+    const ghosts = [...new Set(frames.map((f) => f.ghost).filter(Boolean))];
+    await expect(ghosts.length).toBeGreaterThan(1);
+  },
+};
+/** Ending from another tab while End session's confirm is open: the open dialog keeps its action's edge, or closes (#1325). */
+export const LeadEndElsewhereDialogOpen: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false } },
+  args: { env: tableEnv("last") },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End session$/ }));
+    await within(document.body).findByRole("dialog");
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 400);
+    for (const f of frames) if (f.dialog) await expect(f.dialog.map((p) => p.name)).toEqual(["End session"]);
+    await expect(document.querySelector("dialog[open]")).toBeNull();
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    // The summary rises in; the focus check reads it once it rests.
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+};
+/** Reconnecting mid-round: Reveal cannot act, so it wears no edge (#1325). */
+export const LeadRevealReconnecting: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false } },
+  args: { env: tableEnv("voting"), status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    const reveal = await within(canvasElement).findByRole("button", { name: /^Reveal/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+    // It cannot act either: a press sends nothing.
+    const real = window.fetch;
+    let posts = 0;
+    window.fetch = (input, init) => (init?.method === "POST" ? (posts++, new Promise<Response>(() => {})) : real(input, init));
+    try {
+      await userEvent.click(reveal);
+      await new Promise((r) => setTimeout(r, 100));
+      await expect(posts).toBe(0);
+    } finally {
+      window.fetch = real;
+    }
+  },
+};
+/** A finished split beside an estimated standalone story that was split again: the queue still deals it, so the panel does not say nothing is left (#1325). */
+export const LeadSplitDoneQueueDealsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: {
+    env: (() => {
+      const e = LeadSplitLeftUnestimatedPhone.args!.env!;
+      const copy = structuredClone(e);
+      (copy.state as unknown as { stories: Record<string, unknown>[] }).stories.push({ ...doneBase, id: "s", ref: "", title: "Search", position: 9, estimate: "3", status: "estimated", splitRevision: 1 });
+      return copy;
+    })(),
+    me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 },
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Queue" });
+    await expect(canvasElement).not.toHaveTextContent(/Nothing left to deal/);
+    await expect(canvasElement).toHaveTextContent(/More to deal in the queue/);
+  },
+};
+
+/** At 390 the revealed dock rises in with its Save already at full strength: no frame fades the lead (#1325). */
+function RevealsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { revealRoom?: () => void }).revealRoom = () => setEnv(tableEnv("revealed"));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadRevealDockPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  render: (args) => <RevealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    (await oneEdge(canvasElement, /^Reveal$/, false)).scrollIntoView({ block: "nearest" });
+    // Every frame of the hand's drop keeps exactly one visible lead: Save stays in view while the old hand leaves.
+    // Docked, the hand joins the page flow after the results by design, so the lead is read there by oneEdge (scrolled to).
+    const frames = await framesAfter(() => (window as unknown as { revealRoom: () => void }).revealRoom(), 1200);
+    await oneLeadEveryFrame(frames.filter((f) => !f.docked).map((f) => f.painted));
+    await oneEdge(canvasElement, leads.revealed, false);
+  },
+};
+
+/** At 390 a keyboard Reveal keeps focus on Save through the dock: the temporary row's Save hands focus to the docked one (#1325). */
+export const RevealByKeyDockPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  render: (args) => <RevealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    const reveal = await within(canvasElement).findByRole("button", { name: /^Reveal$/ });
+    const real = window.fetch;
+    window.fetch = (async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    try {
+      reveal.focus();
+      await userEvent.keyboard("{Enter}");
+      (window as unknown as { revealRoom: () => void }).revealRoom();
+      await waitFor(() => expect(canvasElement.querySelector("[data-dock-act]:not(.relative)")).not.toBeNull(), { timeout: 3000 });
+      await waitFor(() => expect(document.activeElement).toBe(canvasElement.querySelector("[data-dock-act]:not(.relative) [data-after-reveal]")));
+    } finally {
+      window.fetch = real;
+    }
+  },
+};
+
+/** At 390 the first round dealt onto an empty table brings its hand up by translate alone: Reveal is never faded (#1325). */
+function DealsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { dealRoom?: () => void }).dealRoom = () => setEnv(tableEnv("voting"));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadFirstDealPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("voting");
+      (e.state as unknown as { currentStoryId: string | null }).currentStoryId = null;
+      return e;
+    })(),
+  },
+  render: (args) => <DealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Queue" });
+    const frames = await framesAfter(() => (window as unknown as { dealRoom: () => void }).dealRoom(), 600);
+    await oneLeadEveryFrame(frames.map((f) => f.painted).filter((p) => p.length));
+    await expect(frames.some((f) => f.painted.some((x) => /^Reveal$/.test(x.name)))).toBe(true);
+  },
+};
+
+/** Dealing a split child that was voted on asks first: the dialog's Start fresh round is its one lead (#1325). */
+export const LeadFreshRoundReview: Story = {
+  ...lone(() => {
+    const e = committedEnv();
+    Object.assign((e.state as unknown as { stories: Record<string, unknown>[] }).stories[1], { votedUserIds: ["kyle"] });
+    return e;
+  }, /^Next story/, "light"),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: /^Next story/ }));
+    await within(document.body).findByRole("dialog");
+    await oneEdge(document.body, /^Start fresh round$/, false);
+  },
+};
+
+/** Ending the room from each state that can be leading: every frame of the exit paints exactly one visible lead (#1325). */
+const exitFrames = (viewport: string, makeEnv: () => Envelope, before: (c: HTMLElement) => Promise<void>, reduced = false, asCarrie = false): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false } },
+  parameters: splitA11y,
+  args: asCarrie ? { env: makeEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } } : { env: makeEnv() },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await before(canvasElement);
+    if (reduced) document.documentElement.classList.add("reduce");
+    try {
+      const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+      await oneLeadEveryFrame(frames.map((f) => f.painted));
+      // From the first frame the room is leaving, the one lead is the summary's Download CSV.
+      const from = frames.findIndex((f) => f.leaving);
+      await expect(from).toBeGreaterThanOrEqual(0);
+      for (const f of frames.slice(from)) await expect(f.painted[0]?.name).toMatch(/Download CSV$/);
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+});
+const queuedDealEnv = () => LeadQueuedDealUndo.args!.env!;
+export const ExitFromQueuePanePhone = exitFrames("phone", queuedDealEnv, async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Queue" }));
+  await oneEdge(c, /^Deal/, false);
+}, false, true);
+export const ExitWithComposerOpen = exitFrames("wide1440", () => tableEnv("voting"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Split this story" }));
+  await oneEdge(c, /^Add$/, false);
+});
+export const ExitFromEndSession = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
+  await oneEdge(c, /^End session$/, false);
+});
+export const ExitFromRevealPhone = exitFrames("phone", () => tableEnv("voting"), async (c) => {
+  (await oneEdge(c, /^Reveal$/, false)).scrollIntoView({ block: "nearest" });
+});
+export const ExitReducedMotion = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
+  await oneEdge(c, /^End session$/, false);
+}, true);
+
+/** The fresh-round review closes when the room ends under it: the view is never left with no edge (#1325). */
+export const LeadFreshRoundReviewEnded: Story = {
+  ...LeadFreshRoundReview,
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: /^Next story/ }));
+    await within(document.body).findByRole("dialog");
+    (window as unknown as { endRoom: () => void }).endRoom();
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+};
+export const ExitWithUndoOpen = exitFrames("wide1440", () => tableEnv("undo"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Undo split" }));
+  await within(c).findByRole("group", { name: "Undo this split?" });
+});
+export const ExitWithSetEstimateOpen = exitFrames("wide1440", () => tableEnv("undo"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(document.body).findByRole("button", { name: "Set estimate" }));
+  await within(document.body).findByRole("dialog");
+});
+export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: /Add story$/ }));
+  await within(document.body).findByRole("dialog", { name: "Add a story" });
+}, false, true);
+
+/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440. */
+const roomDialog = (makeEnv: () => Envelope, label: RegExp, open: (body: HTMLElement) => Promise<void>, asCarrie = false) =>
+  dialogLeads(label, open).map((s) => ({ parameters: splitA11y, args: { env: makeEnv(), ...(asCarrie && { me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } }) }, ...s }) as Story);
+const roundAction = (name: string) => async (body: HTMLElement) => {
+  // At 390 the menu rides the rising hand: open it where it rests.
+  await within(body).findByRole("button", { name: "Round actions" });
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+  await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(body).findByRole("button", { name }, { timeout: 3000 }));
+};
+const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept facilitator-set estimate$/, roundAction("Set estimate"));
+export const LeadSetEstimatePhone = setEstimate[0];
+export const LeadSetEstimateWide = setEstimate[1];
+const changeScope = roomDialog(() => tableEnv("undo"), /^Change scope and restart review$/, roundAction("Change scope"));
+export const LeadChangeScopePhone = changeScope[0];
+export const LeadChangeScopeWide = changeScope[1];
+const withGuest = () => {
+  const e = tableEnv("voting");
+  e.participants = [...e.participants, { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false }];
+  e.presence = [...(e.presence ?? []), "carrie"];
+  return e;
+};
+const removeSeat = roomDialog(withGuest, /^Remove from room$/, async (body) => {
+  // The seat's remove control is a pointer shortcut (tabIndex -1); its menu twin is covered elsewhere.
+  await waitFor(() => expect(body.querySelector('[aria-label^="Remove "]')).not.toBeNull());
+  body.querySelector<HTMLElement>('[aria-label^="Remove "]')!.click();
+});
+export const LeadRemoveParticipantPhone = removeSeat[0];
+export const LeadRemoveParticipantWide = removeSeat[1];
+const addStory = roomDialog(queuedDealEnv, /^Add to queue$/, async (body) => {
+  const pane = within(body).queryByRole("button", { name: "Queue" });
+  if (pane) await userEvent.click(pane);
+  await userEvent.click(await within(body).findByRole("button", { name: /Add (a )?story$/ }));
+}, true);
+export const LeadAddStoryPhone = addStory[0];
+export const LeadAddStoryWide = addStory[1];
+
+/** The ended room at 390, as the page lays it out: the five played cards share one row, and every 12px caption
+ *  ("estimated", "needs review", "unestimated", "not dealt") stays inside its card column. */
+export const SummaryCaptionsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("saved");
+      const base = { notes: "", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+      (e.state as unknown as { stories: unknown[]; currentStoryId: null }).currentStoryId = null;
+      (e.state as unknown as { stories: unknown[] }).stories = [
+        { ...base, id: "1", ref: "PLAT-410", title: "Audit log export", position: 0, estimate: "5", status: "estimated" },
+        { ...base, id: "2", ref: "PLAT-411", title: "Retry webhook deliveries", position: 1, estimate: "3", status: "estimated" },
+        { ...base, id: "3", ref: "PLAT-412", title: "Fix the empty-state copy", position: 2, estimate: "8", status: "estimated", estimateNeedsReview: true },
+        { ...base, id: "4", ref: "PLAT-413", title: "Rotate ingest credentials", position: 3, estimate: null, status: "voting" },
+        { ...base, id: "5", ref: "PLAT-414", title: "Rate-limit the export endpoint", position: 4, estimate: null, status: "pending" },
+      ];
+      return { ...e, endedAt: now };
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll("[data-pl]")).toHaveLength(5));
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
+    await expect(new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top))).size).toBe(1);
+    const captions: string[] = [];
+    for (const card of cards)
+      for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
+        captions.push(span.textContent ?? "");
+        await expect(getComputedStyle(span).fontSize).toBe("12px");
+        const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
+        await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
+      }
+    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "unestimated", "not dealt"]));
+    const right = Math.max(...cards.map((c) => c.getBoundingClientRect().right));
+    await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};

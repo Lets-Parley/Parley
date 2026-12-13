@@ -445,6 +445,15 @@ export function publicationSentence(fan: SplitFan, receipts: CreationReceipt[]):
 }
 
 /** The queue's rows: split parents with live children, then everything else. */
+/** The stories the queue draws a Deal for, in order: split parents to estimate, then standalone stories without a settled estimate. */
+export function queueDealIds(stories: Story[], allStories: Story[], currentStoryId: string | null | undefined) {
+  const { groups, standalone } = queueParts(stories, allStories);
+  return [
+    ...groups.filter((p) => p.planningRole !== "context" && p.id !== currentStoryId).map((p) => p.id),
+    ...standalone.filter((s) => (!s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0) && s.id !== currentStoryId).map((s) => s.id),
+  ];
+}
+
 export function queueParts(stories: Story[], allStories: Story[]) {
   const groups = allStories.filter(s =>
     !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),

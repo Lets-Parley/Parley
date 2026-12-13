@@ -1,8 +1,10 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
-import { edgedControls, edgesAfterDismiss, oneEdge } from "../test/oneEdge";
+import { contrastOf, edgedControls, edgesAfterDismiss, oneEdge, probe } from "../test/oneEdge";
+import { useState } from "react";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
+import { SaveBar, type SaveState } from "./SaveBar";
 
 const sites = [
   { id: "c1", name: "acme", url: "https://acme.atlassian.net" },
@@ -11,6 +13,20 @@ const sites = [
 const off: JiraStatus = { connected: false, sites: [], needsReconnect: false };
 const connected: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false };
 const reconnect: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true };
+
+function ProfileSave({ save, editable }: { save?: SaveState; editable?: boolean }) {
+  const [dirty, setDirty] = useState(save !== undefined);
+  return (
+    <>
+      {editable && (
+        <button type="button" className="tt-btn" onClick={() => setDirty(true)}>
+          Edit portrait
+        </button>
+      )}
+      <SaveBar state={save ?? "idle"} dirty={dirty} name="Carrie Lawson" face="a-0052030" onDiscard={() => setDirty(false)} onSave={() => {}} />
+    </>
+  );
+}
 
 /** Seeds the status query per org, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
@@ -21,8 +37,12 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   for (const [org, st] of Object.entries((parameters.status ?? {}) as Record<string, JiraStatus>)) qc.setQueryData(["jira", org], st);
   return (
     <QueryClientProvider client={qc}>
-      <div data-world="tabletop" data-profile-page="" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
-        <Story />
+      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
+        <div data-profile-page="">
+          <Story />
+          {/* The profile's real save bar: a pending change's Save leads. */}
+          <ProfileSave save={parameters.save} editable={parameters.editable} />
+        </div>
       </div>
     </QueryClientProvider>
   );
@@ -120,3 +140,76 @@ const cancelDisconnect = (globals: Story["globals"]): Story => ({
 export const CancelDisconnect: Story = cancelDisconnect(undefined);
 export const CancelDisconnectDesktop: Story = cancelDisconnect(desktop);
 export const CancelDisconnectPhoneDark: Story = cancelDisconnect({ ...phone, theme: "dark" });
+
+/** The status check fails: Try again is the one lead on a clean profile, and goes quiet beside a pending Save (#1315). */
+const failing: Story["beforeEach"] = () => {
+  const real = window.fetch;
+  window.fetch = async () => new Response("{}", { status: 500 });
+  return () => void (window.fetch = real);
+};
+const statusDown = (save: SaveState | undefined, label: RegExp, globals?: Story["globals"]): Story => ({
+  // An org with no seeded status, so the check goes out and fails.
+  args: { orgs: [{ slug: "down", name: "Down", role: "member" }] },
+  parameters: { save },
+  globals,
+  beforeEach: failing,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Try again" });
+    await oneEdge(canvasElement, label);
+  },
+});
+export const StatusDownLeads = statusDown(undefined, /^Try again$/);
+export const StatusDownBesideSave = statusDown("idle", /^Save$/);
+export const StatusDownBesideSavePhoneDark = statusDown("idle", /^Save$/, { ...phone, theme: "dark" });
+/** While the profile saves, the pending Save keeps the one edge: the view never drops to none (#1325). */
+export const StatusDownWhileSaving = statusDown("saving", /^Saving…$/);
+export const StatusDownWhileSavingDark = statusDown("saving", /^Saving…$/, { theme: "dark" });
+/** A clean, disconnected profile: Connect Jira is the one lead; a pending Save outranks it. */
+const notConnected = (save: SaveState | undefined, label: RegExp, globals?: Story["globals"]): Story => ({
+  parameters: { save },
+  globals,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, label);
+  },
+});
+export const NotConnectedLeads = notConnected(undefined, /^Connect Jira$/);
+export const NotConnectedLeadsPhoneDark = notConnected(undefined, /^Connect Jira$/, { ...phone, theme: "dark" });
+export const NotConnectedBesideSave = notConnected("idle", /^Save$/);
+
+/** Connect Jira handing its lead to Save goes quiet in one step: fill and text snap together from rest to quiet, never a
+ *  frame between, AA on every frame (#1325). */
+const quietHandoff = (globals?: Story["globals"]): Story => ({
+  parameters: { editable: true },
+  globals,
+  play: async ({ canvasElement }) => {
+    const connect = within(canvasElement).getByRole("button", { name: "Connect Jira" });
+    const look = () => ({ fill: getComputedStyle(connect).backgroundColor, ink: getComputedStyle(connect).color, ratio: contrastOf(connect) });
+    const rest = look();
+    const frames = new Promise<ReturnType<typeof look>[]>((resolve) =>
+      document.addEventListener(
+        "click",
+        () => {
+          const seen: ReturnType<typeof look>[] = [];
+          const tick = () => (seen.push(look()), seen.length < 20 ? requestAnimationFrame(tick) : resolve(seen));
+          requestAnimationFrame(tick);
+        },
+        { capture: true, once: true },
+      ),
+    );
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Edit portrait" }));
+    const seen = await frames;
+    // Quiet is the theme's own sunken fill and ink, not whatever the last frame happened to show.
+    const quiet = { fill: probe(canvasElement, "backgroundColor", "var(--tt-sunken)"), ink: probe(canvasElement, "color", "var(--tt-ink)") };
+    await expect(quiet.fill).not.toBe(rest.fill);
+    // From the first frame that leaves rest, every frame is quiet: no frame between, no flicker back.
+    const from = seen.findIndex((f) => f.fill !== rest.fill || f.ink !== rest.ink);
+    for (const [i, f] of seen.entries()) {
+      const want = i < from ? rest : quiet;
+      await expect(want.fill === f.fill && want.ink === f.ink, `frame ${i} is ${i < from ? "at rest" : "quiet"}: ${f.fill} ${f.ink}`).toBe(true);
+      await expect(f.ratio, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
+    }
+    await oneEdge(canvasElement, /^Save$/, false);
+  },
+});
+export const QuietHandoff = quietHandoff();
+export const QuietHandoffDark = quietHandoff({ theme: "dark" });

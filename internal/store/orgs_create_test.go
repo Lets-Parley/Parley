@@ -48,7 +48,6 @@ func TestOrgsCreateValidates(t *testing.T) {
 		{"long slug", NewOrg{Slug: strings.Repeat("a", 65), Name: "N", ClaimValue: "c" + s}, ErrBadOrgSlug},
 		{"blank name", NewOrg{Slug: "b" + s, Name: "   ", ClaimValue: "c" + s}, ErrBadOrgName},
 		{"long name", NewOrg{Slug: "b" + s, Name: strings.Repeat("n", 65), ClaimValue: "c" + s}, ErrBadOrgName},
-		{"empty claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: ""}, ErrBadClaimValue},
 		{"padded claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: " c" + s}, ErrBadClaimValue},
 		{"long claim", NewOrg{Slug: "b" + s, Name: "N", ClaimValue: strings.Repeat("c", 257)}, ErrBadClaimValue},
 		{"empty slug", NewOrg{Slug: "", Name: "N", ClaimValue: "c" + s}, ErrBadOrgSlug},
@@ -134,5 +133,59 @@ func TestSetClaimValueCollisionNamesTheHolder(t *testing.T) {
 	err := o.SetClaimValue(context.Background(), "p"+s, "shared-"+s)
 	if !errors.Is(err, ErrClaimValueTaken) || !strings.Contains(err.Error(), `"h`+s+`"`) {
 		t.Fatalf("collision = %v, want ErrClaimValueTaken naming org h%s", err, s)
+	}
+}
+
+// An empty claim value stores none, so no token's claim can ever map into the
+// org, and the creator is recorded.
+func TestOrgsCreateWithoutAClaimStoresNone(t *testing.T) {
+	o := &Orgs{Pool: testPool(t)}
+	ctx := context.Background()
+	s := orgSuffix(t)
+	var user string
+	if err := o.Pool.QueryRow(ctx, "insert into users (name) values ('N') returning id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"n1" + s, "n2" + s} {
+		if _, err := createOrg(t, o, NewOrg{Slug: slug, Name: "N", Admin: user}); err != nil {
+			t.Fatalf("%s: %v, want two unclaimed orgs side by side", slug, err)
+		}
+	}
+	var unclaimed int
+	if err := o.Pool.QueryRow(ctx,
+		"select count(*) from orgs where created_by = $1 and claim_value is null", user).Scan(&unclaimed); err != nil || unclaimed != 2 {
+		t.Fatalf("unclaimed orgs created by the user = %d (%v), want 2", unclaimed, err)
+	}
+}
+
+// Eight parallel creates against a cap of 3 land exactly 3 orgs.
+func TestOrgsCreateCapHoldsUnderARace(t *testing.T) {
+	o := &Orgs{Pool: testPool(t)}
+	s := orgSuffix(t)
+	var user string
+	if err := o.Pool.QueryRow(context.Background(), "insert into users (name) values ('C') returning id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = createOrg(t, o, NewOrg{Slug: fmt.Sprintf("cap%d%s", i, s), Name: "C", Admin: user, Cap: 3})
+		}()
+	}
+	wg.Wait()
+	ok := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case !errors.Is(err, ErrOrgCapReached):
+			t.Errorf("refused create got %v, want ErrOrgCapReached", err)
+		}
+	}
+	if ok != 3 {
+		t.Fatalf("%d creates succeeded under a cap of 3, want 3", ok)
 	}
 }
