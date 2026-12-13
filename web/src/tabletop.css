@@ -2627,7 +2627,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
 /* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
    (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
-:root:has(dialog[data-modal][open]) .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *) { box-shadow: none; }
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }
 /* One lead on the profile: pending changes (Save) outrank Reconnect or Connect Jira, which goes quiet. */
 [data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none; }
 [data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary]:focus-visible { box-shadow: var(--tt-focus-ring); }
