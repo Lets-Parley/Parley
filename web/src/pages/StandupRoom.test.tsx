@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { StrictMode, useEffect, useState } from "react";
+import { Activity, StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -2101,6 +2101,39 @@ describe("StandupRoom turn controls per role", () => {
       }
     });
   }
+
+  // Hiding the room runs its layout cleanup without unmounting it, the same
+  // step StrictMode's replay takes: a request revoked there must not leave the
+  // room locked once it is shown again.
+  it("stays usable when its effects are torn down and replayed while a Done is pending", async () => {
+    vi.useFakeTimers();
+    const settles: Array<() => void> = [];
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).includes("/plugins/panels")
+        ? Promise.resolve(new Response("[]", { status: 200 }))
+        : new Promise<Response>((res) => { settles.push(() => res(new Response(null, { status: 204 }))); }),
+    );
+    const room = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <StandupRoom env={envelope({ state: midState() })} me={me} />
+      </Activity>
+    );
+    try {
+      const { rerender } = renderApp(room("visible"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      expect(settles).toHaveLength(1);
+      act(() => void vi.advanceTimersByTime(400));
+      rerender(room("hidden"));
+      rerender(room("visible"));
+      await act(async () => settles[0]());
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(settles).toHaveLength(2);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 
   it("refetches on a 409 even when the turn restarted under the request", async () => {
     let refuse!: () => void;

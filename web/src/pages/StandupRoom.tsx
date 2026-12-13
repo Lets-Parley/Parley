@@ -432,6 +432,10 @@ export function StandupRoom({
     return () => {
       req.current++;
       clearTimeout(stall.current);
+      // A revoked request can no longer release the lock, so it goes now.
+      busyRef.current = false;
+      setBusy(false);
+      setPressedKey(null);
     };
   }, []);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
