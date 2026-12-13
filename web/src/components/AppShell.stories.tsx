@@ -5,7 +5,9 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { AppShell } from "./AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
-import { dialogLeads } from "../test/oneEdge";
+import { dialogLeads, paintedNow } from "../test/oneEdge";
+import { ActionMenu } from "./ActionMenu";
+import { InviteStrip } from "../pages/SpacePage";
 
 /** Seeds the org list the shell asks for, so a story makes no request. */
 const providers: Decorator = (Story, { parameters, globals }) => {
@@ -215,3 +217,35 @@ const [goToPhone, goToWide] = dialogLeads(/Go to/, async (body) => {
 const away = { args: { members: [members[0], { ...members[1], at: { sessionId: "s2", title: "Daily standup" } }], presence: ["carrie", "kyle"], children: <button type="button" className="tt-btn tt-btn-piece" data-lead="">Deal</button> } };
 export const LeadGoToPhone: Story = { ...away, ...goToPhone };
 export const LeadGoToWide: Story = { ...away, ...goToWide };
+
+/** At 390 a populated space with Invite open: the popover from the real header trigger covers New room, so it owns the one edge, on Copy invite link. */
+export const InviteOpenPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    title: undefined,
+    actions: (
+      <ActionMenu label="Invite" trigger={<span>Invite</span>} triggerClassName="tt-btn tt-btn-quiet touch-hit inline-flex items-center gap-1.5">
+        {() => <InviteStrip url="https://parley.example/s/acme/platform-team" passcode="" onCopyInvite={() => {}} copied={false} />}
+      </ActionMenu>
+    ),
+    children: (
+      <div data-space="">
+        <div data-space-col="">
+          <div data-space-head="">
+            <h1>Team</h1>
+            <button type="button" className="tt-btn tt-btn-piece touch-hit" data-lead="">New room</button>
+          </div>
+        </div>
+      </div>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    await userEvent.click(within(body).getByRole("button", { name: "Invite" }));
+    await within(body).findByRole("button", { name: "Copy invite link" });
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    const painted = paintedNow(body);
+    await expect(painted.map((p) => p.name)).toEqual(["Copy invite link"]);
+    await expect(painted[0]).toMatchObject({ lead: true, seen: true });
+  },
+};

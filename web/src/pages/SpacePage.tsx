@@ -990,7 +990,8 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
         <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
         <button
           type="button"
-          className="tt-btn tt-btn-piece tt-btn-flat"
+          data-lead=""
+          className="tt-btn tt-btn-piece"
           title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
           onClick={onCopyInvite}
         >

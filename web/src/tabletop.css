@@ -2654,6 +2654,8 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
    (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
 [data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }
+/* An open popover with a lead (Invite) covers the page's lead on a phone, so it takes the edge while open. */
+[data-world="tabletop"] .tt-btn[data-lead]:not([data-menu] *, :focus-visible):is(:root:has([data-menu] [data-lead]) *) { box-shadow: none; }
 /* A fan piece carrying the lead rides above its neighbors as they move, so nothing passes over its edge (#1325). */
 [data-world="tabletop"] [data-fan-item]:has([data-lead]) { position: relative; z-index: 1; }
 /* The queue's crossfade ghost is a copy on its way out: it paints no edge (#1315). */

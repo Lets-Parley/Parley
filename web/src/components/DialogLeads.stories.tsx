@@ -146,16 +146,18 @@ const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (awai
 export const DeleteRoomPhone: Story = { render: manageRender, ...deleting[0] };
 export const DeleteRoomWide: Story = { render: manageRender, ...deleting[1] };
 
-/** The open Invite popover beside a populated space's New room: Copy invite link is filled but flat, so New room keeps the one edge. */
+/** An open Invite popover beside a populated space's New room owns the one edge, on Copy invite link. */
 export const InviteOpen: Story = {
   render: () => (
     <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16, alignItems: "flex-start" }}>
       <button type="button" className="tt-btn tt-btn-piece" data-lead="">New room</button>
-      <InviteStrip url="https://parley.example/s/acme/platform" passcode="" onCopyInvite={() => {}} copied={false} />
+      <div data-menu="">
+        <InviteStrip url="https://parley.example/s/acme/platform" passcode="" onCopyInvite={() => {}} copied={false} />
+      </div>
     </div>
   ),
   play: async ({ canvasElement }) => {
-    await expect(edgedControls(canvasElement).map((b) => b.textContent)).toEqual(["New room"]);
+    await expect(edgedControls(canvasElement).map((b) => b.textContent)).toEqual(["Copy invite link"]);
   },
 };
 
