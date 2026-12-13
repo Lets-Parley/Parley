@@ -258,10 +258,13 @@ func TestEmoteReceiverRevalidatesForeignNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notify("other-instance " + id + " " + mel + " skull - abc")
-	notify("other-instance " + id + " " + mel + " party")
-	notify("other-instance " + id + " " + mel + " party - abc maybe")
-	notify("other-instance " + id + " " + mel + " party - abc on extra")
+	// Each malformed case breaks one rule, from a sender and with an
+	// emote of its own, so a relayed one can never pass for the valid frame.
+	fred := userID(t, srvA, fac)
+	notify("other-instance " + id + " " + fred + " skull - abc on")
+	notify("other-instance " + id + " " + fred + " laugh")
+	notify("other-instance " + id + " " + fred + " heart - abc maybe")
+	notify("other-instance " + id + " " + fred + " thinking - abc on extra")
 	// Notifications arrive in order, and awaitEmote fails on the first emote
 	// frame that is not this one, so a relayed malformed payload is caught.
 	notify("other-instance " + id + " " + mel + " party - abc on")
