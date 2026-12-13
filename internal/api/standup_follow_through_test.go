@@ -2,11 +2,11 @@ package api
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // changes reads this session's changed commitments off the wire, keyed by id.
@@ -120,7 +120,10 @@ func mentions(t *testing.T, srv *httptest.Server, id string, as *http.Cookie) (n
 	t.Helper()
 	resp, body := doJSON(t, srv, "GET", "/api/sessions/"+id+"/mentions", "", as)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("mentions: %d %v", resp.StatusCode, body)
+		t.Fatalf("mentions status: %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("mentions Cache-Control = %q, want no-store", got)
 	}
 	strs := func(k string) []string {
 		raw, ok := body[k].([]any)
@@ -137,13 +140,24 @@ func mentions(t *testing.T, srv *httptest.Server, id string, as *http.Cookie) (n
 }
 
 // "Needs you" is the mentioned person's alone. The shared state every socket
-// receives carries no trace of it, the person asked sees who asked, the person
-// asking sees whom they asked, and a bystander sees neither.
+// receives carries only the revision. The person asked sees who asked, the
+// person asking sees whom they asked, and a bystander sees neither.
 func TestAMentionReachesOnlyThePersonMentioned(t *testing.T) {
 	srv := testServer(t)
 	fac, m1, m2, sync, _ := standupSetup(t, srv, "Needs You Space")
 	id := asyncStandup(t, srv, sync, fac, `{"mode":"async"}`)
 	benID, calID := userID(t, srv, m1), userID(t, srv, m2)
+	roomPath := "/api/sessions/" + id
+	ws, _, err := dialWS(t, srv, id, m2, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	first, ok := readEnvelope(t, ws, 3*time.Second)
+	if !ok {
+		t.Fatal("no initial member envelope")
+	}
+	checkMentionProjection(t, first, float64(0))
 
 	if resp, body := mention(t, srv, id, m1, calID, true); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("mention: %d %v", resp.StatusCode, body)
@@ -163,23 +177,58 @@ func TestAMentionReachesOnlyThePersonMentioned(t *testing.T) {
 		t.Errorf("a bystander sees mentions: needsYou %v asked %v", needs, asked)
 	}
 
-	req, _ := http.NewRequest("GET", srv.URL+"/api/sessions/"+id, nil)
-	req.AddCookie(fac)
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		frame, ok := readEnvelope(t, ws, time.Until(deadline))
+		if !ok {
+			t.Fatal("mention did not publish a fresh revision")
+		}
+		if standupState(frame)["mentionsRevision"] == float64(1) {
+			checkMentionProjection(t, frame, float64(1))
+			break
+		}
 	}
-	raw, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if strings.Contains(strings.ToLower(string(raw)), "mention") || strings.Contains(string(raw), "needsYou") {
-		t.Errorf("the shared state carries mentions: %s", raw)
+
+	_, shared := doJSON(t, srv, http.MethodGet, roomPath, "", fac)
+	checkMentionProjection(t, shared, float64(1))
+	if resp, _ := doJSON(t, srv, http.MethodPut, roomPath+"/actions/standup", `{"today":"An unrelated update"}`, m1); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("save entry: %d", resp.StatusCode)
 	}
+	_, updated := doJSON(t, srv, http.MethodGet, roomPath, "", fac)
+	if updated["version"] == shared["version"] {
+		t.Fatal("saving an entry did not change the room version")
+	}
+	checkMentionProjection(t, updated, float64(1))
+
+	guest, _ := standupLinkGuest(t, srv, id, "Guest", fac)
+	_, guestRoom := doJSON(t, srv, http.MethodGet, roomPath, "", guest)
+	checkMentionProjection(t, guestRoom, nil)
 
 	if resp, _ := mention(t, srv, id, m1, calID, false); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("withdraw mention: %d", resp.StatusCode)
 	}
 	if needs, _ := mentions(t, srv, id, m2); len(needs) != 0 {
-		t.Errorf("a withdrawn mention is still showing: %v", needs)
+		t.Error("a withdrawn mention is still showing")
+	}
+	_, resolved := doJSON(t, srv, http.MethodGet, roomPath, "", m2)
+	checkMentionProjection(t, resolved, float64(2))
+	_, private := doJSON(t, srv, http.MethodGet, roomPath+"/mentions", "", m2)
+	if private["revision"] != float64(2) {
+		t.Errorf("private read revision = %v, want 2", private["revision"])
+	}
+}
+
+func checkMentionProjection(t *testing.T, env map[string]any, revision any) {
+	t.Helper()
+	state := standupState(env)
+	got, present := state["mentionsRevision"]
+	if got != revision || present != (revision != nil) {
+		t.Errorf("mentionsRevision = %v (present: %v), want %v", got, present, revision)
+	}
+	for _, key := range []string{"mentions", "needsYou", "asked"} {
+		if _, ok := state[key]; ok {
+			t.Errorf("shared state contains private field %q", key)
+		}
 	}
 }
 
