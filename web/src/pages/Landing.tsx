@@ -555,9 +555,20 @@ export function Landing() {
   const fullAccount = isFullAccount(me.data);
   const mine = useQuery({
     queryKey: ["my-spaces"],
-    queryFn: ({ signal }) => {
-      const deadline = AbortSignal.timeout(10_000);
-      return api<Membership[]>("GET", "/api/spaces", undefined, undefined, AbortSignal.any([signal, deadline]));
+    queryFn: async ({ signal }) => {
+      // The oldest supported browsers cannot combine signals with AbortSignal.any.
+      const controller = new AbortController();
+      const cancelRead = () => controller.abort(signal.reason);
+      if (signal.aborted) cancelRead();
+      else signal.addEventListener("abort", cancelRead, { once: true });
+
+      const deadline = setTimeout(() => controller.abort(), 10_000);
+      try {
+        return await api<Membership[]>("GET", "/api/spaces", undefined, undefined, controller.signal);
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancelRead);
+      }
     },
     enabled: fullAccount,
     retry: false,

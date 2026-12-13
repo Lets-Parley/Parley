@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "../lib/ui";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
-import { api, type Me } from "../lib/api";
+import { api, NetworkError, type Me } from "../lib/api";
 import { Landing } from "./Landing";
 import { expectNoViolations } from "../test/axe";
 
@@ -102,6 +102,15 @@ const createdSpace = {
 let createResult: unknown = createdSpace;
 let createReply = false;
 let useRealList = false;
+
+function hideAbortSignalHelpers() {
+  vi.stubGlobal("AbortSignal", new Proxy(AbortSignal, {
+    get(target, property, receiver) {
+      if (property === "any" || property === "timeout") return undefined;
+      return Reflect.get(target, property, receiver);
+    },
+  }));
+}
 
 const pendingKey = "parley:pending-space";
 const stash = (name: string, at = Date.now()) =>
@@ -691,15 +700,46 @@ describe("Landing", () => {
     }
   });
 
-  it("aborts a stalled recovery read and lets the reader refresh again", async () => {
+  it("forwards a query cancellation that predates the membership read", async () => {
+    hideAbortSignalHelpers();
+    mySpaces = [createdSpace];
+    const { queryClient } = renderApp(<Landing />);
+    await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+    const queryKey = ["my-spaces"];
+    const read = queryClient.getQueryCache().find({ queryKey, exact: true })?.options.queryFn;
+    if (typeof read !== "function") throw new Error("missing membership query");
+
+    useRealList = true;
+    const query = new AbortController();
+    const reason = new Error("query canceled");
+    query.abort(reason);
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.signal?.aborted) throw init.signal.reason;
+      return new Response("[]");
+    });
+    try {
+      await expect(read({ client: queryClient, queryKey, signal: query.signal, meta: undefined })).rejects.toBeInstanceOf(NetworkError);
+      expect(wire.mock.calls[0][1]?.signal).toMatchObject({ aborted: true, reason });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("times out a stalled recovery read and lets the reader refresh again without signal helpers", async () => {
     createReply = true;
-    const deadline = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    hideAbortSignalHelpers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let pendingSignal: AbortSignal | null | undefined;
+    let refreshedSignal: AbortSignal | null | undefined;
     const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
       if (init?.method === "POST") {
         useRealList = true;
         return Promise.resolve(new Response("broken response", { status: 201 }));
+      }
+      if (pendingSignal) {
+        refreshedSignal = init?.signal;
+        return Promise.resolve(new Response(JSON.stringify([createdSpace])));
       }
       pendingSignal = init?.signal;
       return new Promise((_resolve, reject) => {
@@ -708,23 +748,28 @@ describe("Landing", () => {
     });
     try {
       renderApp(<Landing />);
-      await userEvent.type(await createField(), "Attempted space");
-      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await user.type(await createField(), "Attempted space");
+      await user.click(screen.getByRole("button", { name: "Create a space" }));
       const refresh = await screen.findByRole("button", { name: "Refresh your spaces" }) as HTMLButtonElement;
       await waitFor(() => expect(refresh.disabled).toBe(true));
-      expect(timeout).toHaveBeenCalledWith(10_000);
       expect(pendingSignal?.aborted).toBe(false);
-      await act(async () => deadline.abort());
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
       await waitFor(() => expect(refresh.disabled).toBe(false));
       expect(pendingSignal?.aborted).toBe(true);
+
+      await user.click(refresh);
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(refreshedSignal?.aborted).toBe(false);
       expect(spaceCalls()).toHaveLength(1);
     } finally {
-      timeout.mockRestore();
       wire.mockRestore();
+      vi.useRealTimers();
     }
   });
 
-  it("replaces a list read that started before a resumed create finished", async () => {
+  it("replaces a stale list read after a resumed create without signal helpers", async () => {
+    hideAbortSignalHelpers();
     stash("Platform Team");
     useRealList = true;
     createReply = true;
