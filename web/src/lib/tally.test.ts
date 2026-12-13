@@ -297,6 +297,16 @@ describe("resultStats near the float limit", () => {
       expect(compensatedMean(nums)).toBe(nums.reduce((a, x) => a + x, 0) / nums.length);
     }
   });
+  it("a remainder above the midpoint rounds up: (8 + 2^-50 + MIN_VALUE) / 8 is 1 + 2^-52", () => {
+    const B = 2 ** 1023;
+    expect(compensatedMean([-B, -B, B, B, 8, 2 ** -50, Number.MIN_VALUE, 0])).toBe(1 + 2 ** -52);
+  });
+  it("an overflowing direct sum with an interior mean: MAX, MAX, -MAX, -MAX, 3, 5, MAX, -MAX average exactly 1", () => {
+    const M = Number.MAX_VALUE;
+    const nums = [M, M, -M, -M, 3, 5, M, -M];
+    expect(Number.isFinite(nums.reduce((a, x) => a + x, 0))).toBe(false);
+    expect(compensatedMean(nums)).toBe(1);
+  });
   it("a subnormal vote among ±1e308 votes still shows a mean of 0", () => {
     const deck = ["-1e308", "4.4e-323", "1e308"];
     const r = tally({ a: "-1e308", b: "-1e308", c: "4.4e-323", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
