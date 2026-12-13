@@ -119,16 +119,21 @@ export type ResultStats = {
  * card over the count, so no term overflows and a small card among ±1e308
  * cards still counts. Halved so rounding in the sum cannot pass the maximum.
  */
-function compensatedMean(nums: number[]) {
+export function compensatedMean(nums: number[]) {
+  const lo = Math.min(...nums);
+  const hi = Math.max(...nums);
+  // Halve only near the maximum, where the sum can round past it; smaller cards keep the exact path.
+  const k = Math.max(hi, -lo) >= 2 ** 1022 ? 2 : 1;
   let s = 0;
   let c = 0;
   for (const x of nums) {
-    const y = x / nums.length / 2;
+    const y = x / nums.length / k;
     const t = s + y;
     c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
     s = t;
   }
-  return (s + c) * 2;
+  // The mean of the cards is never outside them.
+  return Math.min(hi, Math.max(lo, (s + c) * k));
 }
 
 /**

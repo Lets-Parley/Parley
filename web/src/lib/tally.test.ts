@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resultStats, tally } from "./tally";
+import { compensatedMean, resultStats, tally } from "./tally";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
 const ids = ["a", "b", "c", "d"];
@@ -249,9 +249,16 @@ describe("resultStats near the float limit", () => {
     // (lo + 8 × max) / 9 is within a rounding step of max, so the mean reads as max.
     expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.7976931348623157e+308");
   });
-  it("all votes at the double maximum is a unanimous round: Most alone, no mean", () => {
-    const hi = "1.7976931348623157e308";
-    const r = tally({ a: hi, b: hi, c: hi }, ["a", "b", "c"], [hi]);
-    expect(resultStats(r).stats).toEqual([{ label: "Most", value: `${hi} (3 of 3)` }]);
+  it("the fallback mean of one 1.7976931348623155e308 and fourteen 1.7976931348623157e308 is the maximum, never Infinity", () => {
+    const nums = [1.7976931348623155e308, ...Array<number>(14).fill(Number.MAX_VALUE)];
+    expect(compensatedMean(nums)).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean of all votes at the double maximum is the maximum", () => {
+    expect(compensatedMean(Array<number>(3).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
+  });
+  it("a subnormal vote among ±1e308 votes still shows a mean of 0", () => {
+    const deck = ["-1e308", "4.4e-323", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "4.4e-323", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0");
   });
 });
