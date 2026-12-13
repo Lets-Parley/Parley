@@ -8,13 +8,14 @@ import type { Me } from "./api";
 const pending: { body: Partial<Me>; resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
 const gets: { resolve: (me: Me) => void }[] = [];
 let server: Me;
-let getMode: "ok" | "fail" | "held" = "ok";
+let getMode: "ok" | "fail" | "held" | "signedOut" = "ok";
 vi.mock("./api", async (orig) => ({
   ...(await orig<typeof import("./api")>()),
   api: vi.fn((method: string, _p: string, body: Partial<Me>) =>
     method !== "GET" ? new Promise<Me>((resolve, reject) => pending.push({ body, resolve, reject }))
     : getMode === "ok" ? Promise.resolve({ ...server })
     : getMode === "fail" ? Promise.reject(new Error("still offline"))
+    : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
     : new Promise<Me>((resolve) => gets.push({ resolve }))),
 }));
 const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, stampCount, waitingSaves, writeMe, readStamp } = await import("./notificationSettings");
@@ -269,6 +270,61 @@ describe("settings saves", () => {
     await vi.waitFor(() => expect(getsSent()).toBeGreaterThan(0));
   });
 
+  it("keeps the current person's completion stamp when the previous person's save ends late", async () => {
+    const qc = await signedIn();
+    const ada = me.id;
+    const adaSave = saveAnnounceThrows(qc, true, ada).catch(() => {});
+    const mel: Me = { ...me, id: `${ada}-mel` };
+    qc.setQueryData(["me"], mel);
+    const melSave = saveAnnounceThrows(qc, true, mel.id);
+    getMode = "held";
+    const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    pending[1].resolve({ ...mel, announceThrows: true });
+    await melSave;
+    // Ada's answer arrives after the cache moved on.
+    pending[0].resolve({ ...me, announceThrows: true });
+    await adaSave;
+    // The Mel read left before Mel's save committed and still says Off.
+    gets[0].resolve({ ...mel, announceThrows: false });
+    await act(() => refetch);
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ id: mel.id, announceThrows: true });
+  });
+
+  it("restores the latest server value, not the pre-click one, when a save is refused 409", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, false, me.id).catch(() => {});
+    // Another tab turned it On; this tab's read sees that while its Off is in flight.
+    server = { ...me, announceThrows: true };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(shown(qc, "announceThrows")).toBe(false);
+    getMode = "fail";
+    pending[0].reject(new ApiError(409, "signed in as someone else"));
+    await on;
+    await settle();
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
+  it("reads the identity again for a stale click once the cache shows nobody", async () => {
+    const qc = await signedIn();
+    qc.setQueryData(["me"], null);
+    await expect(saveAnnounceThrows(qc, true, me.id)).rejects.toThrow("account changed");
+    await vi.waitFor(() => expect(getsSent()).toBeGreaterThan(0));
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("drops every completion stamp when a read finds nobody signed in", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    commit(0);
+    await on;
+    expect(stampCount()).toBeGreaterThan(0);
+    getMode = "signedOut";
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(qc.getQueryData(["me"])).toBeNull();
+    expect(stampCount()).toBe(0);
+  });
+
   it("never writes a late profile answer once the cache shows nobody", async () => {
     const qc = await signedIn();
     const since = readStamp();
@@ -346,8 +402,9 @@ describe("settings saves", () => {
   it("never sends for a link guest, who has no settings", async () => {
     const qc = new QueryClient();
     qc.setQueryData(["me"], { id: "guest", name: "Guest", avatarHue: 1, linkSessionId: "s1" });
-    await expect(saveAnnounceThrows(qc, true, me.id)).rejects.toThrow();
-    await expect(saveNotificationSounds(qc, true, me.id)).rejects.toThrow();
+    // Rendered for the guest itself, so only the no-settings guard can refuse.
+    await expect(saveAnnounceThrows(qc, true, "guest")).rejects.toThrow("can't be changed here");
+    await expect(saveNotificationSounds(qc, true, "guest")).rejects.toThrow("can't be changed here");
     expect(patches()).toHaveLength(0);
   });
 
@@ -534,6 +591,18 @@ describe("the sound control", () => {
     await act(() => recovering);
     expect(play).not.toHaveBeenCalled();
     expect(onBlocked).not.toHaveBeenCalled();
+  });
+
+  it("does not preview from Enable audio after the account changed", async () => {
+    let ready!: (v: boolean) => void;
+    vi.spyOn(notificationAudio, "activate").mockReturnValue(new Promise<boolean>((r) => (ready = r)));
+    const play = vi.spyOn(notificationAudio, "play").mockResolvedValue(true);
+    const { qc, result } = control({ ...me, notificationSounds: true });
+    const recovering = result.current.recover();
+    qc.setQueryData<Me>(["me"], { ...me, id: "mel", notificationSounds: true });
+    ready(true);
+    await act(() => recovering);
+    expect(play).not.toHaveBeenCalled();
   });
 
   it("says nothing about blocked audio after the control unmounts", async () => {

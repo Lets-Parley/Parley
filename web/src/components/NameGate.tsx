@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { keepPendingSettings, listenForNotificationChanges, readStamp } from "../lib/notificationSettings";
+import { keepPendingSettings, keepStampsFor, listenForNotificationChanges, readStamp } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -55,8 +55,10 @@ export function useMe(enabled = true) {
       }
     },
     // Merged as the cache is written, not when the read returns: a save can end in between.
-    structuralSharing: (old: unknown, fresh: unknown) =>
-      fresh && readAt.has(fresh as Me) ? keepPendingSettings(fresh as Me, old as Me | null | undefined, readAt.get(fresh as Me)!) : fresh,
+    structuralSharing: (old: unknown, fresh: unknown) => {
+      if (fresh === null) keepStampsFor(undefined);
+      return fresh && readAt.has(fresh as Me) ? keepPendingSettings(fresh as Me, old as Me | null | undefined, readAt.get(fresh as Me)!) : fresh;
+    },
     staleTime: Infinity,
     retry: false,
   });

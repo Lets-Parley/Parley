@@ -51,9 +51,11 @@ export function useNotificationSoundControls(
   }
 
   async function recover() {
+    const clicked = me?.id;
     const ready = await notificationAudio.activate();
     if (!mounted.current) return;
-    if (!qc.getQueryData<Me | null>(["me"])?.notificationSounds) return;
+    const now = qc.getQueryData<Me | null>(["me"]);
+    if (!now?.notificationSounds || now.id !== clicked) return;
     onBlockedChange(!ready);
     if (ready) await notificationAudio.play("poker-start");
   }

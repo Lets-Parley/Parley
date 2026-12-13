@@ -537,8 +537,8 @@ describe("/profile Jira section", () => {
         if (path === "/api/me" && method === "GET") return json(me());
         return json({});
       });
-      renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
-      return { settings, profile, who };
+      const { queryClient } = renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
+      return { settings, profile, who, queryClient };
     };
     const edit = async () => {
       if (via === "avatar") await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
@@ -570,7 +570,11 @@ describe("/profile Jira section", () => {
     });
 
     it(`never writes ${via === "avatar" ? "an" : "a"} ${via} answer for someone the tab no longer shows`, async () => {
-      const { settings, profile, who } = profileServer(`gone-${via}-carrie`);
+      const { settings, profile, who, queryClient } = profileServer(`gone-${via}-carrie`);
+      const written: string[] = [];
+      queryClient.getQueryCache().subscribe((e) => {
+        if (e.type === "updated" && e.query.queryKey[0] === "me") written.push((e.query.state.data as { id?: string } | null)?.id ?? "nobody");
+      });
       settings.open();
       await screen.findByRole("switch", { name: "Notification sounds" });
       await edit();
@@ -582,9 +586,14 @@ describe("/profile Jira section", () => {
       await waitFor(() => expect(getsBefore()).toBeGreaterThan(before));
       await act(async () => {});
       const afterFocus = getsBefore();
+      expect(written.at(-1)).toBe(`next-${via}-carrie`);
+      const from = written.length;
       // The held profile answer names the person it was sent for, not the one shown now: it is read again instead of written.
       profile.open();
       await waitFor(() => expect(getsBefore()).toBeGreaterThan(afterFocus));
+      await act(async () => {});
+      // While the cache held the next person, the old answer was never written.
+      expect(written.slice(from)).not.toContain(`gone-${via}-carrie`);
     });
   }
 

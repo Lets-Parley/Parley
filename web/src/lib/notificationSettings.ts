@@ -29,7 +29,7 @@ const endedAt = new Map<string, number>();
 /** Take before reading the server, and pass to keepPendingSettings with the answer. */
 export const readStamp = () => clock;
 /** Completion stamps are kept only for the person the cache shows; any other identity drops them. */
-function pruneStamps(id: string | undefined) {
+export function keepStampsFor(id: string | undefined) {
   for (const k of endedAt.keys()) if (!id || !k.startsWith(`${id} `)) endedAt.delete(k);
 }
 export const stampCount = () => endedAt.size;
@@ -50,10 +50,12 @@ function tellOtherTabs() {
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, since: number): Me {
   const kept = { ...fresh };
-  pruneStamps(shown?.id === fresh.id ? fresh.id : undefined);
+  keepStampsFor(shown?.id === fresh.id ? fresh.id : undefined);
   if (!shown || shown.id !== fresh.id) return kept;
   for (const s of slots.values()) {
     if (s.user !== fresh.id) continue;
+    // No save of this setting ended after the read began, so its value is the server's latest baseline.
+    if ((endedAt.get(keyOf(s.user, s.field)) ?? -1) <= since) s.confirmed = fresh[s.field] ?? false;
     if (s.inFlight !== null || s.desired !== s.confirmed) kept[s.field] = shown[s.field];
   }
   for (const field of ["notificationSounds", "announceThrows"] as const) {
@@ -79,10 +81,12 @@ function show(qc: QueryClient, s: Slot, v: boolean) {
 }
 
 /** Ends a slot: its callers are told, and later reads of the server are no longer masked. */
-function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
+function finish(qc: QueryClient, s: Slot, outcome: { me: Me } | { error: unknown }) {
   if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
-  pruneStamps(s.user);
-  endedAt.set(keyOf(s.user, s.field), ++clock);
+  // Pruned against whoever the cache shows now, never the slot's owner: a late save for someone gone must not erase theirs.
+  const cached = qc.getQueryData<Me | null>(["me"])?.id;
+  keepStampsFor(cached);
+  if (cached === s.user) endedAt.set(keyOf(s.user, s.field), ++clock);
   for (const w of s.waiters.splice(0)) {
     if ("me" in outcome) w.resolve(outcome.me);
     else w.reject(outcome.error);
@@ -93,7 +97,7 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
 function lost(qc: QueryClient, s: Slot, reread: boolean) {
   // The refused choice is not left showing: a failed identity read must not make it the next baseline.
   show(qc, s, s.confirmed);
-  finish(s, { error: new Error("Signed out before the setting was saved.") });
+  finish(qc, s, { error: new Error("Signed out before the setting was saved.") });
   if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
 }
 
@@ -119,7 +123,7 @@ function send(qc: QueryClient, s: Slot) {
       s.confirmed = sent;
       if (s.desired !== s.confirmed) return send(qc, s);
       show(qc, s, s.confirmed);
-      finish(s, { me });
+      finish(qc, s, { me });
     },
     (e: unknown) => {
       s.inFlight = null;
@@ -155,7 +159,7 @@ async function recover(qc: QueryClient, s: Slot, e: unknown) {
   }
   show(qc, s, s.confirmed);
   const me = qc.getQueryData<Me | null>(["me"]);
-  finish(s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
+  finish(qc, s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
 }
 
 /** Callers still waiting on a save, across every setting: at most one each. */
@@ -171,12 +175,12 @@ export const waitingSaves = () => [...slots.values()].reduce((n, s) => n + s.wai
  */
 function save(qc: QueryClient, field: Setting, enabled: boolean, rendered: string | undefined): Promise<Me> {
   const current = qc.getQueryData<Me | null>(["me"]);
-  if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
   // The control was drawn for someone the cache no longer holds: its click is theirs, not the new person's.
-  if (rendered !== current.id) {
+  if (rendered !== current?.id) {
     void qc.refetchQueries({ queryKey: ["me"], exact: true });
     return Promise.reject(new Error("Your account changed. Try again."));
   }
+  if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
   const user = current.id;
   const key = keyOf(user, field);
   let s = slots.get(key);
