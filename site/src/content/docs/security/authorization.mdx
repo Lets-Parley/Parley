@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/catalog.go", "internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -57,20 +57,44 @@ exposure and sits outside `/api`.
 The instance operator is a non-revoked admin of the default org. There is no
 separate account, flag or setting: whoever the default org's Members tab lists
 as an admin is an operator, re-read on every request, so a revocation or
-demotion takes effect at once. `requireInstanceOperator` is the one gate. It
-reads no URL parameter, so an admin of any other org is refused `403`, and an
+demotion takes effect for every request that starts after it commits. Two
+checks apply it: `requireInstanceOperator` guards the catalog, and an org create
+that carries a claim value passes `CreatorStanding`, which re-reads the
+caller's default-org role inside the creating transaction after locking their
+user row. Neither reads a URL parameter, so an admin of any other org is refused `403`, and an
 embedded session or a signed-link guest is never an operator, whoever holds it.
 
-An operator may manage the instance plugin catalog and create an org
-(`POST /api/orgs`). Creating an org is refused `403` for everyone on an
-instance without sign-in configured (`AUTH_MODE=open`), before any store read:
-every identity there is self-minted, so even an admin promoted by SQL is not
-trusted. The new org, its creator's admin membership and an `org.create`
-record in the **default** org's audit log are written in one transaction, so
-an org whose record cannot be written is not created. That record follows the
-default org's audit retention window, like every other record in that log.
-Everyone else joins the new org at their next sign-in, when their identity
-provider sends its claim value.
+An operator may manage the instance plugin catalog and create an org with a
+claim value (`POST /api/orgs`).
+
+Any other signed-in OIDC user may also create an org, with three limits. They
+may not send a claim value: the request is refused `403` naming `claimValue`,
+so nobody can capture an identity-provider group, registered or not, and their
+org holds only its creator until the operator gives it a claim value. A person whose
+default-org membership was revoked is refused `403`. And they may create at
+most [`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
+orgs (default 3), counted from `orgs.created_by` inside the creating
+transaction under a lock on the creator's row, so parallel creates cannot pass
+the cap. The operator is exempt. Signed-link guests (`401`) and embedded
+sessions (`403`) are refused. A `409` on a taken slug tells the caller an org
+with that slug exists somewhere on the instance; that disclosure is accepted.
+
+An admin of such a self-service org (no claim value, not the default org)
+cannot revoke someone who has no membership row in it: the revoke answers `404
+no such member`, as for an unknown account, and writes no tombstone. Nobody can
+join that org by claim, so a tombstone would protect nothing, and refusing it
+keeps the org's admin from reaching an outsider. Claimed orgs and the default
+org keep preemptive tombstones.
+
+Creating an org is refused `403` for everyone on an instance without sign-in
+configured (`AUTH_MODE=open`), before any store read: every identity there is
+self-minted, so even an admin promoted by SQL is not trusted. The new org, its
+creator's admin membership and an `org.create` record in the **default**
+org's audit log are written in one transaction, so an org whose record cannot
+be written is not created. That record follows the default org's audit
+retention window, like every other record in that log. When the operator set a
+claim value, everyone else joins at their next sign-in, when their identity
+provider sends it.
 
 Making every default-org admin an operator is a deliberate widening: on a
 multi-org instance, grant default-org admin only to people you would trust to
@@ -412,6 +436,12 @@ those tokens and closes the sockets immediately. Neither deletes the guest: thei
 votes and updates stay in the meeting they took part in, and so does their name.
 A revoked or expired link takes away the seat, not the attribution — a CSV
 exported afterwards still carries the guest by name.
+
+That holds for the poker CSV (`GET /api/sessions/{id}/export.csv`): the guest's
+display name and revealed ballots stay in it after they leave or are revoked. A
+guest cannot download the export themselves, in or out of the room. It is
+open to any member of the room's space (not only the facilitator), because the
+route sits behind the room-membership check and refuses only link principals.
 
 ## Join-code lookup
 

@@ -84,7 +84,8 @@ export function Seat({
           {face}
         </span>
       )}
-      <span data-seat-name>
+      {/* A word too long for the dense name column (#1266) earns a wider one, so it wraps in fewer lines. */}
+      <span data-seat-name data-long-word={name.split(/\s+/).some((w) => w.length > 14) || undefined}>
         <span data-seat-name-text title={name}>{name}</span>
         {me && <span data-seat-dot aria-hidden="true" />}
         {facilitator && <span className="sr-only">, facilitator</span>}
@@ -113,7 +114,8 @@ export function SeatMenu({ userId, me, label, button, onClose }: {
   const ref = useRef<HTMLDivElement>(null);
   const [say, setSay] = useState("");
   const first = firstName(fullName(throws, userId));
-  const blocked = !me && throws.people.get(userId)?.acceptsThrows === false;
+  const roomOff = !me && !throws.throwsOn;
+  const blocked = roomOff || (!me && throws.people.get(userId)?.acceptsThrows === false);
   const close = useCallback((refocus: boolean) => {
     if (refocus) button.current?.focus();
     onClose();
@@ -174,7 +176,7 @@ export function SeatMenu({ userId, me, label, button, onClose }: {
     <div ref={ref} data-seat-menu="">
       {/* A status cannot sit inside role="menu": it is the menu's sibling, in the same float. */}
       <div data-seat-menu-say="" role="status" hidden={!blocked && !say}>
-        {blocked ? `${first} isn't taking throws.` : say}
+        {roomOff ? "Throws are off in this room." : blocked ? `${first} isn't taking throws.` : say}
       </div>
       <div role="menu" aria-label={label} onKeyDown={onKeyDown} data-seat-menu-items="">
       {!blocked && (
@@ -185,6 +187,20 @@ export function SeatMenu({ userId, me, label, button, onClose }: {
             </button>
           ))}
         </div>
+      )}
+      {me && throws.canSwitch && (
+        <button type="button" role="menuitemcheckbox" aria-checked={throws.throwsOn} data-seat-menu-item="" onClick={() => { throws.setThrowsOn(!throws.throwsOn); close(true); }}>
+          <TableIcon name="smile" />
+          <span>Allow throws in this room</span>
+          <span data-seat-menu-tick="">{throws.throwsOn ? "On" : "Off"}</span>
+        </button>
+      )}
+      {me && throws.setAnnounceOthers && (
+        <button type="button" role="menuitemcheckbox" aria-checked={throws.announceOthers} data-seat-menu-item="" onClick={() => { throws.setAnnounceOthers?.(!throws.announceOthers); close(true); }}>
+          <TableIcon name="smile" />
+          <span>Announce others' throws</span>
+          <span data-seat-menu-tick="">{throws.announceOthers ? "On" : "Off"}</span>
+        </button>
       )}
       {me ? (
         <button type="button" role="menuitemcheckbox" aria-checked={throws.optedOut} data-seat-menu-item="" onClick={() => { throws.setOptedOut(!throws.optedOut); close(true); }}>

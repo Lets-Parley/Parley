@@ -668,8 +668,6 @@ export function Table({
   // flows under the ranks and the field keeps its own height.
   const ringSizes = useRef(new Map<string, { w: number; h: number }>());
   const fitKey = useRef("");
-  const ranksH = useRef<{ full?: number; dense?: number }>({});
-  const ranksW = useRef(-1);
   const fitRef = useRef(() => {});
   fitRef.current = () => {
     const field = fieldRef.current;
@@ -701,11 +699,6 @@ export function Table({
     if (key !== fitKey.current) {
       fitKey.current = key;
       ringSizes.current.clear();
-      ranksH.current = {};
-    }
-    if (field.offsetWidth !== ranksW.current) {
-      ranksW.current = field.offsetWidth;
-      ranksH.current = {};
     }
     if (!compact) for (const s of els) ringSizes.current.set(s.dataset.seatUser!, { w: s.offsetWidth, h: s.offsetHeight });
     const known = [...ringSizes.current.values()];
@@ -729,17 +722,14 @@ export function Table({
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
       ring(false);
       // The wrapped ranks at full size, or denser when those measure taller
-      // than the budget. Each density's height is measured while it shows; past
-      // the dense ranks (data-overflow) the hand drops into the flow under them.
-      const density = field.dataset.density === "dense" ? "dense" : "full";
-      if (compact) ranksH.current[density] = field.offsetHeight;
-      const full = ranksH.current.full;
-      const want = full === undefined || full <= budget ? "full" : "dense";
-      if (want === "dense") field.dataset.density = "dense";
-      else delete field.dataset.density;
-      const over = want === "dense" && (ranksH.current.dense ?? 0) > budget;
-      if (over) field.dataset.overflow = "";
-      else delete field.dataset.overflow;
+      // than the budget; past the dense ranks (data-overflow) the hand drops
+      // into the flow under them. Both are measured in this pass, so a resize
+      // never leaves a density chosen from a height of another width (#1266).
+      delete field.dataset.overflow;
+      delete field.dataset.density;
+      if (field.offsetHeight <= budget) return;
+      field.dataset.density = "dense";
+      if (field.offsetHeight > budget) field.dataset.overflow = "";
       return;
     }
     ring(true);
@@ -859,11 +849,11 @@ export function Table({
           >
             {votedCount}
             <span className="text-[var(--tt-felt-ink-soft)]"> / {canVote}</span>
-            <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+            <span className="ml-2 align-middle text-xs uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               voted
             </span>
             {away > 0 && (
-              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+              <span className="ml-2 align-middle text-xs uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
                 · {away} away
               </span>
             )}
@@ -1018,7 +1008,7 @@ export function Table({
             data-testid="spectator-rail"
             className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/60 pt-3"
           >
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
+            <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--tt-felt-ink-soft)]">
               spectators
             </div>
             {spectators.map((p) => (

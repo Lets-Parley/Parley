@@ -504,6 +504,8 @@ jobs:
           app=$(docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml ps -q app)
           docker cp "$app:/third-party-notices" "$notice_dir/"
           python3 scripts/verify-web-notices.py "$notice_dir/third-party-notices" --http http://127.0.0.1:8080
+      - name: Verify sign-in through the source and release Compose files
+        run: node scripts/tests/compose-auth-test.mjs
       - name: Export image for the container scan
         if: matrix.architecture == 'amd64'
         run: docker save parley:ci | gzip > parley-ci.tar.gz

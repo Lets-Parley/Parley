@@ -60,7 +60,8 @@ export type Disc = ThrowEvent & {
   px: number; py: number; pa: number;
 };
 
-export type World = { discs: Disc[]; seq: number };
+/** `held`: pairs a rail bounce's contacts pushed apart, by pair, with the separation each may not close below and how many steps it has been 21px apart. */
+export type World = { discs: Disc[]; seq: number; held?: Map<string, [Disc, Disc, number, number?]> };
 
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 
@@ -107,7 +108,7 @@ function startRoll(b: Disc) {
   b.mode = "roll"; b.slide = false; b.asleep = false;
 }
 
-function stepDisc(world: World, b: Disc) {
+function stepDisc(world: World, b: Disc, hits: Bounce[]) {
   if (b.dead) return;
   b.px = b.x; b.py = b.y; b.pa = b.ang;
   if (b.mode === "still") {
@@ -119,7 +120,7 @@ function stepDisc(world: World, b: Disc) {
   b.sc = Math.min(1, 0.5 + b.n / 7);
   const h = b.head;
   if (b.mode === "free") {
-    b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va; rail(b);
+    b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va; rail(b, hits);
     // Gone only once its highest paint (py: paints run py to y) is wholly behind the rail.
     if (b.py > h.fall + DISC / 2) b.dead = true;
     return;
@@ -148,12 +149,19 @@ function stepDisc(world: World, b: Disc) {
     const fl = dish(s.sy, s.sx, b.x + vx);
     // In contact only while the floor is no lower than free fall would take
     // it: a floor dropping away faster lets go, and the disc falls from here.
-    if (b.y + b.vy + THROW_G >= fl - 0.05) {
-      b.vx = vx; b.x += vx; rail(b);
+    if (s.u && fl < room(h)) {
+      // No room under the top rail on what it sits on: squeezed out, it falls away behind the seats.
+      b.asleep = false; b.slide = false; b.mode = "free";
+      b.vy += THROW_G; b.x += b.vx; b.y += b.vy; b.ang += b.va; rail(b, hits);
+      return;
+    }
+    // A floor well above it is not under it: its support went away, and it falls.
+    if (b.y + b.vy + THROW_G >= fl - 0.05 && fl >= b.y - 3) {
+      b.vx = vx; b.x += vx;
       // Tracks the floor, but a jump up onto it (a support newly under it) corrects
       // position only: it never rises faster than the support itself does.
       const sv = s.u ? s.u.y - s.u.py : 0;
-      b.vy = Math.max(fl - b.y, Math.min(0, sv)); b.y = fl; b.contact = true; settle(b);
+      b.vy = Math.max(fl - b.y, Math.min(0, sv)); b.y = fl; b.contact = true; rail(b, hits); settle(b);
       const mid = Math.abs(b.x - s.sx) < TOP + 0.5;
       if (b.asleep) b.sleepN++;
       if (carried) return;
@@ -175,12 +183,11 @@ function stepDisc(world: World, b: Disc) {
   // Whether this disc came down onto the top of the one below (where it is now or sat last tick), not into its side.
   const u = s.u, rx = (x: number) => (u!.mode === "roll" ? b.px : x);
   const over = !u || py <= dish(u.y - COLUMN_GAP, rx(u.x), b.px) + 2 || py <= dish(u.py - COLUMN_GAP, rx(u.px), b.px) + 2;
-  // The side rails stop a flight as they stop a rest: it bounces off, never passes them.
-  rail(b);
   const uvx = u ? u.x - u.px : 0;
   if (!over && b.y >= fl && b.vy > fv) {
     // It met a disc's side, well under its lip, not its top: moving into it, it glances off sideways, never lifted onto it.
-    if ((b.x - u!.x) * (b.vx - uvx) < 0) { b.x -= b.vx; b.vx = uvx - (b.vx - uvx) * E2; b.contact = true; }
+    // In the pair's own frame: the closing speed reverses at E2 of itself, so they part, and it moves on at that speed from where it was.
+    if ((b.x - u!.x) * (b.vx - uvx) < 0) { b.vx = uvx - (b.vx - uvx) * E2; b.x = b.px + b.vx; b.contact = true; }
   } else if (b.y >= fl && b.vy > fv && u && stacked(world, b) >= (b.head.cap ?? MAX_COLUMN)) {
     // The column is full: it glances off the top disc along the contact normal and falls away behind the seats.
     const vn = b.vy - fv, nx = Math.max(-1, Math.min(1, (b.x - u.x) / (DISC / 2))) || (b.head.cx < b.head.w / 2 ? 0.3 : -0.3);
@@ -194,13 +201,25 @@ function stepDisc(world: World, b: Disc) {
     b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - fr); b.va *= 0.8;
     if (vn * E2 < SLEEP_V) { b.vy = fv; b.slide = true; }
   }
+  // The rails stop a flight as they stop a rest, after every contact: it bounces off, never passes them.
+  rail(b, hits);
   if (b.contact) settle(b);
 }
 
-/** The side rails: met in flight or at rest, it stops at the rail and bounces back off it. */
-function rail(b: Disc) {
-  const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2;
-  if (b.x < lo || b.x > hi) { b.vx = (b.x < lo ? 1 : -1) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, b.x)); b.contact = true; }
+/** The highest a disc's center goes: its radius under the top clip. */
+const ceiling = (h: Head) => (h.top ?? -Infinity) + DISC / 2;
+/** A disc held less than 1px under the ceiling has no room to bounce: it is squeezed out, not pinned there. */
+const room = (h: Head) => ceiling(h) + 1;
+
+/** A disc that bounced off a side rail in a step, and the rail line it met. */
+export type Bounce = [Disc, number];
+
+/** The side rails and the top: met in flight or at rest, it stops at the rail and bounces back off it. */
+function rail(b: Disc, hits: Bounce[]) {
+  const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2, top = ceiling(b.head);
+  // It bounces within the step: the overshoot past the rail comes back at E2, so it never stops on the line (nor, at any speed, past the other rail).
+  if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, r + (r - b.x) * E2)); b.contact = true; hits.push([b, r]); }
+  if (b.y < top) { b.vy = Math.abs(b.vy) * E2; b.y = top + (top - b.y) * E2; b.contact = true; }
 }
 
 /** One 60Hz frame for every disc; the dead are dropped. */
@@ -220,8 +239,11 @@ export function advance(world: World, clock: { last: number; acc: number }, now:
 /** Where to paint a disc `a` of the way from its last step to the next. */
 export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y: d.py + (d.y - d.py) * a, ang: d.pa + (d.ang - d.pa) * a });
 
+/** One 60Hz step for every disc. Returns the side-rail bounces it made, where each disc stood before their contacts were re-resolved and (`from`) before the side-by-side push, and the kinetic energy of the discs those contacts moved, before and after. */
 export function stepWorld(world: World) {
-  for (const b of world.discs) stepDisc(world, b);
+  const rails: Bounce[] = [];
+  for (const b of world.discs) stepDisc(world, b, rails);
+  const pre = new Map(world.discs.map((d) => [d, { x: d.x, y: d.y }]));
   // Two that came down side by side on one seat: the newer is pushed up, a
   // little a frame, until it rides the older; never more than 2px a frame.
   for (const b of world.discs) {
@@ -230,15 +252,108 @@ export function stepWorld(world: World) {
       if (o === b || o.to !== b.to || o.seq > b.seq || !o.landed || o.mode !== "air") continue;
       const gap = COLUMN_GAP - 1 - Math.hypot(o.x - b.x, o.y - b.y);
       if (gap <= 0 || b.y <= o.y - COLUMN_GAP) continue;
-      if (stacked(world, b) >= (b.head.cap ?? MAX_COLUMN)) {
-        // No room above: it is squeezed out sideways and falls away behind the seats.
-        b.vx += (b.x >= o.x ? 1 : -1) * 1.2; b.mode = "free"; break;
+      const push = Math.min(2, gap + 0.5);
+      if (stacked(world, b) >= (b.head.cap ?? MAX_COLUMN) || b.y - push < room(b.head)) {
+        // No room above (the column is full, or the top rail is in the way): it lets go and falls away behind the seats with the speed it has.
+        b.mode = "free"; break;
       }
       // Position only: an inelastic contact stops it moving into the older one and adds no lift.
-      b.y -= Math.min(2, gap + 0.5); b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
+      b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
     }
   }
+  const ke = { before: 0, after: 0 }, at = rails.length || world.held?.size ? resolve(world, rails, ke, pre) : new Map<Disc, { x: number; y: number }>();
   world.discs = world.discs.filter((b) => !b.dead);
+  return { rails, at, ke, from: pre };
+}
+
+/** Kinetic energy as the next step integrates it: a rolling disc moves from its spin round the head, every other from its velocity. */
+const energy = (d: Disc) => (d.mode === "roll" ? (rollR(d.head) * d.w) ** 2 : d.vx * d.vx + d.vy * d.vy) / 2;
+/** The most a disc's contacts move it in one step, the side-by-side push included, about half a flight's speed: a deep overlap opens over a few steps, never in one jump. At 2px a pair re-pushed every step can hold a flight's painted x. */
+export const MAX_PUSH = 4;
+
+/**
+ * Moves `d` up to `len` along (nx, ny), within what is left of its step's budget, and returns
+ * how far it went along the push. An axis that would take it onto or past a side clip, or up
+ * onto the top one, stays put; it stops short of bringing any of `near` closer than it was
+ * (or under 21px, where it was clear), so a push never makes a new overlap; and short of taking
+ * it more than MAX_PUSH from `from`, where its own step left it.
+ */
+function shove(d: Disc, nx: number, ny: number, len: number, budget: Map<Disc, number>, near: Disc[], from = { x: d.x, y: d.y }) {
+  const go = Math.max(0, Math.min(len, budget.get(d) ?? MAX_PUSH)), h = d.head;
+  const x = d.x + nx * go, y = d.y + ny * go;
+  const dx = x > (h.xmin ?? -Infinity) + DISC / 2 && x < (h.xmax ?? Infinity) - DISC / 2 ? nx * go : 0, dy = y > room(h) ? ny * go : 0;
+  // Nor, with the side-by-side push before it, more than MAX_PUSH from where its own step left it.
+  // and never lifted more than 5px over the whole step (a 2px push plus a bounce): no lift from nowhere.
+  const ok = (t: number) => Math.hypot(d.x + dx * t - from.x, d.y + dy * t - from.y) <= Math.max(MAX_PUSH, Math.hypot(d.x - from.x, d.y - from.y)) + 1e-9
+    && d.py - (d.y + dy * t) <= Math.max(5, d.py - d.y) + 1e-9 && near.every((c) => Math.hypot(d.x + dx * t - c.x, d.y + dy * t - c.y) >= Math.min(COLUMN_GAP - 1, Math.hypot(d.x - c.x, d.y - c.y)) - 1e-9);
+  let t = 1;
+  if (!ok(1)) { let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; } t = lo; }
+  d.x += dx * t; d.y += dy * t;
+  // The budget pays for the move; the return is how far it went along the push.
+  budget.set(d, (budget.get(d) ?? MAX_PUSH) - Math.hypot(dx, dy) * t);
+  return (dx * nx + dy * ny) * t;
+}
+
+/**
+ * A rail bounce re-resolves the contacts of the disc it turned, in the same step. Two discs on
+ * one seat collide, as everywhere in the engine, when both are in the air or rolling and either
+ * both have touched down or one sits under the other as belowOf has it (from where the upper
+ * one stood before its step). A pair touching the bouncer under 21px is pushed apart to 21px
+ * along the line between their centers
+ * (the newer straight up, for one sat exactly on the other), each disc its share and the other whatever
+ * a clip or the per-step budget stops, and their closing speed along it reverses at E2 between
+ * equal masses, so no energy is added. A disc rolling round its head keeps to its curve: it is
+ * not pushed and its spin is untouched, and the other reflects off it as off a wall, at E2. A
+ * pushed disc's other contacts may not close below where they stood before the step.
+ *
+ * Follow-through: every pair this has pushed is held, by pair, until it has been 21px apart
+ * for 3 steps, or no longer touches; each step it may not close below the farthest it has been since, up to 21px.
+ */
+function resolve(world: World, rails: Bounce[], ke: { before: number; after: number }, pre: Map<Disc, { x: number; y: number }>) {
+  const hit = (d: Disc) => !d.dead && (d.mode === "air" || d.mode === "roll");
+  const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= b.py - 2;
+  const meet = (b: Disc, o: Disc) => b !== o && b.to === o.to && hit(b) && hit(o) && ((b.landed && o.landed) || under(b, o) || under(o, b));
+  const key = (b: Disc, o: Disc) => (b.seq < o.seq ? `${b.id} ${o.id}` : `${o.id} ${b.id}`);
+  const at = new Map(world.discs.map((d) => [d, { x: d.x, y: d.y }]));
+  const gap = (b: Disc, o: Disc) => Math.hypot(at.get(b)!.x - at.get(o)!.x, at.get(b)!.y - at.get(o)!.y);
+  const held = (world.held ??= new Map());
+  // Every pair in play this step, by pair: held ones, the bouncer's (to 21px: the bounce is a contact, and a contact parts the pair), and each pushed disc's others.
+  const pairs = new Map<string, [Disc, Disc, number]>();
+  for (const [k, p] of held) if (meet(p[0], p[1])) pairs.set(k, p);
+  for (const [b] of rails) for (const o of world.discs) if (meet(b, o)) pairs.set(key(b, o), [b, o, COLUMN_GAP - 1]);
+  const touched = new Set<Disc>(), budget = new Map<Disc, number>();
+  // Each pass re-checks every pair in play, so one a later push closed again is pushed back apart; at most 4 passes.
+  for (let it = 0, pushed = true; it < 4 && pushed; it++) {
+    pushed = false;
+    for (const [k, [b, o, ref]] of [...pairs]) {
+      const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy), want = Math.min(COLUMN_GAP - 1, ref);
+      if (d >= want - 1e-9) continue;
+      pushed = true;
+      held.set(k, [b, o, Math.max(want, held.get(k)?.[2] ?? 0)]);
+      for (const q of [b, o]) if (!touched.has(q)) { touched.add(q); ke.before += energy(q); }
+      const nx = d > 1e-9 ? dx / d : 0, ny = d > 1e-9 ? dy / d : b.seq > o.seq ? -1 : 1, pen = want - d;
+      const rb = b.mode === "roll", ro = o.mode === "roll";
+      const near = (q: Disc) => world.discs.filter((c) => c !== b && c !== o && meet(q, c));
+      let mb = rb ? 0 : shove(b, nx, ny, ro ? pen : pen / 2, budget, near(b), pre.get(b));
+      const mo = ro ? 0 : shove(o, -nx, -ny, pen - mb, budget, near(o), pre.get(o));
+      if (!rb) mb += shove(b, nx, ny, pen - mb - mo, budget, near(b), pre.get(b));
+      const vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny, bn = b.vx * nx + b.vy * ny, on = o.vx * nx + o.vy * ny;
+      if (!rb && !ro && vn < 0) { const j = (-(1 + E2) * vn) / 2; b.vx += j * nx; b.vy += j * ny; o.vx -= j * nx; o.vy -= j * ny; }
+      else if (ro && !rb && bn < 0) { b.vx -= (1 + E2) * bn * nx; b.vy -= (1 + E2) * bn * ny; }
+      else if (rb && !ro && on > 0) { o.vx -= (1 + E2) * on * nx; o.vy -= (1 + E2) * on * ny; }
+      b.contact = o.contact = true;
+      for (const q of [b, o]) if (q.mode !== "roll") { q.asleep = false; q.slide = false; }
+      for (const q of [b, o]) for (const c of world.discs) if (c !== b && c !== o && meet(q, c) && !pairs.has(key(q, c))) pairs.set(key(q, c), [q, c, gap(q, c)]);
+    }
+  }
+  for (const [k, [b, o, want, calm = 0]] of held) {
+    const d = Math.hypot(b.x - o.x, b.y - o.y), apart = d >= COLUMN_GAP - 1 - 1e-9;
+    // Let go only after 3 steps apart: a pair that just reached 21px can still be closing.
+    if (!meet(b, o) || (apart && calm >= 2)) held.delete(k);
+    else held.set(k, [b, o, Math.max(want, Math.min(COLUMN_GAP - 1, d)), apart ? calm + 1 : 0]);
+  }
+  for (const q of touched) ke.after += energy(q);
+  return at;
 }
 
 const inColumn = (b: Disc) => !b.dead && b.mode !== "free" && !b.wantLeave;
@@ -272,7 +387,8 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
     th: 0, w: 0, stillAge: 0, hold: THROW_HOLD_MS, px: 0, py: 0, pa: 0,
   };
   if (how === "fly") Object.assign(b, flightFor(from, head, ev.from === ev.to, n, jx, rnd));
-  else Object.assign(b, { x: head.cx + jx, y: how === "place" && top < Infinity ? top : restY(head, n, head.cx + jx), sc: 1 }, how === "still" ? { mode: "still" } : { landed: true, asleep: true });
+  // Never received outside the clip: on a column still holding its leaver it starts under the top rail, on the top disc, and is squeezed off.
+  else Object.assign(b, { x: head.cx + jx, y: Math.max(ceiling(head), how === "place" && top < Infinity ? top : restY(head, n, head.cx + jx)), sc: 1 }, how === "still" ? { mode: "still" } : { landed: true, asleep: true });
   b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
   b.px = b.x; b.py = b.y; b.pa = b.ang;
   world.discs.push(b);

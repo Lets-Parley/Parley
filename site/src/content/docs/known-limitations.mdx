@@ -6,7 +6,7 @@ description: Everything Parley does not do, in one place, with the workaround wh
 import VerifiedStamp from "../../components/VerifiedStamp.astro";
 import Capability from "../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/db.go", "cmd/parley/main.go", "ROADMAP.md", "plugins/retrospective", "web/src/pages/PluginsPage.tsx", "internal/api/catalog.go", "internal/plugin/pin.go", "internal/api", "internal/api/metrics.go", "internal/hub/hub.go", "internal/poker/routes.go", ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/dependabot.yml", "web/src/lib/kinds.ts", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/db.go", "cmd/parley/main.go", "ROADMAP.md", "plugins/retrospective", "web/src/pages/PluginsPage.tsx", "internal/api/catalog.go", "internal/plugin/pin.go", "internal/api", "internal/api/metrics.go", "internal/hub/hub.go", "internal/poker/routes.go", ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/dependabot.yml", "web/src/lib/kinds.ts", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx"]} />
 
 Every gap in the product, collected, so that the rest of this documentation is
 worth believing. Read it before you deploy, not after.
@@ -60,7 +60,8 @@ accepted and actionable.
   { name: "Account linking when switching to OIDC", status: "not-built", detail: "Anonymous and federated identities are distinct. Existing history remains under the old display records; federated users rejoin spaces with their room codes." },
   { name: "Sign out everywhere or admin revocation UI", status: "not-built", detail: "Delete rows from <code>session_tokens</code> in SQL. HTTP rejects them immediately; WebSockets start a check every 30 seconds, allow a 30-second timeout, and close with code 1008 on failure. A space owner can remove someone from that space, but that revokes no token and reaches no other space." },
   { name: "Account deletion or data-subject tooling", status: "not-built", detail: "SQL against the documented schema; note that deleting a user who facilitated a session is blocked by a foreign key." },
-  { name: "Creating an org", status: "built", detail: "The instance operator — an admin of the default org, with sign-in configured — creates one from <strong>New organization…</strong> in the org switcher and becomes its first admin. Membership then follows from the claim value. Not available in open mode. See <a href='/operations/organizations/#creating-an-org'>Organizations and claim mapping</a>." },
+  { name: "Creating an org", status: "built", detail: "Anyone signed in through OIDC creates an org from the empty landing page and becomes its first admin; it has no claim value and holds only its creator — its admin cannot add members yet — until the operator gives it one, and each person may create at most <code>PARLEY_MAX_ORGS_PER_USER</code> (default 3). The instance operator — an admin of the default org — also creates orgs with a claim value from <strong>New organization…</strong>, uncapped. Not available in open mode. See <a href='/operations/organizations/#creating-an-org'>Organizations and claim mapping</a>." },
+  { name: "Org slug privacy", status: "not-built", detail: "Org slugs are unique across the instance, so creating an org whose slug is taken answers 409, which tells any signed-in OIDC user that an org with that slug exists. Accepted: the slug is the only thing disclosed. See <a href='/security/authorization/#instance-operator'>Instance operator</a>." },
   { name: "Listing or revoking link guests as an org admin", status: "not-built", detail: "A redeemed signed link mints an identity in no org and no space, so it appears on no members screen and org revocation cannot reach it. Its expiry and a revoke by the session facilitator or an owner of its space are the controls; both mint and revoke recheck that role inside their transaction. This is by design, and the reason an org's member list is not a census of who can reach a room — see <a href='/security/organizations/#the-three-ways-into-a-room'>Organizations</a>." },
 ]} />
 
@@ -87,7 +88,8 @@ accepted and actionable.
   { name: "Undoing a deletion", status: "not-built", detail: "A space owner can delete a space or a session outright, and it cascades. There is no soft delete and no undo — restore from a backup." },
   { name: "Filtering session history by date", status: "not-built", detail: "Search by title and filter by kind; the list is newest first." },
   { name: "Export formats beyond CSV", status: "not-built", detail: "Parse the CSV or read the API." },
-  { name: "Integrations, external notifications, webhooks", status: "not-built", detail: "Parley can play local in-browser session cues, but nothing is pushed to another service or device. Copy the blockers roundup by hand, or poll the API." },
+  { name: "Standup webhook", status: "built", detail: "A space owner points the space at one HTTPS webhook from Integrations on the space's settings page, or through the API; Parley posts each standup's events to it, signed. See Daily standup." },
+  { name: "Other integrations and external notifications", status: "not-built", detail: "Beyond the standup webhook and local in-browser session cues, nothing is pushed to another service or device. Copy the blockers roundup by hand, or poll the API." },
 ]} />
 
 ## Deliberately not planned

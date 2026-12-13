@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
+import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
@@ -31,6 +31,8 @@ import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../l
 
 // Marigold is "me, now": the speaker ending their own turn.
 const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
+// How long a Done, Next or Skip may hold the turn lock before it is given up.
+const TURN_TIMEOUT_MS = 10_000;
 
 export type StandupEntry = {
   userId: string;
@@ -350,11 +352,14 @@ export function StandupRoom({
   // Where it failed, not just that it did. One string at the foot of the page
   // took failures from ready, start, next, skip and end alike — the same shape
   // the poker room shed in #223.
+  // One turn: the speaker and when they began, so a restart that opens on the
+  // same speaker is a new turn.
+  const turnKey = `${st.currentSpeakerId}:${st.speakerStartedAt}`;
   const [fail, setFail] = useState<(Fail & { where: Where; turn?: string | null }) | null>(null);
   // A turn action's error belongs to that turn: it goes when the turn does.
   useEffect(() => {
-    setFail((f) => (f?.turn !== undefined && f.turn !== st.currentSpeakerId ? null : f));
-  }, [st.currentSpeakerId]);
+    setFail((f) => (f?.turn !== undefined && f.turn !== turnKey ? null : f));
+  }, [turnKey]);
   // Which entry is on show. Read-only, and deliberately separate from the
   // viewer's own draft above: reusing that would autosave someone else's words
   // onto your row. Null means "follow the turn"; a pick holds against it, so a
@@ -386,7 +391,26 @@ export function StandupRoom({
       setLocked(false);
     }, 400);
   }, []);
-  useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // Hiding the room (Activity, StrictMode replay) clears the beat's timer, so the lock goes with it.
+  useEffect(
+    () => () => {
+      clearTimeout(lockTimer.current);
+      lockedRef.current = false;
+      setLocked(false);
+    },
+    [],
+  );
+  // The turn lock holds until the request has settled as well as the beat has
+  // passed, so a slow retry cannot race a second Done.
+  const busyRef = useRef(false);
+  // The request that holds busy: a revoked one still releases it when it settles.
+  const busyOwner = useRef(0);
+  const heldBy = useRef(0);
+  // The request in flight (its turn and its retry), and an answer that came while the room was hidden.
+  const inflight = useRef<{ fire: () => void } | null>(null);
+  const parked = useRef<{ turn: string; replay: () => void } | null>(null);
+  const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
   // carried across a handoff) is not a press of this bar.
@@ -406,13 +430,45 @@ export function StandupRoom({
   };
   // My own Done, once pressed, holds its fill in a pressed look through the exit.
   const [pressedKey, setPressedKey] = useState<string | null>(null);
-  const speakerNow = useRef(st.currentSpeakerId);
-  speakerNow.current = st.currentSpeakerId;
+  const turnNow = useRef(turnKey);
+  turnNow.current = turnKey;
   // The outcome on screen when the request goes (a retry sends the fresh one):
   // the server refuses a Done whose "who is next" has since changed.
   const nextNow = useRef<string | undefined>(undefined);
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
+  const turnReq = useRef(0);
+  // Unmounting ends every request's claim on this page, in the commit that
+  // removes it: none may speak after.
+  // Hiding the room (Activity) runs this too: a request still in flight keeps
+  // busy, so no second press goes out until it settles; shown again, a fresh
+  // stall timer gives it up if it never does.
+  useLayoutEffect(() => {
+    const req = turnReq;
+    const stall = stallTimer;
+    const owner = busyOwner;
+    // Shown again: the pending request answers here once more.
+    const held = heldBy.current;
+    heldBy.current = 0;
+    if (busyRef.current) {
+      owner.current = held;
+      // The same timeout as the request's own race: a late answer takes it back,
+      // and a turn that moved on hears nothing.
+      stall.current = setTimeout(() => inflight.current?.fire(), TURN_TIMEOUT_MS);
+    }
+    // An answer that came while hidden is given now, unless the turn has moved on.
+    const p = parked.current;
+    parked.current = null;
+    if (p && p.turn === turnNow.current) p.replay();
+    return () => {
+      req.current++;
+      // Hidden or gone, nothing answers; a room shown again takes the request back above.
+      heldBy.current = owner.current;
+      owner.current = 0;
+      clearTimeout(stall.current);
+      setPressedKey(null);
+    };
+  }, []);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -420,25 +476,84 @@ export function StandupRoom({
     if (e.detail > 0 && began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
-    if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
+    if (lockedRef.current || busyRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
-    if (name === "next" && myTurn) setPressedKey(turnBtnKey);
+    busyRef.current = true;
+    setBusy(true);
+    const press = name === "next" && myTurn ? turnBtnKey : null;
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
+    const turn = turnKey;
+    const startedAt = st.speakerStartedAt;
+    // Try again is for this turn only: once the turn moves on it sends nothing.
+    const again = () => void (turnNow.current === turn && turnActionRef.current(name, { detail: 0 }));
     void run(async () => {
+      // Only the latest request may clear the press or speak; a retry is a new one.
+      const mine = ++turnReq.current;
+      busyOwner.current = mine;
+      let stallId: ReturnType<typeof setTimeout> | undefined;
+      if (press) setPressedKey(press);
       try {
-        await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
+        // A stalled response would hold the lock forever: after a while the
+        // press is given up and offered again. The server's turn check refuses
+        // the old request if it lands after a retry.
+        const req = action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt });
+        let timedOut = false;
+        const stalled = new NetworkError("turn request timed out");
+        // A late answer still speaks for the latest press: a success or a 409
+        // takes back the timeout's error (only that one), and a 409 refetches the room.
+        const takeBack = () => setFail((f) => (f?.turn === turn && f.msg === errorText(stalled) ? null : f));
+        req.then(
+          () => timedOut && mine === busyOwner.current && takeBack(),
+          (late: unknown) => {
+            if (!timedOut || mine !== busyOwner.current || !(late instanceof ApiError && late.status === 409)) return;
+            void qc.invalidateQueries({ queryKey: ["session", env.id] });
+            takeBack();
+          },
+        );
+        await Promise.race([
+          req,
+          new Promise((_, reject) => {
+            clearTimeout(stallTimer.current);
+            const fire = () => {
+              timedOut = true;
+              reject(stalled);
+            };
+            inflight.current = { fire };
+            stallTimer.current = stallId = setTimeout(fire, TURN_TIMEOUT_MS);
+          }),
+        ]);
       } catch (err) {
-        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        if (moved || speakerNow.current !== expected) return;
-        // Who is next changed under us: fetch the room's state afresh.
-        if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
-        throw err;
+        const answer = () => {
+          // The latest request owns the press, whatever became of the turn.
+          setPressedKey(null);
+          const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
+          // The advance's broadcast may have been lost, or who is next changed
+          // under us: fetch the room's state afresh.
+          if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+          if (moved || turnNow.current !== turn) return;
+          throw err;
+        };
+        // Answered while hidden: kept for the show, which never comes after an unmount.
+        if (mine === heldBy.current) parked.current = { turn, replay: () => void run(async () => answer(), { turn, again }) };
+        if (mine !== busyOwner.current) return;
+        answer();
+      } finally {
+        clearTimeout(stallId);
+        // Settled while hidden: the lock still goes, though nothing else answers.
+        if (mine === busyOwner.current || mine === heldBy.current) {
+          clearTimeout(stallTimer.current);
+          busyRef.current = false;
+          setBusy(false);
+        }
       }
-    }, { turn: expected });
+    }, { turn, again });
   };
+  // Try again goes through the same guarded entry as the click, from the latest render.
+  const turnActionRef = useRef(turnAction);
+  turnActionRef.current = turnAction;
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
   const [kudoTo, setKudoTo] = useState("");
@@ -667,7 +782,7 @@ export function StandupRoom({
 
   async function run(
     fn: () => Promise<unknown>,
-    { where = "round", retry = true, turn }: { where?: Where; retry?: boolean; turn?: string | null } = {},
+    { where = "round", retry = true, turn, again }: { where?: Where; retry?: boolean; turn?: string | null; again?: () => void } = {},
   ) {
     try {
       setFail(null);
@@ -676,7 +791,9 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
+      const next = { where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined };
+      // A turn's error never displaces one it does not own, such as a failed End.
+      setFail((f) => (turn !== undefined && f && f.turn !== turn ? f : next));
       return false;
     }
   }
@@ -722,6 +839,7 @@ export function StandupRoom({
         fail={fail}
         onDismiss={() => setFail(null)}
         onRetry={fail.retry ? () => void fail.retry!() : undefined}
+        retryLocked={fail.where === "round" && (busy || locked)}
       />
     ) : null;
 
@@ -901,7 +1019,7 @@ export function StandupRoom({
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
         label: caughtEnds
           ? "Finish round"
-          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
+          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : caughtEnds === false ? "Next" : "End turn",
         signal: mineCaught && caughtEnds === false,
       }
     : null;
@@ -937,7 +1055,7 @@ export function StandupRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnBtnKey]);
   // Locked from the press until the catch.
-  const barLocked = turnBar.shown && (locked || inFlight);
+  const barLocked = turnBar.shown && (locked || busy || inFlight);
   const operable = turnBar.shown && !barLocked;
   useLayoutEffect(() => {
     if (operable) operableAt.current = performance.now();
@@ -1265,7 +1383,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>

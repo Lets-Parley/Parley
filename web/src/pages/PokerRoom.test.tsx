@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ThrowsProvider } from "../components/Throws";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
 import { makePerson, pageStatus, renderApp } from "../test/render";
@@ -3179,7 +3179,9 @@ describe("estimating a committed split one story after another", () => {
       return revealed;
     };
 
-    it("lands on the split, not on Reveal, when another tab's change replaces the rail under the focused item", async () => {
+    // A draft typed in another tab mid-round no longer opens the split (#1266): the rail
+    // stays, the focused item with it, and the toggle names the waiting draft.
+    it("keeps the rail and its focused item when another tab's draft lands mid-round, and names the draft on the toggle", async () => {
       const { env } = committed({ revealed: false });
       story(env, "a").votedUserIds = ["dana"];
       const view = renderApp(<PokerRoom env={env} me={me} />);
@@ -3187,10 +3189,63 @@ describe("estimating a committed split one story after another", () => {
       const drafted = structuredClone(env);
       drafted.state.stories.push({ ...story(drafted, "b"), id: "draft", title: "Added elsewhere", planningRole: "proposed", estimate: null });
       view.rerender(<PokerRoom env={drafted} me={me} />);
+      const toggle = await screen.findByRole("button", { name: "Show the split · 1 draft story" });
+      expect(document.activeElement).toBe(within(rail()).getByRole("button", { name: /^Deal Payment/ }));
+      expect(document.querySelector("[data-split-composer]")).toBeNull();
+      await userEvent.click(toggle);
+      await waitFor(() => expect(document.querySelector("[data-split-composer]")).not.toBeNull());
+      expect(screen.getAllByText("Added elsewhere").length).toBeGreaterThan(0);
+    });
+
+    it("lands on a neutral place, not on a button, when a live update replaces the focused rail", async () => {
+      const { env } = committed({ revealed: false });
+      story(env, "a").votedUserIds = ["dana"];
+      const view = renderApp(<PokerRoom env={env} me={me} />);
+      within(rail()).getByRole("button", { name: /^Deal Payment/ }).focus();
+      view.rerender(<PokerRoom env={{ ...env, version: env.version + 1, state: { ...env.state, currentStoryId: "other" } }} me={me} />);
       await waitFor(() => expect(document.querySelector("[data-fan-rail]")).toBeNull());
       await waitFor(() => expect(document.activeElement).not.toBe(document.body));
       expect(document.activeElement?.tagName).not.toBe("BUTTON");
       expect(document.activeElement?.tagName).not.toBe("INPUT");
+    });
+
+    describe("Reveal before the first vote (#1266)", () => {
+      it.each([
+        ["desktop", false],
+        ["phone", true],
+      ])("says why it waits on a click and on Enter, and sends nothing: %s", async (_, phone) => {
+        phoneView(phone);
+        const spy = vi.spyOn(globalThis, "fetch");
+        const { env } = committed({ revealed: false });
+        renderApp(<PokerRoom env={env} me={me} />);
+        spy.mockClear();
+        await userEvent.click(screen.getAllByRole("button", { name: /^Reveal/ })[0]);
+        expect(await screen.findByText("No votes to reveal yet")).toBeTruthy();
+        cleanup();
+        // A fresh render, so the Enter's status cannot be the click's.
+        renderApp(<PokerRoom env={env} me={me} />);
+        expect(screen.queryByText("No votes to reveal yet")).toBeNull();
+        screen.getAllByRole("button", { name: /^Reveal/ })[0].focus();
+        await userEvent.keyboard("{Enter}");
+        expect(await screen.findByText("No votes to reveal yet")).toBeTruthy();
+        expect(spy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+      });
+
+      it("says nothing while another answer is pending", async () => {
+        const spy = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
+        const { env } = committed({ revealed: false });
+        story(env, "a").votedUserIds = ["dana"];
+        const view = renderApp(<PokerRoom env={env} me={me} />);
+        await userEvent.click(screen.getAllByRole("button", { name: /^Reveal/ })[0]);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: /^Reveal/ })[0].getAttribute("aria-disabled")).toBe("true"));
+        const retracted = structuredClone(env);
+        story(retracted, "a").votedUserIds = [];
+        view.rerender(<PokerRoom env={retracted} me={me} />);
+        const posts = spy.mock.calls.filter(([, init]) => init?.method === "POST").length;
+        await userEvent.click(screen.getAllByRole("button", { name: /^Reveal/ })[0]);
+        expect(screen.queryByText("No votes to reveal yet")).toBeNull();
+        expect(spy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(posts);
+      });
     });
 
     it("lets a held Enter or Space activate Reveal, Save, Next story and the ticket answers once", async () => {

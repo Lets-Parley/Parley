@@ -180,6 +180,13 @@ A revocation is a tombstone, so it beats any claim that arrives later: the group
 membership re-appearing at the provider does not undo it, and neither does the
 bootstrap-admin setting. An admin has to restore them explicitly.
 
+An admin may also revoke someone who never belonged to the org, to block a
+later claim-driven join. A self-service org — one with no claim value, which
+is not the default org — refuses that: nobody can join it by claim, so the
+tombstone would protect nothing. Revoking someone with no membership row there
+answers `404 no such member`, the same answer an unknown account gets, and
+writes nothing.
+
 ## A broad claim value is a broad org
 
 An org matches one exact, case-sensitive claim value. Point one at a group

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { TtIcon, type TtIconName } from "./TtIcon";
-import { Modal, buttonDanger, buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
+import { Modal, buttonLead, buttonQuiet, inputClass, labelClass } from "./Modal";
 
 /**
  * The one confirm dialog: a Modal with a body, a safe way out and one action.
@@ -60,7 +60,7 @@ export function ConfirmDialog({
         <button className={buttonQuiet} data-autofocus={word ? undefined : true} onClick={onCancel}>
           {cancel}
         </button>
-        <button className={danger ? buttonDanger : buttonPrimary} disabled={!ready} aria-describedby={describedBy} onClick={onConfirm}>
+        <button className={danger ? "tt-btn tt-btn-danger touch-hit" : buttonLead} data-lead="" disabled={!ready} aria-describedby={describedBy} onClick={onConfirm}>
           {action}
         </button>
       </div>

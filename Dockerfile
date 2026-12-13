@@ -38,8 +38,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=$GOFIPS140 \
     go build -trimpath -ldflags "-X main.version=$VERSION" -o /parley ./cmd/parley
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS fips
-COPY --from=gobuild-fips /parley /parley
 COPY --from=webbuild /src/web/dist/third-party-notices /third-party-notices
+COPY --from=gobuild-fips /parley /parley
 # on, not only: RFC 6455 computes Sec-WebSocket-Accept with SHA-1, and
 # fips140=only panics on it. Approved algorithms still go through the module.
 ENV GODEBUG=fips140=on
@@ -51,8 +51,8 @@ ENTRYPOINT ["/parley"]
 # Default runtime is last so `docker build` without --target stays the
 # non-FIPS image and does not compile the FIPS binary.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=gobuild /parley /parley
 COPY --from=webbuild /src/web/dist/third-party-notices /third-party-notices
+COPY --from=gobuild /parley /parley
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s CMD ["/parley", "-healthcheck"]
 USER 65532:65532
