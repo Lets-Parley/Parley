@@ -1683,6 +1683,7 @@ describe("StandupRoom turn controls per role", () => {
         // Leaving, the bar is inert and hidden, so nothing reads as live.
         expect(look()).toEqual([null, "true"]);
         expect(screen.getByTestId("speaker-bar").hasAttribute("inert")).toBe(true);
+        expect(screen.getByTestId("speaker-bar").getAttribute("aria-hidden")).toBe("true");
       }
     } finally {
       circleThrow.ms = null;
@@ -1963,6 +1964,81 @@ describe("StandupRoom turn controls per role", () => {
       set.mockRestore();
       clear.mockRestore();
       send.mockRestore();
+    }
+  });
+
+  it("marks the facilitator's own pressed Done locked while its request is pending", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).includes("/plugins/panels") ? Promise.resolve(new Response("[]", { status: 200 })) : new Promise<Response>(() => {}),
+    );
+    try {
+      renderApp(<StandupRoom env={envelope({ facilitatorId: "marcus", state: midState() })} me={me} />);
+      const done = screen.getByRole("button", { name: "Done" });
+      fireEvent.click(done);
+      await act(async () => {});
+      expect([done.getAttribute("aria-disabled"), done.getAttribute("data-pressed")]).toEqual(["true", "true"]);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  for (const when of ["before", "after"] as const) {
+    it(`says nothing and refetches nothing when a request settles after unmount, ${when} the cap`, async () => {
+      vi.useFakeTimers();
+      let refuse!: () => void;
+      const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        String(input).includes("/plugins/panels")
+          ? Promise.resolve(new Response("[]", { status: 200 }))
+          : new Promise<Response>((res) => { refuse = () => res(new Response(JSON.stringify({ error: "who is next has changed" }), { status: 409 })); }),
+      );
+      const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+      const errors = vi.spyOn(console, "error");
+      try {
+        const { unmount } = renderApp(<StandupRoom env={envelope({ state: midState() })} me={me} />);
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await act(async () => {});
+        if (when === "after") await act(async () => void vi.advanceTimersByTime(10_000));
+        unmount();
+        invalidate.mockClear();
+        await act(async () => refuse());
+        await act(async () => void vi.advanceTimersByTime(10_000));
+        expect(invalidate).not.toHaveBeenCalled();
+        expect(errors).not.toHaveBeenCalled();
+        expect(screen.queryByRole("alert")).toBeNull();
+      } finally {
+        errors.mockRestore();
+        invalidate.mockRestore();
+        send.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+  }
+
+  it("keeps a failed End standup's error when a late turn answer lands", async () => {
+    vi.useFakeTimers();
+    let refuse!: () => void;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (String(input).includes("/actions/next")) {
+        return new Promise<Response>((res) => { refuse = () => res(new Response(JSON.stringify({ error: "the turn has already moved on" }), { status: 409 })); });
+      }
+      if (init?.method === "DELETE") return Promise.resolve(new Response(JSON.stringify({ error: "could not end" }), { status: 500 }));
+      return Promise.resolve(new Response("[]", { status: 200 }));
+    });
+    try {
+      renderApp(<StandupRoom env={envelope({ facilitatorId: "marcus", state: midState() })} me={me} />);
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      expect(screen.getByRole("alert").textContent).toMatch(/Can't reach the server/);
+      openSessionActions();
+      fireEvent.click(screen.getByRole("menuitem", { name: "End room" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
+      await act(async () => {});
+      expect(document.body.textContent).toMatch(/could not end/);
+      await act(async () => refuse());
+      expect(document.body.textContent).toMatch(/could not end/);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
     }
   });
 

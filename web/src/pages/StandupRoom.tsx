@@ -396,7 +396,6 @@ export function StandupRoom({
   // passed, so a slow retry cannot race a second Done.
   const busyRef = useRef(false);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(stallTimer.current), []);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
@@ -425,6 +424,15 @@ export function StandupRoom({
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
   const turnReq = useRef(0);
+  // Unmounting ends every request's claim on this page: none may speak after.
+  useEffect(() => {
+    const req = turnReq;
+    const stall = stallTimer;
+    return () => {
+      req.current++;
+      clearTimeout(stall.current);
+    };
+  }, []);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -453,14 +461,16 @@ export function StandupRoom({
         // the old request if it lands after a retry.
         const req = action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt });
         let timedOut = false;
+        const stalled = new NetworkError("turn request timed out");
         // A late answer still speaks for the latest press: a success or a 409
-        // takes back the timeout's error, and a 409 refetches the room.
+        // takes back the timeout's error (only that one), and a 409 refetches the room.
+        const takeBack = () => setFail((f) => (f?.turn === turn && f.msg === errorText(stalled) ? null : f));
         req.then(
-          () => timedOut && mine === turnReq.current && setFail(null),
+          () => timedOut && mine === turnReq.current && takeBack(),
           (late: unknown) => {
             if (!timedOut || mine !== turnReq.current || !(late instanceof ApiError && late.status === 409)) return;
             void qc.invalidateQueries({ queryKey: ["session", env.id] });
-            setFail(null);
+            takeBack();
           },
         );
         await Promise.race([
@@ -469,7 +479,7 @@ export function StandupRoom({
             clearTimeout(stallTimer.current);
             stallTimer.current = setTimeout(() => {
               timedOut = true;
-              reject(new NetworkError("turn request timed out"));
+              reject(stalled);
             }, TURN_TIMEOUT_MS);
           }),
         ]);
