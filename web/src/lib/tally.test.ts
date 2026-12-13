@@ -210,6 +210,13 @@ describe("resultStats", () => {
 });
 
 describe("resultStats near the float limit", () => {
+  it("an ordinary mean keeps its rounding: six 0s, a 2 and a 13 is 1.875, shown 1.88", () => {
+    const deck = ["0", "0.5", "1", "2", "3", "5", "8", "13", "20", "40", "100"];
+    const ids8 = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const r = tally({ a: "0", b: "0", c: "0", d: "0", e: "0", f: "0", g: "2", h: "13" }, ids8, deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.88");
+  });
+
   it("a mean of cards near ±1e308 stays finite and in the lane, never clamped to Max", () => {
     const deck = ["-1e308", "1e308"];
     const r = tally({ a: "-1e308", b: "1e308", c: "1e308", d: "1e308" }, ["a", "b", "c", "d"], deck);
