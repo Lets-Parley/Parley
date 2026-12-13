@@ -75,3 +75,22 @@ export const VeiledByGradient: Story = {
     await expect(save.seen).toBe(false);
   },
 };
+
+/** A pointer-less layer whose only paint (a gradient, or a child) is elsewhere does not hide the lead it merely overlaps. */
+export const GradientClearOfLead: Story = {
+  render: () => (
+    <div data-world="tabletop" style={{ padding: 24, position: "relative" }}>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead="">
+        Save
+      </button>
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <div style={{ position: "absolute", right: 0, top: 0, width: 20, height: 20, background: "var(--tt-ground)" }} />
+      </div>
+      <div style={{ position: "absolute", left: 0, top: 0, width: 26, height: 100, backgroundImage: "linear-gradient(transparent, transparent)", pointerEvents: "none" }} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const [save] = paintedNow(canvasElement);
+    await expect(save.seen).toBe(true);
+  },
+};

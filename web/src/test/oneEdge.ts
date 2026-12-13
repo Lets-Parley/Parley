@@ -166,6 +166,10 @@ const zOf = (el: Element) => {
 /** Nothing covers the control: its center and three points in its piece shadow below it are on screen and hit it (hit testing
  *  skips inert content, so a point that falls through to an ancestor counts), and no inert or pointer-less element that
  *  paints after it, by stacking or DOM order, overlaps its box. */
+const within = (c: Element, x: number, y: number) => {
+  const o = c.getBoundingClientRect();
+  return x >= o.left && x < o.right && y >= o.top && y < o.bottom;
+};
 const unoccluded = (el: Element) => {
   const r = el.getBoundingClientRect();
   const pts: [number, number][] = [
@@ -188,11 +192,19 @@ const unoccluded = (el: Element) => {
     if (c.contains(el) || el.contains(c) || !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     // An open modal is in the top layer: only what is inside it can cover its controls.
     if (modal && !modal.contains(c)) return false;
-    // An empty, unfilled layer paints nothing.
-    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(c).backgroundImage === "none") return false;
-    if (!c.inert && c.getAttribute("aria-hidden") !== "true" && getComputedStyle(c).pointerEvents !== "none") return false;
-    const o = c.getBoundingClientRect();
-    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom + 2) return false;
+    // A layer paints only through its own box (its children are layers of their own): a fill, a background image, or its own text.
+    const cs = getComputedStyle(c);
+    const ownText = [...c.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    if (!ownText && cs.backgroundColor === "rgba(0, 0, 0, 0)" && cs.backgroundImage === "none") return false;
+    if (!c.inert && c.getAttribute("aria-hidden") !== "true" && cs.pointerEvents !== "none") return false;
+    // Hit-test the edge points as the layer would, pointer-less or not; an inert layer is skipped by hit testing, so its box stands in.
+    const prior = c.style.pointerEvents;
+    if (!c.inert) c.style.pointerEvents = "auto";
+    try {
+      if (!pts.some(([x, y]) => (c.inert ? within(c, x, y) : document.elementsFromPoint(x, y).includes(c)))) return false;
+    } finally {
+      c.style.pointerEvents = prior;
+    }
     const zc = zOf(c);
     return zc > z || (zc === z && !!(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(c).position !== "static");
   });
