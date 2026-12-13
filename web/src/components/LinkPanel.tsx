@@ -71,6 +71,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
       </p>
 
       <button
+        data-lead={!minted.length || undefined}
         className={minted.length ? buttonQuiet + " self-start" : buttonPrimary}
         disabled={ended || create.isPending}
         title={ended ? "This session has ended — new links can't be created." : undefined}
@@ -95,6 +96,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
           />
           <div className="flex flex-wrap items-center gap-2">
             <button
+              data-lead={index === minted.length - 1 || undefined}
               className={index === minted.length - 1 ? buttonPrimary : buttonQuiet}
               onClick={() =>
                 copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)

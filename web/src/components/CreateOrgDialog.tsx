@@ -116,7 +116,7 @@ export function CreateOrgDialog({ onClose }: { onClose: () => void }) {
         {errors.form && <p role="alert" className="tt-alert">{errors.form}</p>}
         <div data-dialog-foot="">
           <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || !claim}>
+          <button type="submit" data-lead="" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || !claim}>
             Create organization
           </button>
         </div>

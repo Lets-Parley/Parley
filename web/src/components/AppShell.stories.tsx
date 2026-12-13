@@ -5,6 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { AppShell } from "./AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
+import { dialogLeads } from "../test/oneEdge";
 
 /** Seeds the org list the shell asks for, so a story makes no request. */
 const providers: Decorator = (Story, { parameters, globals }) => {
@@ -204,3 +205,13 @@ export const PhoneLongTitleDrawer: Story = {
     await userEvent.keyboard("{Escape}");
   },
 };
+
+/** The member card over a page whose lead is showing: Go to is the card's one lead, and the page's edge drops (#1310). */
+const [goToPhone, goToWide] = dialogLeads(/Go to/, async (body) => {
+  const row = [...body.querySelectorAll<HTMLElement>("[data-nav-row]")].find((r) => /Kyle Brennan/.test(r.textContent ?? "") && r.checkVisibility());
+  if (!row) await userEvent.click(within(body).getByRole("button", { name: /menu|navigation/i }));
+  await userEvent.click(row ?? (await within(body).findByRole("button", { name: /Kyle Brennan/ })));
+});
+const away = { args: { members: [members[0], { ...members[1], at: { sessionId: "s2", title: "Daily standup" } }], presence: ["carrie", "kyle"], children: <button type="button" className="tt-btn tt-btn-piece" data-lead="">Deal</button> } };
+export const LeadGoToPhone: Story = { ...away, ...goToPhone };
+export const LeadGoToWide: Story = { ...away, ...goToWide };

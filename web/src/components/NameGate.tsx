@@ -163,7 +163,7 @@ export function NameGate({
             {error}
           </p>
         )}
-        <button type="submit" className={buttonLead} disabled={!name.trim()}>
+        <button type="submit" data-lead="" className={buttonLead} disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (
@@ -202,6 +202,7 @@ function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: st
         <a
           href={`/auth/login?next=${encodeURIComponent(next)}`}
           data-autofocus
+          data-lead=""
           className={buttonLead + " text-center"}
         >
           Continue to sign in

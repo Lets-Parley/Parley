@@ -161,6 +161,7 @@ export function ConsentDialog({
           {p && move !== "same" && (
             <button
               type="button"
+              data-lead=""
               className={buttonPrimary + " inline-flex items-center gap-1.5"}
               aria-label={move === "repin" ? "Re-pin to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
               disabled={!ack || install.isPending}

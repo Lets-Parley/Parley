@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
+import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -1281,3 +1281,40 @@ export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async 
   await userEvent.click(await within(c).findByRole("button", { name: /Add story$/ }));
   await within(document.body).findByRole("dialog", { name: "Add a story" });
 }, false, true);
+
+/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440 (#1310). */
+const roomDialog = (makeEnv: () => Envelope, label: RegExp, open: (body: HTMLElement) => Promise<void>, asCarrie = false) =>
+  dialogLeads(label, open).map((s) => ({ parameters: splitA11y, args: { env: makeEnv(), ...(asCarrie && { me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } }) }, ...s }) as Story);
+const roundAction = (name: string) => async (body: HTMLElement) => {
+  // At 390 the menu rides the rising hand: open it where it rests.
+  await within(body).findByRole("button", { name: "Round actions" });
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+  await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(body).findByRole("button", { name }, { timeout: 3000 }));
+};
+const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept facilitator-set estimate$/, roundAction("Set estimate"));
+export const LeadSetEstimatePhone = setEstimate[0];
+export const LeadSetEstimateWide = setEstimate[1];
+const changeScope = roomDialog(() => tableEnv("undo"), /^Change scope and restart review$/, roundAction("Change scope"));
+export const LeadChangeScopePhone = changeScope[0];
+export const LeadChangeScopeWide = changeScope[1];
+const withGuest = () => {
+  const e = tableEnv("voting");
+  e.participants = [...e.participants, { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false }];
+  e.presence = [...(e.presence ?? []), "carrie"];
+  return e;
+};
+const removeSeat = roomDialog(withGuest, /^Remove from room$/, async (body) => {
+  // The seat's remove control is a pointer shortcut (tabIndex -1); its menu twin is covered elsewhere.
+  await waitFor(() => expect(body.querySelector('[aria-label^="Remove "]')).not.toBeNull());
+  body.querySelector<HTMLElement>('[aria-label^="Remove "]')!.click();
+});
+export const LeadRemoveParticipantPhone = removeSeat[0];
+export const LeadRemoveParticipantWide = removeSeat[1];
+const addStory = roomDialog(queuedDealEnv, /^Add to queue$/, async (body) => {
+  const pane = within(body).queryByRole("button", { name: "Queue" });
+  if (pane) await userEvent.click(pane);
+  await userEvent.click(await within(body).findByRole("button", { name: /Add (a )?story$/ }));
+}, true);
+export const LeadAddStoryPhone = addStory[0];
+export const LeadAddStoryWide = addStory[1];

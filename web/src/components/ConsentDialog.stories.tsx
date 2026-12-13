@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConsentDialog } from "./ConsentDialog";
+import { dialogLeads } from "../test/oneEdge";
 
 const log = { capability: "log", scope: "", permits: "Can write to the server log." };
 const fetchGrant = {
@@ -55,3 +56,8 @@ export const NoCapabilities: Story = {
     preview: { name: "lean-coffee", version: "0.4.0", grants: [], upgrade: false, added: [], removed: [], widens: false, kinds: [] },
   },
 };
+
+/** Install is the dialog's one lead from the moment it opens, waiting on the sunken fill until the grant is read (#1310). */
+const [installPhone, installWide] = dialogLeads(/Install$/);
+export const LeadInstallPhone: Story = { ...Install, ...installPhone };
+export const LeadInstallWide: Story = { ...Install, ...installWide };

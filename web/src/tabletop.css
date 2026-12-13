@@ -2647,6 +2647,10 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
    button marked data-lead, as a dialog's primary is); every other filled
    button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not([data-lead], :focus-visible) { box-shadow: none; }
+/* A dialog's primary waits on the sunken fill until it can act (a blocked confirm, an empty form), but keeps the
+   edge: the dialog's one lead is shown from the moment it opens (#1310). */
+[data-world="tabletop"] dialog[data-modal] .tt-btn[data-lead]:is(:disabled, [aria-disabled="true"]) { box-shadow: var(--tt-edge-piece); }
+[data-world="tabletop"] dialog[data-modal] .tt-btn[data-lead][aria-disabled="true"]:focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
 /* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
    (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
 [data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }

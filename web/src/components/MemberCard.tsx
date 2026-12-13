@@ -51,6 +51,7 @@ export function MemberCard({
       <div className="mt-4 flex flex-col gap-2">
         {at && !here && !isYou ? (
           <button
+            data-lead=""
             className="tt-btn tt-btn-piece touch-hit"
             onClick={() => {
               onClose();

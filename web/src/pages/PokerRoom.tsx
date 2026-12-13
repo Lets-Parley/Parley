@@ -1577,6 +1577,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setEstimateEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!estimateCard || !isFacilitator || ended || status !== "live"}
               onClick={async () => {
@@ -1606,6 +1607,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setScopeEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!scopeTitle.trim() || !isFacilitator || ended}
               onClick={async () => {
@@ -1679,6 +1681,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Keep them
             </button>
             <button
+              data-lead=""
               className={buttonDanger}
               onClick={async () => {
                 const target = confirmRemove;

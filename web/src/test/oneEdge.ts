@@ -296,3 +296,21 @@ export async function edgesAfterDismiss(dismiss: () => Promise<void>) {
 
 /** What Escape does to a modal: the browser's cancel event on the dialog (a synthetic key press never reaches it). */
 export const pressEscape = async () => void topDialog()!.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+/** A dialog's one-edge story at 390 and at 1440 (each run in both themes): `open` brings the dialog up, then the dialog's
+ *  one lead, `label`, carries data-lead and the only edge on the page, kept through a full keyboard walk, or with `walk`
+ *  false, through focus on the lead (#1310). */
+export function dialogLeads(label: RegExp, open?: (body: HTMLElement) => Promise<void>, walk = true) {
+  const at = (value: "phone" | "wide1440") => ({
+    globals: { viewport: { value, isRotated: false } },
+    play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      const body = canvasElement.ownerDocument.body;
+      await open?.(body);
+      await waitFor(() => expect(topDialog()).not.toBeNull());
+      const lead = await oneEdge(body, label, walk);
+      // Without the walk (user-event cannot step past a <summary>), focus is checked on the lead itself.
+      if (!walk) await focusKeepsEdge(body, lead);
+    },
+  });
+  return [at("phone"), at("wide1440")] as const;
+}

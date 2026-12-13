@@ -126,7 +126,16 @@ const preview: Preview = {
     },
   },
   initialGlobals: { theme: typeof STORYBOOK_TEST_THEME === "undefined" ? "light" : STORYBOOK_TEST_THEME },
-  parameters: { a11y: { test: "error" } },
+  parameters: {
+    a11y: { test: "error" },
+    // The two widths every one-edge dialog story is read at (#1310); a file may add its own.
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
+      },
+    },
+  },
 };
 
 export default preview;

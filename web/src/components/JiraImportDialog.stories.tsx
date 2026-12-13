@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { JiraImportDialog } from "./JiraImportDialog";
+import { dialogLeads } from "../test/oneEdge";
 
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => () =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
@@ -129,3 +130,14 @@ export const Narrow: Story = {
   globals: { viewport: { value: "phone" } },
   parameters: { viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } } },
 };
+
+/** Import is the dialog's one lead, before and after anything is chosen (#1310). */
+const [importPhone, importWide] = dialogLeads(/^Import/);
+export const LeadImportPhone: Story = importPhone;
+export const LeadImportWide: Story = importWide;
+const [chosenPhone, chosenWide] = dialogLeads(/^Import 1$/, async (body) => {
+  const page = await search(body);
+  await userEvent.click(await page.findByRole("checkbox", { name: /PLAT-412/ }));
+});
+export const LeadImportChosenPhone: Story = chosenPhone;
+export const LeadImportChosenWide: Story = chosenWide;
