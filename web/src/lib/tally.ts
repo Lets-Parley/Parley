@@ -145,8 +145,9 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  const sum = nums.reduce((a, b) => a + b, 0);
-  const mean = Number.isFinite(sum) ? sum / nums.length : nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
+  // A sum scaled by the largest magnitude keeps every term within ±1, so cards near ±1e308 never overflow.
+  const scale = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
+  const mean = (nums.reduce((a, x) => a + x / scale, 0) / nums.length) * scale;
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.

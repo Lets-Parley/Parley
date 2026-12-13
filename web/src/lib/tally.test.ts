@@ -208,3 +208,13 @@ describe("resultStats", () => {
     expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 3)" }], card: "M", note: "", sentence: "Most M, 2 of 3 votes." });
   });
 });
+
+describe("resultStats near the float limit", () => {
+  it("a mean of cards near ±1e308 stays finite and in the lane, never clamped to Max", () => {
+    const deck = ["-1e308", "1e308"];
+    const r = tally({ a: "-1e308", b: "1e308", c: "1e308", d: "1e308" }, ["a", "b", "c", "d"], deck);
+    const mean = resultStats(r).stats.find((s) => s.label === "Mean")!.value;
+    // (-1e308 + 3 × 1e308) / 4 = 5e307; the plain sum and the running mean both overflow.
+    expect(Number(mean) / 1e307).toBeCloseTo(5, 6);
+  });
+});
