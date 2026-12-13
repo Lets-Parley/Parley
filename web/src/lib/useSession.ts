@@ -6,7 +6,8 @@ import { connectSession, type ConnectionStatus, type Reaction } from "./socket";
 /** How long a received reaction is kept for a stage that mounts late; older ones never replay. */
 export const REACTION_TTL_MS = 3000;
 
-export type ReceivedReaction = Reaction & { at: number };
+/** `whileOff`: the room's throws switch was off when this arrived, decided then and never revisited. */
+export type ReceivedReaction = Reaction & { at: number; whileOff?: boolean };
 
 export function useSession(
   id: string,
@@ -87,14 +88,17 @@ export function useSession(
           prev && prev.version > env.version ? prev : env,
         );
       },
-      onEmote: (reaction) =>
+      onEmote: (reaction) => {
+        // Read now, not when the update runs: a later frame in the same batch must not change it.
+        const whileOff = qc.getQueryData<Envelope>(["session", id])?.throwsEnabled === false;
         setReactions((prev) => {
           const list = prev.session === id ? prev.list : [];
           // A cross-replica echo carries the same id: one reaction.
           if (list.some((r) => r.id === reaction.id)) return prev;
           const cut = Date.now() - REACTION_TTL_MS;
-          return { session: id, list: [...list.filter((r) => r.at > cut), { ...reaction, at: Date.now() }] };
-        }),
+          return { session: id, list: [...list.filter((r) => r.at > cut), { ...reaction, at: Date.now(), whileOff }] };
+        });
+      },
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
       onStatus: (s, reason) => {
         setStatus(s);

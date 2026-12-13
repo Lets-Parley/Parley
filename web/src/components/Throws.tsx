@@ -229,14 +229,34 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   const live = useRef(t);
   live.current = t;
 
-  // Emptied, then filled a beat later, so a sentence identical to the last is still read.
-  const refill = useRef(0);
-  const say = useCallback((text: string) => {
+  // One ordered queue of sentences that always drains: each empties the region,
+  // then fills it a beat later (so a sentence identical to the last is still
+  // read), and holds it before the next.
+  // A sentence about others is checked again right before it is written.
+  const lines = useRef<{ text: string; others: boolean }[]>([]);
+  const writing = useRef(0);
+  const allowed = (l: { others: boolean }) => !l.others || !!live.current?.announceOthers;
+  const drain = useCallback(function drain() {
+    if (writing.current) return;
+    let next = lines.current.shift();
+    while (next && !allowed(next)) next = lines.current.shift();
+    if (!next) return;
+    const line = next;
     setAnnounce("");
-    clearTimeout(refill.current);
-    refill.current = window.setTimeout(() => setAnnounce(text), 50);
+    writing.current = window.setTimeout(() => {
+      if (allowed(line)) setAnnounce(line.text);
+      // Held long enough to be read before the next sentence empties the region.
+      writing.current = window.setTimeout(() => {
+        writing.current = 0;
+        drain();
+      }, 500);
+    }, 50);
   }, []);
-  useEffect(() => () => clearTimeout(refill.current), []);
+  const say = useCallback((text: string, others = false) => {
+    lines.current.push({ text, others });
+    drain();
+  }, [drain]);
+  useEffect(() => () => clearTimeout(writing.current), []);
 
   // Your own actions are said at once and never throttled.
   const said = t?.said;
@@ -247,19 +267,22 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   const flush = useCallback(() => {
     sayTimer.current = 0;
     const me = live.current?.meId;
-    // Throws between others queued before the setting went off are not said.
-    const q = queue.current.splice(0).filter((e) => e.to === me || live.current?.announceOthers);
+    const q = queue.current.splice(0);
     if (!q.length) return;
     nextSay.current = Date.now() + 3000;
     const name = (id: string) => fullName(live.current, id);
-    const who = [...new Set(q.map((e) => e.from))].map(name);
-    const names = who.length < 3 ? who.join(" and ") : `${who.length} people`;
-    const one = q[0];
-    say(
-      q.length === 1
+    const sentence = (batch: ReceivedReaction[]) => {
+      const who = [...new Set(batch.map((e) => e.from))].map(name);
+      const names = who.length < 3 ? who.join(" and ") : `${who.length} people`;
+      const one = batch[0];
+      return batch.length === 1
         ? `${who[0]} ${one.from === one.to ? "reacted with" : "threw"} ${PHRASE[one.emote]}${one.from === one.to ? "" : ` at ${one.to === me ? "you" : name(one.to)}`}.`
-        : `${names} threw ${q.length} things${q.every((e) => e.to === me) ? " at you" : ""}.`,
-    );
+        : `${names} threw ${batch.length} things${batch.every((e) => e.to === me) ? " at you" : ""}.`;
+    };
+    // Throws at you, then everyone else's: the second is said only while the setting is on.
+    const atMe = q.filter((e) => e.to === me), others = q.filter((e) => e.to !== me);
+    if (atMe.length) say(sentence(atMe));
+    if (others.length) say(sentence(others), true);
   }, [say]);
 
   const reducedNow = useRef(reduced);
@@ -337,8 +360,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     for (const r of reactions) {
       if (seen.current!.has(r.id)) continue;
       seen.current!.add(r.id);
-      // The shared screen drops what arrives while throws are off, for good; discs already flying finish.
-      if (present && !cur.throwsOn) continue;
+      // The shared screen drops what arrived while throws were off, for good; discs already flying finish.
+      if (present && r.whileOff) continue;
       const mine = r.from === cur.meId;
       // Muted: dropped on this device before anything is drawn or said.
       if (!mine && cur.muted.has(r.from)) continue;

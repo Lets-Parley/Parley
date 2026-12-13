@@ -159,9 +159,11 @@ const throwsDrawn = (width: number): Story["play"] => async ({ canvasElement }) 
   await expect(window.innerWidth).toBe(width);
   await waitFor(() => expect(canvasElement.querySelector('[data-reaction="t4"]')).not.toBeNull(), { timeout: 4000 });
   // In flight: it moves between two samples and stays on the screen, so a frozen or clipped disc fails.
-  const disc = canvasElement.querySelector('[data-reaction="t4"]')!;
+  const disc = canvasElement.querySelector<HTMLElement>('[data-reaction="t4"]')!;
   const a = disc.getBoundingClientRect();
   await new Promise((r) => setTimeout(r, 120));
+  await expect(disc.isConnected).toBe(true);
+  await expect(getComputedStyle(disc).opacity).toBe("1");
   const b = disc.getBoundingClientRect();
   await expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(1);
   for (const r of [a, b]) {

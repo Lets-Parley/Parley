@@ -960,7 +960,8 @@ describe("throws on the shared screen", () => {
   const showThrow = (throwsEnabled?: boolean) => {
     mockEnv = { ...poker(false), throwsEnabled };
     const view = renderApp(<PresentPage id="sess-1" />);
-    mockReactions = [heart];
+    // As useSession stamps it: received while the room's switch was off.
+    mockReactions = [{ ...heart, whileOff: throwsEnabled === false }];
     view.rerender(<PresentPage id="sess-1" />);
     return view.container;
   };
@@ -1003,11 +1004,16 @@ describe("throws on the shared screen", () => {
     const disc = view.container.querySelector<HTMLElement>('[data-reaction="r1"]')!;
     const before = disc.style.transform;
     tick();
-    expect(disc.isConnected && disc.style.transform).not.toBe(before);
-    // A throw that arrives while off, then throws back on: it is never drawn.
-    mockReactions = [heart, { ...heart, id: "r2" }];
-    view.rerender(<PresentPage id="sess-1" />);
-    mockEnv = { ...poker(false), throwsEnabled: true };
+    expect(disc.isConnected).toBe(true);
+    expect(disc.style.opacity).toBe("1");
+    expect(disc.style.transform).not.toBe(before);
+    // A throw received while off, delivered in the same batch as the frame that turns throws back on: never drawn.
+    act(() => {
+      mockReactions = [heart, { ...heart, id: "r2", whileOff: true }];
+      mockEnv = { ...poker(false), throwsEnabled: true };
+      view.rerender(<PresentPage id="sess-1" />);
+    });
+    tick();
     view.rerender(<PresentPage id="sess-1" />);
     tick();
     expect(view.container.querySelector('[data-reaction="r2"]')).toBeNull();

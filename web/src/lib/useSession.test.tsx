@@ -242,6 +242,18 @@ describe("useSession identity", () => {
     expect(result.current.reactions.map((r) => r.id)).toEqual(["a1", "a2"]);
   });
 
+  it("stamps a reaction with the room's throws switch as it was when the reaction arrived", async () => {
+    const { result } = mount({ ...envelope(5), throwsEnabled: false } as ReturnType<typeof envelope>);
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    // Received while off, with the frame turning throws back on in the same batch.
+    act(() => {
+      hub.onEmote({ id: "off1", from: "kyle", to: "kyle", emote: "party" });
+      hub.onState({ ...envelope(6), throwsEnabled: true });
+    });
+    act(() => hub.onEmote({ id: "on1", from: "kyle", to: "kyle", emote: "party" }));
+    expect(result.current.reactions.map((r) => [r.id, !!r.whileOff])).toEqual([["off1", true], ["on1", false]]);
+  });
+
   it("drops reactions older than their lifetime, so a late mount never replays them", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {

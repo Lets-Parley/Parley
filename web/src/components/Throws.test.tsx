@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
 import { ThrowsProvider } from "./Throws";
+
+const sendEmote = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote }));
 import { Seat } from "./Seat";
 
 const PEOPLE: Person[] = ["carrie", "kyle", "derek", "ann", "levi"].map((userId, i) => ({ userId, name: userId, avatarHue: i * 60, spectator: false, acceptsThrows: true }));
@@ -117,6 +120,51 @@ describe("announcing other people's throws", () => {
     expect(region()).toBe("");
     act(() => void vi.advanceTimersByTime(100));
     expect(region()).toBe("Kyle Brennan threw a heart at Derek Holt.");
+  });
+
+  it("says nothing when the setting goes off between emptying the region and filling it", () => {
+    const { rerender } = render(<Named reactions={[]} announce />);
+    rerender(<Named reactions={[kyleAtDerek]} announce />);
+    // The batch is flushed at 1200ms; the region empties and refills 50ms later.
+    act(() => void vi.advanceTimersByTime(1210));
+    rerender(<Named reactions={[kyleAtDerek]} announce={false} />);
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.getByTestId("throw-announcer").textContent).toBe("");
+  });
+
+  /** Every sentence the region holds over `ms`, sampled every 5ms. */
+  const heard = (ms: number) => {
+    const all = new Set<string>();
+    for (let i = 0; i < ms / 5; i++) {
+      act(() => void vi.advanceTimersByTime(5));
+      all.add(screen.getByTestId("throw-announcer").textContent ?? "");
+    }
+    return all;
+  };
+  const atMe: ReceivedReaction = { id: "y1", from: "derek", to: "carrie", emote: "laugh", at: 0 };
+  const throwAtKyle = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Kyle Brennan/ }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Heart at Kyle" })));
+  };
+
+  it("says both your confirmation and an incoming batch that lands just after it", async () => {
+    const { rerender } = render(<Named reactions={[]} />);
+    rerender(<Named reactions={[atMe]} />);
+    act(() => void vi.advanceTimersByTime(1180));
+    await throwAtKyle();
+    const all = heard(900);
+    expect(all.has("You threw a heart at Kyle Brennan.")).toBe(true);
+    expect(all.has("Derek Holt threw a laugh at you.")).toBe(true);
+  });
+
+  it("says both an incoming batch and your confirmation that lands just after it", async () => {
+    const { rerender } = render(<Named reactions={[]} />);
+    rerender(<Named reactions={[atMe]} />);
+    act(() => void vi.advanceTimersByTime(1220));
+    await throwAtKyle();
+    const all = heard(900);
+    expect(all.has("Derek Holt threw a laugh at you.")).toBe(true);
+    expect(all.has("You threw a heart at Kyle Brennan.")).toBe(true);
   });
 
   it("is a checkbox in your own seat menu that saves the choice", () => {
