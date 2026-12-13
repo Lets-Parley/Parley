@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { keepPendingSettings, keepVersionsFor, listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -59,10 +59,6 @@ export function useMe(enabled = true) {
     staleTime: Infinity,
     retry: false,
   });
-  // A read that finds nobody drops every version, but only once its null is written: a superseded read never is.
-  useEffect(() => qc.getQueryCache().subscribe((e) => {
-    if (e.type === "updated" && e.action.type === "success" && !e.action.manual && e.query.queryKey[0] === "me" && e.query.state.data === null) keepVersionsFor(undefined);
-  }), [qc]);
   useEffect(() => {
     if (!enabled) return;
     const refresh = () =>
@@ -122,7 +118,7 @@ export function NameGate({
       const me = await api<Me>("POST", "/api/me", { name });
       if (beforePublish) await beforePublish();
       rememberOpenSession(me.name);
-      qc.setQueryData(["me"], me);
+      qc.setQueryData(["me"], keepPendingSettings(me));
       onDone?.(me);
     } catch (err) {
       setError(errorText(err));

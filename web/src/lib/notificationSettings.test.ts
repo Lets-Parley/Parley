@@ -18,7 +18,7 @@ vi.mock("./api", async (orig) => ({
     : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
     : new Promise<Me>((resolve, reject) => gets.push({ resolve, reject }))),
 }));
-const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, seenVersions, waitingSaves, writeMe } = await import("./notificationSettings");
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, seenVersions, waitingSaves, watchSignOut, writeMe } = await import("./notificationSettings");
 const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
 const { notificationAudio } = await import("./notificationAudio");
 const { useMe } = await import("../components/NameGate");
@@ -210,6 +210,7 @@ describe("settings saves", () => {
   const signedIn = async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    watchSignOut(qc);
     const { result } = renderHook(() => useMe(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeTruthy());
     vi.mocked(api).mockClear();
@@ -445,8 +446,8 @@ describe("settings saves", () => {
     void saveAnnounceThrows(qc, true, me.id).catch(() => {});
     void saveAnnounceThrows(qc, false, me.id).catch(() => {});
     commitLost(0);
-    // The recovery read is answered by a pod from before versions.
-    server = { ...server, settingsVersion: undefined };
+    // The recovery read is answered by a pod from before versions, and happens to match the queued Off.
+    server = { ...server, announceThrows: false, settingsVersion: undefined };
     await vi.waitFor(() => expect(pending).toHaveLength(2));
     expect(pending[1].body).toMatchObject({ announceThrows: false });    commit(1);
     await vi.waitFor(() => expect(waitingSaves()).toBe(0));
@@ -501,6 +502,28 @@ describe("settings saves", () => {
     pending[2].reject(new Error("offline"));
     await expect(announce).rejects.toThrow("offline");
     expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("re-reads after a save reply without a version once one was seen, so the cache and the promise agree", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true, me.id);
+    // Another tab's Off is read at v2 while this On is still held.
+    server = { ...server, announceThrows: false, settingsVersion: 2 };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    // An old pod answers the On without a version.
+    pending[0].resolve({ ...me, announceThrows: true, settingsVersion: undefined });
+    await expect(on).rejects.toThrow();
+    await settle();
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: false, settingsVersion: 2 });
+  });
+
+  it("drops every version when a read that finds nobody is written, with no identity hook mounted", async () => {
+    const qc = room();
+    watchSignOut(qc);
+    writeMe(qc, { ...me, settingsVersion: 1 });
+    expect(seenVersions()).toBe(1);
+    await qc.fetchQuery({ queryKey: ["me"], queryFn: async () => null, staleTime: 0 });
+    expect(seenVersions()).toBe(0);
   });
 
   it("forgets the versions of everyone the cache no longer shows", async () => {

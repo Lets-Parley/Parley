@@ -6,6 +6,7 @@ import { useThemePack } from "./lib/theme";
 import { Landing } from "./pages/Landing";
 import { Pending } from "./components/Pending";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { watchSignOut } from "./lib/notificationSettings";
 
 // Every route but the front door is its own chunk. They were one 497 KB bundle,
 // so the page a returning account opens every morning paid for the poker
@@ -27,6 +28,7 @@ const MeetSidePanel = lazy(() => import("./pages/MeetAddon").then((m) => ({ defa
 const MeetMainStage = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetMainStage })));
 
 const queryClient = new QueryClient();
+watchSignOut(queryClient);
 
 export default function App() {
   // Applied above every route, so an installed theme pack reaches the landing

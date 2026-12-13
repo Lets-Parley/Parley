@@ -38,6 +38,20 @@ export function keepVersionsFor(id: string | undefined) {
   for (const k of newest.keys()) if (k !== id) newest.delete(k);
 }
 
+const watched = new WeakSet<QueryClient>();
+/**
+ * Call once with each QueryClient. A read that finds nobody drops every
+ * version, but only once its null is written to the cache: a superseded read
+ * never is, and a local write of null is not a read.
+ */
+export function watchSignOut(qc: QueryClient) {
+  if (watched.has(qc)) return;
+  watched.add(qc);
+  qc.getQueryCache().subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "success" && !e.action.manual && e.query.queryKey[0] === "me" && e.query.state.data === null) keepVersionsFor(undefined);
+  });
+}
+
 /**
  * Records a server answer. "new": it is now the newest, and the confirmed
  * baseline of each of that person's slots. "known": the version is not above
@@ -109,10 +123,13 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
   }
 }
 
-/** Ends a slot on the newest server value. */
+/** Ends a slot on the newest server value. It is unregistered first, so the view never lays it over the snapshot. */
 function settle(qc: QueryClient, s: Slot, outcome: { me: Me } | { error: unknown }) {
   s.desired = s.confirmed;
+  if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
   render(qc, s.user);
+  // With no server value recorded for this setting, the confirmed value is the only one this tab knows.
+  if (newest.get(s.user)?.[s.field] === undefined) qc.setQueryData<Me | null>(["me"], (m) => (m && m.id === s.user ? { ...m, [s.field]: s.confirmed } : m));
   finish(s, outcome);
 }
 
@@ -146,9 +163,13 @@ function send(qc: QueryClient, s: Slot) {
       tellOtherTabs();
       if (me?.id && me.id !== s.user) return lost(qc, s, true);
       // Recorded even when the person is gone, so their older answers stay older.
-      // A success without a version still proves the server took the value sent.
-      if (!me || observe(me) === "unknown") s.confirmed = sent;
+      const seen = me ? observe(me) : "unknown";
       if (!stillHere(qc, s)) return;
+      // A success without a version, once one was seen, proves the commit but not its order: read the server again.
+      if (seen === "unknown" && newest.get(s.user)?.settingsVersion !== undefined) {
+        return void recover(qc, s, new Error("Could not confirm the setting was saved."));
+      }
+      if (seen === "unknown") s.confirmed = sent;
       if (s.clicked && s.desired !== s.confirmed) return send(qc, s);
       settle(qc, s, { me: answer(s, me) });
     },
