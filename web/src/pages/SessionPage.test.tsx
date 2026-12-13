@@ -12,7 +12,7 @@ import { useSession } from "../lib/useSession";
 import * as kinds from "../lib/kinds";
 import { notificationAudio } from "../lib/notificationAudio";
 
-const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
+const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40, announceThrows: false };
 
 const envelope: Envelope = {
   id: "sess-1",
