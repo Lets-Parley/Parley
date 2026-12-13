@@ -143,7 +143,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     </div>
   );
   const connectBtn = (label: string) => (
-    <button type="button" className="tt-btn tt-btn-go" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
+    <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
       {connecting ? "Connecting…" : label}
     </button>
   );
@@ -161,7 +161,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
           <p role="alert" className="tt-alert" style={{ margin: 0 }}>
             Jira is not available right now.
           </p>
-          <button type="button" className="tt-btn tt-btn-go" onClick={() => void status.refetch()}>
+          <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" onClick={() => void status.refetch()}>
             Try again
           </button>
         </div>

@@ -402,13 +402,11 @@ Two things worth knowing before you switch a running instance:
 - **The anonymous door closes.** With a provider configured, the endpoint that
   mints a nameless identity is refused outright — otherwise signing in would be
   optional and therefore pointless.
-- **Everyone is signed out.** Sessions created while the instance was open stop
-  being accepted the moment it starts in `oidc` mode — otherwise turning
-  sign-in on would change nothing for anyone already holding a cookie. Their
-  accounts and rooms stay in the database, untouched and unmigrated, but the
-  people behind them come back as new federated accounts. There is no account
-  linking yet, so old votes and entries remain attributed to the old display
-  records. Federated users can rejoin an existing space with its room code.
+- **Ordinary anonymous sessions stop working under OIDC.** Switching back
+  to open mode can restore access for unexpired sessions. Signed-link guests
+  retain their scoped access, so review outstanding links. New federated
+  accounts can rejoin an existing space with its room code. Prior votes and
+  entries stay with the original records.
 
 Names come from the provider's claims — `name`, then `preferred_username`, then
 the local part of `email` — and refresh on every sign-in, so a rename upstream
@@ -472,8 +470,14 @@ docker compose up -d
 ## Upgrading
 
 **Parley:** back up the database first — migrations are forward-only and there
-is no down path. Then bump the tag in `docker-compose.yml` and `docker compose
-pull && docker compose up -d`. Migrations run automatically at boot. Rolling *back* an image is only safe if the newer
+is no down path. Merge the release's Compose sign-in mappings and review
+previously ignored auth and bootstrap settings before changing the image.
+Remove stale `AUTH_MODE=open` from the shell and project `.env` if a service
+`env_file` or mounted file should require sign-in.
+Run `docker compose pull && docker compose up -d`, then verify the mode at
+`/api/auth` and test sign-in before opening access. See the
+[Compose upgrade and secret mount guide](https://www.letsparley.io/security/authentication/#compose-sign-in-and-upgrades).
+Migrations run automatically at boot. Rolling *back* an image is only safe if the newer
 version didn't add migrations — if it did, Parley refuses to start with a
 message telling you so; restore from backup instead.
 

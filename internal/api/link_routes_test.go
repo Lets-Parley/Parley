@@ -282,6 +282,7 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/sessions/{id}/standup-suggestion": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/facilitator/claim": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/facilitator":       {status: http.StatusForbidden},
+	"PUT /api/sessions/{id}/throws":             {status: http.StatusForbidden},
 	// Removing someone from the room is the facilitator's, and a link guest
 	// can never hold that role — the claim route above refuses it too.
 	"POST /api/sessions/{id}/participants/{userId}/remove": {status: http.StatusForbidden},

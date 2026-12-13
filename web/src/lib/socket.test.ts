@@ -246,9 +246,12 @@ describe("a room removal", () => {
     const { onState, onEmote } = connect();
     sockets[0].open();
     sockets[0].send(JSON.stringify({ emote: { id: "e1", userId: "u7", emote: "party" } }));
-    expect(onEmote).toHaveBeenCalledWith({ id: "e1", from: "u7", to: "u7", emote: "party" });
-    sockets[0].send(JSON.stringify({ emote: { id: "e2", userId: "u7", emote: "heart", to: "u9" } }));
-    expect(onEmote).toHaveBeenLastCalledWith({ id: "e2", from: "u7", to: "u9", emote: "heart" });
+    expect(onEmote).toHaveBeenCalledWith({ id: "e1", from: "u7", to: "u7", emote: "party", throwsOn: true });
+    sockets[0].send(JSON.stringify({ emote: { id: "e2", userId: "u7", emote: "heart", to: "u9", throwsOn: true } }));
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "e2", from: "u7", to: "u9", emote: "heart", throwsOn: true });
+    // The server's reading of the room's switch rides on the frame.
+    sockets[0].send(JSON.stringify({ emote: { id: "e3", userId: "u7", emote: "party", throwsOn: false } }));
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "e3", from: "u7", to: "u7", emote: "party", throwsOn: false });
     expect(onState).not.toHaveBeenCalled();
   });
 
