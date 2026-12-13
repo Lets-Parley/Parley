@@ -13,8 +13,9 @@ let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
+let mockCatchUp: Envelope | null = null;
 vi.mock("../lib/useSession", () => ({
-  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions })),
+  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
 
 let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
@@ -26,6 +27,7 @@ vi.mock("../lib/api", async (orig) => ({
 beforeEach(() => {
   mockStatus = "live";
   mockReactions = [];
+  mockCatchUp = null;
   mockMe = () => Promise.reject(new Error("signed out"));
 });
 
@@ -141,6 +143,153 @@ describe("PresentPage", () => {
     const num = screen.getByText("13", { selector: "[data-present-answer]" });
     expect(num.closest("[data-shown]")).toBeNull();
     expect(screen.getByRole("img", { name: "face-down card" })).toBeTruthy();
+  });
+
+  it("shows a reveal missed during a disconnect at once, and still plays the next live one", () => {
+    const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+    const seatFaces = (f: string) => document.querySelectorAll(`.tt-p-seat [data-pcard="${f}"]`).length;
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    // The catch-up snapshot after the reconnect carries the reveal.
+    mockStatus = "live";
+    mockEnv = { ...poker(true), version: 2 };
+    mockCatchUp = mockEnv;
+    view.rerender(<PresentPage />);
+    expect(shown()).not.toBeNull();
+    expect(seatFaces("face")).toBe(1);
+    expect(seatFaces("back")).toBe(0);
+    // The count is simply gone, not falling through the felt.
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
+    // The next round is revealed live: the wave plays again.
+    mockEnv = { ...poker(false), version: 3, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    mockEnv = { ...poker(true), version: 4, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(shown()).toBeNull();
+    expect(seatFaces("back")).toBe(1);
+  });
+
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("plays the wave when a reconnect from a shown reveal catches %s voting, batched with its reveal", (_, next) => {
+    const at = (revealed: boolean, version: number) => {
+      const e = poker(revealed);
+      const st = e.state as unknown as { stories: { id: string }[] };
+      return { ...e, version, state: { ...e.state, ...next, stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+    };
+    mockEnv = { ...poker(true), state: { ...poker(true).state, stories: at(true, 1).state.stories } } as Envelope;
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = at(false, 2);
+    mockEnv = at(true, 3);
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+  });
+
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("turns every card from face down when %s is caught up after a played wave", (_, next) => {
+    vi.useFakeTimers();
+    try {
+      const at = (revealed: boolean, version: number, change = true) => {
+        const e = poker(revealed);
+        const st = e.state as unknown as { stories: { id: string }[] };
+        return { ...e, version, state: { ...e.state, ...(change ? next : {}), stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+      };
+      mockEnv = at(false, 1, false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = at(true, 2, false);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="face"]').length).toBe(1);
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockCatchUp = at(false, 3);
+      mockEnv = at(true, 4);
+      view.rerender(<PresentPage />);
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not sink an earlier round's count when a caught-up round is revealed", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    mockEnv = { ...poker(true), version: 3, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
+  });
+
+  it("plays the wave for a live reveal batched with a voting catch-up into one render", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2 };
+    mockEnv = { ...poker(true), version: 3 };
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+  });
+
+  it("keeps a live reveal's wave and fallback when a reconnect repeats the same round mid-wave", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      const backs = () => document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length;
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockEnv = { ...poker(true), version: 2 };
+      mockCatchUp = mockEnv;
+      view.rerender(<PresentPage />);
+      // Dana's turn is still running: her card has not jumped face up.
+      expect(backs()).toBe(1);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      act(() => {
+        vi.advanceTimersByTime(3199);
+      });
+      expect(backs()).toBe(1);
+      // The fallback armed at the reveal still fires at 3300ms.
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(backs()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
   });
 
   it("names a split with labeled stats and counts votes before the reveal", () => {
