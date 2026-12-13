@@ -251,7 +251,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     const line = next;
     setAnnounce("");
     writing.current = window.setTimeout(() => {
-      if (line.kind !== "others" || live.current?.announceOthers) setAnnounce(line.text);
+      if (sayable(line)) setAnnounce(line.text);
       writing.current = window.setTimeout(() => {
         writing.current = 0;
         drain();

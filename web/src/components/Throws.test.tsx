@@ -188,11 +188,31 @@ describe("announcing other people's throws", () => {
 
   it("keeps only the newest waiting confirmation, so a burst stays short", async () => {
     sending((send) => {
-      for (const to of ["kyle", "derek", "kyle", "derek", "kyle", "derek", "kyle", "derek", "kyle", "derek"]) void send(to);
+      for (const to of ["kyle", "derek", "derek", "derek", "derek", "derek", "derek", "derek", "derek", "kyle"]) void send(to);
     });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "go" })));
-    // The first is already being said; of the nine that queued behind it, only the newest is.
-    expect(spoken(3000)).toEqual(["You threw a heart at Kyle Brennan.", "You threw a heart at Derek Holt."]);
+    // The first is already being said; of the nine that queued behind it, only the newest is,
+    // so keeping the oldest waiter would say Derek here.
+    expect(spoken(3000)).toEqual(["You threw a heart at Kyle Brennan.", "You threw a heart at Kyle Brennan."]);
+  });
+
+  it("drops a sentence that has waited over 3s", async () => {
+    sending((send) => void Promise.all([send("kyle"), send("derek")]));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "go" })));
+    expect(spoken(100)).toEqual(["You threw a heart at Kyle Brennan."]);
+    // The clock jumps while the first is held: the second is stale by its turn.
+    vi.setSystemTime(Date.now() + 3100);
+    expect(spoken(1500)).not.toContain("You threw a heart at Derek Holt.");
+  });
+
+  it("says nothing stale when a suspended tab's write timer resumes", () => {
+    const { rerender } = render(<Named reactions={[]} announce />);
+    rerender(<Named reactions={[kyleAtDerek]} announce />);
+    // Flushed at 1200ms; the region refills 50ms later, but the tab sleeps past 3s first.
+    act(() => void vi.advanceTimersByTime(1210));
+    vi.setSystemTime(Date.now() + 3100);
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.getByTestId("throw-announcer").textContent).toBe("");
   });
 
   it("is a checkbox in your own seat menu that saves the choice", () => {
