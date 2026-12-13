@@ -59,11 +59,14 @@ afterEach(() => vi.restoreAllMocks());
 
 it("loads over GET, then shows a reveal caught up after a reconnect at once", async () => {
   let served = poker(false, 1);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-    String(input).includes("/api/me")
-      ? new Response(JSON.stringify({ error: "signed out" }), { status: 401 })
-      : new Response(JSON.stringify(served), { status: 200 }),
-  );
+  const asked: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const call = `${init?.method ?? "GET"} ${String(input)}`;
+    asked.push(call);
+    if (call === "GET /api/me") return new Response(JSON.stringify({ error: "signed out" }), { status: 401 });
+    if (call === "GET /api/sessions/sess-1") return new Response(JSON.stringify(served), { status: 200 });
+    return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
+  });
   renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
   expect(await screen.findByRole("heading", { name: "PLAT-412 Rate-limit the join endpoint" })).toBeTruthy();
   expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
@@ -77,4 +80,5 @@ it("loads over GET, then shows a reveal caught up after a reconnect at once", as
   // Missed, so shown at once: no wave to wait out.
   expect(answer()!.closest("[data-shown]")).not.toBeNull();
   expect(document.querySelectorAll('.tt-p-seat [data-pcard="face"]').length).toBe(1);
+  expect(asked.filter((c) => c !== "GET /api/me")).toEqual(["GET /api/sessions/sess-1", "GET /api/sessions/sess-1"]);
 });
