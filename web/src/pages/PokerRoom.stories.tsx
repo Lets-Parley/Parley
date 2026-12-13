@@ -769,18 +769,12 @@ export const LeadEndWhileDealLeads: Story = {
   render: (args) => <EndsLater {...args} />,
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
-    const frames: string[][] = [];
-    await new Promise<void>((done) => {
-      const t0 = performance.now();
-      const tick = () => {
-        frames.push(edgedControls(document.body).map((b) => b.textContent ?? ""));
-        if (performance.now() - t0 < 800) requestAnimationFrame(tick);
-        else done();
-      };
-      (window as unknown as { endRoom: () => void }).endRoom();
-      requestAnimationFrame(tick);
-    });
-    await expect(frames.filter((f) => f.length > 1)).toEqual([]);
+    // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+    for (const f of frames) {
+      await expect(f.painted.map((p) => p.name)).toHaveLength(1);
+      await expect(f.painted[0]).toMatchObject({ lead: true, opacity: 1, seen: true });
+    }
     await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
@@ -858,12 +852,17 @@ export const EdgedControlsCountsHidden: Story = {
     Object.assign(seat, { className: "tt-btn", textContent: "Held seat" });
     seat.setAttribute("data-seat-btn", "");
     seat.setAttribute("aria-disabled", "true");
-    host.append(inert, seat);
+    // A native-disabled control a regression paints with the edge is counted too (#1325).
+    const off = document.createElement("button");
+    Object.assign(off, { className: "tt-btn tt-btn-piece", textContent: "Disabled piece", disabled: true });
+    off.style.boxShadow = "var(--tt-edge-piece)";
+    host.append(inert, seat, off);
     try {
-      await expect(edgedControls(canvasElement).length).toBe(before + 2);
+      await expect(edgedControls(canvasElement).length).toBe(before + 3);
     } finally {
       inert.remove();
       seat.remove();
+      off.remove();
     }
   },
 };
@@ -1064,7 +1063,7 @@ export const LeadReopenDeal: Story = {
     const frames = await framesAfter(() => (window as unknown as { reopenRoom: () => void }).reopenRoom(), 500);
     const withDeal = frames.filter((f) => f.painted.some((p) => p.name === "Deal"));
     await expect(withDeal.length).toBeGreaterThan(0);
-    for (const f of withDeal) await expect(f.painted).toEqual([{ name: "Deal", lead: true, opacity: 1 }]);
+    for (const f of withDeal) await expect(f.painted).toEqual([{ name: "Deal", lead: true, opacity: 1, seen: true }]);
     const ghosts = [...new Set(frames.map((f) => f.ghost).filter(Boolean))];
     await expect(ghosts.length).toBeGreaterThan(1);
   },
@@ -1091,9 +1090,20 @@ export const LeadRevealReconnecting: Story = {
   globals: { viewport: { value: "wide1440", isRotated: false } },
   args: { env: tableEnv("voting"), status: "reconnecting" },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("button", { name: /^Reveal/ });
+    const reveal = await within(canvasElement).findByRole("button", { name: /^Reveal/ });
     await new Promise((r) => setTimeout(r, 300));
     await expect(edgedControls(canvasElement)).toHaveLength(0);
+    // It cannot act either: a press sends nothing.
+    const real = window.fetch;
+    let posts = 0;
+    window.fetch = (input, init) => (init?.method === "POST" ? (posts++, new Promise<Response>(() => {})) : real(input, init));
+    try {
+      await userEvent.click(reveal);
+      await new Promise((r) => setTimeout(r, 100));
+      await expect(posts).toBe(0);
+    } finally {
+      window.fetch = real;
+    }
   },
 };
 /** A finished split beside an estimated standalone story that was split again: the queue still deals it, so the panel does not say nothing is left (#1325). */
@@ -1112,5 +1122,42 @@ export const LeadSplitDoneQueueDealsPhone: Story = {
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole("button", { name: "Queue" });
     await expect(canvasElement).not.toHaveTextContent(/Nothing left to deal/);
+    await expect(canvasElement).toHaveTextContent(/More to deal in the queue/);
+  },
+};
+
+/** At 390 the revealed dock rises in with its Save already at full strength: no frame fades the lead (#1325). */
+function RevealsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { revealRoom?: () => void }).revealRoom = () => setEnv(tableEnv("revealed"));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadRevealDockPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  render: (args) => <RevealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Reveal$/, false);
+    const frames = await framesAfter(() => (window as unknown as { revealRoom: () => void }).revealRoom(), 1200);
+    const withSave = frames.filter((f) => f.painted.some((p) => p.lead));
+    await expect(withSave.length).toBeGreaterThan(0);
+    for (const f of withSave) for (const p of f.painted.filter((x) => x.lead)) await expect(p.opacity).toBe(1);
+    await oneEdge(canvasElement, leads.revealed, false);
+  },
+};
+
+/** Dealing a split child that was voted on asks first: the dialog's Start fresh round is its one lead (#1325). */
+export const LeadFreshRoundReview: Story = {
+  ...lone(() => {
+    const e = committedEnv();
+    Object.assign((e.state as unknown as { stories: Record<string, unknown>[] }).stories[1], { votedUserIds: ["kyle"] });
+    return e;
+  }, /^Next story/, "light"),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: /^Next story/ }));
+    await within(document.body).findByRole("dialog");
+    await oneEdge(document.body, /^Start fresh round$/, false);
   },
 };

@@ -759,7 +759,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   const lead = pokerLead({
     facilitator: isFacilitator,
-    ended,
+    // The summary leads from the frame it comes in, while the old table is still falling, so the exit never paints none or two (#1325).
+    ended: ended || overlap,
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
@@ -797,7 +798,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
-          onClick={(e) => { if (isAnswerPending) return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
+          onClick={(e) => { if (isAnswerPending || status !== "live") return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
@@ -1449,7 +1450,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-20 lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
             {phone && claim}
             {env.revealed && handGone ? (
-              <div style={{ animation: "speaker-in 240ms var(--ease-settle) both" }}>
+              <div style={{ animation: "dock-in 240ms var(--ease-settle) both" }}>
                 <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
                 {phone && roundVerdict && (
                   <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2">
@@ -1460,7 +1461,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ) : (
             // While it leaves, the hand is the one you last saw, exactly: the
             // reveal's own changes (no pick, "Votes revealed") never show in it.
-            <div inert={env.revealed} style={env.revealed ? { animation: `hand-leave ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
+            <div inert={env.revealed} style={env.revealed ? { animation: `${phone ? "hand-drop" : "hand-leave"} ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
               {...(env.revealed ? leavingHand.current : handView)}
               action={phone ? roundVerdict : undefined}
@@ -1531,7 +1532,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
             </button>
-            <button className={buttonPrimary + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
+            <button data-lead={(isFacilitator && !ended && status === "live") || undefined} className={(isFacilitator && !ended && status === "live" ? buttonLead : buttonPrimary) + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
           </div>
         </Modal>
       )}

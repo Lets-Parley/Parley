@@ -2362,7 +2362,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-played-row] { gap: 3px; }
   [data-world="tabletop"] [data-pl] { width: 58px; }
-  [data-world="tabletop"] [data-pl] > span { font-size: 10px; line-height: 13px; white-space: normal; overflow-wrap: normal; }
+  [data-world="tabletop"] [data-pl] > span { font-size: 12px; line-height: 15px; white-space: normal; overflow-wrap: normal; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
 }
 @media (min-width: 1440px) {
@@ -2645,8 +2645,10 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
    (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
 [data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }
-/* A room playing its exit, and the queue's crossfade ghost, are copies on their way out: the summary's lead is the one edge (#1315). */
-[data-world="tabletop"][data-room-leaving] .tt-btn:not(dialog[data-modal] *), [data-world="tabletop"] [data-queue-ghost] .tt-btn { box-shadow: none !important; }
+/* A fan piece carrying the lead rides above its neighbors as they move, so nothing passes over its edge (#1325). */
+[data-world="tabletop"] [data-fan-item]:has([data-lead]) { position: relative; z-index: 1; }
+/* The queue's crossfade ghost is a copy on its way out: it paints no edge (#1315). */
+[data-world="tabletop"] [data-queue-ghost] .tt-btn { box-shadow: none !important; }
 /* One lead on the profile: pending changes (Save) outrank Reconnect or Connect Jira, which goes quiet. */
 /* The fill and text change in one step, so the handoff never passes through a low-contrast mix (#1325). */
 [data-world="tabletop"] .tt-btn[data-jira-primary] { transition: transform var(--tt-dur-quick) var(--tt-ease-out); }

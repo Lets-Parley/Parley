@@ -66,7 +66,8 @@ export function PokerSummary({
       el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "linear" });
       return;
     }
-    el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, i / 12) })), {
+    // No fade: Download CSV leads from the first frame, its edge at full strength (#1325).
+    el.animate(ENTER_SPRING.map((x) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)` })), {
       duration: ENTER_SPRING.length * FRAME_MS, easing: "linear",
     });
     // Mount only: the entrance plays once.

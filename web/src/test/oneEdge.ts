@@ -10,13 +10,13 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", 
   return out;
 }
 
-/** Visible, enabled controls that wear the theme's piece edge, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
+/** Visible controls that wear the theme's piece edge, disabled, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
   return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
     (b) =>
       b.checkVisibility() &&
-      !b.matches(":disabled, .hand-card") &&
+      !b.matches(".hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
 }
@@ -86,7 +86,7 @@ async function leadsKeepEdge(scope: HTMLElement, root: HTMLElement) {
 function radioStop(el: HTMLElement) {
   if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name) return true;
   const group = [...(el.form ?? document).querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)].filter(
-    (r) => r.checkVisibility() && !r.closest("[inert]") && !r.disabled,
+    (r) => r.checkVisibility() && !r.closest("[inert]") && !r.matches(":disabled"),
   );
   return el === (group.find((r) => r.checked) ?? group[0]);
 }
@@ -129,12 +129,13 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
   // every last stop, a summary say, so an unmoved focus alone is not the failure; a swallowed key that held it is.)
   const last = document.activeElement;
   if (stops.length > 0) {
-    let swallowed = false;
-    const read = (e: KeyboardEvent) => void (swallowed = e.key === "Tab" && e.defaultPrevented);
-    window.addEventListener("keydown", read);
+    // Caught first, in capture, so a handler that stops propagation cannot hide it; read once the press is done.
+    let key: KeyboardEvent | null = null;
+    const catchKey = (e: KeyboardEvent) => void (e.key === "Tab" && (key = e));
+    document.addEventListener("keydown", catchKey, { capture: true });
     await userEvent.tab();
-    window.removeEventListener("keydown", read);
-    await expect(swallowed && document.activeElement === last, "the last stop swallowed Tab").toBe(false);
+    document.removeEventListener("keydown", catchKey, { capture: true });
+    await expect(!!(key as KeyboardEvent | null)?.defaultPrevented && document.activeElement === last, "the last stop swallowed Tab").toBe(false);
   }
   dialog?.removeAttribute("tabindex");
   if (order) {
@@ -154,8 +155,28 @@ export async function focusKeepsEdge(root: HTMLElement, lead: HTMLElement) {
 }
 
 /** One painted edge as a frame shows it: its control's text, whether it is a lead, and how opaque it reads through its ancestors. */
-export type Painted = { name: string; lead: boolean; opacity: number };
+export type Painted = { name: string; lead: boolean; opacity: number; seen: boolean };
 
+/** Nothing sits over the control at its center: a copy drawn on top hides its edge. Off screen reads as seen.
+ *  Hit testing skips inert content, so a point that falls through to an ancestor counts as seen, and an inert copy on its
+ *  way out (aria-hidden, as the queue ghost is) is checked by its box and stacking instead. */
+const zOf = (el: Element) => {
+  let z = 0;
+  for (let n: Element | null = el; n; n = n.parentElement) z = Math.max(z, Number(getComputedStyle(n).zIndex) || 0);
+  return z;
+};
+const unoccluded = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return true;
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) return false;
+  return ![...document.querySelectorAll('[aria-hidden="true"][inert]')].some((copy) => {
+    if (copy.contains(el)) return false;
+    const c = copy.getBoundingClientRect();
+    return x >= c.left && x <= c.right && y >= c.top && y <= c.bottom && zOf(copy) > zOf(el);
+  });
+};
 const seenOpacity = (el: Element) => {
   let o = 1;
   for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
@@ -164,7 +185,7 @@ const seenOpacity = (el: Element) => {
 
 /** The edges painted right now. */
 export const paintedNow = (root: HTMLElement): Painted[] =>
-  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b) }));
+  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b), seen: unoccluded(b) }));
 
 /** The edges the first frame after the next click paints, so a handoff that fades, or paints two or none for a frame, is caught. */
 export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {
@@ -183,7 +204,7 @@ export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {
 export async function oneLeadPainted(frame: Painted[], label: RegExp) {
   await expect(frame.map((p) => p.name)).toHaveLength(1);
   await expect(frame[0].name).toMatch(label);
-  await expect(frame[0]).toMatchObject({ lead: true, opacity: 1 });
+  await expect(frame[0]).toMatchObject({ lead: true, opacity: 1, seen: true });
 }
 
 /** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */

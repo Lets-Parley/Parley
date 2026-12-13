@@ -43,7 +43,9 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
     ghost.setAttribute("data-queue-ghost", "");
-    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
+    // Under the live queue, so nothing it draws covers the incoming lead's edge (#1325).
+    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "0", pointerEvents: "none" });
+    Object.assign(el.style, { position: "relative", zIndex: "1" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;
     // The old queue drops away, gathering speed as it goes; the new one is there at full strength under it,
@@ -334,7 +336,7 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block text-[11px] text-(color:--tt-ink-mute)">
+              <span className="block text-[12px] text-(color:--tt-ink-mute)">
                 {parent.ref ? <span className="font-mono">{parent.ref}</span> : "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
