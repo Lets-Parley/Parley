@@ -386,7 +386,21 @@ async function adjacentLongWords(c: HTMLElement) {
 export const AdjacentLongWordsAt1440 = splitAt("w1440", "longwords", "light", adjacentLongWords);
 export const AdjacentLongWordsAt1440Dark = splitAt("w1440", "longwords", "dark", adjacentLongWords);
 export const AdjacentLongWordsAt1024 = splitAt("w1024", "longwords", "light", adjacentLongWords);
-export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", (c) => roomFits(c, true));
+/** On a phone the two long names read whole too: rendered, unclipped, inside their seats, at the 12px floor. */
+async function phoneLongWords(c: HTMLElement) {
+  await roomFits(c, true);
+  for (const [id, name] of [["p1", "Konstantinopoulos Lawson"], ["p2", "Bartholomaeusine Brennan"]]) {
+    const t = c.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-name-text]`)!;
+    await expect(t.textContent, `${id} shows its first name`).toContain(name.split(" ")[0]);
+    await expect(t.getAttribute("title")).toBe(name);
+    await expect(t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight + 0.5, `"${name}" not clipped`).toBe(true);
+    const r = t.getBoundingClientRect();
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    await expect(r.left >= seat.left - 0.5 && r.right <= seat.right + 0.5, `"${name}" ${box(r)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(parseFloat(getComputedStyle(t).fontSize)).toBeGreaterThanOrEqual(12);
+  }
+}
+export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", phoneLongWords);
 
 /** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
 async function phoneDraftCue(c: HTMLElement) {
