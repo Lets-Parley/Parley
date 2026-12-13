@@ -407,7 +407,7 @@ export function StandupRoom({
   const busyOwner = useRef(0);
   const heldBy = useRef(0);
   // The request in flight (its turn and its retry), and an answer that came while the room was hidden.
-  const inflight = useRef<{ turn: string; again: () => void } | null>(null);
+  const inflight = useRef<{ fire: () => void } | null>(null);
   const parked = useRef<{ turn: string; replay: () => void } | null>(null);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -452,12 +452,9 @@ export function StandupRoom({
     heldBy.current = 0;
     if (busyRef.current) {
       owner.current = held;
-      stall.current = setTimeout(() => {
-        busyRef.current = false;
-        setBusy(false);
-        const f = inflight.current;
-        if (f) void run(() => Promise.reject(new NetworkError("turn request timed out")), { turn: f.turn, again: f.again });
-      }, TURN_TIMEOUT_MS);
+      // The same timeout as the request's own race: a late answer takes it back,
+      // and a turn that moved on hears nothing.
+      stall.current = setTimeout(() => inflight.current?.fire(), TURN_TIMEOUT_MS);
     }
     // An answer that came while hidden is given now, unless the turn has moved on.
     const p = parked.current;
@@ -490,8 +487,8 @@ export function StandupRoom({
     const expected = st.currentSpeakerId;
     const turn = turnKey;
     const startedAt = st.speakerStartedAt;
-    const again = () => turnActionRef.current(name, { detail: 0 });
-    inflight.current = { turn, again };
+    // Try again is for this turn only: once the turn moves on it sends nothing.
+    const again = () => void (turnNow.current === turn && turnActionRef.current(name, { detail: 0 }));
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
@@ -520,10 +517,12 @@ export function StandupRoom({
           req,
           new Promise((_, reject) => {
             clearTimeout(stallTimer.current);
-            stallTimer.current = stallId = setTimeout(() => {
+            const fire = () => {
               timedOut = true;
               reject(stalled);
-            }, TURN_TIMEOUT_MS);
+            };
+            inflight.current = { fire };
+            stallTimer.current = stallId = setTimeout(fire, TURN_TIMEOUT_MS);
           }),
         ]);
       } catch (err) {

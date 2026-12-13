@@ -2225,9 +2225,13 @@ describe("StandupRoom turn controls per role", () => {
       rerender(room("hidden"));
       invalidate.mockClear();
       await act(async () => fails[0]());
+      if (code === 409) expect(invalidate).not.toHaveBeenCalled();
       rerender(room("visible"));
       await act(async () => {});
-      if (code === 409) expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+      if (code === 409) {
+        expect(invalidate).toHaveBeenCalledTimes(1);
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+      }
       else {
         expect(screen.getByRole("alert")).toBeTruthy();
         expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -2239,42 +2243,81 @@ describe("StandupRoom turn controls per role", () => {
     }
   });
 
-  it("gives up a Done that never answers at the stall timeout armed on show, not before", async () => {
-    vi.useFakeTimers();
-    let posts = 0;
-    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      if (String(input).includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
-      posts++;
-      return new Promise<Response>(() => {});
-    });
-    const room = (mode: "visible" | "hidden") => (
-      <Activity mode={mode}>
-        <StandupRoom env={envelope({ state: midState() })} me={me} />
-      </Activity>
-    );
-    try {
+  describe("a Done still pending when the room is shown again", () => {
+    const setup = () => {
+      vi.useFakeTimers();
+      const answers: Array<(r: Response) => void> = [];
+      const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        String(input).includes("/plugins/panels")
+          ? Promise.resolve(new Response("[]", { status: 200 }))
+          : new Promise<Response>((res) => { answers.push(res); }),
+      );
+      const posts = () => send.mock.calls.filter((c) => !String(c[0]).includes("/plugins/panels")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+      const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+      const room = (mode: "visible" | "hidden", state = midState()) => (
+        <Activity mode={mode}>
+          <StandupRoom env={envelope({ state })} me={me} />
+        </Activity>
+      );
       const { rerender } = renderApp(room("visible"));
+      return { answers, posts, invalidate, room, rerender, done: () => { invalidate.mockRestore(); send.mockRestore(); vi.useRealTimers(); } };
+    };
+    const pressHideShow = async (t: ReturnType<typeof setup>) => {
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
       await act(async () => {});
       act(() => void vi.advanceTimersByTime(5000));
-      rerender(room("hidden"));
-      rerender(room("visible"));
-      // 10s from the show, not from the press: at 9.999s it still holds.
-      await act(async () => void vi.advanceTimersByTime(9999));
-      fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      expect(posts).toBe(1);
-      expect(screen.queryByRole("alert")).toBeNull();
-      await act(async () => void vi.advanceTimersByTime(1));
-      // The same feedback as the original race's timeout: the error and its retry.
-      expect(screen.getByRole("alert").textContent).toMatch(/./);
-      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      await act(async () => {});
-      expect(posts).toBe(2);
-    } finally {
-      send.mockRestore();
-      vi.useRealTimers();
-    }
+      t.rerender(t.room("hidden"));
+      t.rerender(t.room("visible"));
+    };
+
+    it("times out 10s from the show, not before, and Try again resends for the original turn", async () => {
+      const t = setup();
+      try {
+        await pressHideShow(t);
+        await act(async () => void vi.advanceTimersByTime(9999));
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        expect(t.posts()).toHaveLength(1);
+        expect(screen.queryByRole("alert")).toBeNull();
+        await act(async () => void vi.advanceTimersByTime(1));
+        expect(screen.getByRole("alert")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        await act(async () => {});
+        expect(t.posts()).toHaveLength(2);
+        expect(t.posts()[1]).toEqual(t.posts()[0]);
+      } finally {
+        t.done();
+      }
+    });
+
+    it.each([204, 409])("a late %i takes the timeout's error back", async (code) => {
+      const t = setup();
+      try {
+        await pressHideShow(t);
+        await act(async () => void vi.advanceTimersByTime(10_000));
+        expect(screen.getByRole("alert")).toBeTruthy();
+        t.invalidate.mockClear();
+        await act(async () => t.answers[0](new Response(code === 204 ? null : JSON.stringify({ error: "who is next has changed" }), { status: code })));
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+        if (code === 409) expect(t.invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+      } finally {
+        t.done();
+      }
+    });
+
+    it("says nothing and offers no retry when the turn moved before the timeout", async () => {
+      const t = setup();
+      try {
+        await pressHideShow(t);
+        t.rerender(t.room("visible", { ...midState(), speakerStartedAt: "2026-08-18T10:30:00Z" } as ReturnType<typeof midState>));
+        await act(async () => void vi.advanceTimersByTime(10_000));
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+        expect(t.posts()).toHaveLength(1);
+      } finally {
+        t.done();
+      }
+    });
   });
 
   it.each([
