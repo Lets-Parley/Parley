@@ -51,13 +51,22 @@ export function useSession(
 
   // The first snapshot accepted after a reconnect, by either transport: what
   // it shows happened while this client was away. Set where the cache accepts
-  // it, so the render that shows it carries the marker too.
+  // it, so the render that shows it carries the marker too. Only a snapshot
+  // fetched or received on the current connection counts; a GET started
+  // before the drop is from an older epoch.
   const resyncing = useRef(false);
   const catchUp = useRef<Envelope | null>(null);
+  const epoch = useRef(0);
+  const [born] = useState(() => new WeakMap<object, number>());
 
   const query = useQuery({
     queryKey: ["session", id],
-    queryFn: () => api<Envelope>("GET", `/api/sessions/${encodeURIComponent(id)}`),
+    queryFn: async () => {
+      const at = epoch.current;
+      const env = await api<Envelope>("GET", `/api/sessions/${encodeURIComponent(id)}`);
+      born.set(env, at);
+      return env;
+    },
     staleTime: Infinity,
     retry: false,
     enabled: active,
@@ -69,7 +78,7 @@ export function useSession(
       // Both socket frames and GETs land here. A rejected frame comes back
       // as the cached envelope itself and leaves catch-up pending.
       if (o && (o === n || o.version > n.version)) return o;
-      if (resyncing.current) {
+      if (resyncing.current && born.get(n) === epoch.current) {
         resyncing.current = false;
         catchUp.current = n;
       }
@@ -83,6 +92,9 @@ export function useSession(
     if (!active) return;
     let previousFrame: Envelope | undefined;
     let reconnecting = false;
+    epoch.current += 1;
+    resyncing.current = false;
+    catchUp.current = null;
     const stop = connectSession({
       sessionId: id,
       onState: (frame) => {
@@ -96,6 +108,7 @@ export function useSession(
         }
         // Drop anything older than what we already show — a refetch racing a
         // broadcast must never regress the board.
+        born.set(env, epoch.current);
         qc.setQueryData<Envelope>(["session", id], (prev) =>
           prev && prev.version > env.version ? prev : env,
         );
@@ -115,6 +128,7 @@ export function useSession(
           previousFrame = undefined;
           reconnecting = true;
           resyncing.current = true;
+          epoch.current += 1;
         }
         if (s === "kicked") setKickReason(reason ?? "");
         if (s === "live") {
@@ -129,5 +143,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked, catchUp: catchUp.current, reactions: reactions.session === id ? reactions.list : [] };
+  return { ...query, status, kickReason, kicked, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: reactions.session === id ? reactions.list : [] };
 }

@@ -171,6 +171,27 @@ describe("PresentPage", () => {
     expect(seatFaces("back")).toBe(1);
   });
 
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("plays the wave when a reconnect from a shown reveal catches %s voting, batched with its reveal", (_, next) => {
+    const at = (revealed: boolean, version: number) => {
+      const e = poker(revealed);
+      const st = e.state as unknown as { stories: { id: string }[] };
+      return { ...e, version, state: { ...e.state, ...next, stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+    };
+    mockEnv = { ...poker(true), state: { ...poker(true).state, stories: at(true, 1).state.stories } } as Envelope;
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = at(false, 2);
+    mockEnv = at(true, 3);
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+  });
+
   it("plays the wave for a live reveal batched with a voting catch-up into one render", () => {
     mockEnv = poker(false);
     const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });

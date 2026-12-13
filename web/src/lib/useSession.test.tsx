@@ -206,6 +206,11 @@ describe("useSession", () => {
           act(() => hub.onStatus("reconnecting"));
           act(() => hub.onStatus("live"));
         },
+        // Opens the socket with the GET held.
+        open() {
+          hold = true;
+          act(() => hub.onStatus("live"));
+        },
         release: async () => {
           await waitFor(() => expect(held).not.toBeNull());
           await act(async () => held!());
@@ -244,6 +249,36 @@ describe("useSession", () => {
       expect(v.result.current.catchUp).toBeNull();
       act(() => hub.onState(envelope(10, "missed")));
       await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 10 }));
+    });
+
+    it("never lets a GET started before the drop consume catch-up", async () => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      v.open();
+      act(() => hub.onStatus("reconnecting"));
+      // Resolves during backoff, same version as the cache.
+      await v.release();
+      v.open();
+      act(() => hub.onState(envelope(6, "missed")));
+      await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 6 }));
+      await v.release();
+    });
+
+    it("does not carry one room's pending catch-up into the next", async () => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async (url) =>
+          ({ status: 200, ok: true, text: async () => JSON.stringify(String(url).includes("sess-2") ? { ...envelope(1), id: "sess-2" } : envelope(5)) }) as Response,
+      );
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const { result, rerender } = renderHook(({ id }: { id: string }) => useSession(id), { wrapper, initialProps: { id: "sess-1" } });
+      await waitFor(() => expect(result.current.data).toBeTruthy());
+      act(() => hub.onStatus("reconnecting"));
+      rerender({ id: "sess-2" });
+      await waitFor(() => expect(result.current.data).toMatchObject({ id: "sess-2" }));
+      act(() => hub.onState({ ...envelope(2), id: "sess-2" }));
+      await waitFor(() => expect(result.current.data).toMatchObject({ version: 2 }));
+      expect(result.current.catchUp).toBeNull();
     });
 
     it("marks again on a second reconnect", async () => {

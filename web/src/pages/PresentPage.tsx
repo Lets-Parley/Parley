@@ -325,9 +325,9 @@ const landing: Keyframe[] = Array.from({ length: 33 }, (_, i) => {
   return { transform: `scale(${(1 + 0.04 * s).toFixed(4)}, ${(1 - 0.07 * s).toFixed(4)})` };
 });
 
-function roundKeyOf(env: Envelope) {
-  const st = env.state;
-  return `${st.currentStoryId}:${st.roundVersion}:${env.revealed}`;
+/** One voting round: a new story, a split child and Vote again each start one. */
+function roundOf(env: Envelope) {
+  return `${env.state.currentStoryId}:${env.state.roundVersion}`;
 }
 
 function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string; catchUp: Envelope | null }) {
@@ -354,10 +354,6 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
   const voted = new Set(story?.votedUserIds ?? []);
   const votes = env.revealed ? (story?.votes ?? []) : [];
   const valueOf = (userId: string) => votes.find((v) => v.userId === userId)?.value;
-  // The reveal plays only when this mount watched it happen; a view opened,
-  // reloaded or reconnected after it renders the result at once.
-  const [watched, setWatched] = useState(!env.revealed);
-  if (!env.revealed && !watched) setWatched(true);
   const name = (id: string) => safeDisplayName(env.participants.find((p) => p.userId === id)?.name ?? "someone");
   // Who the round waits on: everyone online, plus anyone who played and left.
   // An away seat with no card is not holding the table up.
@@ -368,25 +364,26 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
   const waiting = voters.filter((p) => !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
   // The result waits for the last seat's turn to finish, not for a predicted
   // time. Turns are counted per round: a late turn from a replaced round is ignored.
-  const roundKey = roundKeyOf(env);
+  const round = roundOf(env);
+  const roundKey = `${round}:${env.revealed}`;
+  // A reveal plays its wave only when this view saw its round voting since the
+  // last reconnect: rendered voting under the current catch-up marker, or in
+  // the catch-up snapshot itself. Otherwise it was missed and shows at once.
+  const [voting, setVoting] = useState<{ round: string; mark: Envelope | null } | null>(null);
+  if (!env.revealed && (voting?.round !== round || voting.mark !== catchUp)) setVoting({ round, mark: catchUp });
+  const sawVoting = (voting?.round === round && voting.mark === catchUp) || (!!catchUp && !catchUp.revealed && roundOf(catchUp) === round);
   // The wave is planned once per round: a facilitator handoff or a re-render
   // mid-wave never restarts a seat's timer.
   const planWave = () => {
     const fac = Math.max(0, seated.findIndex((p) => p.userId === env.facilitatorId));
     const plan = flipPlan(seated.length, fac);
-    return { key: roundKey, revealedAt: Date.now(), at: new Map(seated.map((p, i) => [p.userId, { start: plan.start[i], ms: plan.ms[i] }])) };
+    return { key: roundKey, live: !env.revealed || sawVoting, revealedAt: Date.now(), at: new Map(seated.map((p, i) => [p.userId, { start: plan.start[i], ms: plan.ms[i] }])) };
   };
   const [planned, setPlanned] = useState(planWave);
-  // A reveal the catch-up snapshot after a reconnect already showed was
-  // missed, not watched. One already on screen keeps its wave, and one that
-  // first appears after the catch-up is live.
-  const [caught, setCaught] = useState(catchUp);
-  if (catchUp !== caught) {
-    setCaught(catchUp);
-    if (env.revealed && catchUp && roundKeyOf(catchUp) === roundKey && planned.key !== roundKey) setWatched(false);
-  }
   const wave = planned.key === roundKey ? planned : planWave();
   if (wave !== planned) setPlanned(wave);
+  // Decided once per round, so a reconnect mid-wave never cuts the wave short.
+  const watched = wave.live;
   const slot = (id: string) => wave.at.get(id) ?? { start: 0, ms: 470 };
   const [turned, setTurned] = useState<{ key: string; ids: ReadonlySet<string> }>(() => ({ key: roundKey, ids: new Set() }));
   if (turned.key !== roundKey) setTurned({ key: roundKey, ids: new Set() });
