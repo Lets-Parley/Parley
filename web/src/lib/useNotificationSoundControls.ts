@@ -50,6 +50,7 @@ export function useNotificationSoundControls(
 
   async function recover() {
     const ready = await notificationAudio.activate();
+    if (!mounted.current) return;
     onBlockedChange(!ready);
     if (ready) await notificationAudio.play("poker-start");
   }

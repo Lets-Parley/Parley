@@ -483,4 +483,27 @@ describe("/profile Jira section", () => {
     await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "acme");
     expect(await s.findByRole("alert")).toBeTruthy();
   });
+
+  it("shows sounds On when the save committed but its answer was lost and the read-back says On", async () => {
+    let sounds = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+      if (path === "/api/auth") return json({ mode: "open" });
+      if (path === "/api/orgs") return json([]);
+      if (path === "/api/me/settings") {
+        sounds = JSON.parse(init!.body as string).notificationSounds;
+        return json({ error: "boom" }, 500);
+      }
+      if (path === "/api/me" && method === "GET") return json({ id: "sound-carrie", name: "Carrie Whitfield", avatarHue: 30, notificationSounds: sounds });
+      return json({});
+    });
+    renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
+    const toggle = await screen.findByRole("switch", { name: "Notification sounds" });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === "/api/me").length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
+  });
 });

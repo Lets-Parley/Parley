@@ -4,24 +4,28 @@ import { api, type Me } from "./api";
 const channelName = "parley-notification-settings";
 type Setting = "notificationSounds" | "announceThrows";
 
-/** Per setting: the save in flight, and the value the person last chose. */
-const saving: Partial<Record<Setting, Promise<Me>>> = {};
-const wanted: Partial<Record<Setting, boolean>> = {};
-/** Per setting: bumped by every save, so a recovery read older than a newer save is dropped. */
-const epoch: Partial<Record<Setting, number>> = {};
-/** Per setting: the value the server last confirmed, or the one shown before the first save. */
-const known: Partial<Record<Setting, boolean>> = {};
-/** A save with no answer by then is abandoned, so a stalled request never pins the setting. */
-export const saveDeadlineMs = 10_000;
-class SaveTimeout extends Error {}
+/**
+ * One writer per person and setting: `desired` is the latest choice,
+ * `confirmed` what the server last confirmed, `inFlight` the value being sent.
+ * There is never more than one PATCH in flight, and none is ever abandoned.
+ */
+type Slot = {
+  user: string;
+  field: Setting;
+  desired: boolean;
+  confirmed: boolean;
+  inFlight: boolean | null;
+  /** Bumped by every PATCH, so a recovery read older than one is not believed. */
+  sends: number;
+  /** A failed save is re-sent at most once per choice. */
+  retried: boolean;
+  waiters: { resolve: (me: Me) => void; reject: (e: unknown) => void }[];
+};
+const slots = new Map<string, Slot>();
+const keyOf = (user: string, field: Setting) => `${user} ${field}`;
 
-function withDeadline<T>(p: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new SaveTimeout("The save took too long. Try again.")), saveDeadlineMs);
-  });
-  return Promise.race([p, late]).finally(() => clearTimeout(timer));
-}
+/** After this the caller stops waiting, so a control is never held busy; the save itself carries on. */
+export const saveDeadlineMs = 10_000;
 
 function tellOtherTabs() {
   if (!("BroadcastChannel" in globalThis)) return;
@@ -31,72 +35,109 @@ function tellOtherTabs() {
 }
 
 /**
- * A refetched identity, with every setting that has a save in flight or queued
- * kept at the value this tab is showing: the server has not caught up yet.
+ * A refetched identity, with every setting whose save is in flight or not yet
+ * confirmed kept at the value this tab is showing: the server has not caught up.
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me {
   const kept = { ...fresh };
-  for (const field of Object.keys(saving) as Setting[]) if (shown && field in shown) kept[field] = shown[field];
+  for (const s of slots.values()) {
+    if (s.user !== fresh.id || !shown || shown.id !== fresh.id) continue;
+    if (s.inFlight !== null || s.desired !== s.confirmed) kept[s.field] = shown[s.field];
+  }
   return kept;
 }
 
+/** Writes one setting into the cache, only while it still holds this person. */
+function show(qc: QueryClient, s: Slot, v: boolean) {
+  qc.setQueryData<Me | null>(["me"], (m) => (m && m.id === s.user ? { ...m, [s.field]: v } : m));
+}
+
+/** False once the signed-in person changed: the slot is dropped and its callers told. */
+function stillHere(qc: QueryClient, s: Slot) {
+  if (qc.getQueryData<Me | null>(["me"])?.id === s.user) return true;
+  slots.delete(keyOf(s.user, s.field));
+  for (const w of s.waiters.splice(0)) w.reject(new Error("Signed out before the setting was saved."));
+  return false;
+}
+
+function send(qc: QueryClient, s: Slot) {
+  if (!stillHere(qc, s)) return;
+  const sent = s.desired;
+  s.inFlight = sent;
+  s.sends++;
+  api<Me>("PATCH", "/api/me/settings", { [s.field]: sent }).then(
+    (me) => {
+      s.inFlight = null;
+      s.confirmed = sent;
+      tellOtherTabs();
+      if (!stillHere(qc, s)) return;
+      if (s.desired !== s.confirmed) return send(qc, s);
+      show(qc, s, s.confirmed);
+      for (const w of s.waiters.splice(0)) w.resolve(me);
+    },
+    (e: unknown) => {
+      s.inFlight = null;
+      void recover(qc, s, e);
+    },
+  );
+}
+
 /**
- * Saves one setting: shown at once, then only that field is taken from the
- * server's answer, so an overlapping save of the other setting is never undone.
- * One save per setting is in flight; when it settles, the latest choice is sent
- * if it differs, so a quick On then Off ends Off on the server. Other tabs are
- * told after every write. A failure stops the run and shows what the server
- * holds, read back from GET /api/me, rather than a guess; nothing is retried.
- * If that read fails too, the last value the server confirmed is shown. Both
- * requests have a deadline. A PATCH past it is abandoned but still watched: a
- * newer choice queued behind it is sent at once, and if it lands late with no
- * save in flight and a value other than the latest choice, that choice is sent
- * again. A recovery read writes only its own setting, and is dropped when a
- * newer save of the setting started after it.
+ * After a failed PATCH (which may still have committed): one GET, believed
+ * only if no PATCH started meanwhile, writing only this setting. Then one
+ * re-send if the choice still differs, else the control shows what the
+ * server holds and callers hear the failure.
+ */
+async function recover(qc: QueryClient, s: Slot, e: unknown) {
+  const sends = s.sends;
+  try {
+    const truth = await api<Me>("GET", "/api/me");
+    if (s.sends === sends && truth.id === s.user) s.confirmed = truth[s.field] ?? false;
+  } catch {
+    /* keep the last confirmed value */
+  }
+  if (!stillHere(qc, s) || s.inFlight !== null) return;
+  if (s.desired !== s.confirmed && !s.retried) {
+    s.retried = true;
+    return send(qc, s);
+  }
+  show(qc, s, s.confirmed);
+  const me = qc.getQueryData<Me | null>(["me"]);
+  for (const w of s.waiters.splice(0)) {
+    if (s.desired === s.confirmed && me) w.resolve(me);
+    else w.reject(e);
+  }
+}
+
+/**
+ * Saves one setting for the signed-in person: shown at once, sent when no
+ * other save of it is in flight, and reconciled when that settles. Only this
+ * field is ever written from an answer, so the other setting is never undone.
+ * The promise settles when the server agrees or the save fails, or at the
+ * deadline, whichever is first.
  */
 function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
-  const set = (v: boolean) => qc.setQueryData<Me | null>(["me"], (m) => (m ? { ...m, [field]: v } : m));
-  if (!saving[field]) known[field] = qc.getQueryData<Me | null>(["me"])?.[field] ?? false;
-  set(enabled);
-  wanted[field] = enabled;
-  epoch[field] = (epoch[field] ?? 0) + 1;
-  const patch = (sent: boolean) => {
-    const req = api<Me>("PATCH", "/api/me/settings", { [field]: sent });
-    return withDeadline(req).catch((e: unknown) => {
-      if (e instanceof SaveTimeout) {
-        void req.catch(() => undefined).then(() => {
-          if (!saving[field] && wanted[field] !== sent) save(qc, field, wanted[field]!).catch(() => {});
-        });
-      }
-      throw e;
-    });
-  };
-  return (saving[field] ??= (async () => {
-    let me: Me, sent = enabled;
-    try {
-      do {
-        sent = wanted[field]!;
-        me = await patch(sent);
-        known[field] = me[field] ?? false;
-        tellOtherTabs();
-      } while (wanted[field] !== sent);
-    } catch (e) {
-      delete saving[field];
-      if (e instanceof SaveTimeout && wanted[field] !== sent) return save(qc, field, wanted[field]!);
-      const started = epoch[field];
-      try {
-        const truth = await withDeadline(api<Me>("GET", "/api/me"));
-        known[field] = truth[field] ?? false;
-      } catch {
-        /* the next focus or tab refresh reads it again */
-      }
-      if (epoch[field] === started) set(known[field] ?? false);
-      throw e;
-    }
-    delete saving[field];
-    set(me[field] ?? false);
-    return me;
-  })());
+  const user = qc.getQueryData<Me | null>(["me"])?.id ?? "";
+  const key = keyOf(user, field);
+  let s = slots.get(key);
+  if (!s) {
+    const confirmed = qc.getQueryData<Me | null>(["me"])?.[field] ?? false;
+    s = { user, field, desired: enabled, confirmed, inFlight: null, sends: 0, retried: false, waiters: [] };
+    slots.set(key, s);
+  }
+  // An idle slot takes what the cache holds now: another tab may have changed it.
+  else if (s.inFlight === null && s.desired === s.confirmed) s.confirmed = qc.getQueryData<Me | null>(["me"])?.[field] ?? false;
+  s.desired = enabled;
+  s.retried = false;
+  show(qc, s, enabled);
+  const slot = s;
+  const done = new Promise<Me>((resolve, reject) => slot.waiters.push({ resolve, reject }));
+  if (s.inFlight === null) send(qc, s);
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Still saving. It will finish in the background.")), saveDeadlineMs);
+  });
+  return Promise.race([done, late]).finally(() => clearTimeout(timer));
 }
 
 export const saveNotificationSounds = (qc: QueryClient, enabled: boolean) => save(qc, "notificationSounds", enabled);

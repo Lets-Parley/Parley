@@ -302,7 +302,6 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
   const headId = useId();
   const themeId = useId();
   const soundsId = useId();
-  const [sounds, setSounds] = useState(me.notificationSounds ?? false);
   const [signingOut, setSigningOut] = useState(false);
   return (
     <section aria-labelledby={headId} data-profile-sec="">
@@ -332,14 +331,13 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
               type="checkbox"
               role="switch"
               className="tt-switch"
-              checked={sounds}
+              checked={me.notificationSounds ?? false}
               onChange={(e) => {
                 const on = e.target.checked;
-                setSounds(on);
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
+                // The save shows the choice and then what the server holds; nothing to roll back here.
                 saveNotificationSounds(qc, on).catch((err) => {
-                  setSounds(!on);
                   say(errorText(err));
                 });
               }}
