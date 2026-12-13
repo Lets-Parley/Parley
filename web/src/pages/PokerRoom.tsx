@@ -604,6 +604,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [shownSplits, setShownSplits] = useState<Record<string, boolean>>({});
   const canCollapseSplit = Boolean(
     fan &&
+      fan.isAdopted &&
       fan.drafted.length === 0 &&
       draftingParentId !== fan.parent.id &&
       !ended &&
@@ -785,9 +786,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           data-lead={verdictLeads || undefined}
           className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
-          disabled={!current || (current.votedUserIds.length === 0)}
+          disabled={!current}
           aria-disabled={isAnswerPending || undefined}
-          onClick={(e) => { revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
+          // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
+          onClick={(e) => { if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>

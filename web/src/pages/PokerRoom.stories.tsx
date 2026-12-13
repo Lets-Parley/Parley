@@ -144,18 +144,26 @@ export const PhoneDealReviewFails: Story = {
 const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Pierce", "Derek Holt", "Meghan Fischer",
   "Rafael Ortiz", "Ingrid Vasquez-Holloway", "Levi Hartmann", "Christopher Nakamura", "Jun Park", "Alexandria Whitfield"];
 const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
-function roomEnv(split: boolean): Envelope {
+// Split rooms are built as the server leaves them: an adopted parent ("context") whose
+// children were promoted to "planning" with it, one of them dealt. "proposed" adds a child
+// typed since, not yet committed; "fresh" deals the child before anyone has voted.
+type Split = false | "adopted" | "proposed" | "fresh";
+// The local seat in a split room carries an unbroken long first name (#1266).
+const LONG_ME = "Maximiliana-Anastasia Okonjo";
+function roomEnv(split: Split): Envelope {
   const e = env();
-  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name, avatarHue: (i * 37) % 360, spectator: false }));
+  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: !i && split ? LONG_ME : name, avatarHue: (i * 37) % 360, spectator: false }));
   e.presence = e.participants.map((p) => p.userId);
   const st = e.state as unknown as { currentStoryId: string; stories: Record<string, unknown>[] };
   if (split) {
+    const child = { parentId: "p", planningRole: "planning" };
     st.stories = [
-      { ...story("p", "Checkout redesign", 1), planningRole: "planning" },
-      { ...story("c1", "Cart API", 2), parentId: "p", planningRole: "planning", votedUserIds: VOTED },
-      { ...story("c2", "Payment form", 3), parentId: "p", planningRole: "planning" },
-      { ...story("c3", "Receipt email", 4), parentId: "p", planningRole: "planning" },
+      { ...story("p", "Checkout redesign", 1), planningRole: "context", splitRevision: 1, coverage: "full" },
+      { ...story("c1", "Cart API", 2), ...child, status: "current", votedUserIds: split === "fresh" ? [] : VOTED },
+      { ...story("c2", "Payment form", 3), ...child },
+      { ...story("c3", "Receipt email", 4), ...child },
     ];
+    if (split === "proposed") st.stories.push({ ...story("c4", "Refund flow", 5), parentId: "p", planningRole: "proposed" });
     st.currentStoryId = "c1";
   } else {
     st.stories[0].votedUserIds = VOTED;
@@ -241,13 +249,13 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
   }
 }
 
-const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split = false): Story => ({
+const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split: Split = false): Story => ({
   decorators: [room],
   // The split queue's "Show the split of …" row: an axe finding in StoryQueue that predates this table.
   // The addon takes rules by id only, so the exemption covers these two stories.
   parameters: split ? { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } } : {},
   globals: { viewport: { value: w, isRotated: false } },
-  args: { env: roomEnv(split) },
+  args: { env: roomEnv(split), ...(split && { me: { id: "marcus", name: LONG_ME, avatarHue: 0 } }) },
   play: async ({ canvasElement }) => {
     window.scrollTo(0, 0);
     await roomFits(canvasElement, w === "phone");
@@ -259,41 +267,75 @@ export const RoomTwelveAt1024 = full("w1024");
 export const RoomTwelveAt1440 = full("w1440");
 export const RoomTwelveAt1920 = full("w1920");
 export const RoomTwelveAt2560 = full("w2560");
-export const RoomTwelveSplitAt1440 = full("w1440", true);
+export const RoomTwelveSplitAt1440 = full("w1440", "adopted");
 
+/** The page scrolls in the shell's <main>: both it and the window sit at the top, and every card shows in that scrollport. */
 const handInView = async (c: HTMLElement) => {
+  const main = c.querySelector<HTMLElement>("main")!;
+  main.scrollTop = 0;
+  window.scrollTo(0, 0);
+  await expect(main.scrollTop).toBe(0);
+  await expect(window.scrollY).toBe(0);
+  const m = main.getBoundingClientRect();
+  const port = { top: Math.max(0, m.top), bottom: Math.min(window.innerHeight, m.bottom), left: Math.max(0, m.left), right: Math.min(document.documentElement.clientWidth, m.right) };
   const cards = [...c.querySelectorAll<HTMLElement>("[data-hand-fan] button")];
   await expect(cards.length).toBeGreaterThan(0);
   for (const card of cards) {
     const r = card.getBoundingClientRect();
-    await expect(onScreen(r), `hand card ${box(r)} in view without scrolling`).toBe(true);
+    const inPort = r.top >= port.top - 0.5 && r.bottom <= port.bottom + 0.5 && r.left >= port.left - 0.5 && r.right <= port.right + 0.5;
+    await expect(inPort, `hand card ${box(r)} in the scrollport without scrolling`).toBe(true);
   }
 };
-const splitAt1440 = (theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
-  ...full("w1440", true),
-  globals: { viewport: { value: "w1440", isRotated: false }, theme },
+const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+  ...full(w, split),
+  globals: { viewport: { value: w, isRotated: false }, theme },
   play: async ({ canvasElement }) => {
     window.scrollTo(0, 0);
     await play(canvasElement);
   },
 });
+const splitAt1440 = (theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>, split: Split = "adopted") => splitAt("w1440", split, theme, play);
 
 /** A split round of twelve at 1440×900 (#1266): the facilitator's cards show without scrolling. */
 export const SplitHandInViewAt1440 = splitAt1440("light", (c) => waitFor(() => handInView(c)));
 export const SplitHandInViewAt1440Dark = splitAt1440("dark", (c) => waitFor(() => handInView(c)));
+/**
+ * With a child typed since the split and not yet committed, the split stays open: the rail
+ * cannot show a draft, and committing it is the facilitator's decision. Past the dense ranks
+ * the hand then follows the felt, reachable by scrolling and never over a seat.
+ */
+const draftStaysOpen = async (c: HTMLElement) => {
+  await waitFor(() => expect(c.querySelector("[data-split-composer]")).not.toBeNull());
+  await expect(c.querySelector("[data-fan-rail]")).toBeNull();
+  await roomFits(c, false);
+};
+export const SplitProposedStaysOpenAt1440 = splitAt1440("light", draftStaysOpen, "proposed");
+export const SplitProposedStaysOpenAt1440Dark = splitAt1440("dark", draftStaysOpen, "proposed");
 
-/** Dense seats (#1266): every first name shows whole, and the D puck clears the initials. */
+/** A child freshly dealt, nobody voted yet: Reveal still wears the one edge. */
+const freshEdge = (c: HTMLElement) => oneEdge(c, /^Reveal$/, false).then(() => undefined);
+export const SplitFreshDealOneEdgeAt1440 = splitAt("w1440", "fresh", "light", freshEdge);
+export const SplitFreshDealOneEdgeAt1440Dark = splitAt("w1440", "fresh", "dark", freshEdge);
+export const SplitFreshDealOneEdgePhone = splitAt("phone", "fresh", "light", freshEdge);
+export const SplitFreshDealOneEdgePhoneDark = splitAt("phone", "fresh", "dark", freshEdge);
+
+/** Dense seats (#1266): every first name shows whole and unclipped inside its seat, and the D puck clears the initials. */
 async function denseReads(c: HTMLElement) {
   await waitFor(() => expect(c.querySelector("[data-testid='table-field']")?.getAttribute("data-density")).toBe("dense"));
   for (const t of c.querySelectorAll<HTMLElement>("[data-seat-name-text]")) {
     const text = t.firstChild!;
-    const first = (text.textContent ?? "").split(" ")[0];
+    const name = text.textContent ?? "";
+    const first = name.split(" ")[0];
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, first.length);
-    const word = range.getBoundingClientRect();
+    const word = [...range.getClientRects()];
     const clip = t.getBoundingClientRect();
-    await expect(word.right <= clip.right + 0.5 && word.bottom <= clip.bottom + 0.5, `"${first}" ${box(word)} whole in ${box(clip)}`).toBe(true);
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    for (const r of word) await expect(r.left >= clip.left - 0.5 && r.right <= clip.right + 0.5 && r.bottom <= clip.bottom + 0.5, `"${first}" ${box(r)} whole in ${box(clip)}`).toBe(true);
+    await expect(t.scrollWidth <= t.clientWidth, `"${name}" not clipped across`).toBe(true);
+    await expect(clip.left >= seat.left - 0.5 && clip.right <= seat.right + 0.5 && clip.bottom <= seat.bottom + 0.5, `"${name}" ${box(clip)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(t.getAttribute("title")).toBe(name);
   }
   const dot = c.querySelector<HTMLElement>("[data-facilitator-dot]")!.getBoundingClientRect();
   const av = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-av]')!;
@@ -306,29 +348,37 @@ async function denseReads(c: HTMLElement) {
 export const DenseSeatsReadAt1440 = splitAt1440("light", denseReads);
 export const DenseSeatsReadAt1440Dark = splitAt1440("dark", denseReads);
 
-/** Resizing across the density breakpoint refits at once (#1266): no stale density puts a seat under the hand. */
+/**
+ * Resizing across the density breakpoint refits at once (#1266). In the layout pass the
+ * resize lands in, the density must have moved to the one asked for, nothing overflows,
+ * and no seat sits under the hand.
+ */
 async function refitsOnResize(c: HTMLElement) {
   await waitFor(() => handInView(c));
+  const field = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
   try {
-    for (const w of ["1300px", "1200px", "1100px", "1000px", "900px", "800px", "", "1000px", "", "860px", "1250px", ""]) {
-      const field = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
+    for (const [w, want] of RESIZES) {
       document.body.style.width = w;
-      // Checked in the first resize notice after the table's own: the layout pass the resize lands in.
       await new Promise<void>((r) => {
         const ro = new ResizeObserver(() => (ro.disconnect(), r()));
         ro.observe(field);
       });
+      const at = `at ${w || "full"}`;
+      await expect(field.dataset.density ?? "full", `${at}: density`).toBe(want);
+      await expect(field.hasAttribute("data-overflow"), `${at}: overflow`).toBe(false);
       const dock = c.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
-      if (field.hasAttribute("data-overflow")) continue;
       for (const s of c.querySelectorAll<HTMLElement>("[data-seat-user]")) {
         const r = s.getBoundingClientRect();
-        await expect(overlaps(r, dock), `at ${w || "full"} (${field.dataset.density ?? "full"}) ${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
+        await expect(overlaps(r, dock), `${at} (${want}) ${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
       }
     }
   } finally {
     document.body.style.width = "";
   }
 }
+// Wider than the 1440 viewport the ranks wrap to fewer rows and fit at full size; dense to dense
+// is the step a cached height used to get wrong.
+const RESIZES: [string, string][] = [["1600px", "dense"], ["1900px", "full"], ["1700px", "dense"], ["2100px", "full"], ["", "dense"]];
 export const DensityRefitsOnResize = splitAt1440("light", refitsOnResize);
 // A story on the table: exactly one control wears the piece edge (#1225).
 type Round = "voting" | "revealed" | "saved" | "again" | "undo" | "question" | "questionQueued" | "questionUndo" | "undoRefused" | "draft" | "last";
@@ -804,4 +854,3 @@ export const LeadRemoveChild = removeChild("wide1440", "light");
 export const LeadRemoveChildDark = removeChild("wide1440", "dark");
 export const LeadRemoveChildPhone = removeChild("phone", "light");
 export const LeadRemoveChildPhoneDark = removeChild("phone", "dark");
-
