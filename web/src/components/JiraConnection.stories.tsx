@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
-import { edgedControls, edgesAfterDismiss, oneEdge } from "../test/oneEdge";
+import { contrastOf, edgedControls, edgesAfterDismiss, oneEdge, probe } from "../test/oneEdge";
 import { useState } from "react";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 import { SaveBar, type SaveState } from "./SaveBar";
@@ -176,30 +176,38 @@ export const NotConnectedLeads = notConnected(undefined, /^Connect Jira$/);
 export const NotConnectedLeadsPhoneDark = notConnected(undefined, /^Connect Jira$/, { ...phone, theme: "dark" });
 export const NotConnectedBesideSave = notConnected("idle", /^Save$/);
 
-/** WCAG contrast of an element's text on its own fill, read off computed rgb(). */
-function contrast(el: Element) {
-  const lum = (c: string) => {
-    const [r, g, b] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
-      const x = Number(v) / 255;
-      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const style = getComputedStyle(el);
-  const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
-  return (a + 0.05) / (b + 0.05);
-}
-/** Connect Jira handing its lead to Save goes quiet in one step: text and fill flip together, AA on the first frame (#1325). */
+/** Connect Jira handing its lead to Save goes quiet in one step: fill and text snap together from rest to quiet, never a
+ *  frame between, AA on every frame (#1325). */
 const quietHandoff = (globals?: Story["globals"]): Story => ({
   parameters: { editable: true },
   globals,
   play: async ({ canvasElement }) => {
     const connect = within(canvasElement).getByRole("button", { name: "Connect Jira" });
-    const ratio = new Promise<number>((resolve) =>
-      document.addEventListener("click", () => requestAnimationFrame(() => resolve(contrast(connect))), { capture: true, once: true }),
+    const look = () => ({ fill: getComputedStyle(connect).backgroundColor, ink: getComputedStyle(connect).color, ratio: contrastOf(connect) });
+    const rest = look();
+    const frames = new Promise<ReturnType<typeof look>[]>((resolve) =>
+      document.addEventListener(
+        "click",
+        () => {
+          const seen: ReturnType<typeof look>[] = [];
+          const tick = () => (seen.push(look()), seen.length < 20 ? requestAnimationFrame(tick) : resolve(seen));
+          requestAnimationFrame(tick);
+        },
+        { capture: true, once: true },
+      ),
     );
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Edit portrait" }));
-    await expect(await ratio).toBeGreaterThanOrEqual(4.5);
+    const seen = await frames;
+    // Quiet is the theme's own sunken fill and ink, not whatever the last frame happened to show.
+    const quiet = { fill: probe(canvasElement, "backgroundColor", "var(--tt-sunken)"), ink: probe(canvasElement, "color", "var(--tt-ink)") };
+    await expect(quiet.fill).not.toBe(rest.fill);
+    // From the first frame that leaves rest, every frame is quiet: no frame between, no flicker back.
+    const from = seen.findIndex((f) => f.fill !== rest.fill || f.ink !== rest.ink);
+    for (const [i, f] of seen.entries()) {
+      const want = i < from ? rest : quiet;
+      await expect(want.fill === f.fill && want.ink === f.ink, `frame ${i} is ${i < from ? "at rest" : "quiet"}: ${f.fill} ${f.ink}`).toBe(true);
+      await expect(f.ratio, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
+    }
     await oneEdge(canvasElement, /^Save$/, false);
   },
 });

@@ -155,15 +155,18 @@ export function ConsentDialog({
           </>
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2.5">
-          <button type="button" className={buttonQuiet} data-autofocus onClick={onClose}>
+          {/* A failed preview leaves Close the only action, so it leads. */}
+          <button type="button" data-lead={preview.error ? "" : undefined} className={preview.error ? buttonPrimary : buttonQuiet} data-autofocus onClick={onClose}>
             {!p || move === "same" ? "Close" : "Not now"}
           </button>
-          {p && move !== "same" && (
+          {/* While the preview loads, the primary already holds the lead, waiting disabled. */}
+          {(preview.isPending || (p && move !== "same")) && (
             <button
               type="button"
+              data-lead=""
               className={buttonPrimary + " inline-flex items-center gap-1.5"}
-              aria-label={move === "repin" ? "Re-pin to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
-              disabled={!ack || install.isPending}
+              aria-label={!p ? undefined : move === "repin" ? "Re-pin to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
+              disabled={!p || !ack || install.isPending}
               onClick={() => install.mutate()}
             >
               <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />

@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
+import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -149,7 +149,8 @@ const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
 // splitRevision counts the adoption and every child added. "proposed" adds a child typed
 // since, not yet committed; "fresh" deals the child before anyone has voted; "longword"
 // gives the local seat a 64-character first name with no hyphen, the longest a name can be.
-type Split = false | "adopted" | "proposed" | "fresh" | "longword";
+// "longwords" gives two adjacent peers 17- and 16-character one-word first names.
+type Split = false | "adopted" | "proposed" | "fresh" | "longword" | "longwords";
 type WireStory = Envelope["state"]["stories"][number];
 const LONG_ME = "Maximiliana-Anastasia Okonjo";
 const LONG_WORD = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft".slice(0, 64);
@@ -157,6 +158,7 @@ const localName = (split: Split) => (split === "longword" ? LONG_WORD : split ? 
 function roomEnv(split: Split): Envelope {
   const e = env();
   e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: i ? name : localName(split), avatarHue: (i * 37) % 360, spectator: false }));
+  if (split === "longwords") [e.participants[1].name, e.participants[2].name] = ["Konstantinopoulos Lawson", "Bartholomaeusine Brennan"];
   e.presence = e.participants.map((p) => p.userId);
   const st = e.state;
   if (split) {
@@ -293,7 +295,7 @@ const handInView = async (c: HTMLElement) => {
     await expect(inPort, `hand card ${box(r)} in the scrollport without scrolling`).toBe(true);
   }
 };
-const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+const splitAt = (w: "phone" | "w1024" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
   ...full(w, split),
   globals: { viewport: { value: w, isRotated: false }, theme },
   play: async ({ canvasElement }) => {
@@ -372,6 +374,42 @@ export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", longWordFits
 /** And at 390: nothing clipped across, every seat clear of the hand once scrolled to. */
 export const LongWordAt390 = splitAt("phone", "longword", "light", (c) => roomFits(c, true));
 export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roomFits(c, true));
+/** Two adjacent dense seats with long one-word names: no overlap, no clip, no seat pushed off its row, at 1440 and the narrowest felt. */
+async function adjacentLongWords(c: HTMLElement) {
+  await expect(c.querySelector('[data-seat-user="p1"] [data-seat-name-text]')?.getAttribute("title")).toBe("Konstantinopoulos Lawson");
+  await denseReads(c);
+  await roomFits(c, false);
+  const [p1, p2] = ["p1", "p2"].map((id) => c.querySelector<HTMLElement>(`[data-seat-user="${id}"]`)!.getBoundingClientRect());
+  await expect(Math.abs(p1.top - p2.top), `p1 ${box(p1)} and p2 ${box(p2)} share a row`).toBeLessThan(1);
+  await expect(Math.min(Math.abs(p1.right - p2.left), Math.abs(p2.right - p1.left)), "side by side").toBeLessThan(40);
+}
+export const AdjacentLongWordsAt1440 = splitAt("w1440", "longwords", "light", adjacentLongWords);
+export const AdjacentLongWordsAt1440Dark = splitAt("w1440", "longwords", "dark", adjacentLongWords);
+export const AdjacentLongWordsAt1024 = splitAt("w1024", "longwords", "light", adjacentLongWords);
+/** On a phone the two long names read whole too: rendered, unclipped, inside their seats, at the 12px floor. */
+async function phoneLongWords(c: HTMLElement) {
+  await roomFits(c, true);
+  for (const [id, name] of [["p1", "Konstantinopoulos Lawson"], ["p2", "Bartholomaeusine Brennan"]]) {
+    const t = c.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-name-text]`)!;
+    await expect(t.textContent, `${id} shows its first name`).toContain(name.split(" ")[0]);
+    await expect(t.getAttribute("title")).toBe(name);
+    for (let e: HTMLElement | null = t; e && e !== c; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      await expect([cs.display, cs.visibility, cs.opacity], `"${name}" seen`).not.toSatisfy(([d, v, o]: string[]) => d === "none" || v !== "visible" || o !== "1");
+    }
+    await expect(t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight + 0.5, `"${name}" not clipped`).toBe(true);
+    const r = t.getBoundingClientRect();
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    await expect(r.left >= seat.left - 0.5 && r.right <= seat.right + 0.5, `"${name}" ${box(r)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(parseFloat(getComputedStyle(t).fontSize)).toBeGreaterThanOrEqual(12);
+    // Scrolled to, the name's center is the name itself, not the fixed hand over it.
+    t.scrollIntoView({ block: "center" });
+    const m = t.getBoundingClientRect();
+    const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+    await expect(!!hit && t.contains(hit), `"${name}" center shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
+  }
+}
+export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", phoneLongWords);
 
 /** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
 async function phoneDraftCue(c: HTMLElement) {
@@ -770,7 +808,9 @@ export const LeadEndWhileDealLeads: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
     // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
-    await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
+    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger.
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+    await oneLeadEveryFrame(frames.map((f) => f.painted), { to: /Download CSV$/, leads: frames.map((f) => f.leads) });
     await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
@@ -1034,7 +1074,7 @@ export const LeadSavePendingDark = pendingSave("dark");
 
 /** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
 async function framesAfter(act: () => void, ms: number) {
-  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean }[] = [];
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1042,7 +1082,7 @@ async function framesAfter(act: () => void, ms: number) {
       const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
       const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
       const docked = !!document.querySelector("[data-poker-hand].static");
-      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]") });
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]"), leads: leadsNow(document.body) });
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
@@ -1279,3 +1319,78 @@ export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async 
   await userEvent.click(await within(c).findByRole("button", { name: /Add story$/ }));
   await within(document.body).findByRole("dialog", { name: "Add a story" });
 }, false, true);
+
+/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440. */
+const roomDialog = (makeEnv: () => Envelope, label: RegExp, open: (body: HTMLElement) => Promise<void>, asCarrie = false) =>
+  dialogLeads(label, open).map((s) => ({ parameters: splitA11y, args: { env: makeEnv(), ...(asCarrie && { me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } }) }, ...s }) as Story);
+const roundAction = (name: string) => async (body: HTMLElement) => {
+  // At 390 the menu rides the rising hand: open it where it rests.
+  await within(body).findByRole("button", { name: "Round actions" });
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+  await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(body).findByRole("button", { name }, { timeout: 3000 }));
+};
+const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept facilitator-set estimate$/, roundAction("Set estimate"));
+export const LeadSetEstimatePhone = setEstimate[0];
+export const LeadSetEstimateWide = setEstimate[1];
+const changeScope = roomDialog(() => tableEnv("undo"), /^Change scope and restart review$/, roundAction("Change scope"));
+export const LeadChangeScopePhone = changeScope[0];
+export const LeadChangeScopeWide = changeScope[1];
+const withGuest = () => {
+  const e = tableEnv("voting");
+  e.participants = [...e.participants, { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false }];
+  e.presence = [...(e.presence ?? []), "carrie"];
+  return e;
+};
+const removeSeat = roomDialog(withGuest, /^Remove from room$/, async (body) => {
+  // The seat's remove control is a pointer shortcut (tabIndex -1); its menu twin is covered elsewhere.
+  await waitFor(() => expect(body.querySelector('[aria-label^="Remove "]')).not.toBeNull());
+  body.querySelector<HTMLElement>('[aria-label^="Remove "]')!.click();
+});
+export const LeadRemoveParticipantPhone = removeSeat[0];
+export const LeadRemoveParticipantWide = removeSeat[1];
+const addStory = roomDialog(queuedDealEnv, /^Add to queue$/, async (body) => {
+  const pane = within(body).queryByRole("button", { name: "Queue" });
+  if (pane) await userEvent.click(pane);
+  await userEvent.click(await within(body).findByRole("button", { name: /Add (a )?story$/ }));
+}, true);
+export const LeadAddStoryPhone = addStory[0];
+export const LeadAddStoryWide = addStory[1];
+
+/** The ended room at 390, as the page lays it out: the five played cards share one row, and every 12px caption
+ *  ("estimated", "needs review", "unestimated", "not dealt") stays inside its card column. */
+export const SummaryCaptionsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("saved");
+      const base = { notes: "", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+      (e.state as unknown as { stories: unknown[]; currentStoryId: null }).currentStoryId = null;
+      (e.state as unknown as { stories: unknown[] }).stories = [
+        { ...base, id: "1", ref: "PLAT-410", title: "Audit log export", position: 0, estimate: "5", status: "estimated" },
+        { ...base, id: "2", ref: "PLAT-411", title: "Retry webhook deliveries", position: 1, estimate: "3", status: "estimated" },
+        { ...base, id: "3", ref: "PLAT-412", title: "Fix the empty-state copy", position: 2, estimate: "8", status: "estimated", estimateNeedsReview: true },
+        { ...base, id: "4", ref: "PLAT-413", title: "Rotate ingest credentials", position: 3, estimate: null, status: "voting" },
+        { ...base, id: "5", ref: "PLAT-414", title: "Rate-limit the export endpoint", position: 4, estimate: null, status: "pending" },
+      ];
+      return { ...e, endedAt: now };
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll("[data-pl]")).toHaveLength(5));
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
+    await expect(new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top))).size).toBe(1);
+    const captions: string[] = [];
+    for (const card of cards)
+      for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
+        captions.push(span.textContent ?? "");
+        await expect(getComputedStyle(span).fontSize).toBe("12px");
+        const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
+        await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
+      }
+    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "unestimated", "not dealt"]));
+    const right = Math.max(...cards.map((c) => c.getBoundingClientRect().right));
+    await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};

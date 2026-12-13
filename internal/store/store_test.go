@@ -254,7 +254,7 @@ func TestUpsertFederatedIsOneUserPerSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := users.SetNotificationSounds(ctx, first.ID, true); err != nil {
+	if _, err := users.SetSettings(ctx, first.ID, new(true), nil); err != nil {
 		t.Fatal(err)
 	}
 

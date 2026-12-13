@@ -515,17 +515,19 @@ describe("/profile Jira section", () => {
       const settings = gate();
       const profile = gate();
       let sounds = false;
+      let version = 0;
       const who = { id };
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const path = String(input);
         const method = init?.method ?? "GET";
         const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
-        const me = () => ({ id: who.id, name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: sounds, announceThrows: false });
+        const me = () => ({ id: who.id, name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: sounds, announceThrows: false, settingsVersion: version });
         if (path === "/api/auth") return json({ mode: "open" });
         if (path === "/api/orgs") return json([]);
         if (path === "/api/me/settings") {
           await settings.p;
           sounds = true;
+          version++;
           return json(me());
         }
         if (path === "/api/me/avatar" || (path === "/api/me" && method === "POST")) {
@@ -562,7 +564,7 @@ describe("/profile Jira section", () => {
       await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
       await edit();
       settings.open();
-      // The settings save has ended: its slot is gone, so only the completion stamp can mask the late answer.
+      // The settings save has ended: its slot is gone, so only the answer's older version can mask it.
       await waitFor(() => expect(waitingSaves()).toBe(0));
       profile.open();
       await waitFor(() => expect(live()).toBe("Profile saved"));

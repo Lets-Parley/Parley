@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -615,8 +615,9 @@ written as `issuer|subject` — for example
 It is the pair from the `id_token` rather than a user id because the account
 does not exist until that person first signs in. Ignored in open mode.
 
-Without it a fresh instance is unusable: no org matches any claim, so nobody is
-an admin, and nobody can create the first org. It grants membership; it never
+Without it nobody is an admin of the default org, so a fresh instance has no
+instance operator and nobody can create an org that a claim maps people into;
+any signed-in user can still create an unclaimed org of their own. It grants membership; it never
 restores one an admin revoked.
 
 That admin of the default org is the instance operator: besides running the
@@ -627,6 +628,13 @@ It works whether or not they already belong to the default org: an existing
 member is promoted to admin at their next sign-in. The one case it will not act
 on is a **revoked** membership, which stays revoked and logs a warning — undo
 the revocation first, then sign in again.
+</EnvVar>
+
+<EnvVar name="PARLEY_MAX_ORGS_PER_USER" default="3" badValue="Refuses to start unless it is a positive integer">
+How many orgs one signed-in person may create, counted over the orgs they
+created that still exist. Any OIDC user can create an org with no claim value
+from the app; this caps it. The instance operator is exempt. The count is taken
+inside the creating transaction, so parallel creates cannot exceed it.
 </EnvVar>
 
 ## Variables that do not exist

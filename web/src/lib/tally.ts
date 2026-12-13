@@ -95,8 +95,10 @@ const fmt = (x: number, lo = -Infinity, hi = Infinity) => {
   let d = 2;
   let v = Math.round(x * 100) / 100;
   while ((v < lo || v > hi) && d < 8) v = Math.round(x * 10 ** ++d) / 10 ** d;
-  // Too small or too large to round in place: twelve significant digits.
-  return v < lo || v > hi || !Number.isFinite(v) ? String(Number(x.toPrecision(12))) : String(v);
+  // Too small or too large to round in place: twelve significant digits, or x itself when those leave the lane.
+  if (!(v < lo || v > hi || !Number.isFinite(v))) return String(v);
+  const t = Number(x.toPrecision(12));
+  return t < lo || t > hi ? String(x) : String(t);
 };
 
 export type ResultStats = {
@@ -111,6 +113,57 @@ export type ResultStats = {
   /** For a screen reader: "Most 5, 3 of 5 votes. Median 5, mean 5.2, min 3, max 8." */
   sentence: string;
 };
+
+const view = new DataView(new ArrayBuffer(8));
+
+/** A finite double as a whole number of 2^-1074 units, read from its bits so no float math is involved. */
+function units(x: number) {
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const e = Number((bits >> 52n) & 0x7ffn);
+  const m = bits & ((1n << 52n) - 1n);
+  const u = e ? (m | (1n << 52n)) << BigInt(e - 1) : m;
+  return bits >> 63n ? -u : u;
+}
+
+/** num / den units of 2^-1074 as the nearest double, ties to even; one rounding, so no early overflow or double rounding. */
+function fromUnits(num: bigint, den: bigint) {
+  const neg = num < 0n;
+  const a = neg ? -num : num;
+  let q = a / den;
+  const r = a % den;
+  const extra = q.toString(2).length - 53;
+  let x: number;
+  if (extra <= 0) {
+    // On the integer grid of units (subnormals and the lowest binade): round the fraction.
+    if (2n * r > den || (2n * r === den && q & 1n)) q++;
+    x = Number(q) * 2 ** -1074;
+  } else {
+    const dropped = q & ((1n << BigInt(extra)) - 1n);
+    const half = 1n << BigInt(extra - 1);
+    q >>= BigInt(extra);
+    if (dropped > half || (dropped === half && (r > 0n || q & 1n))) q++;
+    x = Number(q) * 2 ** (extra - 1074);
+  }
+  return neg ? -x : x;
+}
+
+/**
+ * The mean when the direct sum overflows: the exact sum of every card in
+ * 2^-1074 units over the count, rounded once to the nearest double.
+ */
+export function compensatedMean(nums: number[]) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  let sum = 0n;
+  for (const x of nums) {
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+    sum += units(x);
+  }
+  // The mean of the cards is never outside them.
+  return Math.min(hi, Math.max(lo, fromUnits(sum, BigInt(nums.length))));
+}
 
 /**
  * The result as labeled stats over numeric cards only. "?", coffee and
@@ -145,8 +198,8 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  const sum = nums.reduce((a, b) => a + b, 0);
-  const mean = Number.isFinite(sum) ? sum / nums.length : nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
+  const sum = nums.reduce((a, x) => a + x, 0);
+  const mean = Number.isFinite(sum) ? sum / nums.length : compensatedMean(nums);
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.

@@ -140,3 +140,37 @@ func TestNotificationSettingsRefusesAnotherAccount(t *testing.T) {
 		t.Fatalf("matching userId: got %d (%v)", resp.StatusCode, body)
 	}
 }
+
+// Every settings write bumps one per-user version, and every answer that
+// carries the settings carries the version they were read at.
+func TestSettingsVersionRisesWithEveryWrite(t *testing.T) {
+	srv := testServer(t)
+	ada := signup(t, srv, "Ada")
+	mel := signup(t, srv, "Mel")
+	version := func(body map[string]any) any { return body["settingsVersion"] }
+
+	if _, got := doJSON(t, srv, http.MethodGet, "/api/me", "", ada); version(got) != float64(0) {
+		t.Fatalf("fresh account settingsVersion = %v, want 0", version(got))
+	}
+	if _, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"announceThrows":true}`, ada); version(body) != float64(1) {
+		t.Fatalf("first PATCH settingsVersion = %v, want 1", version(body))
+	}
+	if _, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"notificationSounds":true}`, ada); version(body) != float64(2) {
+		t.Fatalf("second PATCH settingsVersion = %v, want 2", version(body))
+	}
+	if resp, _ := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"userId":"someone-else","announceThrows":false}`, ada); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("mismatched userId: got %d, want 409", resp.StatusCode)
+	}
+	if _, got := doJSON(t, srv, http.MethodGet, "/api/me", "", ada); version(got) != float64(2) {
+		t.Errorf("GET after a refused save: settingsVersion = %v, want 2", version(got))
+	}
+	if _, body := doJSON(t, srv, http.MethodPatch, "/api/me/avatar", `{"icon":"ada"}`, ada); version(body) != float64(2) {
+		t.Errorf("avatar answer settingsVersion = %v, want 2", version(body))
+	}
+	if _, body := doJSON(t, srv, http.MethodPost, "/api/me", `{"name":"Ada L"}`, ada); version(body) != float64(2) {
+		t.Errorf("rename answer settingsVersion = %v, want 2", version(body))
+	}
+	if _, other := doJSON(t, srv, http.MethodGet, "/api/me", "", mel); version(other) != float64(0) {
+		t.Errorf("another user's settingsVersion = %v, want 0", version(other))
+	}
+}
