@@ -5,11 +5,20 @@ import { crops, discHue, discLightness, faceSrc, parseFace } from "../lib/face";
 
 const sizes = avatarSizes;
 
+let segmenter: Intl.Segmenter | null | undefined;
+/** Whole graphemes, so an emoji sequence or a combining accent is never cut; code points where the engine has no Segmenter. */
+function graphemes(s: string): string[] {
+  if (segmenter === undefined) segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  return segmenter && typeof Intl.Segmenter === "function" ? [...segmenter.segment(s)].map((g) => g.segment) : Array.from(s);
+}
+/** Uppercasing can grow a grapheme ("ß" is "SS"), and the disc holds two. */
+const two = (picked: string[]) => graphemes(picked.join("").toUpperCase()).slice(0, 2).join("");
+
 export function initialsOf(name: string): string {
   const parts = safeDisplayName(name).trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  if (parts.length === 1) return two(graphemes(parts[0]).slice(0, 2));
+  return two([graphemes(parts[0])[0], graphemes(parts[parts.length - 1])[0]]);
 }
 
 /**
@@ -69,7 +78,7 @@ export function Avatar({
         ["--l" as string]: `${art.lightness}%`,
         width: px,
         height: px,
-        fontSize: Math.round(px * 0.34),
+        fontSize: Math.max(12, Math.round(px * 0.34)),
         borderRadius: square ? Math.round(px * 0.16) : undefined,
         background: `hsl(${art.hue} 52% ${art.lightness}%)`,
         color: "#14171F",

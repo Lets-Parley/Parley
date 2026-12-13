@@ -483,6 +483,8 @@ func (h *Handlers) revokeMember(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrLastAdmin):
 		http.Error(w, `{"error":"this org would be left with no admin — promote somebody else first"}`, http.StatusConflict)
+	case errors.Is(err, ErrNotAMember):
+		http.Error(w, `{"error":"no such member"}`, http.StatusNotFound)
 	case errors.Is(err, ErrWouldStrandSpace):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":  "these spaces would be left with no owner — promote somebody else in them first",

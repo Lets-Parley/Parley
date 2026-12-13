@@ -2,6 +2,7 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, waitFor } from "storybook/test";
+import { edgedControls, oneEdge, probe } from "../test/oneEdge";
 import { PresentView } from "./PresentPage";
 import type { Envelope, Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
@@ -97,7 +98,14 @@ export const StandupDone: Story = { args: { env: standup("done") } };
 export const StandupEnded: Story = { args: { env: { ...standup("done"), endedAt: now } } };
 export const ConnectionLost: Story = { args: { env: poker(true, split), status: "stale" } };
 export const CannotBeShown: Story = { args: { env: undefined } };
-export const MeetStage: Story = { args: { roomUrl: null }, parameters: { focusCheck: "no-controls" } };
+export const MeetStage: Story = {
+  args: { roomUrl: null },
+  parameters: { focusCheck: "no-controls" },
+  // No control, so nothing carries an edge (#1307).
+  play: async ({ canvasElement }) => {
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
 export const RevealedDark: Story = { args: { env: poker(true, split) }, globals: { theme: "dark" } };
 export const Wide: Story = { args: { env: poker(true, split) }, globals: { viewport: { value: "wide", isRotated: false } } };
 export const Projector: Story = { args: { env: standup("speaking") }, globals: { viewport: { value: "projector", isRotated: false } } };
@@ -184,3 +192,21 @@ const throwing = (value: string, w: number, env = poker(false, split)): Story =>
 export const Throws390 = throwing("phone", 390);
 export const Throws1440 = throwing("laptop", 1440);
 export const ThrowsStandup1440 = throwing("laptop", 1440, standup("speaking"));
+
+/** Exit is a shared screen's one control, so it is the lead and wears the view's one edge, reconnecting included: it can always act (#1307). */
+const exitLeads = (globals: Story["globals"], status: "live" | "stale" = "live"): Story => ({
+  args: { env: poker(true, split), status },
+  globals,
+  play: async ({ canvasElement }) => {
+    const exit = await oneEdge(canvasElement, /Exit$/, false);
+    // Focused, it keeps the edge under the felt's own ring.
+    exit.focus({ focusVisible: true } as FocusOptions);
+    const shadow = getComputedStyle(exit).boxShadow;
+    await expect(shadow.startsWith(probe(canvasElement, "boxShadow", "var(--tt-edge-piece)"))).toBe(true);
+    await expect(shadow.endsWith(probe(canvasElement, "boxShadow", "var(--tt-focus-ring-felt)"))).toBe(true);
+  },
+});
+export const ExitLeads = exitLeads({});
+export const ExitLeadsDark = exitLeads({ theme: "dark" });
+export const ExitLeadsPhoneDark = exitLeads({ viewport: { value: "phone", isRotated: false }, theme: "dark" });
+export const ExitLeadsConnectionLost = exitLeads({}, "stale");

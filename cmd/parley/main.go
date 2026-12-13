@@ -60,7 +60,10 @@ type config struct {
 	DefaultOrgClaim string
 	// BootstrapAdmin is the (issuer, subject) pair granted admin of the
 	// default org at its first sign-in.
-	BootstrapAdmin    api.BootstrapAdmin
+	BootstrapAdmin api.BootstrapAdmin
+	// MaxOrgsPerUser caps the orgs a non-operator may create; zero leaves
+	// the api default.
+	MaxOrgsPerUser    int
 	TrustProxy        bool
 	TrustedProxyCIDRs []netip.Prefix
 	Limits            abuseLimits
@@ -331,6 +334,14 @@ func loadConfig() (config, error) {
 	}
 	cfg.JoinCodeLookup = joinCodeLookup
 
+	if raw := os.Getenv("PARLEY_MAX_ORGS_PER_USER"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			return cfg, fmt.Errorf("PARLEY_MAX_ORGS_PER_USER %q is not a positive integer", raw)
+		}
+		cfg.MaxOrgsPerUser = value
+	}
+
 	switch mode := strings.ToLower(envOr("AUTH_MODE", api.ModeOpen)); mode {
 	case api.ModeOpen:
 		cfg.AuthMode = api.ModeOpen
@@ -573,6 +584,8 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		SessionIdleTTL:    cfg.SessionIdleTTL,
 		SessionMaxTTL:     cfg.SessionMaxTTL,
 		BootstrapAdmin:    cfg.BootstrapAdmin,
+		// Without this the cap is always the api default, whatever is set.
+		MaxOrgsPerUser: cfg.MaxOrgsPerUser,
 		// Without this the plugin UI frame route and the room's panel list
 		// both take their empty-directory early return, and the whole plugin
 		// UI feature is dead however well the WASM host is wired.

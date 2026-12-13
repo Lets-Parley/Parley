@@ -36,6 +36,29 @@ describe("initialsOf", () => {
   it("passes non-ASCII names through", () => {
     expect(initialsOf("Émile Zola")).toBe("ÉZ");
   });
+
+  it("picks whole graphemes before uppercasing, and holds two after", () => {
+    expect(initialsOf("ßß")).toBe("SS");
+    expect(initialsOf("👩‍💻")).toBe("👩‍💻");
+    expect(initialsOf("😀 Smith")).toBe("😀S");
+    expect(initialsOf("E\u0301 Smith")).toBe("E\u0301S");
+    expect(initialsOf("王小明")).toBe("王小");
+    expect(initialsOf("A")).toBe("A");
+  });
+
+  it("falls back to code points where Intl.Segmenter is missing", () => {
+    const Segmenter = Intl.Segmenter;
+    const intl = Intl as { Segmenter?: typeof Intl.Segmenter };
+    // Older engines (Firefox before 125) have no Segmenter.
+    delete intl.Segmenter;
+    try {
+      expect(initialsOf("ßß")).toBe("SS");
+      expect(initialsOf("😀 Smith")).toBe("😀S");
+      expect(initialsOf("王小明")).toBe("王小");
+    } finally {
+      intl.Segmenter = Segmenter;
+    }
+  });
 });
 
 describe("Avatar", () => {

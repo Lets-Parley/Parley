@@ -297,13 +297,13 @@ export const DismissEscape: Story = dismissed("escape");
 export const DismissCancelPhone: Story = { ...dismissed("cancel"), globals: phone };
 export const DismissEscapeDesktop: Story = { ...dismissed("escape"), globals: desktop };
 export const DeleteSpaceOneEdge: Story = {
-  /* Untyped, the disabled Delete space reads disabled and holds no edge (a disabled control never paints one); typed, it is the one edge, focused or not. */
+  /* Untyped, the disabled Delete space reads disabled on the sunken fill but keeps the dialog's one edge; typed, it is the one edge, focused or not. */
   play: async ({ canvasElement }) => {
     canvasElement.querySelector("[data-band][data-danger]")!.scrollIntoView();
     await userEvent.click(within(canvasElement).getByRole("button", { name: /Delete space…/ }));
     const dialog = await within(document.body).findByRole("dialog", { name: "Delete Platform Team?" });
     await expect(within(dialog).getByRole("button", { name: "Delete space" })).toBeDisabled();
-    await expect(edged()).toEqual([]);
+    await expect(edged()).toEqual(["Delete space"]);
     await userEvent.type(within(dialog).getByRole("textbox"), "Platform Team");
     await oneEdge(document.body, /Delete space/, [/Close/, /Type .*Platform Team.* to confirm/, /Cancel/, /Delete space/]);
   },
@@ -327,7 +327,10 @@ export const OneEdgeSecretHandoff: Story = {
       watch.observe(canvasElement, { childList: true, subtree: true });
     });
     await setHook(canvasElement, "https://hooks.example.com/standup");
-    await expect(await firstFrame).not.toContain("Copy link");
+    // The handoff paints exactly one edge, on Copy secret, from its first frame: never zero (#1315).
+    const frame = await firstFrame;
+    await expect(frame).toHaveLength(1);
+    await expect(frame[0]).toMatch(/Copy secret/);
     await oneEdge(canvasElement, /Copy secret/, false);
   },
 };
