@@ -340,9 +340,15 @@ describe("Landing", () => {
     const { container } = renderApp(<Landing />);
 
     await createButton();
-    const faces = [...container.querySelectorAll("[data-avatar-disc] img")].map((img) => img.getAttribute("src") ?? "");
-    expect(faces.length).toBeGreaterThanOrEqual(9);
-    for (const src of faces) expect(src).toMatch(/^data:image\/svg\+xml/);
+    const avataaars = (el: Element | null | undefined) => el?.querySelector("[data-avatar-disc] img")?.getAttribute("src") ?? "";
+    const seats = [...container.querySelectorAll("[data-dseat]")];
+    for (const name of ["Kyle", "Yolanda", "Derek", "Meghan", "Carrie"]) {
+      const seat = seats.find((s) => s.querySelector("[data-dname]")?.textContent === name);
+      expect(avataaars(seat), name).toMatch(/^data:image\/svg\+xml/);
+    }
+    const strip = [...container.querySelectorAll("[data-steps-card] [data-avatar-disc]")];
+    expect(strip).toHaveLength(4);
+    for (const disc of strip) expect(disc.querySelector("img")?.getAttribute("src") ?? "").toMatch(/^data:image\/svg\+xml/);
   });
 
   it("falls back to the create-first view when I am in no spaces", async () => {

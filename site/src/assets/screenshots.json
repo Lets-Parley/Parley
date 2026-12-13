@@ -10,6 +10,9 @@
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
+        "web/src/components/Avatar.tsx",
+        "web/src/lib/face.ts",
+        "web/src/lib/faceParts.ts",
         "web/src/tokens.css"
       ]
     },
