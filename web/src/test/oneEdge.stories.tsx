@@ -1,0 +1,44 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect } from "storybook/test";
+import { oneLeadEveryFrame, paintedNow, type Painted } from "./oneEdge";
+
+/** The oneEdge helpers' own checks: each story is a frame a sloppier helper would pass. */
+const meta = {
+  title: "Test/oneEdge",
+  render: () => (
+    <div data-world="tabletop" style={{ padding: 24, display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead="">
+        Save
+      </button>
+      {/* A layer over the 2px piece shadow just below the box, not the box itself. */}
+      <div style={{ position: "relative", width: 120, height: 12, background: "var(--tt-ground)" }} />
+    </div>
+  ),
+  parameters: { focusCheck: "no-controls" },
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** A layer over the piece shadow hides the edge as surely as one over the button (#1327). */
+export const ShadowCovered: Story = {
+  play: async ({ canvasElement }) => {
+    const [save] = paintedNow(canvasElement);
+    await expect(save.name).toBe("Save");
+    await expect(save.seen).toBe(false);
+  },
+};
+
+const lead = (name: string): Painted => ({ name, lead: true, opacity: 1, seen: true, contrast: 7 });
+/** An outgoing lead that keeps the edge for frames after the incoming one is on screen fails the handoff (#1327). */
+export const OutgoingLeadLingers: Story = {
+  render: () => <div />,
+  play: async () => {
+    const to = /^Download CSV$/;
+    const leads = [["Deal"], ["Deal", "Download CSV"], ["Deal", "Download CSV"], ["Download CSV"]];
+    const lingers = [[lead("Deal")], [lead("Deal")], [lead("Deal")], [lead("Download CSV")]];
+    await expect(oneLeadEveryFrame(lingers, { to, leads })).rejects.toThrow(/incoming lead is on screen/);
+    const snaps = [[lead("Deal")], [lead("Download CSV")], [lead("Download CSV")], [lead("Download CSV")]];
+    await oneLeadEveryFrame(snaps, { to, leads });
+    await expect(oneLeadEveryFrame([[lead("Deal")]], { to, leads: [["Deal"]] })).rejects.toThrow(/never came/);
+  },
+};

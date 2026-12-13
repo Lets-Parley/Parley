@@ -1490,9 +1490,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             />
             </div>
             )}
-            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325). */}
+            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325), its edge clear of the screen bottom (#1327). */}
             {phone && env.revealed && !handGone && roundVerdict && (
-              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 pt-2">
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 py-2">
                 {roundVerdict}
               </div>
             )}

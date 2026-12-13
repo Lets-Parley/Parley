@@ -163,16 +163,17 @@ const zOf = (el: Element) => {
   for (let n: Element | null = el; n; n = n.parentElement) z = Math.max(z, Number(getComputedStyle(n).zIndex) || 0);
   return z;
 };
-/** Nothing covers the control: its center and three points along its bottom edge are on screen and hit it (hit testing
+/** Nothing covers the control: its center and three points in its piece shadow below it are on screen and hit it (hit testing
  *  skips inert content, so a point that falls through to an ancestor counts), and no inert or pointer-less element that
  *  paints after it, by stacking or DOM order, overlaps its box. */
 const unoccluded = (el: Element) => {
   const r = el.getBoundingClientRect();
   const pts: [number, number][] = [
     [r.left + r.width / 2, r.top + r.height / 2],
-    [r.left + 2, r.bottom - 1],
-    [r.left + r.width / 2, r.bottom - 1],
-    [r.right - 2, r.bottom - 1],
+    // Inside the piece shadow, which paints 2px below the box: a layer over the shadow hides the edge too.
+    [r.left + 2, r.bottom + 1],
+    [r.left + r.width / 2, r.bottom + 1],
+    [r.right - 2, r.bottom + 1],
   ];
   for (const [x, y] of pts) {
     if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
@@ -189,7 +190,7 @@ const unoccluded = (el: Element) => {
     if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)") return false;
     if (!c.inert && c.getAttribute("aria-hidden") !== "true" && getComputedStyle(c).pointerEvents !== "none") return false;
     const o = c.getBoundingClientRect();
-    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom) return false;
+    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom + 2) return false;
     const zc = zOf(c);
     return zc > z || (zc === z && !!(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(c).position !== "static");
   });
@@ -240,14 +241,24 @@ export async function oneLeadPainted(frame: Painted[], label: RegExp) {
   await expect(frame[0].contrast).toBeGreaterThanOrEqual(4.5);
 }
 
-/** Every frame paints exactly one edge, on a lead, at full strength, uncovered and AA: never none, never two. */
-export async function oneLeadEveryFrame(frames: Painted[][]) {
+/** The visible data-lead controls right now, painted or not: what a handoff's incoming lead is looked for in. */
+export const leadsNow = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>("[data-lead]")].filter((b) => b.checkVisibility()).map((b) => b.textContent ?? "");
+
+/** Every frame paints exactly one edge, on a lead, at full strength, uncovered and AA: never none, never two.
+ *  With a handoff, from the first frame its incoming lead (`to`) is on screen, the edge is on it: the outgoing one may not linger. */
+export async function oneLeadEveryFrame(frames: Painted[][], handoff?: { to: RegExp; leads: string[][] }) {
   await expect(frames.length).toBeGreaterThan(0);
+  let arrived = false;
   for (const [i, f] of frames.entries()) {
     await expect(f.map((p) => p.name), `frame ${i}`).toHaveLength(1);
     await expect(f[0], `frame ${i}`).toMatchObject({ lead: true, opacity: 1, seen: true });
     await expect(f[0].contrast, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
+    if (!handoff) continue;
+    arrived ||= handoff.leads[i].some((n) => handoff.to.test(n));
+    if (arrived) await expect(f[0].name, `frame ${i}: the incoming lead is on screen`).toMatch(handoff.to);
   }
+  if (handoff) await expect(arrived, "the incoming lead never came").toBe(true);
 }
 
 /** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */

@@ -143,3 +143,19 @@ const faces = (w: 390 | 1440 | 1920): Story => ({
 export const EightCharFacesAt390 = faces(390);
 export const EightCharFacesAt1440 = faces(1440);
 export const EightCharFacesAt1920 = faces(1920);
+
+/** Live-round labels at 390 (voted, away, spectators) are 12px at least: the owner's text floor (#1327). */
+export const LiveLabelsAt390: Story = {
+  globals: { viewport: { value: "w390", isRotated: false } },
+  args: {
+    seated: people(4, (i) => ["Carrie", "Kyle", "Yolanda", "Derek"][i]),
+    spectators: [{ userId: "s0", name: "Sam", avatarHue: 200, spectator: true }],
+    online: new Set(["p0", "p1", "p2", "s0"]),
+    votedUserIds: ["p0"],
+  },
+  play: async ({ canvasElement }) => {
+    const labels = [...canvasElement.querySelectorAll<HTMLElement>("span, div")].filter((el) => /^(voted|.*away|spectators)$/i.test(el.childNodes.length === 1 ? (el.textContent ?? "").trim() : ""));
+    await expect(labels.map((l) => l.textContent?.trim())).toEqual(expect.arrayContaining(["voted", "spectators"]));
+    for (const l of labels) await expect(parseFloat(getComputedStyle(l).fontSize), `${l.textContent}`).toBeGreaterThanOrEqual(12);
+  },
+};

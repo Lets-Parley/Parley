@@ -43,7 +43,7 @@ export const Phone390: Story = { decorators: [width(390)] };
 export const Guest: Story = { args: { guest: true, isFacilitator: false }, parameters: { focusCheck: "no-controls" } };
 export const Empty: Story = { args: { stories: [] } };
 
-/** At 390 the 12px card captions ("unestimated", "needs review") wrap inside their 58px cards and never run into a neighbor (#1325). */
+/** At 390 the 12px card captions ("unestimated", "needs review") wrap inside their card columns and never run into a neighbor (#1325, #1327). */
 export const PhoneCaptions: Story = {
   parameters: { viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } } },
   globals: { viewport: { value: "phone", isRotated: false } },
@@ -54,6 +54,9 @@ export const PhoneCaptions: Story = {
       for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
         await expect(getComputedStyle(span).fontSize).toBe("12px");
         await expect(span.scrollWidth).toBeLessThanOrEqual(span.clientWidth + 0.5);
+        // Against its card column, not its own box, which grows with a caption that runs past it (#1327).
+        const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
+        await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
       }
     const boxes = cards.map((c) => c.getBoundingClientRect());
     for (const [i, a] of boxes.entries())

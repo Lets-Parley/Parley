@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -770,7 +770,9 @@ export const LeadEndWhileDealLeads: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
     // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
-    await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
+    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger (#1327).
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+    await oneLeadEveryFrame(frames.map((f) => f.painted), { to: /Download CSV$/, leads: frames.map((f) => f.leads) });
     await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
@@ -1034,7 +1036,7 @@ export const LeadSavePendingDark = pendingSave("dark");
 
 /** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
 async function framesAfter(act: () => void, ms: number) {
-  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean }[] = [];
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1042,7 +1044,7 @@ async function framesAfter(act: () => void, ms: number) {
       const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
       const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
       const docked = !!document.querySelector("[data-poker-hand].static");
-      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]") });
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]"), leads: leadsNow(document.body) });
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };

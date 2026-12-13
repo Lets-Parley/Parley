@@ -34,4 +34,13 @@ describe("tabletop.css component rules", () => {
     const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
     expect(css).not.toMatch(/\[data-testid="table-field"\]::(before|after)/);
   });
+
+  it("never lets a press take a lead's edge: a held Reveal keeps it (#1327)", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const pressDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /box-shadow/.test(body))
+      .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((s) => s.trim()))
+      .filter((s) => s.includes(":active") && !s.includes(":not([data-lead])"));
+    expect(pressDrops).toEqual([]);
+  });
 });
