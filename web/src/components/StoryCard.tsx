@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { useClearOfTray } from "../lib/fanMotion";
 import type { Story } from "../lib/api";
 import {
@@ -32,6 +32,7 @@ export type StoryEdit = {
 type Draft = { base: Story; title: string; notes: string };
 
 export function StoryCard({
+  onRemovalAsk,
   fan,
   story,
   heirOf,
@@ -64,6 +65,8 @@ export function StoryCard({
   fan: SplitFan;
   story: Story;
   heirOf?: string;
+  /** The Remove confirmation is open: it holds the room's one lead. */
+  onRemovalAsk?: (storyId: string, asking: boolean) => void;
   phase: "drafting" | "planning";
   ordinal: number | null;
   count: number;
@@ -93,6 +96,12 @@ export function StoryCard({
   const [openMenu, setOpenMenu] = useState<"blocked-by" | "more" | "estimate" | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [isConfirmingRemoval, setConfirmingRemoval] = useState(false);
+  const isRemovalAsked = canWrite && !draft && isConfirmingRemoval;
+  // Before paint, so the room's lead drops in the same frame the confirmation draws its own.
+  useLayoutEffect(() => {
+    onRemovalAsk?.(story.id, isRemovalAsked);
+    return () => onRemovalAsk?.(story.id, false);
+  }, [isRemovalAsked, onRemovalAsk, story.id]);
   const [estimateToConfirm, setEstimateToConfirm] = useState<string | null>(null);
   const estimateQuestionId = useId();
   const blockedByTrigger = useRef<HTMLButtonElement>(null);
@@ -280,7 +289,7 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              className="tt-btn tt-btn-piece tt-btn-flat"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
               onClick={() => void saveEdit()}
@@ -366,7 +375,7 @@ export function StoryCard({
               ` Its ${affectedLinkCount === 1 ? "link stays" : `${affectedLinkCount} links stay`} on record for review.`}
           </p>
           <div data-btns="">
-            <button type="button" className="tt-btn tt-btn-danger" aria-label={`Confirm removing ${name}`} onClick={() => void remove()}>
+            <button type="button" data-lead="" className="tt-btn tt-btn-danger" aria-label={`Confirm removing ${name}`} onClick={() => void remove()}>
               <TtIcon name="trash" size={16} />
               Remove
             </button>
@@ -392,7 +401,7 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              className="tt-btn tt-btn-piece tt-btn-flat"
               aria-label={`Confirm estimating ${name} at ${faceOf(estimateToConfirm)}`}
               onClick={() => answerEstimateQuestion(true)}
             >

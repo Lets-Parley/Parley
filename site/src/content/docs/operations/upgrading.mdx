@@ -5,12 +5,14 @@ description: Moving Parley forward, and why rolling back is not always safe.
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go"]} />
 
 ## Parley
 
-Pull the new tag and `docker compose up -d`. Migrations run automatically at
-boot.
+Back up the database first. For Compose, merge the release's sign-in mappings
+and review previously ignored settings before pulling the new tag. Follow the
+[Compose sign-in checks](/security/authentication/#compose-sign-in-and-upgrades)
+before and after `docker compose up -d`. Migrations run automatically at boot.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually

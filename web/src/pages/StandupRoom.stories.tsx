@@ -150,6 +150,16 @@ const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasEl
 };
 const yolanda = { id: "yolanda", name: "Yolanda Pierce", avatarHue: 120 };
 export const LeadNext: Story = { globals: wide, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
+/** An edge never transitions: box-shadow is off every button's transition list, so a handoff never overlaps two leads (#1270). */
+export const NonLeadTransition: Story = {
+  globals: wide,
+  args: { env: room() },
+  play: async ({ canvasElement }) => {
+    await leadOne(canvasElement, /^Next|^Finish Kyle/, false);
+    const skip = canvasElement.querySelector<HTMLElement>(".tt-btn:not([data-lead])")!;
+    await expect(getComputedStyle(skip).transitionProperty.split(", ")).not.toContain("box-shadow");
+  },
+};
 export const LeadNextDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhone: Story = { globals: phone, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };
 export const LeadNextPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room() }, play: lead(/^Next|^Finish Kyle/) };

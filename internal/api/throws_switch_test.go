@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lets-parley/parley/internal/hub"
 	"github.com/lets-parley/parley/internal/principal"
 	"github.com/lets-parley/parley/internal/store"
@@ -114,7 +116,7 @@ func staleSwitch(t *testing.T, name string, change func(srv *httptest.Server, id
 	rec := httptest.NewRecorder()
 	a.handleThrowsEnabled(rec, req)
 	var on bool
-	if err := pool.QueryRow(ctx, "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil {
+	if err := pool.QueryRow(ctx, "select throws_enabled from sessions where id = $1", id).Scan(&on); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal(err)
 	}
 	return rec.Code, rec.Body.String(), on
@@ -244,4 +246,52 @@ func TestAThrowWaitsForAnInFlightSwitchOffAndIsRefused(t *testing.T) {
 
 func TestAThrowWaitsForAnInFlightCloseAndIsRefused(t *testing.T) {
 	raceThrow(t, "Throws Close Race Space", "update sessions set ended_at = now() where id = $1", http.StatusConflict, "this session has ended")
+}
+
+func TestTheThrowsSwitchIsA404WhenTheRoomIsGoneUnderTheLock(t *testing.T) {
+	code, body, _ := staleSwitch(t, "Throws Gone Space", func(_ *httptest.Server, id string, _, _ *http.Cookie) {
+		if _, err := testDBPool(t).Exec(context.Background(), "delete from sessions where id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != http.StatusNotFound {
+		t.Fatalf("switch on a deleted room = %d %s, want 404", code, body)
+	}
+}
+
+// A write that touches no row must not read as success, and must not publish.
+// The trigger swallows the update for this one room only. Function and trigger
+// are created in one statement batch, so a failed setup leaves nothing behind,
+// and are dropped with IF EXISTS on cleanup, which runs even after a failure.
+func TestTheThrowsSwitchIsNotSuccessOnAZeroRowUpdate(t *testing.T) {
+	var listener *pgxpool.Conn
+	code, body, on := staleSwitch(t, "Throws Zero Row Space", func(_ *httptest.Server, id string, _, _ *http.Cookie) {
+		pool := testDBPool(t)
+		ctx := context.Background()
+		t.Cleanup(func() {
+			if _, err := pool.Exec(ctx, "drop trigger if exists throws_swallow on sessions; drop function if exists throws_swallow()"); err != nil {
+				t.Errorf("drop the zero-row trigger: %v", err)
+			}
+		})
+		if _, err := pool.Exec(ctx, "create function throws_swallow() returns trigger language plpgsql as $$ begin if old.id = '"+id+"' then return null; end if; return new; end $$;"+
+			"create trigger throws_swallow before update on sessions for each row execute function throws_swallow()"); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if listener, err = pool.Acquire(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(listener.Release)
+		if _, err := listener.Exec(ctx, "listen "+notifyChannel); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != http.StatusInternalServerError || !on {
+		t.Fatalf("zero-row switch = %d %s (on=%v), want 500 and still on", code, body, on)
+	}
+	wctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if n, err := listener.Conn().WaitForNotification(wctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a failed switch was published to replicas: %v %v", n, err)
+	}
 }

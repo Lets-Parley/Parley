@@ -10,14 +10,13 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", 
   return out;
 }
 
-/** Visible, operable controls that wear the theme's piece edge. Hand cards are pieces, not controls. */
+/** Visible, enabled controls that wear the theme's piece edge, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
   return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
     (b) =>
       b.checkVisibility() &&
-      !b.closest("[inert]") &&
-      !b.matches(':disabled, [aria-disabled="true"], .hand-card') &&
+      !b.matches(":disabled, .hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
 }
@@ -60,13 +59,15 @@ const finishTransitions = () => document.getAnimations().forEach((a) => a instan
 /** The accessible name a focus stop is read by: its label, else its text. */
 const stopName = (el: HTMLElement) => el.getAttribute("aria-label") ?? (el as HTMLInputElement).labels?.[0]?.textContent ?? el.textContent ?? "";
 
-/** The topmost open modal: the one that answers at its own centre, whatever the DOM order. */
+/** The topmost open modal: the innermost dialog holding whatever answers at a dialog's center, whatever the DOM order. */
 export function topDialog() {
   const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")];
-  return open.find((d) => {
+  for (const d of open) {
     const r = d.getBoundingClientRect();
-    return d.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-  }) ?? open.at(-1) ?? null;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("dialog");
+    if (hit && open.includes(hit as HTMLDialogElement)) return hit as HTMLDialogElement;
+  }
+  return open.at(-1) ?? null;
 }
 
 /** Every enabled, visible lead wears the edge or is quieted to the sunken fill: none is left bare. */
@@ -87,15 +88,18 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
   // An open modal traps focus, so its controls are the stops.
   const dialog = topDialog();
   const scope = dialog ?? root;
-  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
-    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(":disabled"),
+  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(
+    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]'),
   );
   const visited: string[] = [];
   (document.activeElement as HTMLElement | null)?.blur();
+  // A dialog is entered from itself, so every stop, the first included, is reached by a real Tab.
+  if (dialog) {
+    dialog.tabIndex = -1;
+    dialog.focus();
+  }
   for (let i = 0; i < stops.length; i++) {
-    // A dialog's stops sit together, so the walk starts on its first.
-    if (dialog && i === 0) stops[0].focus();
-    else await userEvent.tab();
+    await userEvent.tab();
     finishTransitions();
     const focused = document.activeElement as HTMLElement;
     visited.push(stopName(focused));
@@ -106,6 +110,7 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await leadsKeepEdge(scope, root);
     if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
   }
+  dialog?.removeAttribute("tabindex");
   if (order) {
     await expect(visited).toHaveLength(order.length);
     for (const [i, name] of order.entries()) await expect(visited[i]).toMatch(name);

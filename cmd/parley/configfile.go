@@ -8,7 +8,7 @@ import (
 )
 
 // applyConfigFile merges an optional file of KEY=value lines *under* the
-// environment: a variable already set in the environment keeps its value, and
+// environment: a nonempty environment variable keeps its value, and
 // the file only fills the gaps. That ordering is the point — a container's
 // environment must always be able to override a file baked into an image.
 //
@@ -39,7 +39,8 @@ func applyConfigFile() error {
 		key, value, ok := strings.Cut(text, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
-			return fmt.Errorf("%s line %d: %q is not KEY=value", path, line, text)
+			// Startup errors are logged. The malformed line may hold a secret.
+			return fmt.Errorf("%s line %d: expected KEY=value", path, line)
 		}
 		value = strings.TrimSpace(value)
 		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
@@ -49,7 +50,7 @@ func applyConfigFile() error {
 			continue
 		}
 		if err := os.Setenv(key, value); err != nil {
-			return fmt.Errorf("%s line %d: setting %s: %w", path, line, key, err)
+			return fmt.Errorf("%s line %d: setting environment variable: %w", path, line, err)
 		}
 	}
 	if err := scanner.Err(); err != nil {

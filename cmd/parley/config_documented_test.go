@@ -252,7 +252,21 @@ func TestEveryEnvironmentVariableIsDocumented(t *testing.T) {
 
 	reference := mustRead(t, configReference)
 	values := mustRead(t, chartValuesFile)
+	// The Compose quick start takes its sign-in settings from .env. A
+	// documented option that never reaches the app can leave sign-in open.
+	sample := mustRead(t, "../../.env.example")
+	compose := mustRead(t, "../../docker-compose.yml")
 	for _, key := range sortedKeys(scanned) {
+		switch {
+		case strings.HasPrefix(key, "OIDC_"), key == "AUTH_MODE", key == "PARLEY_CONFIG_FILE",
+			key == "PARLEY_DEFAULT_ORG_CLAIM", key == "PARLEY_BOOTSTRAP_ADMIN":
+			if !regexp.MustCompile(`(?m)^#? *` + key + `=`).MatchString(sample) {
+				t.Errorf("%s is missing from .env.example", key)
+			}
+			if !strings.Contains(compose, "${"+key+":+"+key+"=}") {
+				t.Errorf("%s is missing from docker-compose.yml", key)
+			}
+		}
 		if !namesKey(reference, key) {
 			t.Errorf("%s is not named in the configuration reference (%s)", key, configReference)
 		}
