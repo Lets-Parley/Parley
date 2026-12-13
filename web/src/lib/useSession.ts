@@ -50,15 +50,10 @@ export function useSession(
   }
 
   // The first snapshot accepted after a reconnect, by either transport: what
-  // it shows happened while this client was away. Set where the snapshot is
-  // accepted, so the render that shows it carries the marker too.
+  // it shows happened while this client was away. Set where the cache accepts
+  // it, so the render that shows it carries the marker too.
   const resyncing = useRef(false);
-  const catchUp = useRef<{ version: number } | null>(null);
-  const accept = (env: Envelope) => {
-    if (!resyncing.current) return;
-    resyncing.current = false;
-    catchUp.current = { version: env.version };
-  };
+  const catchUp = useRef<Envelope | null>(null);
 
   const query = useQuery({
     queryKey: ["session", id],
@@ -71,8 +66,13 @@ export function useSession(
     structuralSharing: (oldData, newData) => {
       const o = oldData as Envelope | undefined;
       const n = newData as Envelope;
-      if (o && o.version > n.version) return o;
-      accept(n);
+      // Both socket frames and GETs land here. A rejected frame comes back
+      // as the cached envelope itself and leaves catch-up pending.
+      if (o && (o === n || o.version > n.version)) return o;
+      if (resyncing.current) {
+        resyncing.current = false;
+        catchUp.current = n;
+      }
       return n;
     },
   });
@@ -96,11 +96,9 @@ export function useSession(
         }
         // Drop anything older than what we already show — a refetch racing a
         // broadcast must never regress the board.
-        qc.setQueryData<Envelope>(["session", id], (prev) => {
-          if (prev && prev.version > env.version) return prev;
-          accept(env);
-          return env;
-        });
+        qc.setQueryData<Envelope>(["session", id], (prev) =>
+          prev && prev.version > env.version ? prev : env,
+        );
       },
       onEmote: (reaction) =>
         setReactions((prev) => {

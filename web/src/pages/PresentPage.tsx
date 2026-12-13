@@ -127,8 +127,8 @@ export function PresentView({
   env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null; meId?: string;
   /** Throws as the room's stage receives them; drawn only while the room allows throws. */
   reactions?: ReceivedReaction[];
-  /** The snapshot that caught this view up after a reconnect; a new object each time. */
-  catchUp?: { version: number } | null;
+  /** The snapshot that caught this view up after the latest reconnect. */
+  catchUp?: Envelope | null;
 }) {
   const kind: Kind = (env?.kind ?? kindHint) === "standup" ? "standup" : "poker";
   const exitable = roomUrl !== null;
@@ -325,7 +325,12 @@ const landing: Keyframe[] = Array.from({ length: 33 }, (_, i) => {
   return { transform: `scale(${(1 + 0.04 * s).toFixed(4)}, ${(1 - 0.07 * s).toFixed(4)})` };
 });
 
-function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string; catchUp: { version: number } | null }) {
+function roundKeyOf(env: Envelope) {
+  const st = env.state;
+  return `${st.currentStoryId}:${st.roundVersion}:${env.revealed}`;
+}
+
+function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: ConnectionStatus; exit: ReactNode; meId?: string; catchUp: Envelope | null }) {
   const st = env.state;
   const story = st.stories.find((s) => s.id === st.currentStoryId);
   const fan = splitFanOf(st, focusedParentId(st, null));
@@ -363,7 +368,7 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
   const waiting = voters.filter((p) => !voted.has(p.userId)).map((p) => safeDisplayName(p.name));
   // The result waits for the last seat's turn to finish, not for a predicted
   // time. Turns are counted per round: a late turn from a replaced round is ignored.
-  const roundKey = `${story?.id}:${env.state.roundVersion}:${env.revealed}`;
+  const roundKey = roundKeyOf(env);
   // The wave is planned once per round: a facilitator handoff or a re-render
   // mid-wave never restarts a seat's timer.
   const planWave = () => {
@@ -372,12 +377,13 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
     return { key: roundKey, revealedAt: Date.now(), at: new Map(seated.map((p, i) => [p.userId, { start: plan.start[i], ms: plan.ms[i] }])) };
   };
   const [planned, setPlanned] = useState(planWave);
-  // A reveal first seen in the snapshot that catches up after a reconnect was
-  // missed, not watched. One already on screen keeps its wave.
+  // A reveal the catch-up snapshot after a reconnect already showed was
+  // missed, not watched. One already on screen keeps its wave, and one that
+  // first appears after the catch-up is live.
   const [caught, setCaught] = useState(catchUp);
   if (catchUp !== caught) {
     setCaught(catchUp);
-    if (env.revealed && planned.key !== roundKey) setWatched(false);
+    if (env.revealed && catchUp && roundKeyOf(catchUp) === roundKey && planned.key !== roundKey) setWatched(false);
   }
   const wave = planned.key === roundKey ? planned : planWave();
   if (wave !== planned) setPlanned(wave);

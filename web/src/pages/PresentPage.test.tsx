@@ -13,7 +13,7 @@ let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
-let mockCatchUp: { version: number } | null = null;
+let mockCatchUp: Envelope | null = null;
 vi.mock("../lib/useSession", () => ({
   useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
@@ -155,7 +155,7 @@ describe("PresentPage", () => {
     // The catch-up snapshot after the reconnect carries the reveal.
     mockStatus = "live";
     mockEnv = { ...poker(true), version: 2 };
-    mockCatchUp = { version: 2 };
+    mockCatchUp = mockEnv;
     view.rerender(<PresentPage />);
     expect(shown()).not.toBeNull();
     expect(seatFaces("face")).toBe(1);
@@ -169,6 +169,19 @@ describe("PresentPage", () => {
     view.rerender(<PresentPage />);
     expect(shown()).toBeNull();
     expect(seatFaces("back")).toBe(1);
+  });
+
+  it("plays the wave for a live reveal batched with a voting catch-up into one render", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2 };
+    mockEnv = { ...poker(true), version: 3 };
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
   });
 
   it("keeps a live reveal's wave and fallback when a reconnect repeats the same round mid-wave", () => {
@@ -189,7 +202,7 @@ describe("PresentPage", () => {
       view.rerender(<PresentPage />);
       mockStatus = "live";
       mockEnv = { ...poker(true), version: 2 };
-      mockCatchUp = { version: 2 };
+      mockCatchUp = mockEnv;
       view.rerender(<PresentPage />);
       // Dana's turn is still running: her card has not jumped face up.
       expect(backs()).toBe(1);

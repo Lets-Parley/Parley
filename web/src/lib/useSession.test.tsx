@@ -174,17 +174,21 @@ describe("useSession", () => {
     );
   });
 
-  it.each(["http", "socket"] as const)(
-    "marks the first snapshot after a reconnect as catch-up in the same render, %s first",
-    async (first) => {
+  describe("catch-up after a reconnect", () => {
+    // The GET after a reconnect resolves only when the test releases it.
+    function caught() {
       const seen: [number | undefined, number | undefined][] = [];
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const fetched: unknown[] = [envelope(5)];
-      vi.spyOn(globalThis, "fetch").mockImplementation(
-        async () => ({ status: 200, ok: true, text: async () => JSON.stringify(fetched[fetched.length - 1]) }) as Response,
-      );
+      let body: unknown = envelope(5);
+      let held: (() => void) | null = null;
+      let hold = false;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        const text = JSON.stringify(body);
+        if (hold) await new Promise<void>((r) => (held = r));
+        return { status: 200, ok: true, text: async () => text } as Response;
+      });
       const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-      const { result } = renderHook(
+      const view = renderHook(
         () => {
           const r = useSession("sess-1");
           seen.push([r.data?.version, r.catchUp?.version]);
@@ -192,26 +196,80 @@ describe("useSession", () => {
         },
         { wrapper },
       );
-      await waitFor(() => expect(result.current.data).toBeTruthy());
-      expect(result.current.catchUp).toBeNull();
-      act(() => hub.onStatus("reconnecting"));
-      fetched.push(envelope(6, "missed"));
+      return {
+        ...view,
+        seen,
+        // As socket.ts does: "live" on open, before the first frame.
+        reconnect(next: unknown) {
+          body = next;
+          hold = true;
+          act(() => hub.onStatus("reconnecting"));
+          act(() => hub.onStatus("live"));
+        },
+        release: async () => {
+          await waitFor(() => expect(held).not.toBeNull());
+          await act(async () => held!());
+          held = null;
+          hold = false;
+        },
+      };
+    }
+
+    it.each(["http", "socket"] as const)("marks the snapshot in the render that shows it, %s first", async (first) => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      expect(v.result.current.catchUp).toBeNull();
+      v.reconnect(envelope(6, "missed"));
       if (first === "socket") act(() => hub.onState(envelope(6, "missed")));
-      act(() => hub.onStatus("live"));
-      await waitFor(() => expect(result.current.data).toMatchObject({ version: 6 }));
+      await v.release();
       if (first === "http") act(() => hub.onState(envelope(6, "missed")));
-      await qc.refetchQueries({ queryKey: ["session", "sess-1"] });
-      // Every render showing the missed snapshot already carries its marker.
-      const shown = seen.filter(([v]) => v === 6);
+      await waitFor(() => expect(v.result.current.data).toMatchObject({ version: 6 }));
+      const shown = v.seen.filter(([d]) => d === 6);
       expect(shown.length).toBeGreaterThan(0);
       expect(shown.every(([, c]) => c === 6)).toBe(true);
-      const marker = result.current.catchUp;
       // A later live frame is not catch-up.
       act(() => hub.onState(envelope(7)));
-      await waitFor(() => expect(result.current.data).toMatchObject({ version: 7 }));
-      expect(result.current.catchUp).toBe(marker);
-    },
-  );
+      await waitFor(() => expect(v.result.current.data).toMatchObject({ version: 7 }));
+      expect(v.result.current.catchUp).toMatchObject({ version: 6 });
+    });
+
+    it("leaves catch-up pending past a stale frame and a stale GET", async () => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      act(() => hub.onState(envelope(9)));
+      v.reconnect(envelope(8, "stale GET"));
+      act(() => hub.onState(envelope(8, "stale frame")));
+      await v.release();
+      await waitFor(() => expect(v.seen.at(-1)).toEqual([9, undefined]));
+      expect(v.result.current.catchUp).toBeNull();
+      act(() => hub.onState(envelope(10, "missed")));
+      await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 10 }));
+    });
+
+    it("marks again on a second reconnect", async () => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      v.reconnect(envelope(6));
+      await v.release();
+      await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 6 }));
+      v.reconnect(envelope(8));
+      await v.release();
+      await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 8 }));
+    });
+
+    it("keeps the catch-up snapshot, not a later one batched with it", async () => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      v.reconnect(envelope(5));
+      act(() => {
+        hub.onState(envelope(6, "caught up"));
+        hub.onState(envelope(7, "live"));
+      });
+      await waitFor(() => expect(v.result.current.data).toMatchObject({ version: 7 }));
+      expect(v.result.current.catchUp).toMatchObject({ version: 6, title: "caught up" });
+      await v.release();
+    });
+  });
 
   it("surfaces the socket status to the caller", async () => {
     const { result } = mount();
