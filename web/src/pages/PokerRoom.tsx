@@ -770,7 +770,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       key="next-story"
       data-after-reveal=""
       data-lead={verdictLeads || undefined}
-      data-edge-drop={!verdictLeads || undefined}
       className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
       aria-disabled={isAnswerPending || status !== "live" || undefined}
@@ -1104,7 +1103,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <button
             type="button"
             data-lead={(lead === "question" && questionTotal === null) || undefined}
-            data-edge-drop={!(lead === "question" && questionTotal === null) || undefined}
             className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
@@ -1222,7 +1220,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             {/* A phone shows the table pane, not the queue: the next Deal leads
                 here, at the top, unless a split's own Next story already does. */}
             {phone && !current && !fan && dealNext && (
-              <button type="button" data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+              <button type="button" data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
                 <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
               </button>
             )}
@@ -1399,7 +1397,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               actions={
                 // A phone Table with no Deal to draw leads with Add a story too (#1270).
                 isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
-                  <button data-lead={lead === "deal" || undefined} data-edge-drop={lead !== "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
+                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
                     Add a story
                   </button>
                 ) : undefined
