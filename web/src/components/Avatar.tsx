@@ -69,7 +69,7 @@ export function Avatar({
         ["--l" as string]: `${art.lightness}%`,
         width: px,
         height: px,
-        fontSize: Math.round(px * 0.34),
+        fontSize: Math.max(12, Math.round(px * 0.34)),
         borderRadius: square ? Math.round(px * 0.16) : undefined,
         background: `hsl(${art.hue} 52% ${art.lightness}%)`,
         color: "#14171F",

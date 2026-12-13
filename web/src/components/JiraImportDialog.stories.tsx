@@ -131,7 +131,7 @@ export const Narrow: Story = {
   parameters: { viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } } },
 };
 
-/** Import is the dialog's one lead, before and after anything is chosen (#1310). */
+/** Import is the dialog's one lead, before and after anything is chosen. */
 const [importPhone, importWide] = dialogLeads(/^Import/);
 export const LeadImportPhone: Story = importPhone;
 export const LeadImportWide: Story = importWide;
@@ -141,3 +141,14 @@ const [chosenPhone, chosenWide] = dialogLeads(/^Import 1$/, async (body) => {
 });
 export const LeadImportChosenPhone: Story = chosenPhone;
 export const LeadImportChosenWide: Story = chosenWide;
+
+/** After an import, Done is the dialog's one lead. */
+const imported = dialogLeads(/^Done$/, async (body) => {
+  const page = await search(body);
+  await userEvent.click(await page.findByRole("checkbox", { name: /PLAT-412/ }));
+  window.fetch = (async () => new Response(JSON.stringify({ imported: 1, skipped: ["PLAT-413"], missing: [] }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  await userEvent.click(page.getByRole("button", { name: "Import 1" }));
+  await page.findByText(/Imported 1 story/);
+});
+export const LeadDonePhone: Story = imported[0];
+export const LeadDoneWide: Story = imported[1];

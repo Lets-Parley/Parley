@@ -1014,7 +1014,7 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
  * Renaming and deleting one room. Owners only — closing a room is the
  * facilitator's call because it ends a meeting, while deleting discards one.
  */
-function RoomManageModal({
+export function RoomManageModal({
   org,
   slug,
   room,
@@ -1083,6 +1083,7 @@ function RoomManageModal({
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
+            data-lead={!confirming || undefined}
             className={buttonPrimary}
             disabled={busy || !trimmed || trimmed === room.title}
           >
@@ -1104,6 +1105,7 @@ function RoomManageModal({
               Cancel
             </button>
             <button
+              data-lead=""
               className={buttonDanger + " disabled:opacity-50"}
               disabled={busy}
               onClick={() => void destroy()}
@@ -1133,7 +1135,7 @@ function localNowMinute(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function NewSessionModal({
+export function NewSessionModal({
   org,
   slug,
   kinds,
@@ -1466,7 +1468,7 @@ function NewSessionModal({
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy}>
             {busy ? "Starting…" : "Start room"}
           </button>
         </div>

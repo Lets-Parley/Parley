@@ -10,6 +10,9 @@ import { NameGate } from "./NameGate";
 import { SplitPublication } from "./SplitPublication";
 import type { Envelope } from "../lib/api";
 import { ToastProvider } from "../lib/ui";
+import { KINDS } from "../lib/kinds";
+import { NewSessionModal, RoomManageModal } from "../pages/SpacePage";
+import type { SessionSummary } from "../lib/api";
 import { dialogLeads, oneEdge } from "../test/oneEdge";
 
 /** Seeds what each dialog asks for, so a story makes no request. */
@@ -31,7 +34,7 @@ const providers: Decorator = (Story, { parameters }) => {
   );
 };
 
-/** Dialogs with no story of their own, each read for its one lead (#1310). */
+/** Dialogs with no story of their own, each read for its one lead. */
 const meta = { title: "Components/DialogLeads", decorators: [providers], parameters: { layout: "fullscreen" } } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -64,7 +67,7 @@ const linksRender = () => (
 export const GuestLinksPhone: Story = { render: linksRender, ...guestLinks[0] };
 export const GuestLinksWide: Story = { render: linksRender, ...guestLinks[1] };
 
-/** Not yet connected: Verify and store connection is the dialog's one lead, waiting on the read consent (#1310). */
+/** Not yet connected: Verify and store connection is the dialog's one lead, waiting on the read consent. */
 const publication = dialogLeads(/^Verify and store connection$/, async (body) => {
   window.fetch = (async (url: string) =>
     new Response(JSON.stringify(String(url).endsWith("/connection") ? { available: true, binding: null, writeConsent: false } : []), {
@@ -79,7 +82,7 @@ const pubRender = () => <SplitPublication env={pubEnv} />;
 export const PublicationPhone: Story = { render: pubRender, ...publication[0] };
 export const PublicationWide: Story = { render: pubRender, ...publication[1] };
 
-/** Connected: Review publication leads until the payload is shown, then Approve and publish takes over. One lead at each step (#1310). */
+/** Connected: Review publication leads until the payload is shown, then Approve and publish takes over. One lead at each step. */
 const binding = { Destination: "acme/web", IssueType: "Task", ParentID: "12", ParentDisposition: "native", ProjectID: "P1", FieldID: "F1", Mapping: { "3": "3" } };
 const answer = (url: string, method = "GET") =>
   url.endsWith("/connection")
@@ -120,3 +123,25 @@ const steps = dialogLeads(/^Review publication for Checkout$/, async (body) => {
 }));
 export const PublicationStepsPhone: Story = steps[0];
 export const PublicationStepsWide: Story = steps[1];
+
+/** Before the connection answers, the dialog's lead already shows, waiting disabled. */
+const connecting = dialogLeads(/^Checking the connection…$/, async (body) => {
+  window.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+  await userEvent.click(await within(body).findByRole("button", { name: /GitHub/ }));
+});
+export const PublicationConnectingPhone: Story = { render: pubRender, ...connecting[0] };
+export const PublicationConnectingWide: Story = { render: pubRender, ...connecting[1] };
+
+const newRoom = dialogLeads(/^Start room$/);
+const newRoomRender = () => <NewSessionModal org="acme" slug="platform-team" kinds={KINDS} onClose={() => {}} />;
+export const NewRoomPhone: Story = { render: newRoomRender, ...newRoom[0] };
+export const NewRoomWide: Story = { render: newRoomRender, ...newRoom[1] };
+
+const room = { id: "s1", kind: "poker", title: "Sprint 34 planning" } as SessionSummary;
+const manageRender = () => <RoomManageModal org="acme" slug="platform-team" room={room} onClose={() => {}} onChanged={() => {}} onError={() => {}} />;
+const manage = dialogLeads(/^Rename$/);
+export const ManageRoomPhone: Story = { render: manageRender, ...manage[0] };
+export const ManageRoomWide: Story = { render: manageRender, ...manage[1] };
+const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room" }))));
+export const DeleteRoomPhone: Story = { render: manageRender, ...deleting[0] };
+export const DeleteRoomWide: Story = { render: manageRender, ...deleting[1] };

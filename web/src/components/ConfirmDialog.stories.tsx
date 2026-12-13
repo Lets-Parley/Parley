@@ -85,7 +85,7 @@ export const Blocked: Story = {
 };
 export const BlockedDark: Story = { ...Blocked, ...dark };
 
-/** Blocked (a pending retention deletion, a refused sole-owner revoke), the action waits on the sunken fill and keeps the dialog's one edge (#1310). */
+/** Blocked (a pending retention deletion, a refused sole-owner revoke), the action waits on the sunken fill and keeps the dialog's one edge. */
 const [blockedPhone, blockedWide] = dialogLeads(/^Remove owner$/);
 export const LeadBlockedPhone: Story = { ...Blocked, ...blockedPhone };
 export const LeadBlockedWide: Story = { ...Blocked, ...blockedWide };

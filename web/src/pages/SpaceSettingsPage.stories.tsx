@@ -297,7 +297,7 @@ export const DismissEscape: Story = dismissed("escape");
 export const DismissCancelPhone: Story = { ...dismissed("cancel"), globals: phone };
 export const DismissEscapeDesktop: Story = { ...dismissed("escape"), globals: desktop };
 export const DeleteSpaceOneEdge: Story = {
-  /* Untyped, the disabled Delete space reads disabled on the sunken fill but keeps the dialog's one edge (#1310); typed, it is the one edge, focused or not. */
+  /* Untyped, the disabled Delete space reads disabled on the sunken fill but keeps the dialog's one edge; typed, it is the one edge, focused or not. */
   play: async ({ canvasElement }) => {
     canvasElement.querySelector("[data-band][data-danger]")!.scrollIntoView();
     await userEvent.click(within(canvasElement).getByRole("button", { name: /Delete space…/ }));

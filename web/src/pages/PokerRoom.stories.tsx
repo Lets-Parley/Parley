@@ -770,7 +770,7 @@ export const LeadEndWhileDealLeads: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
     // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
-    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger (#1327).
+    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger.
     const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
     await oneLeadEveryFrame(frames.map((f) => f.painted), { to: /Download CSV$/, leads: frames.map((f) => f.leads) });
     await oneEdge(canvasElement, /Download CSV$/, false);
@@ -1282,7 +1282,7 @@ export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async 
   await within(document.body).findByRole("dialog", { name: "Add a story" });
 }, false, true);
 
-/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440 (#1310). */
+/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440. */
 const roomDialog = (makeEnv: () => Envelope, label: RegExp, open: (body: HTMLElement) => Promise<void>, asCarrie = false) =>
   dialogLeads(label, open).map((s) => ({ parameters: splitA11y, args: { env: makeEnv(), ...(asCarrie && { me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } }) }, ...s }) as Story);
 const roundAction = (name: string) => async (body: HTMLElement) => {
@@ -1318,3 +1318,41 @@ const addStory = roomDialog(queuedDealEnv, /^Add to queue$/, async (body) => {
 }, true);
 export const LeadAddStoryPhone = addStory[0];
 export const LeadAddStoryWide = addStory[1];
+
+/** The ended room at 390, as the page lays it out: the five played cards share one row, and every 12px caption
+ *  ("estimated", "needs review", "unestimated", "not dealt") stays inside its card column. */
+export const SummaryCaptionsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("saved");
+      const base = { notes: "", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+      (e.state as unknown as { stories: unknown[]; currentStoryId: null }).currentStoryId = null;
+      (e.state as unknown as { stories: unknown[] }).stories = [
+        { ...base, id: "1", ref: "PLAT-410", title: "Audit log export", position: 0, estimate: "5", status: "estimated" },
+        { ...base, id: "2", ref: "PLAT-411", title: "Retry webhook deliveries", position: 1, estimate: "3", status: "estimated" },
+        { ...base, id: "3", ref: "PLAT-412", title: "Fix the empty-state copy", position: 2, estimate: "8", status: "estimated", estimateNeedsReview: true },
+        { ...base, id: "4", ref: "PLAT-413", title: "Rotate ingest credentials", position: 3, estimate: null, status: "voting" },
+        { ...base, id: "5", ref: "PLAT-414", title: "Rate-limit the export endpoint", position: 4, estimate: null, status: "pending" },
+      ];
+      return { ...e, endedAt: now };
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll("[data-pl]")).toHaveLength(5));
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
+    await expect(new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top))).size).toBe(1);
+    const captions: string[] = [];
+    for (const card of cards)
+      for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
+        captions.push(span.textContent ?? "");
+        await expect(getComputedStyle(span).fontSize).toBe("12px");
+        const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
+        await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
+      }
+    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "unestimated", "not dealt"]));
+    const right = Math.max(...cards.map((c) => c.getBoundingClientRect().right));
+    await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};

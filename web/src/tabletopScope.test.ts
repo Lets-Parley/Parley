@@ -35,7 +35,7 @@ describe("tabletop.css component rules", () => {
     expect(css).not.toMatch(/\[data-testid="table-field"\]::(before|after)/);
   });
 
-  it("never lets a press take a lead's edge: a held Reveal keeps it (#1327)", () => {
+  it("never lets a press take a lead's edge: a held Reveal keeps it", () => {
     const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
     const pressDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
       .filter(([, , body]) => /box-shadow/.test(body))
@@ -44,7 +44,7 @@ describe("tabletop.css component rules", () => {
     expect(pressDrops).toEqual([]);
   });
 
-  it("never lets a press take a focus ring: Space held on a focused Cancel keeps it (#1310)", () => {
+  it("never lets a press take a focus ring: Space held on a focused Cancel keeps it", () => {
     const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
     const ringDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
       .filter(([, , body]) => /box-shadow/.test(body))

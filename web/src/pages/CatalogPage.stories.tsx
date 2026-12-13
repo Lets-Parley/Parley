@@ -65,7 +65,7 @@ export const Empty: Story = { parameters: { empty: true } };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
-/** Each catalog dialog has one lead carrying the only edge (#1310): Done once a bundle is added, Close on details, the action on install. */
+/** Each catalog dialog has one lead carrying the only edge: Done once a bundle is added, Close on details, the action on install. */
 const opens = (name: RegExp) => async (body: HTMLElement) => void (await userEvent.click(await within(body).findByRole("button", { name })));
 const [bundlePhone, bundleWide] = dialogLeads(/^Done$/, opens(/^Add a bundle$/));
 export const LeadBundlePhone: Story = bundlePhone;

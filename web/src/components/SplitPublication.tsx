@@ -143,9 +143,11 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
     <button type="button" disabled={busy} className={`tt-btn tt-btn-quiet ${target}`} onClick={()=>void perform(async()=>{try{await api("POST",`${root}/reviews/${reviewId}/verify`,{});}finally{await loadReceipts(reviewId);}setNotice("Unknown receipts checked against current GitHub access. No writes were authorized.");})}>Refresh unknown receipts</button>
     <p>To retry failed or pending steps, review the current split again. The same issued identities are retained. If a link needs cleanup, change the local graph, review the explicit removal, then publish.</p>
    </section>}
+   {/* The dialog's lead is shown from the start: waiting while the connection loads, and Close if it never does. */}
+   {connection===null&&!error&&<button type="button" disabled data-lead="" className={`tt-btn tt-btn-piece ${target}`}>Checking the connection…</button>}
    {error&&<p role="alert">{error}</p>}
    <p role="status" aria-live="polite">{busy?'Checking publication…':notice}</p>
-   <button type="button" className={`tt-btn tt-btn-quiet ${target}`} onClick={onClose}>Close publication review</button>
+   <button type="button" data-lead={connection===null&&error?"":undefined} className={`tt-btn ${connection===null&&error?'tt-btn-piece':'tt-btn-quiet'} ${target}`} onClick={onClose}>Close publication review</button>
   </div>
  </Modal>;
 }

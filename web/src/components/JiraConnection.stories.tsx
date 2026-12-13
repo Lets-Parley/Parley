@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
-import { contrastOf, edgedControls, edgesAfterDismiss, oneEdge } from "../test/oneEdge";
+import { contrastOf, edgedControls, edgesAfterDismiss, oneEdge, probe } from "../test/oneEdge";
 import { useState } from "react";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 import { SaveBar, type SaveState } from "./SaveBar";
@@ -177,7 +177,7 @@ export const NotConnectedLeadsPhoneDark = notConnected(undefined, /^Connect Jira
 export const NotConnectedBesideSave = notConnected("idle", /^Save$/);
 
 /** Connect Jira handing its lead to Save goes quiet in one step: fill and text snap together from rest to quiet, never a
- *  frame between, AA on every frame (#1325, #1327). */
+ *  frame between, AA on every frame (#1325). */
 const quietHandoff = (globals?: Story["globals"]): Story => ({
   parameters: { editable: true },
   globals,
@@ -198,7 +198,8 @@ const quietHandoff = (globals?: Story["globals"]): Story => ({
     );
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Edit portrait" }));
     const seen = await frames;
-    const quiet = seen.at(-1)!;
+    // Quiet is the theme's own sunken fill and ink, not whatever the last frame happened to show.
+    const quiet = { fill: probe(canvasElement, "backgroundColor", "var(--tt-sunken)"), ink: probe(canvasElement, "color", "var(--tt-ink)") };
     await expect(quiet.fill).not.toBe(rest.fill);
     // From the first frame that leaves rest, every frame is quiet: no frame between, no flicker back.
     const from = seen.findIndex((f) => f.fill !== rest.fill || f.ink !== rest.ink);

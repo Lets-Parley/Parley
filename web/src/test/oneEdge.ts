@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor } from "storybook/test";
 
 /** A token's computed value, read off a probe inside the room's world. */
-export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", value: string) {
+export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor" | "color", value: string) {
   const el = document.createElement("div");
   el.style[prop] = value;
   (root.querySelector("[data-world]") ?? root).append(el);
@@ -182,7 +182,9 @@ const unoccluded = (el: Element) => {
   }
   const z = zOf(el);
   const modal = el.closest("dialog:modal");
-  return ![...document.querySelectorAll<HTMLElement>('[inert], [aria-hidden="true"], [style*="pointer-events"]')].some((c) => {
+  // A pointer-less layer is found by its computed style: a stylesheet rule hides a lead as surely as an inline one.
+  const layers = [...document.querySelectorAll<HTMLElement>("body *")].filter((c) => c.inert || c.getAttribute("aria-hidden") === "true" || getComputedStyle(c).pointerEvents === "none");
+  return !layers.some((c) => {
     if (c.contains(el) || el.contains(c) || !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     // An open modal is in the top layer: only what is inside it can cover its controls.
     if (modal && !modal.contains(c)) return false;
@@ -299,7 +301,7 @@ export const pressEscape = async () => void topDialog()!.dispatchEvent(new Event
 
 /** A dialog's one-edge story at 390 and at 1440 (each run in both themes): `open` brings the dialog up, then the dialog's
  *  one lead, `label`, carries data-lead and the only edge on the page, kept through a full keyboard walk, or with `walk`
- *  false, through focus on the lead (#1310). */
+ *  false, through focus on the lead. */
 export function dialogLeads(label: RegExp, open?: (body: HTMLElement) => Promise<void>, walk = true) {
   const at = (value: "phone" | "wide1440") => ({
     globals: { viewport: { value, isRotated: false } },

@@ -19,7 +19,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A layer over the piece shadow hides the edge as surely as one over the button (#1327). */
+/** A layer over the piece shadow hides the edge as surely as one over the button. */
 export const ShadowCovered: Story = {
   play: async ({ canvasElement }) => {
     const [save] = paintedNow(canvasElement);
@@ -29,7 +29,7 @@ export const ShadowCovered: Story = {
 };
 
 const lead = (name: string): Painted => ({ name, lead: true, opacity: 1, seen: true, contrast: 7 });
-/** An outgoing lead that keeps the edge for frames after the incoming one is on screen fails the handoff (#1327). */
+/** An outgoing lead that keeps the edge for frames after the incoming one is on screen fails the handoff. */
 export const OutgoingLeadLingers: Story = {
   render: () => <div />,
   play: async () => {
@@ -40,5 +40,22 @@ export const OutgoingLeadLingers: Story = {
     const snaps = [[lead("Deal")], [lead("Download CSV")], [lead("Download CSV")], [lead("Download CSV")]];
     await oneLeadEveryFrame(snaps, { to, leads });
     await expect(oneLeadEveryFrame([[lead("Deal")]], { to, leads: [["Deal"]] })).rejects.toThrow(/never came/);
+  },
+};
+
+/** A pointer-less layer from a stylesheet, not an inline style, still covers the lead. */
+export const VeiledByStylesheet: Story = {
+  render: () => (
+    <div data-world="tabletop" style={{ padding: 24, position: "relative" }}>
+      <style>{".veil { position: absolute; inset: 0; background: var(--tt-ground); pointer-events: none; }"}</style>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead="">
+        Save
+      </button>
+      <div className="veil" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const [save] = paintedNow(canvasElement);
+    await expect(save.seen).toBe(false);
   },
 };

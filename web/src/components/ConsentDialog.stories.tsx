@@ -58,17 +58,17 @@ export const NoCapabilities: Story = {
   },
 };
 
-/** Install is the dialog's one lead from the moment it opens, waiting on the sunken fill until the grant is read (#1310). */
+/** Install is the dialog's one lead from the moment it opens, waiting on the sunken fill until the grant is read. */
 const [installPhone, installWide] = dialogLeads(/Install$/);
 export const LeadInstallPhone: Story = { ...Install, ...installPhone };
 export const LeadInstallWide: Story = { ...Install, ...installWide };
 
-/** Unseeded, the preview still loading: Install already holds the lead, waiting disabled (#1310). */
+/** Unseeded, the preview still loading: Install already holds the lead, waiting disabled. */
 const waits = dialogLeads(/^Install$/);
 const loading = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (() => new Promise<Response>(() => {})) as typeof fetch) };
 export const LeadLoadingPhone: Story = { ...loading, ...waits[0] };
 export const LeadLoadingWide: Story = { ...loading, ...waits[1] };
-/** A failed preview leaves Close the only action, and it leads (#1310). */
+/** A failed preview leaves Close the only action, and it leads. */
 const fails = dialogLeads(/^Close$/, async (body) => void (await within(body).findByRole("alert")));
 const failing = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (async () => new Response(JSON.stringify({ error: "preview refused" }), { status: 500, headers: { "Content-Type": "application/json" } })) as typeof fetch) };
 export const LeadFailedPhone: Story = { ...failing, ...fails[0] };
