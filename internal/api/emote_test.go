@@ -260,7 +260,6 @@ func TestEmoteReceiverRevalidatesForeignNotifications(t *testing.T) {
 	}
 	notify("other-instance " + id + " " + mel + " skull - abc")
 	notify("other-instance " + id + " " + mel + " party")
-	notify("other-instance " + id + " " + mel + " party - abc")
 	notify("other-instance " + id + " " + mel + " party - abc maybe")
 	notify("other-instance " + id + " " + mel + " party - abc on extra")
 	// Notifications arrive in order, and awaitEmote fails on the first emote
@@ -378,5 +377,26 @@ func TestAnEmoteFrameCarriesTheRoomsThrowsSwitch(t *testing.T) {
 				t.Errorf("%s frame with throws %t: throwsOn = %v", name, on, got)
 			}
 		}
+	}
+}
+
+func TestAPreviousVersionsEmoteNoticeIsDeliveredAsThrowsOn(t *testing.T) {
+	srvA := testServer(t)
+	srvB := secondInstance(t)
+	fac, member, id := setupSession(t, srvA, "Emote Old Payload Space")
+	mel := userID(t, srvA, member)
+	waitReady(t, srvB, true, 10*time.Second)
+	witness, _, err := dialWS(t, srvB, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer witness.Close()
+	consumePresenceFrames(t, witness)
+	// A replica on the previous version sends five fields, with no switch reading.
+	if _, err := testDBPool(t).Exec(context.Background(), "select pg_notify($1, $2)", emoteChannel, "old-instance "+id+" "+mel+" party - old1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := emoteFrame(t, witness); got["id"] != "old1" || got["throwsOn"] != true {
+		t.Fatalf("five-field notice = %v, want id old1 with throwsOn true", got)
 	}
 }

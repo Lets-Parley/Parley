@@ -39,6 +39,15 @@ version do not check the switch, so during a rolling deploy a throw sent
 through an old replica can still land in a room where throws are off. The
 switch is only reliable once every serving replica runs this version.
 
+## Upgrading to the release that shows throws on the Present screen
+
+Emotes now carry the room's throws switch between replicas. During a rolling
+upgrade, replicas still on the previous version do not show throws or
+reactions relayed from upgraded replicas; people connected to an old replica
+see only what was sent through an old replica. Upgraded replicas still show
+what old replicas relay. Every throw reaches every room again once every
+replica runs this version.
+
 ## Upgrading to the release that adds Poker splits
 
 Take and restore-check a database backup before the upgrade. The additive split,
