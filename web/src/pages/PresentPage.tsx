@@ -143,6 +143,7 @@ export function PresentView({
   }, [exitable, roomUrl, navigate]);
   const exitLink = exitable ? (
     <a
+      data-lead=""
       className="tt-btn tt-p-exit"
       href={roomUrl!}
       onClick={(e) => {

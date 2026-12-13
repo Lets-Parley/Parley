@@ -42,6 +42,7 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     ghost.removeAttribute("aria-labelledby");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
+    ghost.setAttribute("data-queue-ghost", "");
     Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;

@@ -36,6 +36,7 @@ export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | 
       await expect(lit.map((b) => b.textContent)).toHaveLength(1);
       await expect(lit[0].textContent).toMatch(label);
       await expect(lit[0]).toHaveAttribute("data-lead");
+      await leadsKeepEdge(topDialog() ?? root, root);
       return lit[0];
     },
     { timeout: 4000 },
@@ -81,6 +82,13 @@ async function leadsKeepEdge(scope: HTMLElement, root: HTMLElement) {
   }
 }
 
+/** A radio group is one Tab stop: its checked radio, else its first. */
+function radioStop(el: HTMLElement) {
+  if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name) return true;
+  const group = [...(el.form ?? document).querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+  return el === (group.find((r) => r.checked) ?? group[0]);
+}
+
 /** Tabs through every control: after each press there is still one edge, on the lead, and the focused control draws the ring.
  *  With `order`, the stops are exactly those, in that order. */
 async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null) {
@@ -88,10 +96,11 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
   // An open modal traps focus, so its controls are the stops.
   const dialog = topDialog();
   const scope = dialog ?? root;
-  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(
-    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]'),
+  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]')].filter(
+    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]') && radioStop(el),
   );
   const visited: string[] = [];
+  const landed = new Set<Element>();
   (document.activeElement as HTMLElement | null)?.blur();
   // A dialog is entered from itself, so every stop, the first included, is reached by a real Tab.
   if (dialog) {
@@ -102,6 +111,10 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await userEvent.tab();
     finishTransitions();
     const focused = document.activeElement as HTMLElement;
+    // Focus lands on a new stop in scope each press: a control that traps Tab, or one that lets it escape, fails here.
+    await expect(stops).toContain(focused);
+    await expect(landed.has(focused)).toBe(false);
+    landed.add(focused);
     visited.push(stopName(focused));
     const lit = edgedControls(root);
     await expect(lit.map((b) => b.textContent)).toHaveLength(1);
@@ -125,6 +138,35 @@ export async function focusKeepsEdge(root: HTMLElement, lead: HTMLElement) {
   const shadow = getComputedStyle(lead).boxShadow;
   await expect(shadow.startsWith(probe(root, "boxShadow", "var(--tt-edge-piece)"))).toBe(true);
   await expect(shadow.endsWith(probe(root, "boxShadow", "var(--tt-focus-ring)"))).toBe(true);
+}
+
+/** One painted edge as a frame shows it: its control's text, whether it is a lead, and how opaque it reads through its ancestors. */
+export type Painted = { name: string; lead: boolean; opacity: number };
+
+const seenOpacity = (el: Element) => {
+  let o = 1;
+  for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+  return o;
+};
+
+/** The edges the first frame after the next click paints, so a handoff that fades, or paints two or none for a frame, is caught. */
+export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {
+  const frame = new Promise<Painted[]>((resolve) =>
+    document.addEventListener(
+      "click",
+      () => requestAnimationFrame(() => resolve(edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b) })))),
+      { capture: true, once: true },
+    ),
+  );
+  await act();
+  return frame;
+}
+
+/** A frame with exactly one edge, on a data-lead control matching `label`, at full strength. */
+export async function oneLeadPainted(frame: Painted[], label: RegExp) {
+  await expect(frame.map((p) => p.name)).toHaveLength(1);
+  await expect(frame[0].name).toMatch(label);
+  await expect(frame[0]).toMatchObject({ lead: true, opacity: 1 });
 }
 
 /** The edges painted on the very frame the open dialog leaves the page, so a lead that fades back in is caught. */

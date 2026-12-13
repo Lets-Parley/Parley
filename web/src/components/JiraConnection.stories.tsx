@@ -21,8 +21,18 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   for (const [org, st] of Object.entries((parameters.status ?? {}) as Record<string, JiraStatus>)) qc.setQueryData(["jira", org], st);
   return (
     <QueryClientProvider client={qc}>
-      <div data-world="tabletop" data-profile-page="" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
-        <Story />
+      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
+        <div data-profile-page="">
+          <Story />
+          {/* A pending profile change: the page's Save leads. */}
+          {parameters.dirty && (
+            <div data-savebar="">
+              <button type="button" data-lead="" className="tt-btn tt-btn-piece">
+                Save
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </QueryClientProvider>
   );
@@ -120,3 +130,35 @@ const cancelDisconnect = (globals: Story["globals"]): Story => ({
 export const CancelDisconnect: Story = cancelDisconnect(undefined);
 export const CancelDisconnectDesktop: Story = cancelDisconnect(desktop);
 export const CancelDisconnectPhoneDark: Story = cancelDisconnect({ ...phone, theme: "dark" });
+
+/** The status check fails: Try again is the one lead on a clean profile, and goes quiet beside a pending Save (#1315). */
+const failing: Story["beforeEach"] = () => {
+  const real = window.fetch;
+  window.fetch = async () => new Response("{}", { status: 500 });
+  return () => void (window.fetch = real);
+};
+const statusDown = (dirty: boolean, label: RegExp, globals?: Story["globals"]): Story => ({
+  // An org with no seeded status, so the check goes out and fails.
+  args: { orgs: [{ slug: "down", name: "Down", role: "member" }] },
+  parameters: { dirty },
+  globals,
+  beforeEach: failing,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Try again" });
+    await oneEdge(canvasElement, label);
+  },
+});
+export const StatusDownLeads = statusDown(false, /^Try again$/);
+export const StatusDownBesideSave = statusDown(true, /^Save$/);
+export const StatusDownBesideSavePhoneDark = statusDown(true, /^Save$/, { ...phone, theme: "dark" });
+/** A clean, disconnected profile: Connect Jira is the one lead; a pending Save outranks it. */
+const notConnected = (dirty: boolean, label: RegExp, globals?: Story["globals"]): Story => ({
+  parameters: { dirty },
+  globals,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, label);
+  },
+});
+export const NotConnectedLeads = notConnected(false, /^Connect Jira$/);
+export const NotConnectedLeadsPhoneDark = notConnected(false, /^Connect Jira$/, { ...phone, theme: "dark" });
+export const NotConnectedBesideSave = notConnected(true, /^Save$/);

@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge, probe } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadPainted, probe } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -543,9 +543,9 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
   args: { env: tableEnv(round) },
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, leads[round], false);
-    await userEvent.click(within(canvasElement).getByRole("button", { name: open }));
+    // The dialog's action has its edge at full strength on the first frame: it does not fade in with the dialog (#1315).
+    await oneLeadPainted(await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open }))), action);
     await within(document.body).findByRole("dialog");
-    await expect(edgedControls(document.body).map((b) => b.textContent)).toHaveLength(1);
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
   },
 });
@@ -682,11 +682,10 @@ export const LeadSplitCommittedUndo: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const next = await oneEdge(canvasElement, /^Next story/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    // The outgoing edge is gone on the first frame, and the incoming one is there at full strength.
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    // The outgoing edge is gone at once, not fading out under the incoming one.
-    await expect(next.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
-    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await expect(next).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };
@@ -731,10 +730,52 @@ export const LeadQueuedDealUndo: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const deal = await oneEdge(canvasElement, /^Deal/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(deal).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
+  },
+};
+
+/** Keep the split hands the edge back to the queued Deal on the first frame, at full strength: no fade in (#1307). */
+export const LeadKeepSplitDeal: Story = {
+  ...LeadQueuedDealUndo,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await oneEdge(canvasElement, /^Deal/, false);
+    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    const keep = await c.findByRole("button", { name: "Keep the split" });
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(keep)), /^Deal/);
+    await oneEdge(canvasElement, /^Deal/);
+  },
+};
+
+/** Ending the session while a queued Deal leads at 1440: no frame paints two edges as the queue crossfades out and the summary's Download CSV comes in (#1315). */
+function EndsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { endRoom?: () => void }).endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadEndWhileDealLeads: Story = {
+  ...LeadQueuedDealUndo,
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Deal/, false);
+    const frames: string[][] = [];
+    await new Promise<void>((done) => {
+      const t0 = performance.now();
+      const tick = () => {
+        frames.push(edgedControls(document.body).map((b) => b.textContent ?? ""));
+        if (performance.now() - t0 < 800) requestAnimationFrame(tick);
+        else done();
+      };
+      (window as unknown as { endRoom: () => void }).endRoom();
+      requestAnimationFrame(tick);
+    });
+    await expect(frames.filter((f) => f.length > 1)).toEqual([]);
+    await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
 
@@ -755,6 +796,27 @@ export const LeadTableNoDealDark = tableNoDeal("wide1440", "dark", /Add story$/)
 export const LeadTableNoDealPhone = tableNoDeal("phone", "light", /^Add a story$/);
 export const LeadTableNoDealPhoneDark = tableNoDeal("phone", "dark", /^Add a story$/);
 
+/** A split parent left without an estimate: at 390 the idle panel does not claim every story has one (#1307). */
+export const LeadSplitLeftUnestimatedPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: {
+    env: (() => {
+      const e = committedEnv();
+      const [parent, ...kids] = (e.state as unknown as { stories: Record<string, unknown>[] }).stories;
+      parent.parentEstimateAnsweredRevision = 3;
+      for (const k of kids) Object.assign(k, { estimate: "5", status: "estimated" });
+      return e;
+    })(),
+    me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 },
+  },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Add a story$/, false);
+    await expect(canvasElement).not.toHaveTextContent(/Every story has an estimate/);
+    await expect(canvasElement).toHaveTextContent(/Nothing left to deal/);
+  },
+};
+
 /** A grouped parent's Deal handing its edge to Undo split drops it at once (#1270). */
 export const LeadGroupedDealUndo: Story = {
   ...lone(() => {
@@ -770,9 +832,9 @@ export const LeadGroupedDealUndo: Story = {
     const c = within(canvasElement);
     const deal = await oneEdge(canvasElement, /^Deal/, false);
     await expect(deal).toHaveAccessibleName("Deal Refunds");
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
     await c.findByRole("group", { name: "Undo this split?" });
-    await expect(deal.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
+    await expect(deal).not.toHaveAttribute("data-lead");
     await oneEdge(canvasElement, /^Undo split$/);
   },
 };
@@ -846,7 +908,9 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
   args: { env: tableEnv("voting") },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(await c.findByRole("button", { name: "Split this story" }));
+    const split = await c.findByRole("button", { name: "Split this story" });
+    // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(split)), /^Add$/);
     await oneEdge(canvasElement, /^Add$/, false);
     // The composer rises in; axe reads contrast once it rests.
     await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
@@ -865,9 +929,8 @@ export const LeadParentQuestionUndoInstant: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const use = await oneEdge(canvasElement, /^Use the total/, false);
-    await userEvent.click(c.getByRole("button", { name: "Undo split" }));
-    await expect(use.getAnimations().filter((a) => a instanceof CSSTransition && a.transitionProperty === "box-shadow")).toHaveLength(0);
-    await expect(edgedControls(canvasElement).length).toBeLessThanOrEqual(1);
+    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(c.getByRole("button", { name: "Undo split" }))), /^Undo split$/);
+    await expect(use).not.toHaveAttribute("data-lead");
   },
 };
 

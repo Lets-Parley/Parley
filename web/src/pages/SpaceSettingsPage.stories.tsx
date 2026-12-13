@@ -327,7 +327,10 @@ export const OneEdgeSecretHandoff: Story = {
       watch.observe(canvasElement, { childList: true, subtree: true });
     });
     await setHook(canvasElement, "https://hooks.example.com/standup");
-    await expect(await firstFrame).not.toContain("Copy link");
+    // The handoff paints exactly one edge, on Copy secret, from its first frame: never zero (#1315).
+    const frame = await firstFrame;
+    await expect(frame).toHaveLength(1);
+    await expect(frame[0]).toMatch(/Copy secret/);
     await oneEdge(canvasElement, /Copy secret/, false);
   },
 };
