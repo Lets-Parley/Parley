@@ -62,10 +62,8 @@ export function PokerSummary({
   useLayoutEffect(() => {
     const el = root.current;
     if (!enter || !el || typeof el.animate !== "function") return;
-    if (motionReduced()) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "linear" });
-      return;
-    }
+    // Reduced motion: an instant swap. Download CSV's edge is never faded in.
+    if (motionReduced()) return;
     // No fade: Download CSV leads from the first frame, its edge at full strength (#1325).
     el.animate(ENTER_SPRING.map((x) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)` })), {
       duration: ENTER_SPRING.length * FRAME_MS, easing: "linear",
@@ -161,7 +159,7 @@ export function PokerSummary({
                   return (
                     <tr key={s.id} className="border-t border-(color:--tt-line) align-top">
                       <td className="px-4 py-3">
-                        {s.ref && <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">{s.ref}</span>}
+                        {s.ref && <span className="block font-mono text-[12px] text-(color:--tt-ink-mute)">{s.ref}</span>}
                         <span className="block truncate font-semibold" title={nameOf(s)}>{nameOf(s)}</span>
                         {f !== "estimated" && (env.state.dependencies ?? []).filter((d) => d.dependentId === s.id && !d.retiredAt).map((d) => (
                           <span key={d.id} className="mt-1 block text-xs text-(color:--tt-ink-soft)">

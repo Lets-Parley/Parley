@@ -181,7 +181,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // as live (and inert), then the summary enters. Opened ended, no exit.
   // `overlap`: the last pieces are still falling while the summary rises in over them.
   const [exit, setExit] = useState<"none" | "exiting" | "overlap" | "done">("none");
-  if (env.endedAt !== null && justEnded && exit === "none") setExit("exiting");
+  // The summary comes in on the first exit frame, over the falling table, so it leads from that frame on (#1325).
+  if (env.endedAt !== null && justEnded && exit === "none") setExit("overlap");
   else if (env.endedAt === null && exit !== "none") setExit("none");
   const exiting = exit === "exiting" || exit === "overlap";
   const overlap = exit === "overlap";
@@ -208,6 +209,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     setConfirmEnd(false);
     setConfirmReset(false);
   }
+  // The fresh-round review cannot act once the room ends or drops: it closes rather than leave the view with no edge.
+  if ((exiting || env.endedAt !== null || status !== "live") && dealReview) setDealReview(null);
   const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
@@ -236,6 +239,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   if (!env.revealed) revealedOnLoad.current = false;
   // Revealed, a phone's hand sits after the results in the flow, never over the chart.
   const docked = env.revealed && handGone;
+
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
@@ -513,7 +517,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }, []);
   useEffect(() => {
     if (!exiting) return;
-    const parts = [...(stage.current?.children ?? [])] as HTMLElement[];
+    // The summary arrives with the exit and leads from its first frame: it is not one of the falling pieces.
+    const parts = ([...(stage.current?.children ?? [])] as HTMLElement[]).filter((el) => !el.hasAttribute("data-summary-slot"));
     const drops: Animation[] = [];
     for (const [i, el] of parts.entries()) {
       if (typeof el.animate !== "function") continue;
@@ -1225,7 +1230,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <ErrorRow fail={fail} onDismiss={() => setFail(null)} />
         </div>
       )}
-      <div ref={stage} hidden={phone && !ended && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+      <div ref={stage} hidden={phone && !ended && !overlap && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
         {!ended && (
         <header
           data-fan-item="strip"
@@ -1282,6 +1287,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onReflow={reflowFan}
             onDeal={requestDeal}
             onLeadChange={setTreeLeads}
+            mayLead={!overlap}
             estimateCards={st.deck.values.filter(card => card !== "?" && card !== "coffee")}
             onSetEstimate={async (story, estimate) => {
               try {
@@ -1464,7 +1470,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <div inert={env.revealed} style={env.revealed ? { animation: `${phone ? "hand-drop" : "hand-leave"} ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
               {...(env.revealed ? leavingHand.current : handView)}
-              action={phone ? roundVerdict : undefined}
+              action={phone && !env.revealed ? roundVerdict : undefined}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>
@@ -1473,6 +1479,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               }
             />
             </div>
+            )}
+            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325). */}
+            {phone && env.revealed && !handGone && roundVerdict && (
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 pt-2">
+                {roundVerdict}
+              </div>
             )}
           </div>
         )}

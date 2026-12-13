@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -770,11 +770,7 @@ export const LeadEndWhileDealLeads: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
     // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
-    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
-    for (const f of frames) {
-      await expect(f.painted.map((p) => p.name)).toHaveLength(1);
-      await expect(f.painted[0]).toMatchObject({ lead: true, opacity: 1, seen: true });
-    }
+    await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
     await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
@@ -1038,13 +1034,15 @@ export const LeadSavePendingDark = pendingSave("dark");
 
 /** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
 async function framesAfter(act: () => void, ms: number) {
-  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null }[] = [];
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean }[] = [];
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
       const ghost = document.querySelector("[data-queue-ghost]");
       const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
-      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog) });
+      const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
+      const docked = !!document.querySelector("[data-poker-hand].static");
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked });
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
@@ -1061,9 +1059,11 @@ export const LeadReopenDeal: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /Download CSV$/, false);
     const frames = await framesAfter(() => (window as unknown as { reopenRoom: () => void }).reopenRoom(), 500);
-    const withDeal = frames.filter((f) => f.painted.some((p) => p.name === "Deal"));
-    await expect(withDeal.length).toBeGreaterThan(0);
-    for (const f of withDeal) await expect(f.painted).toEqual([{ name: "Deal", lead: true, opacity: 1, seen: true }]);
+    // Every frame, the first included: one lead, Download CSV handing straight to Deal.
+    await oneLeadEveryFrame(frames.map((f) => f.painted));
+    await expect(frames.at(-1)!.painted[0].name).toBe("Deal");
+    // The live queue rises in on a spring: it does not pop.
+    await expect(new Set(frames.map((f) => f.queue)).size).toBeGreaterThan(1);
     const ghosts = [...new Set(frames.map((f) => f.ghost).filter(Boolean))];
     await expect(ghosts.length).toBeGreaterThan(1);
   },
@@ -1139,11 +1139,11 @@ export const LeadRevealDockPhone: Story = {
   args: { env: tableEnv("voting") },
   render: (args) => <RevealsLater {...args} />,
   play: async ({ canvasElement }) => {
-    await oneEdge(canvasElement, /^Reveal$/, false);
+    (await oneEdge(canvasElement, /^Reveal$/, false)).scrollIntoView({ block: "nearest" });
+    // Every frame of the hand's drop keeps exactly one visible lead: Save stays in view while the old hand leaves.
+    // Docked, the hand joins the page flow after the results by design, so the lead is read there by oneEdge (scrolled to).
     const frames = await framesAfter(() => (window as unknown as { revealRoom: () => void }).revealRoom(), 1200);
-    const withSave = frames.filter((f) => f.painted.some((p) => p.lead));
-    await expect(withSave.length).toBeGreaterThan(0);
-    for (const f of withSave) for (const p of f.painted.filter((x) => x.lead)) await expect(p.opacity).toBe(1);
+    await oneLeadEveryFrame(frames.filter((f) => !f.docked).map((f) => f.painted));
     await oneEdge(canvasElement, leads.revealed, false);
   },
 };
@@ -1159,5 +1159,58 @@ export const LeadFreshRoundReview: Story = {
     await userEvent.click(await within(canvasElement).findByRole("button", { name: /^Next story/ }));
     await within(document.body).findByRole("dialog");
     await oneEdge(document.body, /^Start fresh round$/, false);
+  },
+};
+
+/** Ending the room from each state that can be leading: every frame of the exit paints exactly one visible lead (#1325). */
+const exitFrames = (viewport: string, makeEnv: () => Envelope, before: (c: HTMLElement) => Promise<void>, reduced = false, asCarrie = false): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false } },
+  parameters: splitA11y,
+  args: asCarrie ? { env: makeEnv(), me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } } : { env: makeEnv() },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await before(canvasElement);
+    if (reduced) document.documentElement.classList.add("reduce");
+    try {
+      await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+});
+const queuedDealEnv = () => LeadQueuedDealUndo.args!.env!;
+export const ExitFromQueuePanePhone = exitFrames("phone", queuedDealEnv, async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Queue" }));
+  await oneEdge(c, /^Deal/, false);
+}, false, true);
+export const ExitWithComposerOpen = exitFrames("wide1440", () => tableEnv("voting"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Split this story" }));
+  await oneEdge(c, /^Add$/, false);
+});
+export const ExitFromEndSession = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
+  await oneEdge(c, /^End session$/, false);
+});
+export const ExitFromRevealPhone = exitFrames("phone", () => tableEnv("voting"), async (c) => {
+  (await oneEdge(c, /^Reveal$/, false)).scrollIntoView({ block: "nearest" });
+});
+export const ExitReducedMotion = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
+  await oneEdge(c, /^End session$/, false);
+}, true);
+
+/** The fresh-round review closes when the room ends under it: the view is never left with no edge (#1325). */
+export const LeadFreshRoundReviewEnded: Story = {
+  ...LeadFreshRoundReview,
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: /^Next story/ }));
+    await within(document.body).findByRole("dialog");
+    (window as unknown as { endRoom: () => void }).endRoom();
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
   },
 };

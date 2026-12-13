@@ -169,6 +169,8 @@ export type StoryTreeProps = {
   onUndone?: (draftCount: number) => void;
   /** Whether an open split panel holds the room's one lead; PokerRoom's pokerLead ranks it first. */
   onLeadChange?: (leads: boolean) => void;
+  /** False once the room hands its one lead elsewhere (the summary, as it ends): the tree then leads nothing. */
+  mayLead?: boolean;
 };
 
 const ROW_CAPACITY = 4;
@@ -205,6 +207,7 @@ function SplitFanStage({
   onUndoStart,
   onUndone,
   onLeadChange,
+  mayLead = true,
 }: StoryTreeProps & { fan: SplitFan }) {
   const parent = fan.parent;
   const sessionId = env.id;
@@ -283,7 +286,9 @@ function SplitFanStage({
   const askRemoval = useCallback((id: string, asking: boolean) => setRemovalAskId((was) => (asking ? id : was === id ? null : was)), []);
   const hasEnoughStories = storyCount >= 2;
   // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split, else (splitting the ticket on the table) its Add.
-  const treeLead = isUndoPanelShown
+  const treeLead = !mayLead
+    ? null
+    : isUndoPanelShown
     ? "undo"
     : removalAskId
       ? "remove"

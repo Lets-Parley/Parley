@@ -46,6 +46,8 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     // Under the live queue, so nothing it draws covers the incoming lead's edge (#1325).
     Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "0", pointerEvents: "none" });
     Object.assign(el.style, { position: "relative", zIndex: "1" });
+    // Reopened, the live queue rises into place on a spring: no pop, and no fade on its lead.
+    if (!ended && !motionReduced()) el.animate(QUEUE_SPRING.map((x) => ({ transform: `translateY(${(16 * x).toFixed(1)}px)` })), { duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;
     // The old queue drops away, gathering speed as it goes; the new one is there at full strength under it,
@@ -289,7 +291,7 @@ export function StoryQueue({
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
             {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
           </div>
-          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-(color:--tt-ink-mute)">
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[12px] font-medium text-(color:--tt-ink-mute)">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
@@ -368,7 +370,7 @@ export function StoryQueue({
           >
             <span className="min-w-0 flex-1">
               <span
-                className={"block text-[11px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
+                className={"block text-[12px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
                 {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
