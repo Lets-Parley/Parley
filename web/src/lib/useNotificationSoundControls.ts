@@ -39,9 +39,7 @@ export function useNotificationSoundControls(
         });
       }
     } catch (error) {
-      qc.setQueryData<Me | null>(["me"], (current) =>
-        current ? { ...current, notificationSounds: enabled } : current,
-      );
+      // The save already showed what the server holds; the pre-click value is a guess.
       say(errorText(error));
     } finally {
       setSaving(false);

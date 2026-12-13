@@ -12,7 +12,8 @@ vi.mock("./api", async (orig) => ({
   api: vi.fn((method: string, _p: string, body: Partial<Me>) =>
     method === "GET" ? Promise.resolve({ ...server }) : new Promise<Me>((resolve, reject) => pending.push({ body, resolve, reject }))),
 }));
-const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds } = await import("./notificationSettings");
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs } = await import("./notificationSettings");
+const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
 const { useMe } = await import("../components/NameGate");
 const { api } = await import("./api");
 
@@ -122,5 +123,56 @@ describe("overlapping settings saves", () => {
     pending[1].resolve({ ...me, announceThrows: false });
     await Promise.all([on, off]);
     expect(qc.getQueryData<Me>(["me"])?.announceThrows).toBe(false);
+  });
+
+  it("abandons a stalled save at its deadline, sends the queued choice, and frees the setting", async () => {
+    vi.useFakeTimers();
+    vi.mocked(api).mockClear();
+    server = { ...me };
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], me);
+    const on = saveAnnounceThrows(qc, true);
+    const off = saveAnnounceThrows(qc, false);
+    await vi.advanceTimersByTimeAsync(saveDeadlineMs);
+    vi.useRealTimers();
+    expect(patches().map((c) => c[2])).toEqual([{ announceThrows: true }, { announceThrows: false }]);
+    pending[1].resolve({ ...me, announceThrows: false });
+    await Promise.all([on, off]);
+    expect(announced(qc)).toBe(false);
+    // The setting is free again: the next save goes straight out.
+    const again = saveAnnounceThrows(qc, true);
+    expect(patches()).toHaveLength(3);
+    pending[2].resolve({ ...me, announceThrows: true });
+    await again;
+  });
+
+  it("never lets a recovery read older than a newer save undo it", async () => {
+    let answer: ((m: Me) => void) | undefined;
+    vi.mocked(api).mockImplementationOnce(() => new Promise<Me>((_r, reject) => pending.push({ body: {}, resolve: () => {}, reject })));
+    vi.mocked(api).mockImplementationOnce(() => new Promise<Me>((r) => (answer = r)));
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], me);
+    const first = saveAnnounceThrows(qc, true);
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    const second = saveAnnounceThrows(qc, true);
+    pending[1].resolve({ ...me, announceThrows: true });
+    await second;
+    answer!({ ...me, announceThrows: false });
+    await expect(first).rejects.toThrow("offline");
+    expect(announced(qc)).toBe(true);
+  });
+
+  it("keeps the sound control on the server's value when a save loses its answer", async () => {
+    server = { ...me, notificationSounds: true };
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], me);
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useNotificationSoundControls(qc.getQueryData<Me>(["me"]) ?? null, () => {}), { wrapper });
+    const toggled = result.current.toggle();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending[0].reject(new Error("offline"));
+    await act(() => toggled);
+    expect(qc.getQueryData<Me>(["me"])?.notificationSounds).toBe(true);
   });
 });

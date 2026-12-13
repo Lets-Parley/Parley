@@ -7,6 +7,19 @@ type Setting = "notificationSounds" | "announceThrows";
 /** Per setting: the save in flight, and the value the person last chose. */
 const saving: Partial<Record<Setting, Promise<Me>>> = {};
 const wanted: Partial<Record<Setting, boolean>> = {};
+/** Per setting: bumped by every save, so a recovery read older than a newer save is dropped. */
+const epoch: Partial<Record<Setting, number>> = {};
+/** A save with no answer by then is abandoned, so a stalled request never pins the setting. */
+export const saveDeadlineMs = 10_000;
+class SaveTimeout extends Error {}
+
+function withDeadline<T>(p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SaveTimeout("The save took too long. Try again.")), saveDeadlineMs);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 function tellOtherTabs() {
   if (!("BroadcastChannel" in globalThis)) return;
@@ -32,24 +45,30 @@ export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me
  * if it differs, so a quick On then Off ends Off on the server. Other tabs are
  * told after every write. A failure stops the run and shows what the server
  * holds, read back from GET /api/me, rather than a guess; nothing is retried.
+ * A save past its deadline is abandoned the same way, except that a newer
+ * choice queued behind it is still sent. A recovery read is dropped when a
+ * newer save of the setting started after it.
  */
 function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
   const set = (v: boolean) => qc.setQueryData<Me | null>(["me"], (m) => (m ? { ...m, [field]: v } : m));
   set(enabled);
   wanted[field] = enabled;
+  epoch[field] = (epoch[field] ?? 0) + 1;
   return (saving[field] ??= (async () => {
-    let me: Me, sent: boolean;
+    let me: Me, sent = enabled;
     try {
       do {
         sent = wanted[field]!;
-        me = await api<Me>("PATCH", "/api/me/settings", { [field]: sent });
+        me = await withDeadline(api<Me>("PATCH", "/api/me/settings", { [field]: sent }));
         tellOtherTabs();
       } while (wanted[field] !== sent);
     } catch (e) {
       delete saving[field];
+      if (e instanceof SaveTimeout && wanted[field] !== sent) return save(qc, field, wanted[field]!);
+      const started = epoch[field];
       try {
         const truth = await api<Me>("GET", "/api/me");
-        qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(truth, m));
+        if (epoch[field] === started) qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(truth, m));
       } catch {
         /* the next focus or tab refresh reads it again */
       }
