@@ -52,11 +52,25 @@ function show(qc: QueryClient, s: Slot, v: boolean) {
   qc.setQueryData<Me | null>(["me"], (m) => (m && m.id === s.user ? { ...m, [s.field]: v } : m));
 }
 
-/** False once the signed-in person changed: the slot is dropped and its callers told. */
+/** Ends a slot: its callers are told, and later reads of the server are no longer masked. */
+function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
+  if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
+  for (const w of s.waiters.splice(0)) {
+    if ("me" in outcome) w.resolve(outcome.me);
+    else w.reject(outcome.error);
+  }
+}
+
+/** The slot's person is gone: nothing more is sent for them, and the identity is read again. */
+function lost(qc: QueryClient, s: Slot, reread: boolean) {
+  finish(s, { error: new Error("Signed out before the setting was saved.") });
+  if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
+}
+
+/** False once the signed-in person changed. */
 function stillHere(qc: QueryClient, s: Slot) {
   if (qc.getQueryData<Me | null>(["me"])?.id === s.user) return true;
-  slots.delete(keyOf(s.user, s.field));
-  for (const w of s.waiters.splice(0)) w.reject(new Error("Signed out before the setting was saved."));
+  lost(qc, s, false);
   return false;
 }
 
@@ -68,12 +82,13 @@ function send(qc: QueryClient, s: Slot) {
   api<Me>("PATCH", "/api/me/settings", { [s.field]: sent }).then(
     (me) => {
       s.inFlight = null;
-      s.confirmed = sent;
       tellOtherTabs();
+      if (me?.id && me.id !== s.user) return lost(qc, s, true);
       if (!stillHere(qc, s)) return;
+      s.confirmed = sent;
       if (s.desired !== s.confirmed) return send(qc, s);
       show(qc, s, s.confirmed);
-      for (const w of s.waiters.splice(0)) w.resolve(me);
+      finish(s, { me });
     },
     (e: unknown) => {
       s.inFlight = null;
@@ -83,61 +98,72 @@ function send(qc: QueryClient, s: Slot) {
 }
 
 /**
- * After a failed PATCH (which may still have committed): one GET, believed
- * only if no PATCH started meanwhile, writing only this setting. Then one
- * re-send if the choice still differs, else the control shows what the
- * server holds and callers hear the failure.
+ * After a failed PATCH (which may still have committed): one GET, ignored
+ * entirely if a PATCH started since, writing only this setting. If the choice
+ * still differs, or the read failed and the server's value is unknown, the
+ * choice is sent once more (a PATCH is idempotent). Otherwise the slot ends:
+ * the control shows the last confirmed value and the next server read is
+ * trusted.
  */
 async function recover(qc: QueryClient, s: Slot, e: unknown) {
-  const sends = s.sends;
+  const tag = s.sends;
+  let truth: Me | null = null;
   try {
-    const truth = await api<Me>("GET", "/api/me");
-    if (s.sends === sends && truth.id === s.user) s.confirmed = truth[s.field] ?? false;
+    truth = await api<Me>("GET", "/api/me");
   } catch {
-    /* keep the last confirmed value */
+    /* the server's value is unknown */
   }
-  if (!stillHere(qc, s) || s.inFlight !== null) return;
-  if (s.desired !== s.confirmed && !s.retried) {
+  if (s.sends !== tag || s.inFlight !== null || slots.get(keyOf(s.user, s.field)) !== s) return;
+  if (truth && truth.id !== s.user) return lost(qc, s, true);
+  if (!stillHere(qc, s)) return;
+  if (truth) s.confirmed = truth[s.field] ?? false;
+  if ((!truth || s.desired !== s.confirmed) && !s.retried) {
     s.retried = true;
     return send(qc, s);
   }
   show(qc, s, s.confirmed);
   const me = qc.getQueryData<Me | null>(["me"]);
-  for (const w of s.waiters.splice(0)) {
-    if (s.desired === s.confirmed && me) w.resolve(me);
-    else w.reject(e);
-  }
+  finish(s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
 }
+
+/** Callers still waiting on a save, across every setting: at most one each. */
+export const waitingSaves = () => [...slots.values()].reduce((n, s) => n + s.waiters.length, 0);
 
 /**
  * Saves one setting for the signed-in person: shown at once, sent when no
  * other save of it is in flight, and reconciled when that settles. Only this
  * field is ever written from an answer, so the other setting is never undone.
  * The promise settles when the server agrees or the save fails, or at the
- * deadline, whichever is first.
+ * deadline, whichever is first; a newer choice settles an older caller at
+ * once. A link guest (no announceThrows) has no settings and sends nothing.
  */
 function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
-  const user = qc.getQueryData<Me | null>(["me"])?.id ?? "";
+  const current = qc.getQueryData<Me | null>(["me"]);
+  if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
+  const user = current.id;
   const key = keyOf(user, field);
   let s = slots.get(key);
   if (!s) {
-    const confirmed = qc.getQueryData<Me | null>(["me"])?.[field] ?? false;
-    s = { user, field, desired: enabled, confirmed, inFlight: null, sends: 0, retried: false, waiters: [] };
+    s = { user, field, desired: enabled, confirmed: current[field] ?? false, inFlight: null, sends: 0, retried: false, waiters: [] };
     slots.set(key, s);
   }
-  // An idle slot takes what the cache holds now: another tab may have changed it.
-  else if (s.inFlight === null && s.desired === s.confirmed) s.confirmed = qc.getQueryData<Me | null>(["me"])?.[field] ?? false;
+  for (const w of s.waiters.splice(0)) w.resolve(current);
   s.desired = enabled;
   s.retried = false;
   show(qc, s, enabled);
   const slot = s;
-  const done = new Promise<Me>((resolve, reject) => slot.waiters.push({ resolve, reject }));
-  if (s.inFlight === null) send(qc, s);
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Still saving. It will finish in the background.")), saveDeadlineMs);
+  return new Promise<Me>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      slot.waiters = slot.waiters.filter((x) => x !== w);
+      reject(new Error("Still saving. It will finish in the background."));
+    }, saveDeadlineMs);
+    const w = {
+      resolve: (me: Me) => { clearTimeout(timer); resolve(me); },
+      reject: (err: unknown) => { clearTimeout(timer); reject(err); },
+    };
+    slot.waiters.push(w);
+    if (slot.inFlight === null) send(qc, slot);
   });
-  return Promise.race([done, late]).finally(() => clearTimeout(timer));
 }
 
 export const saveNotificationSounds = (qc: QueryClient, enabled: boolean) => save(qc, "notificationSounds", enabled);

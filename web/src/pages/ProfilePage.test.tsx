@@ -496,7 +496,7 @@ describe("/profile Jira section", () => {
         sounds = JSON.parse(init!.body as string).notificationSounds;
         return json({ error: "boom" }, 500);
       }
-      if (path === "/api/me" && method === "GET") return json({ id: "sound-carrie", name: "Carrie Whitfield", avatarHue: 30, notificationSounds: sounds });
+      if (path === "/api/me" && method === "GET") return json({ id: "sound-carrie", name: "Carrie Whitfield", avatarHue: 30, notificationSounds: sounds, announceThrows: false });
       return json({});
     });
     renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
@@ -505,5 +505,67 @@ describe("/profile Jira section", () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === "/api/me").length).toBeGreaterThan(1));
     await act(async () => {});
     expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("keeps a sound choice in flight when an avatar save answers with the old value", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+      const me = { id: "avatar-carrie", name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: false, announceThrows: false };
+      if (path === "/api/auth") return json({ mode: "open" });
+      if (path === "/api/orgs") return json([]);
+      if (path === "/api/me/settings") {
+        await held;
+        return json({ ...me, notificationSounds: true });
+      }
+      if (path === "/api/me/avatar") return json({ ...me, avatarIcon: WREN });
+      if (path === "/api/me" && method === "GET") return json(me);
+      return json({});
+    });
+    renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
+    await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(wearsWren()).toBe(true));
+    expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
+    release();
+  });
+
+  it("shows sounds On when a save outlives its deadline and then commits", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let committed = false;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
+      const me = { id: "late-carrie", name: "Carrie Whitfield", avatarHue: 30, notificationSounds: committed, announceThrows: false };
+      if (path === "/api/auth") return json({ mode: "open" });
+      if (path === "/api/orgs") return json([]);
+      if (path === "/api/me/settings") {
+        await held;
+        committed = true;
+        return json({ ...me, notificationSounds: true });
+      }
+      if (path === "/api/me" && method === "GET") return json(me);
+      return json({});
+    });
+    try {
+      renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await screen.findByRole("switch", { name: "Notification sounds" }));
+      // The caller gives up at the deadline; a local rollback would show Off from here on.
+      await act(() => vi.advanceTimersByTimeAsync(10_001));
+      release();
+      await waitFor(() => expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect((screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
