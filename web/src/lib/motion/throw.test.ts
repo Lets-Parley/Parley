@@ -445,42 +445,48 @@ describe("throw engine", () => {
 
   /**
    * What a side-rail bounce and the contacts it re-resolves may not do, between discs the engine
-   * collides (one seat, in the air or rolling, and both landed or one under the other as belowOf has it;
-   * a flight passes any other disc, and a free disc falls behind the seats through everything):
-   * leave a pair under 21px that the same tick, before its contacts were re-resolved and with each bouncer on its rail line, left 21px or more
-   * apart (created), or closer than that (deepened); let a pair it corrected that is still under
-   * 21px close further on the next tick; push a partner into a third disc it was clear of; or add kinetic energy.
+   * collides (one seat, in the air or rolling, and both landed or one under the other as belowOf
+   * has it, from the upper one's previous y; a flight passes any other disc, and a free disc
+   * falls behind the seats through everything):
+   * - leave a pair under 21px that the same tick, before re-resolution and with each bouncer on
+   *   its rail line, left 21px or more apart (created), or closer than that (deepened);
+   * - move any disc more than 2px in one tick;
+   * - leave a moved disc closer to any disc than before re-resolution, where that was under 21px
+   *   (or under 21px, where it was clear): a primary pair, or a third disc after it;
+   * - let a pushed pair, until it is 21px apart or stops touching, close below the farthest it has
+   *   been since (up to 21px);
+   * - add kinetic energy, as the next tick integrates it.
    */
   function railCheck(rows: Row[]) {
     const by: Row[][] = [];
     for (const r of rows) (by[r.f] ??= []).push(r);
     const air = (r: Row) => r.mode === "air" || r.mode === "roll";
-    const under = (a: Row, b: Row) => b.seq < a.seq && Math.abs(b.x - a.x) < 38 * 0.9 && b.y - 22 >= a.y - 2;
+    const under = (a: Row, b: Row) => b.seq < a.seq && Math.abs(b.x - a.x) < 38 * 0.9 && b.y - 22 >= a.py - 2;
     const meet = (a: Row, b: Row) => air(a) && air(b) && ((a.landed && b.landed) || under(a, b) || under(b, a));
     const gap = (a: Row, b: Row) => Math.hypot(a.x - b.x, a.y - b.y);
+    const was = (a: Row, b: Row) => Math.hypot(a.ax - b.ax, a.ay - b.ay);
     const find = (f: number, id: string) => by[f]?.find((r) => r.id === id);
     for (const [f, now] of by.entries()) {
       if (!now) continue;
       for (const r of now) {
         if (r.gain > 1e-9) return `${r.id}@${f} adds energy ${r.gain}`;
-        if (r.rail === undefined) continue;
+        const moved = Math.hypot(r.x - r.ax, r.y - r.ay);
+        if (moved > 2 + 1e-9) return `${r.id}@${f} moved ${moved.toFixed(3)}px in one tick`;
         for (const o of now) {
           if (o === r || !meet(r, o)) continue;
-          const d = gap(r, o), line = Math.hypot(r.rail - (o.rail ?? o.ax), r.ay - o.ay);
-          if (d >= 21 - 1e-9) continue;
+          const d = gap(r, o);
+          if (moved > 1e-9 && d < Math.min(21, was(r, o)) - 1e-6) return `${r.id}@${f} pushed into ${o.id} ${was(r, o).toFixed(3)} to ${d.toFixed(3)}px`;
+          if (r.rail === undefined || d >= 21 - 1e-9) continue;
+          const line = Math.hypot(r.rail - (o.rail ?? o.ax), r.ay - o.ay);
           if (line >= 21) return `${r.id}@${f} created ${d.toFixed(3)}px from ${o.id}`;
           if (d < line - 1e-6) return `${r.id}@${f} deepened ${line.toFixed(3)} to ${d.toFixed(3)}px from ${o.id}`;
-          // A pair the correction moved (the bounce left it closer than the line did) parts, or at least closes no further, on the next tick.
-          const r1 = find(f + 1, r.id), o1 = find(f + 1, o.id), fixed = Math.hypot(r.ax - o.ax, r.ay - o.ay) < Math.min(21, line) - 1e-6;
-          if (fixed && r1 && o1 && meet(r1, o1) && gap(r1, o1) < 21 - 1e-9 && gap(r1, o1) < d - 1e-6) return `${r.id}@${f + 1} closes ${d.toFixed(3)} to ${gap(r1, o1).toFixed(3)}px on ${o.id}`;
-        }
-        // A partner it touched meets no third disc it was clear of the tick before.
-        for (const o of now) {
-          if (o === r || !meet(r, o) || gap(r, o) >= 21) continue;
-          for (const c of now) {
-            const c0 = find(f - 1, c.id), o0 = find(f - 1, o.id);
-            if (c === r || c === o || !meet(o, c) || !c0 || !o0 || gap(o, c) >= 21 - 1e-9 || gap(o0, c0) < 21) continue;
-            return `${o.id}@${f} pushed into ${c.id} ${gap(o, c).toFixed(3)}px`;
+          // Pushed apart: followed through until it is 21px apart or stops touching.
+          if (was(r, o) >= Math.min(21, line) - 1e-6) continue;
+          for (let g = f + 1, far = d; ; g++) {
+            const r1 = find(g, r.id), o1 = find(g, o.id);
+            if (!r1 || !o1 || !meet(r1, o1) || gap(r1, o1) >= 21 - 1e-9) break;
+            if (gap(r1, o1) < Math.min(21, far) - 1e-6) return `${r.id}@${g} closes ${far.toFixed(3)} to ${gap(r1, o1).toFixed(3)}px on ${o.id}`;
+            far = Math.max(far, gap(r1, o1));
           }
         }
       }
@@ -490,6 +496,11 @@ describe("throw engine", () => {
 
   it("seed 3846 at carrie: a rail bounce never closes a pair under 21px", () => {
     expect(railCheck(burst(3846, "carrie", ["meghan", "meghan", "derek", "kyle"], [1, 4, 6, 8], ["fly", "place", "fly", "fly"]))).toBeNull();
+  });
+
+  it.each([false, true])("seed 23 at derek (staggered: %s): a pushed pair is followed through to 21px", (staggered) => {
+    const [, , from, ticks, how] = arrivals(23, "derek", staggered);
+    expect(railCheck(burst(23, "derek", [...from], [...ticks], [...how]))).toBeNull();
   });
 
   it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s): no rail bounce closes a pair under 21px", (staggered) => {
@@ -502,6 +513,67 @@ describe("throw engine", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  /** Two discs on Derek's 390 seat, set by hand: `a` older than `b`, both stepped in `order`. */
+  function pair(order: "ab" | "ba") {
+    const world = createWorld(), h = seat("derek");
+    const a = addDisc(world, ev("a", "kyle", "derek"), h, h, "place", () => 0.5), b = addDisc(world, ev("b", "kyle", "derek"), h, h, "place", () => 0.5);
+    for (const d of [a, b]) Object.assign(d, { asleep: false, slide: false, landed: true, vx: 0, vy: -0.45 });
+    world.discs = order === "ab" ? [a, b] : [b, a];
+    return { world, a, b, gap: () => Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
+  it("a disc pushed off one rolling round its head: the roller keeps its spin, and no energy is added as the next tick integrates it", () => {
+    const { world, a, b } = pair("ab");
+    // a rolls back up its head at 2.1px a tick; b hangs still just up the slope it rolls toward, 15px off.
+    Object.assign(a, { mode: "roll", th: 0.2, w: -0.048, x: 323.3 + 44 * Math.sin(0.2), y: 123 - 44 * Math.cos(0.2) });
+    const th = 0.2 + -0.048 + (0.45 / 44) * Math.sin(0.2);
+    Object.assign(b, { x: 323.3 + 44 * Math.sin(th) - 15 * Math.cos(th), y: 123 - 44 * Math.cos(th) - 15 * Math.sin(th) });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    const w = a.w + (0.45 / 44) * Math.sin(0.2);
+    const { ke } = stepWorld(world);
+    expect(a.w).toBe(w);
+    expect(ke.before).toBeGreaterThan(0);
+    expect(ke.after).toBeLessThanOrEqual(ke.before + 1e-12);
+  });
+
+  it("one sat exactly on a still roller is pushed straight up, at most 2px a tick, until 21px apart", () => {
+    const { world, a, b } = pair("ab");
+    // a balanced on top of its head, b at its very center.
+    Object.assign(a, { mode: "roll", th: 0, w: 0 });
+    Object.assign(b, { x: 323.3, y: 79 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    let last = 0;
+    for (let f = 0; f < 40 && Math.hypot(a.x - b.x, a.y - b.y) < 21; f++) {
+      const { at } = stepWorld(world), d = Math.hypot(a.x - b.x, a.y - b.y);
+      expect(b.x).toBe(323.3);
+      expect(Math.hypot(b.x - (at.get(b)?.x ?? b.x), b.y - (at.get(b)?.y ?? b.y))).toBeLessThanOrEqual(2 + 1e-9);
+      expect(d).toBeGreaterThan(last);
+      last = d;
+    }
+    expect(last).toBeGreaterThanOrEqual(21 - 1e-9);
+  });
+
+  it("a push the top rail stops is taken by the other disc: 20.1px opens to 21, not 20.55", () => {
+    const { world, a, b } = pair("ba");
+    // b hangs just under the top rail; a, under it, rises into it.
+    Object.assign(b, { landed: false, x: 200, y: 42.4 });
+    Object.assign(a, { x: 200, y: 63.5, vy: -1.45 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    stepWorld(world);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(21, 9);
+  });
+
+  it("a flight dropping onto a bouncer is met from where it stood before its step, as the integrator does", () => {
+    const { world, a, b } = pair("ba");
+    const line = 349, x = line + (line - 351) * 0.3;
+    // b (not yet down) falls 1.5px, stepped first; a bounces off the right rail and rises to 19px under it.
+    Object.assign(b, { landed: false, x, y: 45, vy: 1.05 });
+    Object.assign(a, { x: 347, vx: 4, y: 70, vy: -4.95 });
+    stepWorld(world);
+    expect(b.contact).toBe(true);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(Math.hypot(line - x, 65.5 - 46.5) - 1e-9);
   });
 
   it("a floor dropping away faster than gravity lets go: it falls 0.45px, not the floor's 1.2px", () => {

@@ -60,8 +60,8 @@ export type Disc = ThrowEvent & {
   px: number; py: number; pa: number;
 };
 
-/** `held`: pairs a rail bounce's contact pushed apart that still sit under 21px, and how far apart they ended the last step. */
-export type World = { discs: Disc[]; seq: number; held?: [Disc, Disc, number][] };
+/** `held`: pairs a rail bounce's contacts pushed apart, by pair, with the separation each may not close below. */
+export type World = { discs: Disc[]; seq: number; held?: Map<string, [Disc, Disc, number]> };
 
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 
@@ -260,68 +260,88 @@ export function stepWorld(world: World) {
       b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
     }
   }
-  const ke = { before: 0, after: 0 }, at = rails.length || world.held?.length ? resolve(world, rails, ke) : new Map<Disc, { x: number; y: number }>();
+  const ke = { before: 0, after: 0 }, at = rails.length || world.held?.size ? resolve(world, rails, ke) : new Map<Disc, { x: number; y: number }>();
   world.discs = world.discs.filter((b) => !b.dead);
   return { rails, at, ke };
 }
 
-const energy = (ds: Iterable<Disc>) => [...ds].reduce((e, d) => e + (d.vx * d.vx + d.vy * d.vy) / 2, 0);
-/** A push of (dx, dy), where it fits: an axis that would take the disc past a side clip or under the top one stays put, so it is never set down on a rail line. */
-function shove(d: Disc, dx: number, dy: number) {
-  const x = d.x + dx, y = d.y + dy;
-  const ox = x >= (d.head.xmin ?? -Infinity) + DISC / 2 && x <= (d.head.xmax ?? Infinity) - DISC / 2, oy = y >= room(d.head);
+/** Kinetic energy as the next step integrates it: a rolling disc moves from its spin round the head, every other from its velocity. */
+const energy = (d: Disc) => (d.mode === "roll" ? (rollR(d.head) * d.w) ** 2 : d.vx * d.vx + d.vy * d.vy) / 2;
+/** The most a contact correction moves a disc in one step: a deeper overlap opens over the next steps, never in a visible jump. */
+const MAX_PUSH = 2;
+
+/**
+ * Moves `d` up to `len` along (nx, ny), within what is left of its step's budget, and returns
+ * how far it went. An axis that would take it onto or past a side clip, or up onto the top
+ * one, stays put.
+ */
+function shove(d: Disc, nx: number, ny: number, len: number, budget: Map<Disc, number>) {
+  const go = Math.max(0, Math.min(len, budget.get(d) ?? MAX_PUSH));
+  const x = d.x + nx * go, y = d.y + ny * go, h = d.head;
+  const ox = x > (h.xmin ?? -Infinity) + DISC / 2 && x < (h.xmax ?? Infinity) - DISC / 2, oy = y > room(h);
   if (ox) d.x = x;
   if (oy) d.y = y;
-  return (ox ? dx : 0) * dx + (oy ? dy : 0) * dy;
+  const went = go * ((ox ? nx * nx : 0) + (oy ? ny * ny : 0));
+  budget.set(d, (budget.get(d) ?? MAX_PUSH) - Math.abs(went));
+  return went;
 }
 
 /**
  * A rail bounce re-resolves the contacts of the disc it turned, in the same step. Two discs on
  * one seat collide, as everywhere in the engine, when both are in the air or rolling and either
- * both have touched down or one sits under the other (belowOf). A pair the bounce brought
- * under 21px, or closer than it was with the bouncer on its rail line, is pushed back apart that
- * far along the line between their centers, and their closing speed along it reverses at E2
- * between equal masses, so the pair parts and no energy is added. A disc rolling round its head
- * keeps to its curve, so the other takes the whole push; nothing is pushed past a side clip or
- * up under the top one, and what a clip stops the other takes. A pushed disc can meet a third
- * one, so it repeats, at most 4 times. A pair left under 21px is held: on the next steps it closes no further until it parts.
+ * both have touched down or one sits under the other as belowOf has it (from where the upper
+ * one stood before its step). A pair the bounce brought under 21px, or closer than it was with
+ * the bouncer on its rail line, is pushed back apart along the line between their centers
+ * (the newer straight up, for one sat exactly on the other), each disc its share and the other whatever
+ * a clip or the per-step budget stops, and their closing speed along it reverses at E2 between
+ * equal masses, so no energy is added. A disc rolling round its head keeps to its curve: it is
+ * not pushed and its spin is untouched, and the other reflects off it as off a wall, at E2. A
+ * pushed disc's other contacts may not close below where they stood before the step, so it
+ * repeats, at most 4 times.
+ *
+ * Follow-through: every pair this has pushed is held, by pair, until it is 21px apart or no
+ * longer touching; each step it may not close below the farthest it has been since, up to 21px.
  */
 function resolve(world: World, rails: Bounce[], ke: { before: number; after: number }) {
   const hit = (d: Disc) => !d.dead && (d.mode === "air" || d.mode === "roll");
-  // As the engine has it: discs that have both touched down push apart, and a disc meets the older one under it (belowOf); a flight passes any other.
-  const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= b.y - 2;
+  const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= b.py - 2;
   const meet = (b: Disc, o: Disc) => b !== o && b.to === o.to && hit(b) && hit(o) && ((b.landed && o.landed) || under(b, o) || under(o, b));
+  const key = (b: Disc, o: Disc) => (b.seq < o.seq ? `${b.id} ${o.id}` : `${o.id} ${b.id}`);
   const at = new Map(world.discs.map((d) => [d, { x: d.x, y: d.y }]));
   const line = new Map(rails);
-  const was = (b: Disc, o: Disc) => Math.hypot((line.get(b) ?? at.get(b)!.x) - (line.get(o) ?? at.get(o)!.x), at.get(b)!.y - at.get(o)!.y);
-  let pairs: [Disc, Disc, number][] = (world.held ?? []).filter(([b, o]) => meet(b, o));
-  for (const [b] of rails) for (const o of world.discs) if (meet(b, o)) pairs.push([b, o, was(b, o)]);
-  const moved = new Set<Disc>(), kept = new Map<string, [Disc, Disc, number]>();
+  const gap = (b: Disc, o: Disc, ax = at.get(b)!.x, ox = at.get(o)!.x) => Math.hypot(ax - ox, at.get(b)!.y - at.get(o)!.y);
+  const held = (world.held ??= new Map());
+  let pairs: [Disc, Disc, number][] = [...held.values()].filter(([b, o]) => meet(b, o));
+  for (const [b] of rails) for (const o of world.discs) if (meet(b, o)) pairs.push([b, o, gap(b, o, line.get(b), line.get(o))]);
+  const touched = new Set<Disc>(), budget = new Map<Disc, number>();
   for (let it = 0; it < 4 && pairs.length; it++) {
     const next: [Disc, Disc, number][] = [];
     for (const [b, o, ref] of pairs) {
-      let dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
-      const want = Math.min(COLUMN_GAP - 1, ref);
+      const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy), want = Math.min(COLUMN_GAP - 1, ref), k = key(b, o);
       if (d >= want) continue;
-      for (const q of [b, o]) if (!moved.has(q)) { moved.add(q); ke.before += energy([q]); }
-      if (d < 1e-9) { dx = b.head.cx - b.x || 1; dy = 0; d = Math.abs(dx); }
-      const nx = dx / d, ny = dy / d;
-      let pen = want - d;
-      const ob = o.mode === "roll" ? 0 : b.mode === "roll" ? 1 : 0.5;
-      if (b.mode !== "roll") pen -= shove(b, nx * pen * (1 - ob), ny * pen * (1 - ob)) / (pen || 1);
-      if (o.mode !== "roll") shove(o, -nx * pen, -ny * pen);
-      const vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny;
-      if (vn < 0) { const j = (-(1 + E2) * vn) / 2; b.vx += j * nx; b.vy += j * ny; o.vx -= j * nx; o.vy -= j * ny; }
+      held.set(k, [b, o, Math.max(want, held.get(k)?.[2] ?? 0)]);
+      for (const q of [b, o]) if (!touched.has(q)) { touched.add(q); ke.before += energy(q); }
+      const nx = d > 1e-9 ? dx / d : 0, ny = d > 1e-9 ? dy / d : b.seq > o.seq ? -1 : 1, pen = want - d;
+      const rb = b.mode === "roll", ro = o.mode === "roll";
+      let mb = rb ? 0 : shove(b, nx, ny, ro ? pen : pen / 2, budget);
+      const mo = ro ? 0 : shove(o, -nx, -ny, pen - mb, budget);
+      if (!rb) mb += shove(b, nx, ny, pen - mb - mo, budget);
+      const vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny, bn = b.vx * nx + b.vy * ny, on = o.vx * nx + o.vy * ny;
+      if (!rb && !ro && vn < 0) { const j = (-(1 + E2) * vn) / 2; b.vx += j * nx; b.vy += j * ny; o.vx -= j * nx; o.vy -= j * ny; }
+      else if (ro && !rb && bn < 0) { b.vx -= (1 + E2) * bn * nx; b.vy -= (1 + E2) * bn * ny; }
+      else if (rb && !ro && on > 0) { o.vx -= (1 + E2) * on * nx; o.vy -= (1 + E2) * on * ny; }
       b.contact = o.contact = true;
-      for (const q of [b, o]) { q.asleep = false; q.slide = false; }
-      kept.set(b.id + " " + o.id, [b, o, want]);
-      // Each pushed disc's other contacts: no deeper than they were before this step.
-      for (const q of [b, o]) for (const c of world.discs) if (c !== b && c !== o && meet(q, c)) next.push([q, c, Math.hypot(at.get(q)!.x - at.get(c)!.x, at.get(q)!.y - at.get(c)!.y)]);
+      for (const q of [b, o]) if (q.mode !== "roll") { q.asleep = false; q.slide = false; }
+      for (const q of [b, o]) for (const c of world.discs) if (c !== b && c !== o && meet(q, c)) next.push([q, c, gap(q, c)]);
     }
     pairs = next;
   }
-  world.held = [...kept.values()].map(([b, o]) => [b, o, Math.hypot(b.x - o.x, b.y - o.y)] as [Disc, Disc, number]).filter(([, , d]) => d < COLUMN_GAP - 1);
-  ke.after = energy(moved);
+  for (const [k, [b, o, want]] of held) {
+    const d = Math.hypot(b.x - o.x, b.y - o.y);
+    if (!meet(b, o) || d >= COLUMN_GAP - 1) held.delete(k);
+    else held.set(k, [b, o, Math.max(want, d)]);
+  }
+  for (const q of touched) ke.after += energy(q);
   return at;
 }
 
