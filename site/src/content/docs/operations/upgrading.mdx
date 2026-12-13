@@ -5,12 +5,14 @@ description: Moving Parley forward, and why rolling back is not always safe.
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go"]} />
 
 ## Parley
 
-Pull the new tag and `docker compose up -d`. Migrations run automatically at
-boot.
+Back up the database first. For Compose, merge the release's sign-in mappings
+and review previously ignored settings before pulling the new tag. Follow the
+[Compose sign-in checks](/security/authentication/#compose-sign-in-and-upgrades)
+before and after `docker compose up -d`. Migrations run automatically at boot.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually
@@ -29,6 +31,22 @@ Rolling *back* an image is only safe if the newer version didn't add
 migrations. If it did, Parley refuses to start and says so, rather than running
 against a schema it doesn't understand. Restore from a
 [backup](/operations/backups-and-recovery/) instead.
+
+## Upgrading to the release that adds the throws switch
+
+A facilitator can turn throws off for a room. Replicas on the previous
+version do not check the switch, so during a rolling deploy a throw sent
+through an old replica can still land in a room where throws are off. The
+switch is only reliable once every serving replica runs this version.
+
+## Upgrading to the release that shows throws on the Present screen
+
+Emotes now carry the room's throws switch between replicas. During a rolling
+upgrade, replicas still on the previous version do not show throws or
+reactions relayed from upgraded replicas; people connected to an old replica
+see only what was sent through an old replica. Upgraded replicas still show
+what old replicas relay. Every throw reaches every room again once every
+replica runs this version.
 
 ## Upgrading to the release that adds Poker splits
 

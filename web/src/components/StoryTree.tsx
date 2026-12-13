@@ -264,8 +264,10 @@ function SplitFanStage({
     sendingTitle !== null ||
     Boolean(leftoverTitle?.trim());
   const hasRetainedDraft = hasUnsentText || editingIds.length > 0;
-  const isComposerWanted = isComposerRequested || !fan.isAdopted || fan.drafted.length > 0;
-  const isComposerShown = canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null);
+  // Typed text or a title on its way keeps the composer, even if another tab just emptied the drafts.
+  const isComposerWanted = isComposerRequested || !fan.isAdopted || fan.drafted.length > 0 || hasUnsentText;
+  // Folded to the rail (never with unsent text), the composer waits behind the toggle with its drafts.
+  const isComposerShown = !isCollapsed && (canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null || sendingTitle !== null));
   const isGhostCardShown = canWrite && isComposerShown;
   const ghostTitle = sendingTitle ?? title;
   const storyOnTable = fan.children.find((story) => story.id === round.currentStoryId);
@@ -277,14 +279,21 @@ function SplitFanStage({
     trackerRefusalText(undoRefusal) || undoRefusal.charAt(0).toUpperCase() + undoRefusal.slice(1).replace(/\.$/, "") + ".";
   const isUndoPanelShown = isUndoOpen && fan.isAdopted && canWrite;
   const storyCount = fan.children.length;
+  const [removalAskId, setRemovalAskId] = useState<string | null>(null);
+  const askRemoval = useCallback((id: string, asking: boolean) => setRemovalAskId((was) => (asking ? id : was === id ? null : was)), []);
   const hasEnoughStories = storyCount >= 2;
-  // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split.
+  // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split, else (splitting the ticket on the table) its Add.
   const treeLead = isUndoPanelShown
     ? "undo"
+    : removalAskId
+      ? "remove"
     : canWrite && isComposerShown && (isRoundEndOpen || isCancelOpen || hasEnoughStories)
       ? "composer"
-      : null;
-  useEffect(() => {
+      : canWrite && isComposerShown && round.currentStoryId === fan.parent.id
+        ? "add"
+        : null;
+  // Before paint, so a handoff never shows two edges or none for a frame.
+  useLayoutEffect(() => {
     onLeadChange?.(treeLead !== null);
     return () => onLeadChange?.(false);
   }, [treeLead, onLeadChange]);
@@ -846,6 +855,7 @@ function SplitFanStage({
               key={story.id}
               fan={fan}
               story={story}
+              onRemovalAsk={askRemoval}
               heirOf={`ghost:${storyIndex}`}
               phase={phase}
               ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}
@@ -963,7 +973,11 @@ function SplitFanStage({
               }}
             />
             {canWrite && (
-              <button type="submit" className="tt-btn tt-btn-quiet" aria-label={`Add story to ${storyName(parent)}`}>
+              <button
+                type="submit"
+                data-lead={treeLead === "add" || undefined}
+                className={`tt-btn ${treeLead === "add" ? "tt-btn-piece" : "tt-btn-quiet"}`}
+                aria-label={`Add story to ${storyName(parent)}`}>
                 <TtIcon name="plus" size={16} />
                 Add
               </button>

@@ -109,6 +109,8 @@ export type Me = {
   avatarIcon?: string;
   /** Saved preference; absent on older servers means disabled. */
   notificationSounds?: boolean;
+  /** Say other people's throws in the room's live region, not only those at you. */
+  announceThrows?: boolean;
   /**
    * Set only for a link guest: the one room this identity may take part in,
    * and when its seat runs out. Absent for an ordinary account, so their
@@ -414,6 +416,8 @@ export type Envelope = {
   /** The space's org. Empty for a link guest, along with spaceSlug. */
   orgSlug: string;
   participants: Person[];
+  /** The facilitator's room switch for throws. Absent reads as on. */
+  throwsEnabled?: boolean;
   serverTime: string;
   state: PokerState;
   /**
@@ -508,6 +512,10 @@ export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Pro
 }
 
 /** Whether others may throw at you in this room. Writes only your own row. */
+export function setThrowsEnabled(sessionId: string, enabled: boolean): Promise<void> {
+  return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throws`, { enabled });
+}
+
 export function setThrowPref(sessionId: string, acceptsThrows: boolean): Promise<void> {
   return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
 }
