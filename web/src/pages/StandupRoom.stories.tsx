@@ -101,6 +101,35 @@ const turnBarFocus = (state: "aria-disabled" | "data-pressed"): Story["play"] =>
 };
 export const NextPendingFocus: Story = { play: turnBarFocus("aria-disabled") };
 export const DonePressedFocus: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: turnBarFocus("data-pressed") };
+/** A pressed Done keeps its own fill while the lock marks it aria-disabled, never the gray locked look. */
+const pressedKeepsFill: Story["play"] = async ({ canvasElement }) => {
+  const bar = await waitFor(() => {
+    const b = canvasElement.querySelector<HTMLElement>('[data-turn-bar="shown"]');
+    if (!b) throw new Error("turn bar not shown");
+    return b;
+  }, { timeout: 4000 });
+  const btn = bar.querySelector<HTMLButtonElement>("button:last-of-type")!;
+  await new Promise((r) => setTimeout(r, 800));
+  const before = getComputedStyle(btn);
+  const fill = [before.backgroundColor, before.color];
+  // The Done request hangs, so the press and its lock hold while the fill is read.
+  const realFetch = window.fetch;
+  window.fetch = (input, init) => (String(input).includes("/actions/") ? new Promise<Response>(() => {}) : realFetch(input, init));
+  try {
+    btn.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect([btn.hasAttribute("data-pressed"), btn.getAttribute("aria-disabled")]).toEqual([true, "true"]));
+    // Past any color transition, read while the lock still holds.
+    void getComputedStyle(btn).backgroundColor;
+    btn.getAnimations().forEach((x) => x.finish());
+    const after = getComputedStyle(btn);
+    await expect([btn.getAttribute("aria-disabled"), btn.hasAttribute("data-pressed"), after.backgroundColor, after.color]).toEqual(["true", true, ...fill]);
+  } finally {
+    window.fetch = realFetch;
+  }
+};
+export const DonePressedKeepsFill: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: pressedKeepsFill };
+export const DonePressedKeepsFillDark: Story = { args: { me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, globals: { theme: "dark" }, play: pressedKeepsFill };
 /** Nothing on the page may push it wider than the window. */
 const noSidewaysScroll: Story["play"] = async () => {
   await new Promise((r) => setTimeout(r, 300));
@@ -141,6 +170,9 @@ const room = (over: Partial<Envelope> & { speaker?: string; turnEndsRound?: bool
   Object.assign(e.state as object, { turnEndsRound: turnEndsRound ?? false }, speaker ? { currentSpeakerId: speaker } : {});
   return e;
 };
+/** The marigold Done: the signal fill holds through the press as well. */
+export const DonePressedKeepsSignal: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, play: pressedKeepsFill };
+export const DonePressedKeepsSignalDark: Story = { args: { env: room(), me: { id: "kyle", name: "Kyle Brennan", avatarHue: 200 } }, globals: { theme: "dark" }, play: pressedKeepsFill };
 const offline = { facilitatorConnected: false, facilitatorOfflineSince: new Date(Date.now() - 120_000).toISOString() };
 /** The lead, alone in its view; the marigold Done resolves to the signal fill. */
 const lead = (label: RegExp, signal = false): Story["play"] => async ({ canvasElement }) => {

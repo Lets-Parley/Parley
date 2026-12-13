@@ -280,7 +280,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
-/* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
+/* Pressed and on its way: keeps its own fill, held in the press, through the exit,
+   locked or not. */
+[data-world="tabletop"] .tt-btn-piece[data-pressed][aria-disabled="true"] { background: var(--tt-action); color: var(--tt-action-ink); }
+[data-world="tabletop"] .tt-btn-signal[data-pressed][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); }
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
