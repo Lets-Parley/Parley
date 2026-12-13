@@ -93,3 +93,26 @@ func TestAnnounceThrowsPersistsPerUserBesideSounds(t *testing.T) {
 		t.Errorf("empty settings: got %d (%v), want 400", resp.StatusCode, body)
 	}
 }
+
+func TestSettingsPatchIsAllOrNothing(t *testing.T) {
+	srv := testServer(t)
+	ada := signup(t, srv, "Ada")
+
+	resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"notificationSounds":true,"announceThrows":true}`, ada)
+	if resp.StatusCode != http.StatusOK || body["notificationSounds"] != true || body["announceThrows"] != true {
+		t.Fatalf("two-field PATCH: got %d, body %v; want both true", resp.StatusCode, body)
+	}
+	for _, bad := range []string{
+		`{"notificationSounds":false,"announceThrows":null}`,
+		`{"notificationSounds":null,"announceThrows":false}`,
+		`{"notificationSounds":false,"announceThrows":"no"}`,
+	} {
+		if resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", bad, ada); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: got %d (%v), want 400", bad, resp.StatusCode, body)
+		}
+	}
+	_, got := doJSON(t, srv, http.MethodGet, "/api/me", "", ada)
+	if got["notificationSounds"] != true || got["announceThrows"] != true {
+		t.Errorf("after refused PATCHes = %v, want both still true", got)
+	}
+}

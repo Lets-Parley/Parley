@@ -986,6 +986,34 @@ describe("throws on the shared screen", () => {
     expect(screen.queryByTestId("throw-announcer")).toBeNull();
   });
 
+  it("lets a disc in flight finish when throws go off, and never plays what arrived while off", () => {
+    let frames: FrameRequestCallback[] = [];
+    let now = 1000;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [heart];
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    // Off with the heart in the air: it keeps moving on its own physics.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    view.rerender(<PresentPage id="sess-1" />);
+    const disc = view.container.querySelector<HTMLElement>('[data-reaction="r1"]')!;
+    const before = disc.style.transform;
+    tick();
+    expect(disc.isConnected && disc.style.transform).not.toBe(before);
+    // A throw that arrives while off, then throws back on: it is never drawn.
+    mockReactions = [heart, { ...heart, id: "r2" }];
+    view.rerender(<PresentPage id="sess-1" />);
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    expect(view.container.querySelector('[data-reaction="r2"]')).toBeNull();
+    frames = [];
+  });
+
   it("draws nothing when the facilitator has turned throws off", () => {
     const container = showThrow(false);
     expect(container.querySelector("[data-reaction]")).toBeNull();

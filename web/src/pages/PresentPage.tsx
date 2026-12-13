@@ -182,7 +182,7 @@ export function PresentView({
   return (
     <main data-world="tabletop" data-present data-kind={kind}>
       {/* The room's own stage and engine; `present` draws without menus or announcements, and a shared screen has no "you" to ring. */}
-      <ThrowsProvider sessionId={env.id} meId="" people={env.participants} reactions={env.throwsEnabled === false ? NO_REACTIONS : reactions} live={false} present>
+      <ThrowsProvider sessionId={env.id} meId="" people={env.participants} reactions={reactions} throwsOn={env.throwsEnabled !== false} live={false} present>
       {env.kind === "poker" ? (
         env.endedAt ? <PokerEnded env={env} exit={exitLink} /> : <Poker env={env} status={status} exit={exitLink} meId={meId} />
       ) : env.kind === "standup" ? (

@@ -158,6 +158,18 @@ function Throwing({ env }: { env: Envelope }) {
 const throwsDrawn = (width: number): Story["play"] => async ({ canvasElement }) => {
   await expect(window.innerWidth).toBe(width);
   await waitFor(() => expect(canvasElement.querySelector('[data-reaction="t4"]')).not.toBeNull(), { timeout: 4000 });
+  // In flight: it moves between two samples and stays on the screen, so a frozen or clipped disc fails.
+  const disc = canvasElement.querySelector('[data-reaction="t4"]')!;
+  const a = disc.getBoundingClientRect();
+  await new Promise((r) => setTimeout(r, 120));
+  const b = disc.getBoundingClientRect();
+  await expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(1);
+  for (const r of [a, b]) {
+    await expect(r.left).toBeGreaterThanOrEqual(0);
+    await expect(r.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(r.top).toBeGreaterThanOrEqual(0);
+    await expect(r.bottom).toBeLessThanOrEqual(window.innerHeight);
+  }
   await expect(canvasElement.querySelector("[aria-haspopup=menu]")).toBeNull();
   await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
 };

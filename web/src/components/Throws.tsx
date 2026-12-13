@@ -229,28 +229,38 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
   const live = useRef(t);
   live.current = t;
 
+  // Emptied, then filled a beat later, so a sentence identical to the last is still read.
+  const refill = useRef(0);
+  const say = useCallback((text: string) => {
+    setAnnounce("");
+    clearTimeout(refill.current);
+    refill.current = window.setTimeout(() => setAnnounce(text), 50);
+  }, []);
+  useEffect(() => () => clearTimeout(refill.current), []);
+
   // Your own actions are said at once and never throttled.
   const said = t?.said;
   useEffect(() => {
-    if (said?.text && !present) setAnnounce(said.text);
-  }, [said, present]);
+    if (said?.text && !present) say(said.text);
+  }, [said, present, say]);
 
   const flush = useCallback(() => {
     sayTimer.current = 0;
-    const q = queue.current.splice(0);
+    const me = live.current?.meId;
+    // Throws between others queued before the setting went off are not said.
+    const q = queue.current.splice(0).filter((e) => e.to === me || live.current?.announceOthers);
     if (!q.length) return;
     nextSay.current = Date.now() + 3000;
-    const me = live.current?.meId;
     const name = (id: string) => fullName(live.current, id);
     const who = [...new Set(q.map((e) => e.from))].map(name);
     const names = who.length < 3 ? who.join(" and ") : `${who.length} people`;
     const one = q[0];
-    setAnnounce(
+    say(
       q.length === 1
         ? `${who[0]} ${one.from === one.to ? "reacted with" : "threw"} ${PHRASE[one.emote]}${one.from === one.to ? "" : ` at ${one.to === me ? "you" : name(one.to)}`}.`
         : `${names} threw ${q.length} things${q.every((e) => e.to === me) ? " at you" : ""}.`,
     );
-  }, []);
+  }, [say]);
 
   const reducedNow = useRef(reduced);
   useEffect(() => {
@@ -327,6 +337,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     for (const r of reactions) {
       if (seen.current!.has(r.id)) continue;
       seen.current!.add(r.id);
+      // The shared screen drops what arrives while throws are off, for good; discs already flying finish.
+      if (present && !cur.throwsOn) continue;
       const mine = r.from === cur.meId;
       // Muted: dropped on this device before anything is drawn or said.
       if (!mine && cur.muted.has(r.from)) continue;

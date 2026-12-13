@@ -110,37 +110,42 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, me)
 }
 
+// optionalBool reads a field that may be left out (nil) but, when present, must be a boolean.
+func optionalBool(raw json.RawMessage) (*bool, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	var v bool
+	if string(raw) == "null" || json.Unmarshal(raw, &v) != nil {
+		return nil, false
+	}
+	return &v, true
+}
+
 func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
 		http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
 		return
 	}
+	// Raw, so an explicit null is told apart from a field left out.
 	var body struct {
-		NotificationSounds *bool `json:"notificationSounds"`
-		AnnounceThrows     *bool `json:"announceThrows"`
+		NotificationSounds json.RawMessage `json:"notificationSounds"`
+		AnnounceThrows     json.RawMessage `json:"announceThrows"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
 		return
 	}
-	if body.NotificationSounds == nil && body.AnnounceThrows == nil {
+	sounds, okSounds := optionalBool(body.NotificationSounds)
+	announce, okAnnounce := optionalBool(body.AnnounceThrows)
+	if !okSounds || !okAnnounce || (sounds == nil && announce == nil) {
 		http.Error(w, `{"error":"notificationSounds or announceThrows must be a boolean"}`, http.StatusBadRequest)
 		return
 	}
-	u := store.User{
-		ID: p.UserID, Name: p.Display, AvatarIcon: p.AvatarIcon,
-		NotificationSounds: p.NotificationSounds, AnnounceThrows: p.AnnounceThrows,
-	}
+	u := store.User{ID: p.UserID, Name: p.Display, AvatarIcon: p.AvatarIcon}
 	var err error
-	if body.NotificationSounds != nil {
-		u.NotificationSounds = *body.NotificationSounds
-		err = a.users.SetNotificationSounds(r.Context(), p.UserID, u.NotificationSounds)
-	}
-	if err == nil && body.AnnounceThrows != nil {
-		u.AnnounceThrows = *body.AnnounceThrows
-		err = a.users.SetAnnounceThrows(r.Context(), p.UserID, u.AnnounceThrows)
-	}
+	u.NotificationSounds, u.AnnounceThrows, err = a.users.SetSettings(r.Context(), p.UserID, sounds, announce)
 	if err != nil {
 		http.Error(w, `{"error":"could not save settings"}`, http.StatusInternalServerError)
 		return

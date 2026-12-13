@@ -96,6 +96,29 @@ describe("announcing other people's throws", () => {
     expect(said([kyleAtDerek], false)).toBe("");
   });
 
+  it("drops queued throws between others once the setting is turned off before they are said", () => {
+    const { rerender } = render(<Named reactions={[]} announce />);
+    rerender(<Named reactions={[kyleAtDerek]} announce />);
+    rerender(<Named reactions={[kyleAtDerek]} announce={false} />);
+    act(() => void vi.advanceTimersByTime(1500));
+    expect(screen.getByTestId("throw-announcer").textContent).toBe("");
+  });
+
+  it("says the same sentence again for a repeat, clearing the region first", () => {
+    const region = () => screen.getByTestId("throw-announcer").textContent;
+    const again = { ...kyleAtDerek, id: "x9" };
+    const { rerender } = render(<Named reactions={[]} announce />);
+    rerender(<Named reactions={[kyleAtDerek]} announce />);
+    act(() => void vi.advanceTimersByTime(1500));
+    expect(region()).toBe("Kyle Brennan threw a heart at Derek Holt.");
+    rerender(<Named reactions={[kyleAtDerek, again]} announce />);
+    // The throttle holds the repeat until 3s after the last sentence; then the region empties and refills.
+    act(() => void vi.advanceTimersByTime(2700));
+    expect(region()).toBe("");
+    act(() => void vi.advanceTimersByTime(100));
+    expect(region()).toBe("Kyle Brennan threw a heart at Derek Holt.");
+  });
+
   it("is a checkbox in your own seat menu that saves the choice", () => {
     const onAnnounce = vi.fn();
     render(<Named reactions={[]} announce={false} onAnnounce={onAnnounce} />);

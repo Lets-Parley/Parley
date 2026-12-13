@@ -450,10 +450,14 @@ func (s *Users) SetNotificationSounds(ctx context.Context, userID string, enable
 	return err
 }
 
-// SetAnnounceThrows saves whether the room's live region says other people's throws.
-func (s *Users) SetAnnounceThrows(ctx context.Context, userID string, enabled bool) error {
-	_, err := s.Pool.Exec(ctx, "update users set announce_throws = $2 where id = $1", userID, enabled)
-	return err
+// SetSettings writes every given setting in one statement, leaving nil ones as
+// they are, and returns both as saved.
+func (s *Users) SetSettings(ctx context.Context, userID string, sounds, announce *bool) (bool, bool, error) {
+	var gotSounds, gotAnnounce bool
+	err := s.Pool.QueryRow(ctx, `update users
+		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws)
+		where id = $1 returning notification_sounds, announce_throws`, userID, sounds, announce).Scan(&gotSounds, &gotAnnounce)
+	return gotSounds, gotAnnounce, err
 }
 
 // SetAvatar stores the chosen icon and reports whether the row actually
