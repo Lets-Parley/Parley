@@ -336,6 +336,15 @@ describe("Landing", () => {
     expect(screen.queryByRole("list", { name: /your spaces/i })).toBeNull();
   });
 
+  it("draws the demo cast with Avataaars faces, not voxel portraits", async () => {
+    const { container } = renderApp(<Landing />);
+
+    await createButton();
+    const faces = [...container.querySelectorAll("[data-avatar-disc] img")].map((img) => img.getAttribute("src") ?? "");
+    expect(faces.length).toBeGreaterThanOrEqual(9);
+    for (const src of faces) expect(src).toMatch(/^data:image\/svg\+xml/);
+  });
+
   it("falls back to the create-first view when I am in no spaces", async () => {
     renderApp(<Landing />);
 
