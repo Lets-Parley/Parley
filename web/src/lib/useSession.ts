@@ -49,6 +49,10 @@ export function useSession(
     });
   }
 
+  // Counts snapshots that caught this client up after a reconnect: whatever
+  // they show happened while it was away.
+  const [resyncs, setResyncs] = useState(0);
+
   const query = useQuery({
     queryKey: ["session", id],
     queryFn: () => api<Envelope>("GET", `/api/sessions/${encodeURIComponent(id)}`),
@@ -70,6 +74,7 @@ export function useSession(
     if (!active) return;
     let previousFrame: Envelope | undefined;
     let reconnecting = false;
+    let resyncing = false;
     const stop = connectSession({
       sessionId: id,
       onState: (frame) => {
@@ -86,6 +91,10 @@ export function useSession(
         qc.setQueryData<Envelope>(["session", id], (prev) =>
           prev && prev.version > env.version ? prev : env,
         );
+        if (resyncing) {
+          resyncing = false;
+          setResyncs((n) => n + 1);
+        }
       },
       onEmote: (reaction) =>
         setReactions((prev) => {
@@ -101,6 +110,7 @@ export function useSession(
         if (s === "reconnecting") {
           previousFrame = undefined;
           reconnecting = true;
+          resyncing = true;
         }
         if (s === "kicked") setKickReason(reason ?? "");
         if (s === "live") {
@@ -115,5 +125,5 @@ export function useSession(
     return stop;
   }, [id, qc, active, identity.generation]);
 
-  return { ...query, status, kickReason, kicked, reactions: reactions.session === id ? reactions.list : [] };
+  return { ...query, status, kickReason, kicked, resyncs, reactions: reactions.session === id ? reactions.list : [] };
 }

@@ -13,8 +13,9 @@ let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
+let mockResyncs = 0;
 vi.mock("../lib/useSession", () => ({
-  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions })),
+  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, resyncs: mockResyncs })),
 }));
 
 let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
@@ -26,6 +27,7 @@ vi.mock("../lib/api", async (orig) => ({
 beforeEach(() => {
   mockStatus = "live";
   mockReactions = [];
+  mockResyncs = 0;
   mockMe = () => Promise.reject(new Error("signed out"));
 });
 
@@ -140,6 +142,28 @@ describe("PresentPage", () => {
     // The result holds its space, hidden, until the seat cards have turned over.
     const num = screen.getByText("13", { selector: "[data-present-answer]" });
     expect(num.closest("[data-shown]")).toBeNull();
+    expect(screen.getByRole("img", { name: "face-down card" })).toBeTruthy();
+  });
+
+  it("shows a reveal missed during a disconnect at once, and still plays the next live one", () => {
+    const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    // The catch-up snapshot after the reconnect carries the reveal.
+    mockStatus = "live";
+    mockResyncs = 1;
+    mockEnv = { ...poker(true), version: 2 };
+    view.rerender(<PresentPage />);
+    expect(shown()).not.toBeNull();
+    expect(screen.getByRole("img", { name: "card 13" })).toBeTruthy();
+    // The next round is revealed live: the wave plays again.
+    mockEnv = { ...poker(false), version: 3, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    mockEnv = { ...poker(true), version: 4, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(shown()).toBeNull();
     expect(screen.getByRole("img", { name: "face-down card" })).toBeTruthy();
   });
 
