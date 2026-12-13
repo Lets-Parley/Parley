@@ -114,26 +114,63 @@ export type ResultStats = {
   sentence: string;
 };
 
+/** Shewchuk's exact summation (Python's math.fsum): the correctly rounded sum of xs, whatever the cancellation. */
+function exactSum(xs: number[]) {
+  const p: number[] = [];
+  for (let x of xs) {
+    let i = 0;
+    for (let j = 0; j < p.length; j++) {
+      let y = p[j];
+      if (Math.abs(x) < Math.abs(y)) [x, y] = [y, x];
+      const h = x + y;
+      const l = y - (h - x);
+      if (l) p[i++] = l;
+      x = h;
+    }
+    p.length = i;
+    p.push(x);
+  }
+  let n = p.length;
+  let h = n ? p[--n] : 0;
+  let l = 0;
+  while (n > 0) {
+    const x = h;
+    const y = p[--n];
+    h = x + y;
+    l = y - (h - x);
+    if (l) break;
+  }
+  // Round half to even when the dropped partials sit exactly between two doubles.
+  if (n > 0 && ((l < 0 && p[n - 1] < 0) || (l > 0 && p[n - 1] > 0))) {
+    const y = l * 2;
+    const x = h + y;
+    if (y === x - h) h = x;
+  }
+  return h;
+}
+
 /**
- * The mean when the direct sum overflows: a Neumaier-compensated sum of each
- * card over the count, so no term overflows and a small card among ±1e308
- * cards still counts. Halved so rounding in the sum cannot pass the maximum.
+ * The mean when the direct sum overflows: every card is scaled by one power
+ * of two so the exact sum cannot overflow, summed exactly, divided by the
+ * count, and scaled back. Scaling loses only subnormal digits.
  */
 export function compensatedMean(nums: number[]) {
-  const lo = Math.min(...nums);
-  const hi = Math.max(...nums);
-  // Halve only near the maximum, where the sum can round past it; smaller cards keep the exact path.
-  const k = Math.max(hi, -lo) >= 2 ** 1022 ? 2 : 1;
-  let s = 0;
-  let c = 0;
+  let lo = Infinity;
+  let hi = -Infinity;
   for (const x of nums) {
-    const y = x / nums.length / k;
-    const t = s + y;
-    c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
-    s = t;
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
   }
+  const k = Math.max(hi, -lo) >= 2 ** 1022 ? Math.ceil(Math.log2(nums.length)) + 30 : 0;
+  const n = nums.length;
+  const xs = nums.map((x) => x * 2 ** -k);
+  const m = exactSum(xs) / n;
+  // k leaves room for the split below. Rounding the sum and then the quotient can miss by an ulp: add back the exact remainder, n * m split to stay exact (n < 2^26).
+  const c = 134217729 * m;
+  const mh = c - (c - m);
+  const mean = (m + exactSum([...xs, -mh * n, -(m - mh) * n]) / n) * 2 ** k;
   // The mean of the cards is never outside them.
-  return Math.min(hi, Math.max(lo, (s + c) * k));
+  return Math.min(hi, Math.max(lo, mean));
 }
 
 /**

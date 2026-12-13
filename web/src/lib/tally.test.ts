@@ -256,6 +256,20 @@ describe("resultStats near the float limit", () => {
   it("the fallback mean of all votes at the double maximum is the maximum", () => {
     expect(compensatedMean(Array<number>(3).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
   });
+  it("the fallback mean survives cancellation: -B, -B, 1, B/4, B/4, 3B/2 with B = 2^1023 is exactly 1/6, shown 0.17", () => {
+    const B = 2 ** 1023;
+    const nums = [-B, -B, 1, B / 4, B / 4, 1.5 * B];
+    expect(compensatedMean(nums)).toBe(1 / 6);
+    const f = nums.map(String);
+    const r = tally(Object.fromEntries(f.map((v, i) => ["abcdef"[i], v])), [..."abcdef"], [...new Set(f)]);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.17");
+  });
+  it("the fallback mean of one 1.7976931348623155e308 and eight 1.7976931348623157e308 is the maximum", () => {
+    expect(compensatedMean([1.7976931348623155e308, ...Array<number>(8).fill(Number.MAX_VALUE)])).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean takes min and max of 200000 votes without a spread", () => {
+    expect(compensatedMean(Array<number>(200000).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
+  });
   it("a subnormal vote among ±1e308 votes still shows a mean of 0", () => {
     const deck = ["-1e308", "4.4e-323", "1e308"];
     const r = tally({ a: "-1e308", b: "-1e308", c: "4.4e-323", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
