@@ -106,7 +106,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
           {result.missing.length > 0 && <p className="m-0">Not found, or not visible to you in Jira: <span className="font-mono">{result.missing.join(", ")}</span></p>}
         </div>
         <div className="mt-4 flex justify-end">
-          <button type="button" className={buttonPrimary} onClick={onClose}>Done</button>
+          <button type="button" data-lead="" className={buttonPrimary} onClick={onClose}>Done</button>
         </div>
       </Modal>
     );
@@ -166,7 +166,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
       </p>
       <div data-dialog-foot="" className="mt-3 flex justify-end gap-2.5">
         <button type="button" className={buttonQuiet} disabled={!!busy} onClick={onClose}>Cancel</button>
-        <button type="button" className={buttonPrimary} disabled={!!busy || chosen.size === 0 || over > 0} onClick={() => void importChosen()}>
+        <button type="button" data-lead="" className={buttonPrimary} disabled={!!busy || chosen.size === 0 || over > 0} onClick={() => void importChosen()}>
           {busy === "import" ? "Importing…" : chosen.size ? `Import ${chosen.size}` : "Import"}
         </button>
       </div>

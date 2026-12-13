@@ -545,7 +545,7 @@ function StoryComposer({
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
             {busy ? "Adding…" : "Add to queue"}
           </button>
         </div>

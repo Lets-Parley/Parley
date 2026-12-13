@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
 import { MemoryRouter } from "react-router-dom";
 import type { Envelope, Story as Row } from "../lib/api";
 import { PokerSummary } from "./PokerSummary";
@@ -42,21 +41,3 @@ export const Wide1920: Story = { decorators: [width(1920)] };
 export const Phone390: Story = { decorators: [width(390)] };
 export const Guest: Story = { args: { guest: true, isFacilitator: false }, parameters: { focusCheck: "no-controls" } };
 export const Empty: Story = { args: { stories: [] } };
-
-/** At 390 the 12px card captions ("unestimated", "needs review") wrap inside their 58px cards and never run into a neighbor (#1325). */
-export const PhoneCaptions: Story = {
-  parameters: { viewport: { options: { phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" } } } },
-  globals: { viewport: { value: "phone", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
-    await expect(cards.length).toBeGreaterThan(1);
-    for (const card of cards)
-      for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
-        await expect(getComputedStyle(span).fontSize).toBe("12px");
-        await expect(span.scrollWidth).toBeLessThanOrEqual(span.clientWidth + 0.5);
-      }
-    const boxes = cards.map((c) => c.getBoundingClientRect());
-    for (const [i, a] of boxes.entries())
-      for (const b of boxes.slice(i + 1)) await expect(a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5).toBe(true);
-  },
-};

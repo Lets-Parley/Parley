@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
+import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -808,7 +808,9 @@ export const LeadEndWhileDealLeads: Story = {
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, /^Deal/, false);
     // Every frame of the exit paints exactly one edge, on a lead, seen at full strength: never two, never none (#1325).
-    await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
+    // From the frame the summary's Download CSV is on screen, it holds the edge: the outgoing Deal does not linger.
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+    await oneLeadEveryFrame(frames.map((f) => f.painted), { to: /Download CSV$/, leads: frames.map((f) => f.leads) });
     await oneEdge(canvasElement, /Download CSV$/, false);
   },
 };
@@ -1072,7 +1074,7 @@ export const LeadSavePendingDark = pendingSave("dark");
 
 /** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
 async function framesAfter(act: () => void, ms: number) {
-  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean }[] = [];
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1080,7 +1082,7 @@ async function framesAfter(act: () => void, ms: number) {
       const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
       const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
       const docked = !!document.querySelector("[data-poker-hand].static");
-      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]") });
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]"), leads: leadsNow(document.body) });
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
@@ -1317,3 +1319,78 @@ export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async 
   await userEvent.click(await within(c).findByRole("button", { name: /Add story$/ }));
   await within(document.body).findByRole("dialog", { name: "Add a story" });
 }, false, true);
+
+/** The room's own dialogs, each with one lead carrying the only edge on the page, at 390 and 1440. */
+const roomDialog = (makeEnv: () => Envelope, label: RegExp, open: (body: HTMLElement) => Promise<void>, asCarrie = false) =>
+  dialogLeads(label, open).map((s) => ({ parameters: splitA11y, args: { env: makeEnv(), ...(asCarrie && { me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 } }) }, ...s }) as Story);
+const roundAction = (name: string) => async (body: HTMLElement) => {
+  // At 390 the menu rides the rising hand: open it where it rests.
+  await within(body).findByRole("button", { name: "Round actions" });
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+  await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(body).findByRole("button", { name }, { timeout: 3000 }));
+};
+const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept facilitator-set estimate$/, roundAction("Set estimate"));
+export const LeadSetEstimatePhone = setEstimate[0];
+export const LeadSetEstimateWide = setEstimate[1];
+const changeScope = roomDialog(() => tableEnv("undo"), /^Change scope and restart review$/, roundAction("Change scope"));
+export const LeadChangeScopePhone = changeScope[0];
+export const LeadChangeScopeWide = changeScope[1];
+const withGuest = () => {
+  const e = tableEnv("voting");
+  e.participants = [...e.participants, { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false }];
+  e.presence = [...(e.presence ?? []), "carrie"];
+  return e;
+};
+const removeSeat = roomDialog(withGuest, /^Remove from room$/, async (body) => {
+  // The seat's remove control is a pointer shortcut (tabIndex -1); its menu twin is covered elsewhere.
+  await waitFor(() => expect(body.querySelector('[aria-label^="Remove "]')).not.toBeNull());
+  body.querySelector<HTMLElement>('[aria-label^="Remove "]')!.click();
+});
+export const LeadRemoveParticipantPhone = removeSeat[0];
+export const LeadRemoveParticipantWide = removeSeat[1];
+const addStory = roomDialog(queuedDealEnv, /^Add to queue$/, async (body) => {
+  const pane = within(body).queryByRole("button", { name: "Queue" });
+  if (pane) await userEvent.click(pane);
+  await userEvent.click(await within(body).findByRole("button", { name: /Add (a )?story$/ }));
+}, true);
+export const LeadAddStoryPhone = addStory[0];
+export const LeadAddStoryWide = addStory[1];
+
+/** The ended room at 390, as the page lays it out: the five played cards share one row, and every 12px caption
+ *  ("estimated", "needs review", "unestimated", "not dealt") stays inside its card column. */
+export const SummaryCaptionsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("saved");
+      const base = { notes: "", votedUserIds: [], contentRevision: 1, scopeRevision: 0 };
+      (e.state as unknown as { stories: unknown[]; currentStoryId: null }).currentStoryId = null;
+      (e.state as unknown as { stories: unknown[] }).stories = [
+        { ...base, id: "1", ref: "PLAT-410", title: "Audit log export", position: 0, estimate: "5", status: "estimated" },
+        { ...base, id: "2", ref: "PLAT-411", title: "Retry webhook deliveries", position: 1, estimate: "3", status: "estimated" },
+        { ...base, id: "3", ref: "PLAT-412", title: "Fix the empty-state copy", position: 2, estimate: "8", status: "estimated", estimateNeedsReview: true },
+        { ...base, id: "4", ref: "PLAT-413", title: "Rotate ingest credentials", position: 3, estimate: null, status: "voting" },
+        { ...base, id: "5", ref: "PLAT-414", title: "Rate-limit the export endpoint", position: 4, estimate: null, status: "pending" },
+      ];
+      return { ...e, endedAt: now };
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll("[data-pl]")).toHaveLength(5));
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-pl]")];
+    await expect(new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top))).size).toBe(1);
+    const captions: string[] = [];
+    for (const card of cards)
+      for (const span of card.querySelectorAll<HTMLElement>(":scope > span.text-xs")) {
+        captions.push(span.textContent ?? "");
+        await expect(getComputedStyle(span).fontSize).toBe("12px");
+        const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
+        await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
+      }
+    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "unestimated", "not dealt"]));
+    const right = Math.max(...cards.map((c) => c.getBoundingClientRect().right));
+    await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
