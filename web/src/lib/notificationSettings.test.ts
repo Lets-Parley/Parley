@@ -18,7 +18,7 @@ vi.mock("./api", async (orig) => ({
     : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
     : new Promise<Me>((resolve) => gets.push({ resolve }))),
 }));
-const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, stampCount, waitingSaves, writeMe, readStamp } = await import("./notificationSettings");
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, waitingSaves, writeMe } = await import("./notificationSettings");
 const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
 const { notificationAudio } = await import("./notificationAudio");
 const { useMe } = await import("../components/NameGate");
@@ -32,7 +32,7 @@ const other = (f: Field): Field => (f === "announceThrows" ? "notificationSounds
 let seat = 0;
 let me: Me;
 beforeEach(() => {
-  me = { id: `carrie-${++seat}`, name: "Carrie Lawson", avatarHue: 30, notificationSounds: false, announceThrows: false };
+  me = { id: `carrie-${++seat}`, name: "Carrie Lawson", avatarHue: 30, notificationSounds: false, announceThrows: false, settingsVersion: 0 };
   server = { ...me };
   vi.mocked(api).mockClear();
 });
@@ -53,12 +53,12 @@ const shown = (qc: QueryClient, f: Field) => qc.getQueryData<Me>(["me"])?.[f];
 const patches = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "PATCH");
 /** Settles a PATCH the way the server would: it commits what it was sent. */
 const commit = (i: number) => {
-  server = { ...server, ...pending[i].body };
+  server = { ...server, ...pending[i].body, settingsVersion: (server.settingsVersion ?? 0) + 1 };
   pending[i].resolve({ ...server });
 };
 /** The PATCH reached the server and committed, but its answer was lost. */
 const commitLost = (i: number) => {
-  server = { ...server, ...pending[i].body };
+  server = { ...server, ...pending[i].body, settingsVersion: (server.settingsVersion ?? 0) + 1 };
   pending[i].reject(new Error("offline"));
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -211,6 +211,40 @@ describe("settings saves", () => {
   };
   const getsSent = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "GET").length;
 
+  it("never lets a profile answer older than a confirmed save reset it while the next save is in flight", async () => {
+    const qc = await signedIn();
+    // An avatar answer read before the first save committed: Off, at version 0.
+    const avatarAnswer = { ...server, avatarIcon: "a-0052030" };
+    void saveAnnounceThrows(qc, true, me.id);
+    const off = saveAnnounceThrows(qc, false, me.id);
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    writeMe(qc, avatarAnswer);
+    getMode = "fail";
+    pending[1].reject(new ApiError(409, "signed in as someone else"));
+    await expect(off).rejects.toThrow("Signed out");
+    await settle();
+    // The saved value is On; the refused Off must not roll back past it.
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
+  it("never lets a profile answer older than a fresh read undo it after switching away and back", async () => {
+    const qc = await signedIn();
+    const ada = me;
+    const avatarAnswer = { ...server, avatarIcon: "a-0052030" };
+    const on = saveAnnounceThrows(qc, true, ada.id);
+    // Mel is signed in before Ada's save answers.
+    qc.setQueryData(["me"], { ...ada, id: `${ada.id}-mel`, name: "Mel" });
+    commit(0);
+    await expect(on).rejects.toThrow("Signed out");
+    // Ada is back, and the identity read shows her saved On.
+    await vi.waitFor(() => expect(qc.getQueryData<Me>(["me"])?.id).toBe(ada.id));
+    expect(shown(qc, "announceThrows")).toBe(true);
+    writeMe(qc, avatarAnswer);
+    expect(qc.getQueryData<Me>(["me"])?.avatarIcon).toBe("a-0052030");
+    expect(shown(qc, "announceThrows")).toBe(true);
+  });
+
   it("stops sending once a response names someone else, and a click before the identity read lands names the old person", async () => {
     const qc = await signedIn();
     const on = saveAnnounceThrows(qc, true, me.id);
@@ -270,7 +304,7 @@ describe("settings saves", () => {
     await vi.waitFor(() => expect(getsSent()).toBeGreaterThan(0));
   });
 
-  it("keeps the current person's completion stamp when the previous person's save ends late", async () => {
+  it("keeps the current person's saved value when the previous person's save ends late", async () => {
     const qc = await signedIn();
     const ada = me.id;
     const adaSave = saveAnnounceThrows(qc, true, ada).catch(() => {});
@@ -280,10 +314,10 @@ describe("settings saves", () => {
     getMode = "held";
     const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
     await vi.waitFor(() => expect(gets).toHaveLength(1));
-    pending[1].resolve({ ...mel, announceThrows: true });
+    pending[1].resolve({ ...mel, announceThrows: true, settingsVersion: 1 });
     await melSave;
     // Ada's answer arrives after the cache moved on.
-    pending[0].resolve({ ...me, announceThrows: true });
+    pending[0].resolve({ ...me, announceThrows: true, settingsVersion: 1 });
     await adaSave;
     // The Mel read left before Mel's save committed and still says Off.
     gets[0].resolve({ ...mel, announceThrows: false });
@@ -313,43 +347,12 @@ describe("settings saves", () => {
     expect(patches()).toHaveLength(0);
   });
 
-  it("drops every completion stamp when a read finds nobody signed in", async () => {
-    const qc = await signedIn();
-    const on = saveAnnounceThrows(qc, true, me.id);
-    commit(0);
-    await on;
-    expect(stampCount()).toBeGreaterThan(0);
-    getMode = "signedOut";
-    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
-    expect(qc.getQueryData(["me"])).toBeNull();
-    expect(stampCount()).toBe(0);
-  });
-
   it("never writes a late profile answer once the cache shows nobody", async () => {
     const qc = await signedIn();
-    const since = readStamp();
     // Signed out while the avatar or name write was in flight.
     qc.setQueryData(["me"], null);
-    writeMe(qc, { ...me, avatarIcon: "a-0052030" }, since);
+    writeMe(qc, { ...me, avatarIcon: "a-0052030" });
     expect(qc.getQueryData(["me"])).toBeNull();
-  });
-
-  it("keeps completion stamps only for the person the cache shows", async () => {
-    const qc = room();
-    const on = saveAnnounceThrows(qc, true, me.id);
-    commit(0);
-    await on;
-    expect(stampCount()).toBeGreaterThan(0);
-    // The seat expires and a new one is minted; the old stamps go with it.
-    qc.setQueryData(["me"], null);
-    const next: Me = { ...me, id: `${me.id}-next` };
-    qc.setQueryData(["me"], next);
-    me = next;
-    server = { ...next };
-    const again = saveNotificationSounds(qc, true, next.id);
-    commit(1);
-    await again;
-    expect(stampCount()).toBe(1);
   });
 
   it("stops and reads the identity again when a recovery read names someone else", async () => {

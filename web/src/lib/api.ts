@@ -111,6 +111,8 @@ export type Me = {
   notificationSounds?: boolean;
   /** Say other people's throws in the room's live region, not only those at you. */
   announceThrows?: boolean;
+  /** Rises with every settings write; absent for a link guest and on answers that do not read it. */
+  settingsVersion?: number;
   /**
    * Set only for a link guest: the one room this identity may take part in,
    * and when its seat runs out. Absent for an ordinary account, so their

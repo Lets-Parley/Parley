@@ -23,16 +23,15 @@ type Slot = {
 };
 const slots = new Map<string, Slot>();
 const keyOf = (user: string, field: Setting) => `${user} ${field}`;
-/** Ticks when a save ends; a read of the server that started before the tick may predate that save. */
-let clock = 0;
-const endedAt = new Map<string, number>();
-/** Take before reading the server, and pass to keepPendingSettings with the answer. */
-export const readStamp = () => clock;
-/** Completion stamps are kept only for the person the cache shows; any other identity drops them. */
-export function keepStampsFor(id: string | undefined) {
-  for (const k of endedAt.keys()) if (!id || !k.startsWith(`${id} `)) endedAt.delete(k);
+/** The newest settings version seen for each person. An answer older than it says nothing about settings. */
+const newest = new Map<string, number>();
+/** Records `me`'s settings version and says whether its settings are the newest seen for that person. */
+function isNewest(me: Me) {
+  const v = me.settingsVersion ?? -1;
+  if (v < (newest.get(me.id) ?? -1)) return false;
+  newest.set(me.id, v);
+  return true;
 }
-export const stampCount = () => endedAt.size;
 
 /** After this the caller stops waiting, so a control is never held busy; the save itself carries on. */
 export const saveDeadlineMs = 10_000;
@@ -45,21 +44,19 @@ function tellOtherTabs() {
 }
 
 /**
- * A refetched identity, with every setting whose save is in flight or not yet
- * confirmed kept at the value this tab is showing: the server has not caught up.
+ * A server answer to write over `shown`. Settings older than the newest seen
+ * are not believed, and a setting whose save is in flight or not yet
+ * confirmed keeps the value this tab is showing: the server has not caught up.
  */
-export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, since: number): Me {
+export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me {
+  const believed = isNewest(fresh);
+  if (!shown || shown.id !== fresh.id) return fresh;
   const kept = { ...fresh };
-  keepStampsFor(shown?.id === fresh.id ? fresh.id : undefined);
-  if (!shown || shown.id !== fresh.id) return kept;
-  for (const s of slots.values()) {
-    if (s.user !== fresh.id) continue;
-    // No save of this setting ended after the read began, so its value is the server's latest baseline.
-    if ((endedAt.get(keyOf(s.user, s.field)) ?? -1) <= since) s.confirmed = fresh[s.field] ?? false;
-    if (s.inFlight !== null || s.desired !== s.confirmed) kept[s.field] = shown[s.field];
-  }
+  if (!believed) kept.settingsVersion = shown.settingsVersion;
   for (const field of ["notificationSounds", "announceThrows"] as const) {
-    if ((endedAt.get(keyOf(fresh.id, field)) ?? -1) > since) kept[field] = shown[field];
+    const s = slots.get(keyOf(fresh.id, field));
+    if (believed && s) s.confirmed = fresh[field] ?? false;
+    if (!believed || (s && (s.inFlight !== null || s.desired !== s.confirmed))) kept[field] = shown[field];
   }
   return kept;
 }
@@ -68,11 +65,11 @@ export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, sin
  * Writes a profile answer into ["me"]. An answer for someone other than the
  * cached person is never written: the identity is read again instead.
  */
-export function writeMe(qc: QueryClient, fresh: Me, since: number) {
+export function writeMe(qc: QueryClient, fresh: Me) {
   const shown = qc.getQueryData<Me | null>(["me"]);
   // Signed out (null) counts as someone else.
   if (shown?.id !== fresh.id) return void qc.refetchQueries({ queryKey: ["me"], exact: true });
-  qc.setQueryData<Me | null>(["me"], keepPendingSettings(fresh, shown, since));
+  qc.setQueryData<Me | null>(["me"], keepPendingSettings(fresh, shown));
 }
 
 /** Writes one setting into the cache, only while it still holds this person. */
@@ -81,12 +78,8 @@ function show(qc: QueryClient, s: Slot, v: boolean) {
 }
 
 /** Ends a slot: its callers are told, and later reads of the server are no longer masked. */
-function finish(qc: QueryClient, s: Slot, outcome: { me: Me } | { error: unknown }) {
+function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
   if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
-  // Pruned against whoever the cache shows now, never the slot's owner: a late save for someone gone must not erase theirs.
-  const cached = qc.getQueryData<Me | null>(["me"])?.id;
-  keepStampsFor(cached);
-  if (cached === s.user) endedAt.set(keyOf(s.user, s.field), ++clock);
   for (const w of s.waiters.splice(0)) {
     if ("me" in outcome) w.resolve(outcome.me);
     else w.reject(outcome.error);
@@ -97,7 +90,7 @@ function finish(qc: QueryClient, s: Slot, outcome: { me: Me } | { error: unknown
 function lost(qc: QueryClient, s: Slot, reread: boolean) {
   // The refused choice is not left showing: a failed identity read must not make it the next baseline.
   show(qc, s, s.confirmed);
-  finish(qc, s, { error: new Error("Signed out before the setting was saved.") });
+  finish(s, { error: new Error("Signed out before the setting was saved.") });
   if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
 }
 
@@ -119,11 +112,13 @@ function send(qc: QueryClient, s: Slot) {
       s.inFlight = null;
       tellOtherTabs();
       if (me?.id && me.id !== s.user) return lost(qc, s, true);
+      // Recorded even when the person is gone, so their older answers stay older.
+      const believed = !!me && isNewest(me);
       if (!stillHere(qc, s)) return;
-      s.confirmed = sent;
+      if (believed) s.confirmed = sent;
       if (s.desired !== s.confirmed) return send(qc, s);
       show(qc, s, s.confirmed);
-      finish(qc, s, { me });
+      finish(s, { me });
     },
     (e: unknown) => {
       s.inFlight = null;
@@ -152,14 +147,14 @@ async function recover(qc: QueryClient, s: Slot, e: unknown) {
   if (s.sends !== tag || s.inFlight !== null || slots.get(keyOf(s.user, s.field)) !== s) return;
   if (truth && truth.id !== s.user) return lost(qc, s, true);
   if (!stillHere(qc, s)) return;
-  if (truth) s.confirmed = truth[s.field] ?? false;
+  if (truth && isNewest(truth)) s.confirmed = truth[s.field] ?? false;
   if ((!truth || s.desired !== s.confirmed) && !s.retried) {
     s.retried = true;
     return send(qc, s);
   }
   show(qc, s, s.confirmed);
   const me = qc.getQueryData<Me | null>(["me"]);
-  finish(qc, s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
+  finish(s, truth && s.desired === s.confirmed && me ? { me } : { error: e });
 }
 
 /** Callers still waiting on a save, across every setting: at most one each. */

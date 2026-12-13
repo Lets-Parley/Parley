@@ -43,6 +43,8 @@ type User struct {
 	Name               string `json:"name"`
 	NotificationSounds bool   `json:"-"`
 	AnnounceThrows     bool   `json:"-"`
+	// SettingsVersion rises with every settings write; see SetSettings.
+	SettingsVersion int64 `json:"-"`
 	// Issuer is empty for an anonymous account and names the identity provider
 	// for a federated one.
 	Issuer string `json:"-"`
@@ -255,6 +257,7 @@ const resolveTokenColumns = `user_id,
 	          (select avatar_icon from users where id = user_id),
 	          (select notification_sounds from users where id = user_id),
 	          (select announce_throws from users where id = user_id),
+	          (select settings_version from users where id = user_id),
 	          ` + linkSessionExpr + `,
 	          ` + tokenExpiryExpr + `,
 	          embedded`
@@ -284,7 +287,7 @@ func (s *Users) ResolveToken(ctx context.Context, tokenHash []byte, touch bool) 
 	var expiresAt time.Time
 	var embedded bool
 	err := s.Pool.QueryRow(ctx, sql, tokenHash, s.idleTTL(), s.maxTTL()).
-		Scan(&u.ID, &u.Name, &u.Issuer, &u.Subject, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows, &u.LinkSessionID, &expiresAt, &embedded)
+		Scan(&u.ID, &u.Name, &u.Issuer, &u.Subject, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion, &u.LinkSessionID, &expiresAt, &embedded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenSession{}, ErrNoUser
 	}
@@ -445,19 +448,17 @@ func (s *Users) Rename(ctx context.Context, userID, name string, oldTokenHash, n
 	return u, tx.Commit(ctx)
 }
 
-func (s *Users) SetNotificationSounds(ctx context.Context, userID string, enabled bool) error {
-	_, err := s.Pool.Exec(ctx, "update users set notification_sounds = $2 where id = $1", userID, enabled)
-	return err
-}
-
 // SetSettings writes every given setting in one statement, leaving nil ones as
-// they are, and returns both as saved.
-func (s *Users) SetSettings(ctx context.Context, userID string, sounds, announce *bool) (bool, bool, error) {
-	var gotSounds, gotAnnounce bool
+// they are, and returns both as saved with the settings version that write
+// produced. Every write of these settings must bump settings_version here.
+func (s *Users) SetSettings(ctx context.Context, userID string, sounds, announce *bool) (User, error) {
+	u := User{ID: userID}
 	err := s.Pool.QueryRow(ctx, `update users
-		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws)
-		where id = $1 returning notification_sounds, announce_throws`, userID, sounds, announce).Scan(&gotSounds, &gotAnnounce)
-	return gotSounds, gotAnnounce, err
+		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws),
+		    settings_version = settings_version + 1
+		where id = $1 returning notification_sounds, announce_throws, settings_version`, userID, sounds, announce).
+		Scan(&u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion)
+	return u, err
 }
 
 // SetAvatar stores the chosen icon and reports whether the row actually
