@@ -974,7 +974,6 @@ function SplitFanStage({
               <button
                 type="submit"
                 data-lead={treeLead === "add" || undefined}
-                data-edge-drop={treeLead !== "add" || undefined}
                 className={`tt-btn ${treeLead === "add" ? "tt-btn-piece" : "tt-btn-quiet"}`}
                 aria-label={`Add story to ${storyName(parent)}`}>
                 <TtIcon name="plus" size={16} />

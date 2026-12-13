@@ -270,7 +270,6 @@ export function StoryQueue({
           <button
             onClick={() => setComposing(true)}
             data-lead={addLeads || undefined}
-            data-edge-drop={!addLeads || undefined}
             className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
           >
             + Add story
@@ -350,7 +349,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} data-edge-drop={parent.id !== leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
@@ -426,7 +425,6 @@ export function StoryQueue({
                 <button
                   data-queue-deal
                   data-lead={s.id === leadDeal || undefined}
-                  data-edge-drop={s.id !== leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
                   onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}

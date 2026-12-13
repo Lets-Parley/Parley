@@ -458,7 +458,7 @@ function AccessBand({
             </p>
           )}
           <div data-acts="">
-            <button type="button" className="tt-btn tt-btn-piece" data-primary="invite" onClick={() => void copyInvite()}>
+            <button type="button" className="tt-btn tt-btn-piece" data-lead="" data-primary="invite" onClick={() => void copyInvite()}>
               <TtIcon name="link" size={16} />
               <span aria-live="polite">{copied ? "Copied" : "Copy invite link"}</span>
             </button>
