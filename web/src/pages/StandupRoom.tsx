@@ -403,6 +403,8 @@ export function StandupRoom({
   // The turn lock holds until the request has settled as well as the beat has
   // passed, so a slow retry cannot race a second Done.
   const busyRef = useRef(false);
+  // The request that holds busy: a revoked one still releases it when it settles.
+  const busyOwner = useRef(0);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
@@ -434,15 +436,20 @@ export function StandupRoom({
   const turnReq = useRef(0);
   // Unmounting ends every request's claim on this page, in the commit that
   // removes it: none may speak after.
+  // Hiding the room (Activity) runs this too: a request still in flight keeps
+  // busy, so no second press goes out until it settles; shown again, a fresh
+  // stall timer gives it up if it never does.
   useLayoutEffect(() => {
     const req = turnReq;
     const stall = stallTimer;
+    if (busyRef.current)
+      stall.current = setTimeout(() => {
+        busyRef.current = false;
+        setBusy(false);
+      }, TURN_TIMEOUT_MS);
     return () => {
       req.current++;
       clearTimeout(stall.current);
-      // A revoked request can no longer release the lock, so it goes now.
-      busyRef.current = false;
-      setBusy(false);
       setPressedKey(null);
     };
   }, []);
@@ -467,6 +474,8 @@ export function StandupRoom({
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
+      busyOwner.current = mine;
+      let stallId: ReturnType<typeof setTimeout> | undefined;
       if (press) setPressedKey(press);
       try {
         // A stalled response would hold the lock forever: after a while the
@@ -490,7 +499,7 @@ export function StandupRoom({
           req,
           new Promise((_, reject) => {
             clearTimeout(stallTimer.current);
-            stallTimer.current = setTimeout(() => {
+            stallTimer.current = stallId = setTimeout(() => {
               timedOut = true;
               reject(stalled);
             }, TURN_TIMEOUT_MS);
@@ -507,8 +516,9 @@ export function StandupRoom({
         if (moved || turnNow.current !== turn) return;
         throw err;
       } finally {
-        clearTimeout(stallTimer.current);
-        if (mine === turnReq.current) {
+        clearTimeout(stallId);
+        if (mine === busyOwner.current) {
+          clearTimeout(stallTimer.current);
           busyRef.current = false;
           setBusy(false);
         }
