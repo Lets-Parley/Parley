@@ -15,11 +15,13 @@ import (
 // increment. A nil receiver is a no-op so the rest of the package can call
 // through without checking whether METRICS_ENABLED was set.
 type metrics struct {
-	registry           *prometheus.Registry
-	listenerReconnects prometheus.Counter
-	passcodeThrottled  prometheus.Counter
-	identityThrottled  prometheus.Counter
-	lookupThrottled    prometheus.Counter
+	registry             *prometheus.Registry
+	listenerReconnects   prometheus.Counter
+	roomDeliveryFailures *prometheus.CounterVec
+	roomDeliveryRepairs  *prometheus.CounterVec
+	passcodeThrottled    prometheus.Counter
+	identityThrottled    prometheus.Counter
+	lookupThrottled      prometheus.Counter
 }
 
 func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
@@ -30,6 +32,14 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 			Name: "parley_listener_reconnects_total",
 			Help: "Times this replica's session-notification LISTEN connection dropped and began reconnecting.",
 		}),
+		roomDeliveryFailures: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "parley_room_delivery_failures_total",
+			Help: "Failed room snapshot or Postgres notification attempts on this replica.",
+		}, []string{"path"}),
+		roomDeliveryRepairs: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "parley_room_delivery_repairs_total",
+			Help: "Pending room deliveries cleared by a successful send on this replica.",
+		}, []string{"path"}),
 		passcodeThrottled: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "parley_passcode_throttled_total",
 			Help: "Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent.",
@@ -46,6 +56,8 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 	reg.MustRegister(
 		collectors.NewGoCollector(),
 		m.listenerReconnects,
+		m.roomDeliveryFailures,
+		m.roomDeliveryRepairs,
 		m.passcodeThrottled,
 		m.identityThrottled,
 		m.lookupThrottled,
@@ -74,6 +86,18 @@ func (m *metrics) incListenerReconnects() {
 		return
 	}
 	m.listenerReconnects.Inc()
+}
+
+func (m *metrics) incRoomDeliveryFailure(path string) {
+	if m != nil {
+		m.roomDeliveryFailures.WithLabelValues(path).Inc()
+	}
+}
+
+func (m *metrics) incRoomDeliveryRepair(path string) {
+	if m != nil {
+		m.roomDeliveryRepairs.WithLabelValues(path).Inc()
+	}
 }
 
 func (m *metrics) incPasscodeThrottled() {
