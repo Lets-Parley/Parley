@@ -167,9 +167,10 @@ spec:
             - name: PARLEY_BOOTSTRAP_ADMIN
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.auth.oidc.maxOrgsPerUser }}
+            {{- /* Not `with`: 0 must render, so the app refuses it as it refuses the raw env var. */}}
+            {{- if and (hasKey .Values.auth.oidc "maxOrgsPerUser") (ne (toString .Values.auth.oidc.maxOrgsPerUser) "") }}
             - name: PARLEY_MAX_ORGS_PER_USER
-              value: {{ . | quote }}
+              value: {{ .Values.auth.oidc.maxOrgsPerUser | toString | quote }}
             {{- end }}
             {{- if .Values.auth.oidc.existingSecret }}
             - name: OIDC_CLIENT_SECRET

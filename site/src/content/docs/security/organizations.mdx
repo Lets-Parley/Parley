@@ -180,6 +180,11 @@ A revocation is a tombstone, so it beats any claim that arrives later: the group
 membership re-appearing at the provider does not undo it, and neither does the
 bootstrap-admin setting. An admin has to restore them explicitly.
 
+An admin may also revoke someone who never belonged to the org, to block a
+later claim-driven join. That tombstone is preemptive: it touches none of the
+person's credentials (their calendar feed keeps working), and restoring it
+deletes the tombstone rather than enrolling them.
+
 ## A broad claim value is a broad org
 
 An org matches one exact, case-sensitive claim value. Point one at a group

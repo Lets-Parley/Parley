@@ -514,12 +514,19 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 		// An upsert rather than an update: an admin may revoke somebody with
 		// no org_members row yet, where an update would affect zero rows and
 		// the next sign-in would insert a clean one.
-		if _, err := tx.Exec(ctx, `
-			insert into org_members (org_id, user_id, role, revoked_at)
-			values ($1, $2, $3, now())
-			on conflict (org_id, user_id) do update set revoked_at = now()`,
-			scope.OrgID, userID, orgRoleMember); err != nil {
+		// A row inserted here is preemptive: the person never belonged, so the
+		// revoke reaches none of their credentials below.
+		var preemptive bool
+		if err := tx.QueryRow(ctx, `
+			insert into org_members (org_id, user_id, role, revoked_at, preemptive)
+			values ($1, $2, $3, now(), true)
+			on conflict (org_id, user_id) do update set revoked_at = now()
+			returning preemptive`,
+			scope.OrgID, userID, orgRoleMember).Scan(&preemptive); err != nil {
 			return fmt.Errorf("revoking an org member: %w", err)
+		}
+		if preemptive {
+			return audit(ctx, tx, scope, SpaceRef{}, "member.revoke", userID)
 		}
 		// The calendar feed is a long-lived credential. Revoking the org
 		// membership revokes it in the same transaction, so a URL handed out
@@ -596,9 +603,16 @@ func promoteSuccessors(ctx context.Context, tx pgx.Tx, spaceIDs []string, userID
 // keeps the two states honestly apart.
 func (s *Store) RestoreOrgMember(ctx context.Context, scope Scope, userID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// A preemptive tombstone is lifted by deleting it: clearing revoked_at
+		// would enroll someone who never joined.
 		tag, err := tx.Exec(ctx,
-			"update org_members set revoked_at = null where org_id = $1 and user_id = $2 and revoked_at is not null",
+			"delete from org_members where org_id = $1 and user_id = $2 and revoked_at is not null and preemptive",
 			scope.OrgID, userID)
+		if err == nil && tag.RowsAffected() == 0 {
+			tag, err = tx.Exec(ctx,
+				"update org_members set revoked_at = null where org_id = $1 and user_id = $2 and revoked_at is not null",
+				scope.OrgID, userID)
+		}
 		if err != nil {
 			return fmt.Errorf("restoring an org member: %w", err)
 		}

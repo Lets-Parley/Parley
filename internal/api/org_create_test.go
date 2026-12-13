@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -366,6 +367,7 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	cfg.MaxConns = 16
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -386,20 +388,53 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 	for i := range cookies {
 		cookies[i] = signIn(t, srv, idp)
 	}
+	// Hold the creator's row so every create blocks on it. Under repeatable
+	// read each one has then taken its snapshot before the first commit,
+	// which is the overlap the cap must survive.
+	userID := userIDOf(t, srv, cookies[0])
+	ctx := context.Background()
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(ctx, "select 1 from users where id = $1 for update", userID); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
+	outs := make([]map[string]any, len(codes))
 	for i := range codes {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes[i], _ = createOrgReq(t, srv, cookies[i], fmt.Sprintf("rr%d-%s", i, s), "R", "")
+			codes[i], outs[i] = createOrgReq(t, srv, cookies[i], fmt.Sprintf("rr%d-%s", i, s), "R", "")
 		}()
 	}
-	wg.Wait()
-	created := 0
-	for _, c := range codes {
-		if c == http.StatusCreated {
-			created++
+	deadline := time.Now().Add(20 * time.Second)
+	for waiting := 0; waiting < len(codes); {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d creates reached the lock", waiting)
 		}
+		if err := pool.QueryRow(ctx, `
+			select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	created, capped := 0, 0
+	for i, c := range codes {
+		switch {
+		case c == http.StatusCreated:
+			created++
+		case c == http.StatusForbidden && outs[i]["error"] == store.ErrOrgCapReached.Error():
+			capped++
+		}
+	}
+	if capped != 5 {
+		t.Errorf("cap refusals = %d (%v %v), want 5", capped, codes, outs)
 	}
 	if created != 3 {
 		t.Fatalf("parallel creates under repeatable read: %d created (%v), want 3", created, codes)

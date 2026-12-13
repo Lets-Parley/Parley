@@ -124,7 +124,7 @@ func (o *Orgs) AddMember(ctx context.Context, orgID, userID, role string) error 
 	}
 	_, err := o.Pool.Exec(ctx, `
 		insert into org_members (org_id, user_id, role) values ($1, $2, $3)
-		on conflict (org_id, user_id) do update set role = excluded.role, revoked_at = null`,
+		on conflict (org_id, user_id) do update set role = excluded.role, revoked_at = null, preemptive = false`,
 		orgID, userID, role)
 	if err != nil {
 		return fmt.Errorf("adding an org member: %w", err)

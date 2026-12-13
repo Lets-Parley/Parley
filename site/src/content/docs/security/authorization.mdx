@@ -57,7 +57,7 @@ exposure and sits outside `/api`.
 The instance operator is a non-revoked admin of the default org. There is no
 separate account, flag or setting: whoever the default org's Members tab lists
 as an admin is an operator, re-read on every request, so a revocation or
-demotion takes effect at once. `requireInstanceOperator` is the one gate. It
+demotion takes effect for every request that starts after it commits. `requireInstanceOperator` is the one gate. It
 reads no URL parameter, so an admin of any other org is refused `403`, and an
 embedded session or a signed-link guest is never an operator, whoever holds it.
 
