@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -232,10 +232,9 @@ else changes. The chart fills it in from `metadata.name`.
 </EnvVar>
 
 <EnvVar name="PARLEY_CONFIG_FILE" badValue="Refuses to start if the file is missing or a line is not KEY=value">
-Path to an optional file of `KEY=value` lines, merged **under** the environment:
-a variable already set in the environment keeps its value and the file only
-fills the gaps, so a container's environment can always override a file baked
-into an image.
+Path to an optional file of `KEY=value` lines. Nonempty environment variables
+take precedence. Parley reads the file at startup to fill empty or missing
+values.
 
 The syntax is deliberately tiny — blank lines, `#` comments, and `KEY=value`
 with optional surrounding whitespace and optional quotes around the value. There
@@ -243,7 +242,8 @@ is no interpolation, no `export`, and no multi-line value. Naming a file that
 does not exist, or a line without an `=`, stops the process: a typo'd path that
 quietly ran on defaults is the failure fail-fast exists to prevent.
 
-Leaving it unset is fine and is what every deployment in these docs does.
+For a read-only Compose mount, see
+[Compose sign-in and upgrades](/security/authentication/#compose-sign-in-and-upgrades).
 </EnvVar>
 
 <EnvVar name="SESSION_IDLE_TTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
@@ -548,7 +548,8 @@ Open mode is trusted-network-only. A public deployment needs a room code or an
 external SSO/authentication proxy plus ingress abuse controls.
 
 See [Authentication](/security/authentication/) before switching a running
-instance — it signs everyone out.
+instance. OIDC stops accepting ordinary anonymous sessions. Signed-link guests
+retain access to their assigned session.
 </EnvVar>
 
 <EnvVar name="OIDC_ISSUER" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start" derives="The discovery document at <issuer>/.well-known/openid-configuration">

@@ -350,11 +350,14 @@ export function StandupRoom({
   // Where it failed, not just that it did. One string at the foot of the page
   // took failures from ready, start, next, skip and end alike — the same shape
   // the poker room shed in #223.
+  // One turn: the speaker and when they began, so a restart that opens on the
+  // same speaker is a new turn.
+  const turnKey = `${st.currentSpeakerId}:${st.speakerStartedAt}`;
   const [fail, setFail] = useState<(Fail & { where: Where; turn?: string | null }) | null>(null);
   // A turn action's error belongs to that turn: it goes when the turn does.
   useEffect(() => {
-    setFail((f) => (f?.turn !== undefined && f.turn !== st.currentSpeakerId ? null : f));
-  }, [st.currentSpeakerId]);
+    setFail((f) => (f?.turn !== undefined && f.turn !== turnKey ? null : f));
+  }, [turnKey]);
   // Which entry is on show. Read-only, and deliberately separate from the
   // viewer's own draft above: reusing that would autosave someone else's words
   // onto your row. Null means "follow the turn"; a pick holds against it, so a
@@ -387,6 +390,10 @@ export function StandupRoom({
     }, 400);
   }, []);
   useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // The turn lock holds until the request has settled as well as the beat has
+  // passed, so a slow retry cannot race a second Done.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
   // carried across a handoff) is not a press of this bar.
@@ -406,13 +413,14 @@ export function StandupRoom({
   };
   // My own Done, once pressed, holds its fill in a pressed look through the exit.
   const [pressedKey, setPressedKey] = useState<string | null>(null);
-  const speakerNow = useRef(st.currentSpeakerId);
-  speakerNow.current = st.currentSpeakerId;
+  const turnNow = useRef(turnKey);
+  turnNow.current = turnKey;
   // The outcome on screen when the request goes (a retry sends the fresh one):
   // the server refuses a Done whose "who is next" has since changed.
   const nextNow = useRef<string | undefined>(undefined);
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
+  const turnReq = useRef(0);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -420,25 +428,43 @@ export function StandupRoom({
     if (e.detail > 0 && began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
-    if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
+    if (lockedRef.current || busyRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
-    if (name === "next" && myTurn) setPressedKey(turnBtnKey);
+    busyRef.current = true;
+    setBusy(true);
+    const press = name === "next" && myTurn ? turnBtnKey : null;
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
+    const turn = turnKey;
     void run(async () => {
+      // Only the latest request may clear the press or speak; a retry is a new one.
+      const mine = ++turnReq.current;
+      if (press) setPressedKey(press);
       try {
         await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
       } catch (err) {
+        if (mine !== turnReq.current) return;
+        // The latest request owns the press, whatever became of the turn.
+        setPressedKey(null);
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        if (moved || speakerNow.current !== expected) return;
-        // Who is next changed under us: fetch the room's state afresh.
+        // The advance's broadcast may have been lost, or who is next changed
+        // under us: fetch the room's state afresh.
         if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+        if (moved || turnNow.current !== turn) return;
         throw err;
+      } finally {
+        if (mine === turnReq.current) {
+          busyRef.current = false;
+          setBusy(false);
+        }
       }
-    }, { turn: expected });
+    }, { turn, again: () => turnActionRef.current(name, { detail: 0 }) });
   };
+  // Try again goes through the same guarded entry as the click, from the latest render.
+  const turnActionRef = useRef(turnAction);
+  turnActionRef.current = turnAction;
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
   const [kudoTo, setKudoTo] = useState("");
@@ -667,7 +693,7 @@ export function StandupRoom({
 
   async function run(
     fn: () => Promise<unknown>,
-    { where = "round", retry = true, turn }: { where?: Where; retry?: boolean; turn?: string | null } = {},
+    { where = "round", retry = true, turn, again }: { where?: Where; retry?: boolean; turn?: string | null; again?: () => void } = {},
   ) {
     try {
       setFail(null);
@@ -676,7 +702,7 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
+      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined });
       return false;
     }
   }
@@ -722,6 +748,7 @@ export function StandupRoom({
         fail={fail}
         onDismiss={() => setFail(null)}
         onRetry={fail.retry ? () => void fail.retry!() : undefined}
+        retryLocked={fail.where === "round" && (busy || locked)}
       />
     ) : null;
 
@@ -901,7 +928,7 @@ export function StandupRoom({
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
         label: caughtEnds
           ? "Finish round"
-          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
+          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : caughtEnds === false ? "Next" : "End turn",
         signal: mineCaught && caughtEnds === false,
       }
     : null;
@@ -937,7 +964,7 @@ export function StandupRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnBtnKey]);
   // Locked from the press until the catch.
-  const barLocked = turnBar.shown && (locked || inFlight);
+  const barLocked = turnBar.shown && (locked || busy || inFlight);
   const operable = turnBar.shown && !barLocked;
   useLayoutEffect(() => {
     if (operable) operableAt.current = performance.now();

@@ -216,10 +216,13 @@ export function ErrorRow({
   fail,
   onDismiss,
   onRetry,
+  retryLocked,
 }: {
   fail: Fail;
   onDismiss: () => void;
   onRetry?: () => void;
+  /** Held while a request is in flight: the link stays put but does nothing. */
+  retryLocked?: boolean;
 }) {
   return (
     <div
@@ -229,7 +232,7 @@ export function ErrorRow({
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (
-        <button onClick={onRetry} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
+        <button onClick={retryLocked ? undefined : onRetry} aria-disabled={retryLocked || undefined} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
           Try again
         </button>
       )}
