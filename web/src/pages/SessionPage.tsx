@@ -96,8 +96,8 @@ function SessionRoom({ id }: { id: string }) {
   const [endError, setEndError] = useState<string | null>(null);
   const toast = useToast();
   const setAnnounceOthers = useCallback(
-    (on: boolean) => void saveAnnounceThrows(qc, on).catch(() => toast("Couldn't change that. Try again.")),
-    [qc, toast],
+    (on: boolean) => void saveAnnounceThrows(qc, on, liveIdentity?.id).catch(() => toast("Couldn't change that. Try again.")),
+    [qc, toast, liveIdentity?.id],
   );
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);

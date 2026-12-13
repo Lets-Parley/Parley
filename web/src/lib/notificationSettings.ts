@@ -28,6 +28,11 @@ let clock = 0;
 const endedAt = new Map<string, number>();
 /** Take before reading the server, and pass to keepPendingSettings with the answer. */
 export const readStamp = () => clock;
+/** Completion stamps are kept only for the person the cache shows; any other identity drops them. */
+function pruneStamps(id: string | undefined) {
+  for (const k of endedAt.keys()) if (!id || !k.startsWith(`${id} `)) endedAt.delete(k);
+}
+export const stampCount = () => endedAt.size;
 
 /** After this the caller stops waiting, so a control is never held busy; the save itself carries on. */
 export const saveDeadlineMs = 10_000;
@@ -45,9 +50,7 @@ function tellOtherTabs() {
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, since: number): Me {
   const kept = { ...fresh };
-  if (shown && shown.id !== fresh.id) {
-    for (const k of endedAt.keys()) if (!k.startsWith(`${fresh.id} `)) endedAt.delete(k);
-  }
+  pruneStamps(shown?.id === fresh.id ? fresh.id : undefined);
   if (!shown || shown.id !== fresh.id) return kept;
   for (const s of slots.values()) {
     if (s.user !== fresh.id) continue;
@@ -65,7 +68,8 @@ export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, sin
  */
 export function writeMe(qc: QueryClient, fresh: Me, since: number) {
   const shown = qc.getQueryData<Me | null>(["me"]);
-  if (shown && shown.id !== fresh.id) return void qc.refetchQueries({ queryKey: ["me"], exact: true });
+  // Signed out (null) counts as someone else.
+  if (shown?.id !== fresh.id) return void qc.refetchQueries({ queryKey: ["me"], exact: true });
   qc.setQueryData<Me | null>(["me"], keepPendingSettings(fresh, shown, since));
 }
 
@@ -77,6 +81,7 @@ function show(qc: QueryClient, s: Slot, v: boolean) {
 /** Ends a slot: its callers are told, and later reads of the server are no longer masked. */
 function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
   if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
+  pruneStamps(s.user);
   endedAt.set(keyOf(s.user, s.field), ++clock);
   for (const w of s.waiters.splice(0)) {
     if ("me" in outcome) w.resolve(outcome.me);
@@ -86,6 +91,8 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
 
 /** The slot's person is gone: nothing more is sent for them, and the identity is read again. */
 function lost(qc: QueryClient, s: Slot, reread: boolean) {
+  // The refused choice is not left showing: a failed identity read must not make it the next baseline.
+  show(qc, s, s.confirmed);
   finish(s, { error: new Error("Signed out before the setting was saved.") });
   if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
 }
@@ -162,9 +169,14 @@ export const waitingSaves = () => [...slots.values()].reduce((n, s) => n + s.wai
  * deadline, whichever is first; a newer choice settles an older caller at
  * once. A link guest (no announceThrows) has no settings and sends nothing.
  */
-function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
+function save(qc: QueryClient, field: Setting, enabled: boolean, rendered: string | undefined): Promise<Me> {
   const current = qc.getQueryData<Me | null>(["me"]);
   if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
+  // The control was drawn for someone the cache no longer holds: its click is theirs, not the new person's.
+  if (rendered !== current.id) {
+    void qc.refetchQueries({ queryKey: ["me"], exact: true });
+    return Promise.reject(new Error("Your account changed. Try again."));
+  }
   const user = current.id;
   const key = keyOf(user, field);
   let s = slots.get(key);
@@ -192,8 +204,9 @@ function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
   });
 }
 
-export const saveNotificationSounds = (qc: QueryClient, enabled: boolean) => save(qc, "notificationSounds", enabled);
-export const saveAnnounceThrows = (qc: QueryClient, enabled: boolean) => save(qc, "announceThrows", enabled);
+/** `user` is the id of the person the control was rendered for. */
+export const saveNotificationSounds = (qc: QueryClient, enabled: boolean, user: string | undefined) => save(qc, "notificationSounds", enabled, user);
+export const saveAnnounceThrows = (qc: QueryClient, enabled: boolean, user: string | undefined) => save(qc, "announceThrows", enabled, user);
 
 export function listenForNotificationChanges(refresh: () => void) {
   if (!("BroadcastChannel" in globalThis)) return () => {};

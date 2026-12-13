@@ -32,7 +32,7 @@ export function useNotificationSoundControls(
     }
     setSaving(true);
     try {
-      const saved = await saveNotificationSounds(qc, next);
+      const saved = await saveNotificationSounds(qc, next, me?.id);
       if (next && saved.notificationSounds) {
         void activation?.then(async (ready) => {
           if (request !== audioRequest.current || !mounted.current) return;
@@ -53,6 +53,7 @@ export function useNotificationSoundControls(
   async function recover() {
     const ready = await notificationAudio.activate();
     if (!mounted.current) return;
+    if (!qc.getQueryData<Me | null>(["me"])?.notificationSounds) return;
     onBlockedChange(!ready);
     if (ready) await notificationAudio.play("poker-start");
   }

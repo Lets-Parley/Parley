@@ -126,12 +126,15 @@ func TestNotificationSettingsRefusesAnotherAccount(t *testing.T) {
 	_, adaMe := doJSON(t, srv, http.MethodGet, "/api/me", "", ada)
 	_, melMe := doJSON(t, srv, http.MethodGet, "/api/me", "", mel)
 
-	resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"userId":"`+adaMe["id"].(string)+`","notificationSounds":true}`, mel)
+	resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"userId":"`+adaMe["id"].(string)+`","notificationSounds":true,"announceThrows":true}`, mel)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("mismatched userId: got %d (%v), want 409", resp.StatusCode, body)
 	}
-	if _, got := doJSON(t, srv, http.MethodGet, "/api/me", "", mel); got["notificationSounds"] != false {
-		t.Errorf("refused save still wrote: notificationSounds = %v", got["notificationSounds"])
+	for name, cookie := range map[string]*http.Cookie{"Ada": ada, "Mel": mel} {
+		_, got := doJSON(t, srv, http.MethodGet, "/api/me", "", cookie)
+		if got["notificationSounds"] != false || got["announceThrows"] != false {
+			t.Errorf("%s after a refused save: notificationSounds = %v, announceThrows = %v, want false, false", name, got["notificationSounds"], got["announceThrows"])
+		}
 	}
 	if resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", `{"userId":"`+melMe["id"].(string)+`","notificationSounds":true}`, mel); resp.StatusCode != http.StatusOK || body["notificationSounds"] != true {
 		t.Fatalf("matching userId: got %d (%v)", resp.StatusCode, body)
