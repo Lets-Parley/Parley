@@ -202,48 +202,45 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	var raw [8]byte
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
-	if to != "" {
-		// The flag above is the middleware's snapshot. A throw is accepted
-		// only under a share lock on the room's row, re-reading the switch,
-		// and its replica notice is sent in that transaction, so delivery
-		// happens at commit. The toggle's UPDATE waits for the lock: a throw
-		// accepted before the toggle commits may still be delivered, and none
-		// is accepted after it.
-		off, ended, err := a.acceptThrow(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
-		switch {
-		case err != nil:
-			slog.Error("could not accept a throw", "session", sess.ID, "error", err)
-			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
-			return
-		case ended:
-			http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
-			return
-		case off:
-			http.Error(w, throwsOff, http.StatusForbidden)
-			return
-		}
-		a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
-		w.WriteHeader(http.StatusNoContent)
+	// The flag above is the middleware's snapshot. Every emote is accepted
+	// only under a share lock on the room's row, re-reading the switch, and
+	// its replica notice is sent in that transaction, so delivery happens at
+	// commit. The toggle's UPDATE waits for the lock: a throw accepted before
+	// the toggle commits may still be delivered, and none is accepted after
+	// it. A self emote is accepted either way and carries the switch it read.
+	on, ended, err := a.acceptEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	switch {
+	case err != nil:
+		slog.Error("could not accept an emote", "session", sess.ID, "error", err)
+		http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
+		return
+	case ended:
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+		return
+	case to != "" && !on:
+		http.Error(w, throwsOff, http.StatusForbidden)
 		return
 	}
-	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
-	a.notifyEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, on)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // broadcastEmote sends the emote event to this replica's sockets in the room.
 // Guests get the same frame: user ids, an event id and a name from the fixed
-// set. `to` is omitted for a self emote.
-func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
+// set. `to` is omitted for a self emote. throwsOn is the room's switch as the
+// server read it when it accepted the emote (under the share lock for a
+// throw), so a shared screen can decide from the frame alone.
+func (a *app) broadcastEmote(sessionID, userID, emote, to, id string, throwsOn bool) {
 	type frame struct {
-		ID     string `json:"id"`
-		UserID string `json:"userId"`
-		Emote  string `json:"emote"`
-		To     string `json:"to,omitempty"`
+		ID       string `json:"id"`
+		UserID   string `json:"userId"`
+		Emote    string `json:"emote"`
+		To       string `json:"to,omitempty"`
+		ThrowsOn bool   `json:"throwsOn"`
 	}
 	msg, err := json.Marshal(struct {
 		Emote frame `json:"emote"`
-	}{frame{id, userID, emote, to}})
+	}{frame{id, userID, emote, to, throwsOn}})
 	if err != nil {
 		slog.Error("could not encode an emote frame", "session", sessionID, "error", err)
 		return
@@ -253,41 +250,36 @@ func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
 
 const throwsOff = `{"error":"throws are off in this room"}`
 
-// acceptThrow re-reads the room's switch and whether it has ended under a
-// share lock and, if the throw may go ahead, sends the replica notice in the
-// same transaction. ended or off report a refusal; nothing is sent then.
-func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id string) (off, ended bool, err error) {
+// acceptEmote re-reads the room's switch and whether it has ended under a
+// share lock and, if the emote may go ahead, sends the replica notice in the
+// same transaction. ended, or a throw (to set) while off, is a refusal and
+// sends nothing; a self emote goes ahead and reports the switch it read.
+func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id string) (on, ended bool, err error) {
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
 		return false, false, err
 	}
 	defer tx.Rollback(ctx)
-	var on bool
 	if err := tx.QueryRow(ctx,
 		"select throws_enabled, ended_at is not null from sessions where id = $1 for share", sessionID,
 	).Scan(&on, &ended); err != nil {
 		return false, false, err
 	}
-	if ended || !on {
-		return !on, ended, nil
+	if ended || (to != "" && !on) {
+		return on, ended, nil
 	}
-	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
+	target, state := to, "off"
+	if target == "" {
+		target = "-"
+	}
+	if on {
+		state = "on"
+	}
+	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + target + " " + id + " " + state
 	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
 		return false, false, err
 	}
-	return false, false, tx.Commit(ctx)
-}
-
-// notifyEmote is best-effort like notify: a lost emote costs nothing. The id
-// is minted once, at the origin; receivers carry it and never mint one.
-func (a *app) notifyEmote(ctx context.Context, sessionID, userID, emote, to, id string) {
-	if to == "" {
-		to = "-"
-	}
-	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
-	if _, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
-		slog.Error("could not notify other replicas of an emote", "session", sessionID, "error", err)
-	}
+	return on, false, tx.Commit(ctx)
 }
 
 var errNotSeated = errors.New("not seated in this session")

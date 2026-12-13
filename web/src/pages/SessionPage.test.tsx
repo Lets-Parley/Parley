@@ -61,8 +61,9 @@ vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: vi.fn(async (_method: string, path: string) => {
+    api: vi.fn(async (_method: string, path: string, body?: unknown) => {
       if (path === "/api/me") return apiMeResponse;
+      if (path === "/api/me/settings") return (apiMeResponse = { ...apiMeResponse, ...(body as Partial<Me>) });
       if (path === "/api/auth") return { mode: "open" };
       if (path.startsWith("/api/orgs/acme/spaces/"))
         return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
@@ -168,8 +169,9 @@ beforeEach(() => {
   vi.mocked(notificationAudio.play).mockClear();
   // The expired-session case swaps api's implementation; put the default back
   // so later cases are not stranded behind a closed-over signedIn=false.
-  vi.mocked(api).mockImplementation(async (_method: string, path: string) => {
+  vi.mocked(api).mockImplementation(async (_method: string, path: string, body?: unknown) => {
     if (path === "/api/me") return apiMeResponse;
+    if (path === "/api/me/settings") return (apiMeResponse = { ...apiMeResponse, ...(body as Partial<Me>) });
     if (path === "/api/auth") return { mode: "open" };
     if (path.startsWith("/api/orgs/acme/spaces/"))
       return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
@@ -252,6 +254,25 @@ describe("Standup summary link", () => {
 });
 
 describe("SessionPage wiring", () => {
+  it("saves the announce-others setting from your own seat and keeps it on", async () => {
+    mockStatus = "live";
+    mockData = {
+      ...envelope,
+      presence: ["marcus", "dana"],
+      participants: [...envelope.participants, { userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false }],
+      state: { ...envelope.state, entries: [...(envelope.state as unknown as { entries: unknown[] }).entries, { userId: "marcus", yesterday: "", today: "", blockers: "", position: 2, skipped: false }] },
+    } as Envelope;
+    renderApp(<SessionPage />);
+    const seat = async () => (await screen.findAllByRole("button", { name: /^Marcus Okonjo, you/ }))[0];
+    await userEvent.click(await seat());
+    const item = screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ });
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(item);
+    expect(api).toHaveBeenCalledWith("PATCH", "/api/me/settings", { announceThrows: true });
+    await userEvent.click(await seat());
+    await waitFor(() => expect(screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ }).getAttribute("aria-checked")).toBe("true"));
+  });
+
   it("hands a member the space invite link from inside the room", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

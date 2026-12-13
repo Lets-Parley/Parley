@@ -284,7 +284,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn-piece[data-lead][data-pending]:not(:disabled) { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
 [data-world="tabletop"] .tt-btn-go[data-lead][data-pending]:not(:disabled) { background: var(--tt-go); color: var(--tt-go-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
 [data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go)[data-lead][data-pending]:not(:disabled):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
-/* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
+/* Pressed and on its way: keeps its own fill, held in the press, through the exit,
+   locked or not. */
+[data-world="tabletop"] .tt-btn-piece[data-pressed][aria-disabled="true"] { background: var(--tt-action); color: var(--tt-action-ink); }
+[data-world="tabletop"] .tt-btn-signal[data-pressed][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); }
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }

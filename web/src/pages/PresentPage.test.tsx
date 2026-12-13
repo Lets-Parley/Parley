@@ -7,12 +7,14 @@ import type { Envelope } from "../lib/api";
 import { PresentPage } from "./PresentPage";
 import { useSession } from "../lib/useSession";
 import type { ConnectionStatus } from "../lib/socket";
+import type { ReceivedReaction } from "../lib/useSession";
 
 let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
+let mockReactions: ReceivedReaction[] = [];
 vi.mock("../lib/useSession", () => ({
-  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus })),
+  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions })),
 }));
 
 let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
@@ -23,6 +25,7 @@ vi.mock("../lib/api", async (orig) => ({
 
 beforeEach(() => {
   mockStatus = "live";
+  mockReactions = [];
   mockMe = () => Promise.reject(new Error("signed out"));
 });
 
@@ -949,5 +952,90 @@ describe("PresentPage shared screen", () => {
     expect([state("dana"), state("marcus"), state("levi")]).toEqual(["done", "speaking", "up next"]);
     expect(document.querySelector('[data-seat-user="marcus"]')?.hasAttribute("data-now")).toBe(true);
     expect(document.querySelector('[data-seat-user="dana"]')?.hasAttribute("data-now")).toBe(false);
+  });
+});
+
+describe("throws on the shared screen", () => {
+  const heart: ReceivedReaction = { id: "r1", from: "marcus", to: "dana", emote: "heart", at: 0 };
+  const showThrow = (throwsEnabled?: boolean) => {
+    mockEnv = { ...poker(false), throwsEnabled };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    // As the server stamps the frame: accepted while the room's switch was off.
+    mockReactions = [{ ...heart, throwsOn: throwsEnabled !== false }];
+    view.rerender(<PresentPage id="sess-1" />);
+    return view.container;
+  };
+  beforeEach(() => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const x = { dana: 300, marcus: 700 }[this.dataset.throwAnchor ?? ""];
+      return (x ? { left: x - 40, top: 300, width: 80, height: 80, right: x + 40, bottom: 380, x: x - 40, y: 300 } : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0 }) as DOMRect;
+    });
+    return () => vi.restoreAllMocks();
+  });
+
+  it("draws a throw from the sender's seat to the target's on the room's engine, with no seat menu", () => {
+    const container = showThrow();
+    const disc = container.querySelector<HTMLElement>('[data-reaction="r1"]');
+    expect(disc).not.toBeNull();
+    // Painted at the sender's head, about to fly: the room's engine, not a still.
+    expect(disc!.dataset.still).toBeUndefined();
+    expect(disc!.style.transform).toMatch(/translate\(/);
+    expect(container.querySelector('[data-throw-anchor="dana"]')).not.toBeNull();
+    // A display, not a seat: nothing on it opens a menu or announces.
+    expect(container.querySelector("[aria-haspopup=menu]")).toBeNull();
+    expect(screen.queryByTestId("throw-announcer")).toBeNull();
+  });
+
+  it("lets a disc in flight finish when throws go off, and never plays what arrived while off", () => {
+    let frames: FrameRequestCallback[] = [];
+    let now = 1000;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [heart];
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    // Off with the heart in the air: it keeps moving on its own physics.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    view.rerender(<PresentPage id="sess-1" />);
+    const disc = view.container.querySelector<HTMLElement>('[data-reaction="r1"]')!;
+    const before = disc.style.transform;
+    tick();
+    expect(disc.isConnected).toBe(true);
+    expect(disc.style.opacity).toBe("1");
+    expect(disc.style.transform).not.toBe(before);
+    // A throw received while off, delivered in the same batch as the frame that turns throws back on: never drawn.
+    act(() => {
+      mockReactions = [heart, { ...heart, id: "r2", throwsOn: false }];
+      mockEnv = { ...poker(false), throwsEnabled: true };
+      view.rerender(<PresentPage id="sess-1" />);
+    });
+    tick();
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    expect(view.container.querySelector('[data-reaction="r2"]')).toBeNull();
+    frames = [];
+  });
+
+  it("follows the frame, not the room's envelope, when the switch frame is late either way", () => {
+    // The off frame has not arrived yet: the envelope still says on, the reaction says off.
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-off"]')).toBeNull();
+    // The on frame has not arrived yet: the envelope still says off, the reaction says on.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }, { ...heart, id: "late-on", throwsOn: true }];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-on"]')).not.toBeNull();
+  });
+
+  it("draws nothing when the facilitator has turned throws off", () => {
+    const container = showThrow(false);
+    expect(container.querySelector("[data-reaction]")).toBeNull();
   });
 });

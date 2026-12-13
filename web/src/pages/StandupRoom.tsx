@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
+import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
@@ -31,6 +31,8 @@ import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../l
 
 // Marigold is "me, now": the speaker ending their own turn.
 const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
+// How long a Done, Next or Skip may hold the turn lock before it is given up.
+const TURN_TIMEOUT_MS = 10_000;
 
 export type StandupEntry = {
   userId: string;
@@ -393,6 +395,7 @@ export function StandupRoom({
   // The turn lock holds until the request has settled as well as the beat has
   // passed, so a slow retry cannot race a second Done.
   const busyRef = useRef(false);
+  const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
@@ -421,6 +424,20 @@ export function StandupRoom({
   nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
   const qc = useQueryClient();
   const turnReq = useRef(0);
+  // Unmounting ends every request's claim on this page, in the commit that
+  // removes it: none may speak after.
+  useLayoutEffect(() => {
+    const req = turnReq;
+    const stall = stallTimer;
+    return () => {
+      req.current++;
+      clearTimeout(stall.current);
+      // A revoked request can no longer release the lock, so it goes now.
+      busyRef.current = false;
+      setBusy(false);
+      setPressedKey(null);
+    };
+  }, []);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -438,12 +455,39 @@ export function StandupRoom({
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
     const turn = turnKey;
+    const startedAt = st.speakerStartedAt;
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
       if (press) setPressedKey(press);
       try {
-        await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
+        // A stalled response would hold the lock forever: after a while the
+        // press is given up and offered again. The server's turn check refuses
+        // the old request if it lands after a retry.
+        const req = action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt });
+        let timedOut = false;
+        const stalled = new NetworkError("turn request timed out");
+        // A late answer still speaks for the latest press: a success or a 409
+        // takes back the timeout's error (only that one), and a 409 refetches the room.
+        const takeBack = () => setFail((f) => (f?.turn === turn && f.msg === errorText(stalled) ? null : f));
+        req.then(
+          () => timedOut && mine === turnReq.current && takeBack(),
+          (late: unknown) => {
+            if (!timedOut || mine !== turnReq.current || !(late instanceof ApiError && late.status === 409)) return;
+            void qc.invalidateQueries({ queryKey: ["session", env.id] });
+            takeBack();
+          },
+        );
+        await Promise.race([
+          req,
+          new Promise((_, reject) => {
+            clearTimeout(stallTimer.current);
+            stallTimer.current = setTimeout(() => {
+              timedOut = true;
+              reject(stalled);
+            }, TURN_TIMEOUT_MS);
+          }),
+        ]);
       } catch (err) {
         if (mine !== turnReq.current) return;
         // The latest request owns the press, whatever became of the turn.
@@ -455,6 +499,7 @@ export function StandupRoom({
         if (moved || turnNow.current !== turn) return;
         throw err;
       } finally {
+        clearTimeout(stallTimer.current);
         if (mine === turnReq.current) {
           busyRef.current = false;
           setBusy(false);
@@ -702,7 +747,9 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined });
+      const next = { where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined };
+      // A turn's error never displaces one it does not own, such as a failed End.
+      setFail((f) => (turn !== undefined && f && f.turn !== turn ? f : next));
       return false;
     }
   }
@@ -1292,7 +1339,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
