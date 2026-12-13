@@ -28,6 +28,7 @@ import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
 import { notificationAudio } from "../lib/notificationAudio";
+import { saveAnnounceThrows } from "../lib/notificationSettings";
 import { useImpactSounds } from "../lib/useImpactSounds";
 import { notificationCue } from "../lib/notifications";
 import { DeadEnd } from "../components/DeadEnd";
@@ -94,6 +95,10 @@ function SessionRoom({ id }: { id: string }) {
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const toast = useToast();
+  const setAnnounceOthers = useCallback(
+    (on: boolean) => void saveAnnounceThrows(qc, on).catch(() => toast("Couldn't change that. Try again.")),
+    [qc, toast],
+  );
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
@@ -343,6 +348,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           live={session.status === "live" && env.endedAt === null}
           throwsOn={env.throwsEnabled !== false}
           canSwitch={env.facilitatorId === identity.id && !guest}
+          announceOthers={!guest && !!identity.announceThrows}
+          setAnnounceOthers={guest ? undefined : setAnnounceOthers}
         >
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is

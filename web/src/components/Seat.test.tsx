@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,7 +92,7 @@ describe("seat menu", () => {
     expect(api.sendEmote).toHaveBeenCalledWith("s1", "heart", "kyle");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(kyle);
-    expect(screen.getByTestId("throw-announcer").textContent).toBe("You threw a heart at Kyle Brennan.");
+    await waitFor(() => expect(screen.getByTestId("throw-announcer").textContent).toBe("You threw a heart at Kyle Brennan."));
     fireEvent.click(kyle);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Heart at Kyle");
   });
@@ -161,7 +161,7 @@ describe("seat menu", () => {
     render(<Room />);
     fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
     await act(async () => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Don't allow throws at me/ })));
-    expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again.");
+    await waitFor(() => expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again."));
   });
 
   it("the facilitator holds the room switch; while off, nobody can be thrown at", () => {

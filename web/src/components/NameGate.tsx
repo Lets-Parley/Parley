@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -40,7 +40,7 @@ export function useMe(enabled = true) {
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
-        return me;
+        return keepPendingSettings(me, qc.getQueryData<Me | null>(["me"]));
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           if (e.message === "session ended") noteSessionEnded();

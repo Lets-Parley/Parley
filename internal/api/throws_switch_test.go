@@ -295,3 +295,65 @@ func TestTheThrowsSwitchIsNotSuccessOnAZeroRowUpdate(t *testing.T) {
 		t.Fatalf("a failed switch was published to replicas: %v %v", n, err)
 	}
 }
+
+// A self emote reads the switch under the same share lock as a throw: one
+// racing a switch-off commit waits for it, is still accepted, and its frame
+// carries the committed value.
+func TestASelfEmoteWaitsForAnInFlightSwitchOffAndCarriesIt(t *testing.T) {
+	srv := testServer(t)
+	pool := testDBPool(t)
+	fac, member, id := setupSession(t, srv, "Self Emote Lock Space")
+	witness, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer witness.Close()
+	consumePresenceFrames(t, witness)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var holder int
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "update sessions set throws_enabled = false where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		code, _, _ := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party"}`, member)
+		done <- code
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		select {
+		case code := <-done:
+			t.Fatalf("self emote returned %d while the switch-off was uncommitted; want it to wait", code)
+		default:
+		}
+		var blocked bool
+		if err := pool.QueryRow(ctx,
+			"select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", holder,
+		).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the self emote never blocked on the uncommitted switch-off")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-done; code != http.StatusNoContent {
+		t.Fatalf("self emote after the switch-off = %d, want 204", code)
+	}
+	if got := emoteFrame(t, witness)["throwsOn"]; got != false {
+		t.Fatalf("self emote frame throwsOn = %v, want false (the committed switch)", got)
+	}
+}

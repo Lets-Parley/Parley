@@ -194,6 +194,13 @@ export function SeatMenu({ userId, me, label, button, onClose }: {
           <span data-seat-menu-tick="">{throws.throwsOn ? "On" : "Off"}</span>
         </button>
       )}
+      {me && throws.setAnnounceOthers && (
+        <button type="button" role="menuitemcheckbox" aria-checked={throws.announceOthers} data-seat-menu-item="" onClick={() => { throws.setAnnounceOthers?.(!throws.announceOthers); close(true); }}>
+          <TableIcon name="smile" />
+          <span>Announce others' throws</span>
+          <span data-seat-menu-tick="">{throws.announceOthers ? "On" : "Off"}</span>
+        </button>
+      )}
       {me ? (
         <button type="button" role="menuitemcheckbox" aria-checked={throws.optedOut} data-seat-menu-item="" onClick={() => { throws.setOptedOut(!throws.optedOut); close(true); }}>
           <TableIcon name="no-throws" />

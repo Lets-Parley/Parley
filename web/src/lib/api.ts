@@ -109,6 +109,8 @@ export type Me = {
   avatarIcon?: string;
   /** Saved preference; absent on older servers means disabled. */
   notificationSounds?: boolean;
+  /** Say other people's throws in the room's live region, not only those at you. */
+  announceThrows?: boolean;
   /**
    * Set only for a link guest: the one room this identity may take part in,
    * and when its seat runs out. Absent for an ordinary account, so their
