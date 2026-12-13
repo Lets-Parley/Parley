@@ -6,7 +6,7 @@ import type { Me } from "./api";
 
 /** PATCHes wait here to be settled by the test; a GET answers with `server`, or as `getMode` says. */
 const pending: { body: Partial<Me>; resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
-const gets: { resolve: (me: Me) => void }[] = [];
+const gets: { resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
 let server: Me;
 let getMode: "ok" | "fail" | "held" | "signedOut" = "ok";
 vi.mock("./api", async (orig) => ({
@@ -16,7 +16,7 @@ vi.mock("./api", async (orig) => ({
     : getMode === "ok" ? Promise.resolve({ ...server })
     : getMode === "fail" ? Promise.reject(new Error("still offline"))
     : getMode === "signedOut" ? orig<typeof import("./api")>().then((m) => Promise.reject(new m.ApiError(401, "unauthorized")))
-    : new Promise<Me>((resolve) => gets.push({ resolve }))),
+    : new Promise<Me>((resolve, reject) => gets.push({ resolve, reject }))),
 }));
 const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, seenVersions, waitingSaves, writeMe } = await import("./notificationSettings");
 const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
@@ -430,14 +430,76 @@ describe("settings saves", () => {
 
   it("settles to another tab's later choice after a lost reply instead of sending again", async () => {
     const qc = await signedIn();
-    const on = saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    const on = saveAnnounceThrows(qc, true, me.id);
     commitLost(0);
     // Another tab turned it Off (v2) before the recovery read.
     server = { ...server, announceThrows: false, settingsVersion: 2 };
-    void on;
-    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    await expect(on).rejects.toThrow("offline");
     await settle();
     expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("sends the queued click again when an old pod's unversioned read-back says nothing", async () => {
+    const qc = await signedIn();
+    void saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    void saveAnnounceThrows(qc, false, me.id).catch(() => {});
+    commitLost(0);
+    // The recovery read is answered by a pod from before versions.
+    server = { ...server, settingsVersion: undefined };
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].body).toMatchObject({ announceThrows: false });    commit(1);
+    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("shows the newest snapshot after a newer reply that was followed by a failed retry", async () => {
+    // No identity read of its own, so only the save path can show the other tab's sounds.
+    const qc = room();
+    void saveAnnounceThrows(qc, true, me.id).catch(() => {});
+    void saveAnnounceThrows(qc, false, me.id).catch(() => {});
+    // Another tab turns sounds On (v1); this tab's On lands at v2, and its queued Off then fails twice.
+    server = { ...server, notificationSounds: true, settingsVersion: 1 };
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    getMode = "fail";
+    pending[1].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    pending[2].reject(new Error("offline"));
+    await vi.waitFor(() => expect(waitingSaves()).toBe(0));
+    await settle();
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: true, notificationSounds: true, settingsVersion: 2 });
+  });
+
+  it("keeps the current version when a superseded read answers 401", async () => {
+    const qc = await signedIn();
+    getMode = "held";
+    const first = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    const second = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(2));
+    gets[1].resolve({ ...me, announceThrows: true, settingsVersion: 2 });
+    await act(() => second);
+    const { ApiError: E } = await import("./api");
+    gets[0].reject(new E(401, "unauthorized"));
+    await act(() => first.catch(() => {}));
+    expect(seenVersions()).toBe(1);
+    writeMe(qc, { ...me, announceThrows: false, settingsVersion: 1 });
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: true, settingsVersion: 2 });
+  });
+
+  it("shows the pre-click value after both attempts fail, before any versioned reply", async () => {
+    const qc = room();
+    const announce = saveAnnounceThrows(qc, true, me.id);
+    const sounds = saveNotificationSounds(qc, true, me.id);
+    // An old pod answers the sounds save without a version.
+    pending[1].resolve({ ...me, notificationSounds: true, settingsVersion: undefined });
+    await sounds;
+    getMode = "fail";
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    pending[2].reject(new Error("offline"));
+    await expect(announce).rejects.toThrow("offline");
     expect(shown(qc, "announceThrows")).toBe(false);
   });
 

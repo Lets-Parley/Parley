@@ -47,8 +47,6 @@ export function useMe(enabled = true) {
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
-          // The server says nobody: no one's versions are kept.
-          keepVersionsFor(undefined);
           if (e.message === "session ended") noteSessionEnded();
           return null;
         }
@@ -56,11 +54,15 @@ export function useMe(enabled = true) {
       }
     },
     // Merged as the cache is written, not when the read returns: a save can end in between.
-    structuralSharing: (old: unknown, fresh: unknown) =>
-      fresh && answers.has(fresh as Me) ? keepPendingSettings(fresh as Me, old as Me | null | undefined) : fresh,
+    structuralSharing: (_old: unknown, fresh: unknown) =>
+      fresh && answers.has(fresh as Me) ? keepPendingSettings(fresh as Me) : fresh,
     staleTime: Infinity,
     retry: false,
   });
+  // A read that finds nobody drops every version, but only once its null is written: a superseded read never is.
+  useEffect(() => qc.getQueryCache().subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "success" && !e.action.manual && e.query.queryKey[0] === "me" && e.query.state.data === null) keepVersionsFor(undefined);
+  }), [qc]);
   useEffect(() => {
     if (!enabled) return;
     const refresh = () =>
