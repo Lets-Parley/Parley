@@ -17,6 +17,14 @@ const (
 	roomRetryCapacity     = 128 // per delivery path
 )
 
+type roomDeliveryResult uint8
+
+const (
+	roomDeliveryFailed roomDeliveryResult = iota
+	roomDeliverySent
+	roomDeliveryDeferred
+)
+
 type roomDeliveryPath uint8
 
 const (
@@ -65,16 +73,16 @@ func (a *app) deliverRoom(ctx context.Context, room string, path roomDeliveryPat
 	retries.mu.Lock()
 	pending := retries.pending[room]
 	retries.mu.Unlock()
-	if a.tryRoomDelivery(ctx, room, path) {
+	if a.tryRoomDelivery(ctx, room, path, false) == roomDeliverySent {
 		a.completeRoomRetry(room, path, pending)
 	} else if ctx.Err() == nil {
 		a.queueRoomRetry(room, path)
 	}
 }
 
-func (a *app) tryRoomDelivery(ctx context.Context, room string, path roomDeliveryPath) bool {
+func (a *app) tryRoomDelivery(ctx context.Context, room string, path roomDeliveryPath, retry bool) roomDeliveryResult {
 	if ctx.Err() != nil {
-		return false
+		return roomDeliveryFailed
 	}
 	timeout := roomDeliveryIOTimeout
 	if path == roomSnapshot && a.pluginHost != nil {
@@ -84,16 +92,16 @@ func (a *app) tryRoomDelivery(ctx context.Context, room string, path roomDeliver
 	}
 	attempt, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var sent bool
-	if path == roomNotify {
-		sent = a.notify(attempt, room)
-	} else {
-		sent = a.broadcastLocal(attempt, room)
+	result := roomDeliveryFailed
+	if path == roomSnapshot {
+		result = a.broadcastLocal(attempt, room, retry)
+	} else if a.notify(attempt, room) {
+		result = roomDeliverySent
 	}
-	if !sent && ctx.Err() == nil {
+	if result == roomDeliveryFailed && ctx.Err() == nil {
 		a.metrics.incRoomDeliveryFailure(path.label())
 	}
-	return sent
+	return result
 }
 
 func (a *app) queueRoomRetry(room string, path roomDeliveryPath) {
@@ -143,10 +151,15 @@ func (a *app) runRoomRetries(ctx context.Context, path roomDeliveryPath) {
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		if room, retry := retries.startNext(time.Now()); retry.revision != 0 {
-			if a.tryRoomDelivery(ctx, room, path) {
+			switch a.tryRoomDelivery(ctx, room, path, true) {
+			case roomDeliverySent:
 				a.completeRoomRetry(room, path, retry)
-			} else if ctx.Err() == nil && retries.reschedule(room, retry) {
-				slog.Warn("room delivery retry limit reached", "session", room, "path", path.label())
+			case roomDeliveryFailed:
+				if ctx.Err() == nil && retries.reschedule(room, retry) {
+					slog.Warn("room delivery retry limit reached", "session", room, "path", path.label())
+				}
+			case roomDeliveryDeferred:
+				// The claim already moved this room's due time forward.
 			}
 			continue
 		}

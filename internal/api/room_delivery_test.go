@@ -308,3 +308,78 @@ func TestRoomRetrySupersessionLetsAnotherRoomGoFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestRoomRetryLetsAnotherRoomProceedWhileSnapshotGateIsHeld(t *testing.T) {
+	pool := testPool(t)
+	host := plugin.NewHost(&plugin.Store{Pool: pool}, plugin.HostConfig{})
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin, PluginHost: host})
+	waitReady(t, srv, true, 5*time.Second)
+	a := host.Sessions.(*pluginSessions).app
+
+	connect := func(name string) (string, *websocket.Conn, float64) {
+		t.Helper()
+		fac, _, id := setupSession(t, srv, name)
+		ws, _, err := dialWS(t, srv, id, fac, testOrigin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.Close() })
+		consumePresenceFrames(t, ws)
+		// Commit a version without fan-out, modelling an initial snapshot
+		// delivery that failed after the mutation committed.
+		var version int64
+		err = pool.QueryRow(t.Context(), "update sessions set version = version + 1 where id = $1 returning version", id).Scan(&version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, ws, float64(version)
+	}
+	busy, busyWS, busyVersion := connect("Busy Retry Room")
+	quiet, quietWS, quietVersion := connect("Quiet Retry Room")
+
+	// Model a concurrent broadcast holding the busy room's gate across its
+	// snapshot build. Hold it until the quiet room's client sees the repair.
+	cast := a.casts.enter(busy)
+	cast.gate <- struct{}{}
+	releaseGate := sync.OnceFunc(func() {
+		<-cast.gate
+		a.casts.leave(busy, cast)
+	})
+	defer releaseGate()
+
+	retries := &a.deliveryRetries[roomSnapshot]
+	now := time.Now()
+	retries.mu.Lock()
+	retries.sequence += 2
+	busyRetry := roomRetry{revision: retries.sequence - 1, due: now.Add(-2 * roomRetryInterval)}
+	retries.pending[busy] = busyRetry
+	retries.pending[quiet] = roomRetry{revision: retries.sequence, due: now.Add(-roomRetryInterval)}
+	retries.mu.Unlock()
+
+	awaitVersion := func(ws *websocket.Conn, label string, version float64) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			env, ok := readEnvelope(t, ws, time.Until(deadline))
+			if !ok {
+				t.Fatalf("%s socket did not receive committed version %.0f", label, version)
+			}
+			if env["version"] == version {
+				return
+			}
+		}
+	}
+	awaitVersion(quietWS, "quiet room while busy gate is held", quietVersion)
+	t.Logf("quiet room repaired while busy gate was held after %s", time.Since(now).Round(time.Millisecond))
+
+	retries.mu.Lock()
+	stillPending := retries.pending[busy]
+	retries.mu.Unlock()
+	if stillPending.revision != busyRetry.revision || stillPending.attempts != 0 {
+		t.Fatalf("contending for the busy gate spent or replaced the retry: %+v", stillPending)
+	}
+	releaseGate()
+	released := time.Now()
+	awaitVersion(busyWS, "busy room after gate release", busyVersion)
+	t.Logf("busy room repaired after gate release in %s", time.Since(released).Round(time.Millisecond))
+}

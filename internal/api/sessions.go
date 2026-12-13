@@ -35,28 +35,39 @@ import (
 // waited behind one which began after it was asked for has nothing left to
 // do — that one already carried its change — so a burst of changes costs
 // far fewer state builds than changes.
-func (a *app) broadcastLocal(ctx context.Context, sessionID string) bool {
+func (a *app) broadcastLocal(ctx context.Context, sessionID string, retry bool) roomDeliveryResult {
 	c := a.casts.enter(sessionID)
 	defer a.casts.leave(sessionID, c)
-	mine := c.asked.Add(1)
-	select {
-	case c.gate <- struct{}{}:
-		defer func() { <-c.gate }()
-	case <-ctx.Done():
-		return false
+	var mine int64
+	if retry {
+		// Leave the shared retry worker free to handle other due rooms.
+		select {
+		case c.gate <- struct{}{}:
+			mine = c.asked.Add(1)
+		default:
+			return roomDeliveryDeferred
+		}
+	} else {
+		mine = c.asked.Add(1)
+		select {
+		case c.gate <- struct{}{}:
+		case <-ctx.Done():
+			return roomDeliveryFailed
+		}
 	}
+	defer func() { <-c.gate }()
 	if c.sent >= mine {
-		return true
+		return roomDeliverySent
 	}
 	if ctx.Err() != nil {
-		return false
+		return roomDeliveryFailed
 	}
 	began := c.asked.Load()
 	if !a.broadcastNow(ctx, sessionID) {
-		return false
+		return roomDeliveryFailed
 	}
 	c.sent = began
-	return true
+	return roomDeliverySent
 }
 
 // roomCast is one room's broadcasts on this replica.
