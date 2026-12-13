@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -28,6 +28,9 @@ export function useAuthMode() {
  * that already holds a link-bound identity keeps this from asking a route it
  * knows it is refused.
  */
+/** `/api/me` answers, merged at cache-write time; a setQueryData write is not one. */
+const answers = new WeakSet<Me>();
+
 export function useMe(enabled = true) {
   const qc = useQueryClient();
   const query = useQuery({
@@ -40,6 +43,7 @@ export function useMe(enabled = true) {
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
+        answers.add(me);
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
@@ -49,6 +53,9 @@ export function useMe(enabled = true) {
         throw e;
       }
     },
+    // Merged as the cache is written, not when the read returns: a save can end in between.
+    structuralSharing: (_old: unknown, fresh: unknown) =>
+      fresh && answers.has(fresh as Me) ? keepPendingSettings(fresh as Me) : fresh,
     staleTime: Infinity,
     retry: false,
   });
@@ -111,7 +118,7 @@ export function NameGate({
       const me = await api<Me>("POST", "/api/me", { name });
       if (beforePublish) await beforePublish();
       rememberOpenSession(me.name);
-      qc.setQueryData(["me"], me);
+      qc.setQueryData(["me"], keepPendingSettings(me));
       onDone?.(me);
     } catch (err) {
       setError(errorText(err));
@@ -163,7 +170,7 @@ export function NameGate({
             {error}
           </p>
         )}
-        <button type="submit" className={buttonLead} disabled={!name.trim()}>
+        <button type="submit" data-lead="" className={buttonLead} disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (
@@ -202,6 +209,7 @@ function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: st
         <a
           href={`/auth/login?next=${encodeURIComponent(next)}`}
           data-autofocus
+          data-lead=""
           className={buttonLead + " text-center"}
         >
           Continue to sign in

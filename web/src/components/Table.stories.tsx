@@ -143,3 +143,29 @@ const faces = (w: 390 | 1440 | 1920): Story => ({
 export const EightCharFacesAt390 = faces(390);
 export const EightCharFacesAt1440 = faces(1440);
 export const EightCharFacesAt1920 = faces(1920);
+
+/** Live-round labels at 390 (voted, away, spectators) are 12px at least: the owner's text floor. */
+export const LiveLabelsAt390: Story = {
+  globals: { viewport: { value: "w390", isRotated: false } },
+  args: {
+    seated: people(4, (i) => ["Carrie", "Kyle", "Yolanda", "Derek"][i]),
+    spectators: [{ userId: "s0", name: "Sam", avatarHue: 200, spectator: true }],
+    online: new Set(["p0", "p1", "p2", "s0"]),
+    votedUserIds: ["p0"],
+  },
+  play: async ({ canvasElement }) => {
+    // Every element holding text of its own, however many nodes it has (the away count is several).
+    const own = (el: Element) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+    const labels = [...canvasElement.querySelectorAll<HTMLElement>("*")].filter((el) => own(el) && el.checkVisibility());
+    await expect(labels.map(own)).toEqual(expect.arrayContaining(["voted", "spectators", expect.stringMatching(/away/)]));
+    for (const l of labels) await expect(parseFloat(getComputedStyle(l).fontSize), `${l.textContent}`).toBeGreaterThanOrEqual(12);
+    // Initials at the floor still fit their disc.
+    for (const disc of canvasElement.querySelectorAll<HTMLElement>("[data-avatar-disc]"))
+      for (const t of [...disc.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) {
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        const [r, d] = [range.getBoundingClientRect(), disc.getBoundingClientRect()];
+        await expect(r.left >= d.left && r.right <= d.right, `${t.textContent} [${r.width}] fits its ${d.width}px disc`).toBe(true);
+      }
+  },
+};

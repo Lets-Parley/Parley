@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resultStats, tally } from "./tally";
+import { compensatedMean, resultStats, tally } from "./tally";
 
 const FIB = ["1", "2", "3", "5", "8", "13", "?", "coffee"];
 const ids = ["a", "b", "c", "d"];
@@ -206,5 +206,110 @@ describe("resultStats", () => {
   it("names the Most of a T-shirt round for a screen reader", () => {
     const s = resultStats(tally({ a: "M", b: "L", c: "M" }, ["a", "b", "c"], ["S", "M", "L", "?"]));
     expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 3)" }], card: "M", note: "", sentence: "Most M, 2 of 3 votes." });
+  });
+});
+
+describe("resultStats near the float limit", () => {
+  it("the overflow fallback keeps a tiny vote: -1e308, -1e308, 0.025, 1e308, 1e308 average 0.005, shown 0.01", () => {
+    const deck = ["-1e308", "0.025", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "0.025", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.01");
+  });
+  it("a finite sum stays the direct sum: -1e16, 1, 1e16 is (-1e16 + 1) + 1e16 = 0 over 3", () => {
+    const deck = ["-1e16", "1", "1e16"];
+    const r = tally({ a: "-1e16", b: "1", c: "1e16" }, ["a", "b", "c"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0");
+  });
+
+  it("the overflow fallback keeps a small vote: -1e308, -1e308, 1, 1e308, 1e308 average 0.2", () => {
+    const deck = ["-1e308", "1", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "1", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.2");
+  });
+
+  it("an ordinary mean keeps its rounding: six 0s, a 2 and a 13 is 1.875, shown 1.88", () => {
+    const deck = ["0", "0.5", "1", "2", "3", "5", "8", "13", "20", "40", "100"];
+    const ids8 = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const r = tally({ a: "0", b: "0", c: "0", d: "0", e: "0", f: "0", g: "2", h: "13" }, ids8, deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.88");
+  });
+
+  it("a mean of cards near ±1e308 stays finite and in the lane, never clamped to Max", () => {
+    const deck = ["-1e308", "1e308"];
+    const r = tally({ a: "-1e308", b: "1e308", c: "1e308", d: "1e308" }, ["a", "b", "c", "d"], deck);
+    const mean = resultStats(r).stats.find((s) => s.label === "Mean")!.value;
+    // (-1e308 + 3 × 1e308) / 4 = 5e307; the plain sum and the running mean both overflow.
+    expect(Number(mean) / 1e307).toBeCloseTo(5, 6);
+  });
+  it("a mean at the double maximum stays finite: one 1.7976931348623155e308 and eight 1.7976931348623157e308 average the maximum", () => {
+    const lo = "1.7976931348623155e308";
+    const hi = "1.7976931348623157e308";
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    const r = tally({ a: lo, b: hi, c: hi, d: hi, e: hi, f: hi, g: hi, h: hi, i: hi }, ids, [lo, hi]);
+    // (lo + 8 × max) / 9 is within a rounding step of max, so the mean reads as max.
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.7976931348623157e+308");
+  });
+  it("the fallback mean of one 1.7976931348623155e308 and fourteen 1.7976931348623157e308 is the maximum, never Infinity", () => {
+    const nums = [1.7976931348623155e308, ...Array<number>(14).fill(Number.MAX_VALUE)];
+    expect(compensatedMean(nums)).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean of all votes at the double maximum is the maximum", () => {
+    expect(compensatedMean(Array<number>(3).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean survives cancellation: -B, -B, 1, B/4, B/4, 3B/2 with B = 2^1023 is exactly 1/6, shown 0.17", () => {
+    const B = 2 ** 1023;
+    const nums = [-B, -B, 1, B / 4, B / 4, 1.5 * B];
+    expect(compensatedMean(nums)).toBe(1 / 6);
+    const f = nums.map(String);
+    const r = tally(Object.fromEntries(f.map((v, i) => ["abcdef"[i], v])), [..."abcdef"], [...new Set(f)]);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.17");
+  });
+  it("the fallback mean of one 1.7976931348623155e308 and eight 1.7976931348623157e308 is the maximum", () => {
+    expect(compensatedMean([1.7976931348623155e308, ...Array<number>(8).fill(Number.MAX_VALUE)])).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean takes min and max of 200000 votes without a spread", () => {
+    expect(compensatedMean(Array<number>(200000).fill(Number.MAX_VALUE))).toBe(Number.MAX_VALUE);
+  });
+  it("the fallback mean of a 0 and eight 2^1021 cards is 2^1024 / 9, no NaN from the aggregate overflow", () => {
+    expect(compensatedMean([0, ...Array<number>(8).fill(2 ** 1021)])).toBe((8 / 9) * 2 ** 1021);
+  });
+  it("the fallback mean rounds once: (1 - 2^-54 - 2^-108) / 8 is (1 - 2^-53) / 8, shown 0.12", () => {
+    const B = 2 ** 1023;
+    const nums = [-B, -B, B, B, 1 - 2 ** -53, 2 ** -54, -(2 ** -108), 0];
+    expect(compensatedMean(nums)).toBe((1 - 2 ** -53) / 8);
+    const f = nums.map(String);
+    const r = tally(Object.fromEntries(f.map((v, i) => ["abcdefgh"[i], v])), [..."abcdefgh"], [...new Set(f)]);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.12");
+  });
+  it("a midpoint between two doubles rounds to even: 1 and 1 + 2^-52 give 1; 1 + 2^-52 and 1 + 2^-51 give 1 + 2^-51", () => {
+    expect(compensatedMean([1, 1 + 2 ** -52])).toBe(1);
+    expect(compensatedMean([1 + 2 ** -52, 1 + 2 ** -51])).toBe(1 + 2 ** -51);
+  });
+  it("a subnormal mean rounds on the unit grid: 1 and 2 units give 2 units, 1, 1 and 2 units give 1 unit", () => {
+    expect(compensatedMean([5e-324, 1e-323])).toBe(1e-323);
+    expect(compensatedMean([5e-324, 5e-324, 1e-323])).toBe(5e-324);
+  });
+  it("the fallback mean of small integers equals the sum over the count", () => {
+    let seed = 12345;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+    for (let t = 0; t < 200; t++) {
+      const nums = Array.from({ length: 1 + (next() % 20) }, () => (next() % 2000001) - 1000000);
+      expect(compensatedMean(nums)).toBe(nums.reduce((a, x) => a + x, 0) / nums.length);
+    }
+  });
+  it("a remainder above the midpoint rounds up: (8 + 2^-50 + MIN_VALUE) / 8 is 1 + 2^-52", () => {
+    const B = 2 ** 1023;
+    expect(compensatedMean([-B, -B, B, B, 8, 2 ** -50, Number.MIN_VALUE, 0])).toBe(1 + 2 ** -52);
+  });
+  it("an overflowing direct sum with an interior mean: MAX, MAX, -MAX, -MAX, 3, 5, MAX, -MAX average exactly 1", () => {
+    const M = Number.MAX_VALUE;
+    const nums = [M, M, -M, -M, 3, 5, M, -M];
+    expect(Number.isFinite(nums.reduce((a, x) => a + x, 0))).toBe(false);
+    expect(compensatedMean(nums)).toBe(1);
+  });
+  it("a subnormal vote among ±1e308 votes still shows a mean of 0", () => {
+    const deck = ["-1e308", "4.4e-323", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "4.4e-323", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0");
   });
 });

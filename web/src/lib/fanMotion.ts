@@ -122,10 +122,8 @@ function playEntrance(element: HTMLElement, box: LayoutBox, origin: LayoutBox | 
       };
     });
   } else if (entrance === "rise") {
-    animateSpring(element, REFLOW_SPRING, (progress, frameIndex) => ({
-      transform: `translateY(${-14 * (1 - progress)}px)`,
-      opacity: Math.min(1, frameIndex / 3),
-    }));
+    // No fade: a rising panel can carry the view's lead, and its edge snaps on (#1315).
+    animateSpring(element, REFLOW_SPRING, (progress) => ({ transform: `translateY(${-14 * (1 - progress)}px)` }));
   }
 }
 

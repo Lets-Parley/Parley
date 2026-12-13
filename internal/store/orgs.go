@@ -162,6 +162,25 @@ func (o *Orgs) RoleOf(ctx context.Context, orgID, userID string) (string, error)
 	return role, nil
 }
 
+// CreatorStanding locks userID's users row for the rest of tx, then reports
+// whether they are an active admin of the default org (the instance operator)
+// and whether their default-org membership was revoked. Read after the lock,
+// a demotion or revocation that committed while a create waited is honored.
+func (o *Orgs) CreatorStanding(ctx context.Context, tx pgx.Tx, defaultOrgID, userID string) (operator, revoked bool, err error) {
+	if _, err := tx.Exec(ctx, "select 1 from users where id = $1 for update", userID); err != nil {
+		return false, false, fmt.Errorf("locking the org creator: %w", err)
+	}
+	err = tx.QueryRow(ctx, `
+		select coalesce(bool_or(role = 'admin' and revoked_at is null), false),
+		       coalesce(bool_or(revoked_at is not null), false)
+		from org_members where org_id = $1 and user_id = $2`,
+		defaultOrgID, userID).Scan(&operator, &revoked)
+	if err != nil {
+		return false, false, fmt.Errorf("reading the org creator's standing: %w", err)
+	}
+	return operator, revoked, nil
+}
+
 // OrgMembership is one org the caller belongs to, as the org switcher lists
 // them. The role rides along so a client can offer the admin surface without a
 // second request per org.
@@ -301,6 +320,7 @@ var (
 	ErrClaimValueTaken = errors.New("an org already has this claim value")
 	ErrBadOrgSlug      = errors.New("slug must be 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit")
 	ErrBadOrgName      = errors.New("name must be 1-64 characters, visible, with no control characters")
+	ErrOrgCapReached   = errors.New("you have created as many orgs as this instance allows")
 	ErrBadClaimValue   = errors.New("claim value must be 1-256 characters with no leading or trailing whitespace or control or invisible characters, and not a reserved value")
 )
 
@@ -317,8 +337,11 @@ type NewOrg struct {
 	Name       string
 	ClaimValue string
 	// Admin, when set, is enrolled as the org's first admin in the same
-	// transaction.
+	// transaction, and recorded as the org's creator.
 	Admin string
+	// Cap, when positive, refuses the create once Admin has created that many
+	// orgs. An empty ClaimValue stores no claim value at all.
+	Cap int
 }
 
 // Create inserts an org inside the caller's transaction, so the caller can
@@ -336,15 +359,30 @@ func (o *Orgs) Create(ctx context.Context, tx pgx.Tx, n NewOrg) (Org, error) {
 	if l := utf8.RuneCountInString(n.Name); l < 1 || l > 64 || badName(n.Name) {
 		return Org{}, ErrBadOrgName
 	}
-	if n.ClaimValue == "" || n.ClaimValue != strings.TrimSpace(n.ClaimValue) ||
+	if n.ClaimValue != strings.TrimSpace(n.ClaimValue) ||
 		utf8.RuneCountInString(n.ClaimValue) > MaxClaimValueLen || n.ClaimValue == DefaultOrgSlug ||
 		hasHiddenRunes(n.ClaimValue) {
 		return Org{}, ErrBadClaimValue
 	}
+	if n.Cap > 0 {
+		// Locking the creator's row serializes their concurrent creates. The
+		// count is its own statement so its snapshot is taken after the lock
+		// is held, and sees the insert of the create it waited behind.
+		if _, err := tx.Exec(ctx, "select 1 from users where id = $1 for update", n.Admin); err != nil {
+			return Org{}, fmt.Errorf("locking the org creator: %w", err)
+		}
+		var created int
+		if err := tx.QueryRow(ctx, "select count(*) from orgs where created_by = $1", n.Admin).Scan(&created); err != nil {
+			return Org{}, fmt.Errorf("counting the orgs a user created: %w", err)
+		}
+		if created >= n.Cap {
+			return Org{}, ErrOrgCapReached
+		}
+	}
 	org := Org{Slug: n.Slug, Name: n.Name}
 	err := tx.QueryRow(ctx,
-		"insert into orgs (slug, name, claim_value) values ($1, $2, $3) returning id",
-		n.Slug, n.Name, n.ClaimValue).Scan(&org.ID)
+		"insert into orgs (slug, name, claim_value, created_by) values ($1, $2, nullif($3, ''), nullif($4, '')::uuid) returning id",
+		n.Slug, n.Name, n.ClaimValue, n.Admin).Scan(&org.ID)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		switch pgErr.ConstraintName {

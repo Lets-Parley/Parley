@@ -2,6 +2,8 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { CatalogPage } from "./CatalogPage";
+import { userEvent, within } from "storybook/test";
+import { dialogLeads } from "../test/oneEdge";
 import { ToastProvider } from "../lib/ui";
 
 const log = { capability: "log", scope: "", permits: "Can write to the server log." };
@@ -62,3 +64,15 @@ export const Default: Story = {};
 export const Empty: Story = { parameters: { empty: true } };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
+
+/** Each catalog dialog has one lead carrying the only edge: Done once a bundle is added, Close on details, the action on install. */
+const opens = (name: RegExp) => async (body: HTMLElement) => void (await userEvent.click(await within(body).findByRole("button", { name })));
+const [bundlePhone, bundleWide] = dialogLeads(/^Done$/, opens(/^Add a bundle$/));
+export const LeadBundlePhone: Story = bundlePhone;
+export const LeadBundleWide: Story = bundleWide;
+const [detailsPhone, detailsWide] = dialogLeads(/^Close$/, opens(/^Details for lean-coffee$/), false);
+export const LeadDetailsPhone: Story = detailsPhone;
+export const LeadDetailsWide: Story = detailsWide;
+const [installPhone, installWide] = dialogLeads(/^Install in Acme$/, opens(/^Install lean-coffee$/));
+export const LeadInstallPhone: Story = installPhone;
+export const LeadInstallWide: Story = installWide;

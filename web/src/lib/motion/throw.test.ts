@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
+import { MAX_PUSH, addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
 
 function mulberry(a: number) {
   return () => {
@@ -16,7 +16,7 @@ const meghan: Head = { cx: 300, cy: 200, r: 24, w: 800, fall: 330 };
 const kyle: Head = { cx: 120, cy: 210, r: 24, w: 800, fall: 330 };
 const ev = (id: string, from: string, to: string) => ({ id, from, to, emote: "heart" });
 
-type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"] };
+type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; landed: boolean; seq: number; rail?: number; ax: number; ay: number; fx: number; fy: number; gain: number };
 
 /** Steps the world, logging every disc each frame, plus the minimum center distance between landed discs on one head. */
 function run(world: World, frames: number, at: Record<number, () => void> = {}) {
@@ -24,12 +24,12 @@ function run(world: World, frames: number, at: Record<number, () => void> = {}) 
   let minPair = Infinity;
   for (let f = 0; f < frames; f++) {
     at[f]?.();
-    stepWorld(world);
+    const { rails, at: was, ke, from } = stepWorld(world);
     const landed = world.discs.filter((d) => (d.landed || d.mode === "still") && d.mode !== "free");
     for (let i = 0; i < landed.length; i++) for (let j = i + 1; j < landed.length; j++) {
       if (landed[i].to === landed[j].to) minPair = Math.min(minPair, Math.hypot(landed[i].x - landed[j].x, landed[i].y - landed[j].y));
     }
-    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode });
+    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide, landed: d.landed, seq: d.seq, rail: rails.find(([b]) => b === d)?.[1], ax: was.get(d)?.x ?? d.x, ay: was.get(d)?.y ?? d.y, fx: from.get(d)?.x ?? d.x, fy: from.get(d)?.y ?? d.y, gain: ke.after - ke.before });
   }
   return { rows, minPair };
 }
@@ -322,6 +322,316 @@ describe("throw engine", () => {
       addDisc(world, ev("x", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(seed));
       inBounds(run(world, 600).rows, `seed ${seed} derek to carrie`);
     }
+  });
+
+  /**
+   * Four discs at `to` from `from`, the i-th on tick `ticks[i]` (a sender equal to `to` is a self
+   * emote; "?" is another seat drawn from the seed's stream up front, as the sweep above does).
+   */
+  function burst(seed: number, to: string, from: string[], ticks: number[], how: ("fly" | "place")[] = ["fly", "fly", "fly", "fly"]) {
+    const world = createWorld(), rnd = mulberry(seed), at: Record<number, () => void> = {};
+    const others = Object.keys(SEATS).filter((o) => o !== to);
+    from.map((f) => (f === "?" ? others[Math.floor(rnd() * others.length)] : f)).forEach((f, i) => {
+      const prev = at[ticks[i]];
+      at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat(to), seat(f), how[i], rnd); };
+    });
+    const { rows } = run(world, 900, at);
+    expect(world.discs, `seed ${seed} at ${to}`).toHaveLength(0);
+    return rows;
+  }
+
+  /**
+   * The painted path, cheaply: a paint runs from a step's start (px, py; on the first
+   * step, where the disc was received) to its end, so both ends inside the clip keep every
+   * paint inside it. And nothing is pinned to the top rail: a disc on the ceiling line with
+   * no speed for more than two ticks is held there (a repro may widen "on" and "no speed"), not bounced off it. A flight moving
+   * sideways never holds its painted x, and nothing but a contact, the dish or a roll
+   * changes horizontal speed, so a correction never adds any.
+   */
+  function clipped(rows: Row[], near = 1e-6, still = 0.05) {
+    const pinned: Record<string, number> = {}, last: Record<string, Row> = {};
+    for (const r of rows) {
+      const p = last[r.id];
+      last[r.id] = r;
+      if (r.mode === "air" && !r.rest && Math.abs(r.vx) > 0.01 && r.x === r.px) return `${r.id}@${r.f} holds its x`;
+      if (p && !r.contact && !r.rest && !p.rest && r.mode !== "roll" && p.mode !== "roll" && Math.abs(r.vx) > Math.abs(p.vx) + 1e-9) return `${r.id}@${r.f} gains vx ${p.vx.toFixed(3)} to ${r.vx.toFixed(3)}`;
+      for (const [x, y] of [[r.px, r.py], [r.x, r.y]]) if (x < 41 - 1e-9 || x > 349 + 1e-9 || y < 41 - 1e-9) return `${r.id}@${r.f} ${x.toFixed(2)},${y.toFixed(2)}`;
+      pinned[r.id] = r.y < 41 + near && Math.abs(r.vy) < still ? (pinned[r.id] ?? 0) + 1 : 0;
+      if (pinned[r.id] > 2) return `${r.id}@${r.f} pinned to the top rail`;
+    }
+    return null;
+  }
+
+  it("Calm overflow: a disc placed on a full column is received inside the clip", () => {
+    expect(clipped(burst(1, "kyle", ["carrie", "carrie", "carrie"], [0, 1, 2], ["place", "place", "place"]))).toBeNull();
+  });
+
+  it("an overlap correction never pins a disc to the top rail", () => {
+    expect(clipped(burst(2998, "kyle", ["meghan", "carrie", "meghan", "carrie"], [3, 3, 3, 4]))).toBeNull();
+  });
+
+  it("a rider whose support rolls away under the top rail falls, never pinned to it", () => {
+    expect(clipped(burst(1813068973, "carrie", ["yolanda", "kyle", "carrie", "meghan", "kyle"], [82, 107, 122, 165, 244], ["fly", "place", "place", "fly", "place"]), 1, 0.3)).toBeNull();
+  });
+
+  it.each([
+    [609, "yolanda", ["kyle", "carrie", "kyle", "carrie"], [2, 5, 5, 7], ["fly", "fly", "fly", "fly"]],
+    // Pushed up off an older disc with no room left under the rail.
+    arrivals(1002, "carrie", true),
+  ] as const)("seed %i at %s: nothing rides a flight up onto the top rail", (seed, to, from, ticks, how) => {
+    expect(clipped(burst(seed, to, [...from], [...ticks], [...how]), 1, 0.3)).toBeNull();
+  });
+
+  it("a glance off a moving disc's side leaves the pair parting, in their own frame", () => {
+    const world = createWorld(), h = seat("kyle");
+    const u = addDisc(world, ev("u", "kyle", "kyle"), h, h, "place", () => 0.5);
+    const b = addDisc(world, ev("b", "derek", "kyle"), h, seat("derek"), "fly", () => 0.5);
+    // u slides right at 6px a tick; b comes in from the right, just under u's lip, at 3px a tick.
+    u.px = u.x - 6;
+    Object.assign(b, { x: u.x + 30, y: 55, px: u.x + 30, py: 55, vx: -3, vy: 1 });
+    world.discs = [b, u];
+    stepWorld(world);
+    // Closing at 9 before, it parts at 0.3 of that: an absolute speed cap would leave it still closing.
+    expect(b.contact).toBe(true);
+    expect(b.vx - 6).toBeCloseTo(9 * 0.3);
+  });
+
+  it("a rail bounce at any speed ends between the rails", () => {
+    const world = createWorld(), h = seat("kyle");
+    const b = addDisc(world, ev("b", "kyle", "kyle"), h, h, "place", () => 0.5);
+    Object.assign(b, { mode: "free", vx: 2000, vy: 0 });
+    stepWorld(world);
+    expect(b.x).toBeGreaterThanOrEqual(41);
+    expect(b.x).toBeLessThanOrEqual(349);
+  });
+
+  it("a side glance separates the pair and never holds the painted x", () => {
+    expect(clipped(burst(4254291597, "kyle", ["derek", "yolanda", "carrie"], [1, 5, 9]))).toBeNull();
+  });
+
+  it.each([
+    // Kyle's disc rode rising supports through the top rail.
+    [1022, "kyle", ["meghan", "yolanda", "derek", "kyle"], [0, 3, 6, 9]],
+    // The last disc jumped up when its rolling support went away.
+    [114, "yolanda", ["yolanda", "?", "?", "?"], [0, 1, 2, 3]],
+    // A side glance undid the rail bounce in the same tick.
+    [226, "meghan", ["meghan", "yolanda", "yolanda", "carrie"], [0, 1, 2, 3]],
+  ] as const)("seed %i at %s stays under the top rail and inside the side rails", (seed, to, from, ticks) => {
+    inBounds(burst(seed, to, [...from], [...ticks]), `seed ${seed}`);
+  });
+
+  /** Seeded arrivals at `to`: four within 3 ticks of each other (tight), or 3 to 7 up to 90 ticks apart (staggered); one in four placed. */
+  function arrivals(seed: number, to: string, staggered: boolean) {
+    const ids = Object.keys(SEATS), pick = mulberry(seed * 7919 + (staggered ? 1 : 0));
+    const n = staggered ? 3 + Math.floor(pick() * 5) : 4;
+    const from = Array.from({ length: n }, () => ids[Math.floor(pick() * ids.length)]);
+    let t = 0;
+    const ticks = from.map(() => (t += Math.floor(pick() * (staggered ? 91 : 4))));
+    const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
+    return [seed, to, from, ticks, how] as const;
+  }
+
+  it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s), flown and placed, paint nothing outside the top or side clip", (staggered) => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 1000; seed++) {
+      for (const to of Object.keys(SEATS)) {
+        const [, , from, ticks, how] = arrivals(seed, to, staggered);
+        const err = clipped(burst(seed, to, [...from], [...ticks], [...how]), 1, 0.3);
+        if (err) bad.push(`${seed} ${to} ${from} ${ticks} ${how} ${err}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  /**
+   * What a side-rail bounce and the contacts it re-resolves may not do, between discs the engine
+   * collides (one seat, in the air or rolling, and both landed or one under the other as belowOf
+   * has it, from the upper one's previous y; a flight passes any other disc, and a free disc
+   * falls behind the seats through everything):
+   * - leave a pair under 21px that the same tick, before re-resolution and with each bouncer on
+   *   its rail line, left 21px or more apart (created), or closer than that (deepened);
+   * - move any disc more than MAX_PUSH (4px) in one tick, side-by-side push and re-resolution together;
+   * - leave a pair touching a bouncer under 21px for more than 6 ticks (unless it stops touching);
+   * - leave a moved disc closer to any disc than before re-resolution, where that was under 21px
+   *   (or under 21px, where it was clear): a primary pair, or a third disc after it;
+   * - let a pushed pair, until it is 21px apart or stops touching, close below the farthest it has
+   *   been since (up to 21px), unless one of them has moved its most that tick; or, once 21px
+   *   apart, close under 21px again within 3 ticks;
+   * - add kinetic energy, as the next tick integrates it.
+   */
+  function railCheck(rows: Row[]) {
+    const by: Row[][] = [];
+    for (const r of rows) (by[r.f] ??= []).push(r);
+    const air = (r: Row) => r.mode === "air" || r.mode === "roll";
+    const under = (a: Row, b: Row) => b.seq < a.seq && Math.abs(b.x - a.x) < 38 * 0.9 && b.y - 22 >= a.py - 2;
+    const meet = (a: Row, b: Row) => air(a) && air(b) && ((a.landed && b.landed) || under(a, b) || under(b, a));
+    const gap = (a: Row, b: Row) => Math.hypot(a.x - b.x, a.y - b.y);
+    const was = (a: Row, b: Row) => Math.hypot(a.ax - b.ax, a.ay - b.ay);
+    const find = (f: number, id: string) => by[f]?.find((r) => r.id === id);
+    for (const [f, now] of by.entries()) {
+      if (!now) continue;
+      for (const r of now) {
+        if (r.gain > 1e-9) return `${r.id}@${f} adds energy ${r.gain}`;
+        const moved = Math.hypot(r.x - r.ax, r.y - r.ay), total = Math.hypot(r.x - r.fx, r.y - r.fy);
+        if (total > MAX_PUSH + 1e-9) return `${r.id}@${f} moved ${total.toFixed(3)}px in one tick`;
+        for (const o of now) {
+          if (o === r || !meet(r, o)) continue;
+          const d = gap(r, o);
+          if (moved > 1e-9 && d < Math.min(21, was(r, o)) - 1e-6) return `${r.id}@${f} pushed into ${o.id} ${was(r, o).toFixed(3)} to ${d.toFixed(3)}px`;
+          if (r.rail === undefined || d >= 21 - 1e-9) continue;
+          for (let g = f + 1; ; g++) {
+            const r1 = find(g, r.id), o1 = find(g, o.id);
+            if (!r1 || !o1 || !meet(r1, o1) || gap(r1, o1) >= 21 - 1e-9) break;
+            if (g > f + 6) return `${r.id}@${f} still ${gap(r1, o1).toFixed(3)}px from ${o.id} at ${g}`;
+          }
+          const line = Math.hypot(r.rail - (o.rail ?? o.ax), r.ay - o.ay);
+          if (line >= 21) return `${r.id}@${f} created ${d.toFixed(3)}px from ${o.id}`;
+          if (d < line - 1e-6) return `${r.id}@${f} deepened ${line.toFixed(3)} to ${d.toFixed(3)}px from ${o.id}`;
+          // Pushed apart: followed through until it is 21px apart or stops touching.
+          if (was(r, o) >= Math.min(21, line) - 1e-6) continue;
+          for (let g = f + 1, far = d; ; g++) {
+            const r1 = find(g, r.id), o1 = find(g, o.id);
+            if (!r1 || !o1 || !meet(r1, o1)) break;
+            if (gap(r1, o1) >= 21 - 1e-9) {
+              for (let h = g + 1; h <= g + 3; h++) {
+                const r2 = find(h, r.id), o2 = find(h, o.id);
+                if (r2 && o2 && meet(r2, o2) && gap(r2, o2) < 21 - 1e-6) return `${r.id}@${h} recloses to ${gap(r2, o2).toFixed(3)}px on ${o.id}`;
+              }
+              break;
+            }
+            // Unless one of them already moved its most for the tick (MAX_PUSH from where its own step left it): the cap wins over the hold.
+            const spent = [r1, o1].some((q) => Math.hypot(q.x - q.fx, q.y - q.fy) >= MAX_PUSH - 1e-6);
+            if (!spent && gap(r1, o1) < Math.min(21, far) - 1e-6) return `${r.id}@${g} closes ${far.toFixed(3)} to ${gap(r1, o1).toFixed(3)}px on ${o.id}`;
+            far = Math.max(far, gap(r1, o1));
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  it("seed 3846 at carrie: a rail bounce never closes a pair under 21px", () => {
+    expect(railCheck(burst(3846, "carrie", ["meghan", "meghan", "derek", "kyle"], [1, 4, 6, 8], ["fly", "place", "fly", "fly"]))).toBeNull();
+  });
+
+  it.each([
+    // A push off a roller drove a pair a rail bounce had just parted back under 21px.
+    [7043, "derek", ["yolanda", "yolanda", "meghan", "meghan"], [0, 3, 3, 3], ["fly", "fly", "place", "fly"]],
+    // A rail bounce met a landed pair 6.6px apart; it took 8 ticks to part.
+    [11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86], ["fly", "fly", "fly", "fly"]],
+    // Parted by a bounce, then closed again on later ticks unless the pair is held.
+    arrivals(128, "derek", false),
+    // A push off the bouncer drove a third disc toward a roller, from 21.703 to 19.999px.
+    [5719, "derek", ["yolanda", "meghan", "kyle", "carrie"], [1, 3, 4, 5], ["fly", "fly", "place", "fly"]],
+    arrivals(6643, "derek", false),
+  ] as const)("seed %i at %s: a rail bounce's contacts part, and stay parted", (seed, to, from, ticks, how) => {
+    expect(railCheck(burst(seed, to, [...from], [...ticks], [...how]))).toBeNull();
+  });
+
+  it("seed 9556 at derek: a correction adds to the side-by-side push no more than a bounce's rise", () => {
+    const [, , from, ticks, how] = arrivals(9556, "derek", false);
+    inBounds(burst(9556, "derek", [...from], [...ticks], [...how]), "seed 9556");
+  });
+
+  it("seed 128 at derek: a pair re-pushed every tick never holds a flight's painted x (2px a tick would)", () => {
+    const [, , from, ticks, how] = arrivals(128, "derek", false);
+    expect(clipped(burst(128, "derek", [...from], [...ticks], [...how]), 1, 0.3)).toBeNull();
+  });
+
+  it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s): no rail bounce closes a pair under 21px", (staggered) => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 1000; seed++) {
+      for (const to of Object.keys(SEATS)) {
+        const [, , from, ticks, how] = arrivals(seed, to, staggered);
+        const err = railCheck(burst(seed, to, [...from], [...ticks], [...how]));
+        if (err) bad.push(`${seed} ${to} ${err}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  /** Two discs on Derek's 390 seat, set by hand: `a` older than `b`, both stepped in `order`. */
+  function pair(order: "ab" | "ba") {
+    const world = createWorld(), h = seat("derek");
+    const a = addDisc(world, ev("a", "kyle", "derek"), h, h, "place", () => 0.5), b = addDisc(world, ev("b", "kyle", "derek"), h, h, "place", () => 0.5);
+    for (const d of [a, b]) Object.assign(d, { asleep: false, slide: false, landed: true, vx: 0, vy: -0.45 });
+    world.discs = order === "ab" ? [a, b] : [b, a];
+    return { world, a, b, gap: () => Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
+  it("a disc pushed off one rolling round its head: the roller keeps its spin, and no energy is added as the next tick integrates it", () => {
+    const { world, a, b } = pair("ab");
+    // a rolls back up its head at 2.1px a tick; b hangs still just up the slope it rolls toward, 15px off.
+    Object.assign(a, { mode: "roll", th: 0.2, w: -0.048, x: 323.3 + 44 * Math.sin(0.2), y: 123 - 44 * Math.cos(0.2) });
+    const th = 0.2 + -0.048 + (0.45 / 44) * Math.sin(0.2);
+    Object.assign(b, { x: 323.3 + 44 * Math.sin(th) - 15 * Math.cos(th), y: 123 - 44 * Math.cos(th) - 15 * Math.sin(th) });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    const w = a.w + (0.45 / 44) * Math.sin(0.2);
+    const { ke } = stepWorld(world);
+    expect(a.w).toBe(w);
+    expect(ke.before).toBeGreaterThan(0);
+    expect(ke.after).toBeLessThanOrEqual(ke.before + 1e-12);
+  });
+
+  it("one sat exactly on a still roller is pushed straight up, at most MAX_PUSH a tick, until 21px apart", () => {
+    const { world, a, b } = pair("ab");
+    // a balanced on top of its head, b at its very center.
+    Object.assign(a, { mode: "roll", th: 0, w: 0 });
+    Object.assign(b, { x: 323.3, y: 79 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    let last = 0;
+    for (let f = 0; f < 40 && Math.hypot(a.x - b.x, a.y - b.y) < 21; f++) {
+      const { at } = stepWorld(world), d = Math.hypot(a.x - b.x, a.y - b.y);
+      expect(b.x).toBe(323.3);
+      expect(Math.hypot(b.x - (at.get(b)?.x ?? b.x), b.y - (at.get(b)?.y ?? b.y))).toBeLessThanOrEqual(MAX_PUSH + 1e-9);
+      expect(d).toBeGreaterThan(last);
+      last = d;
+    }
+    expect(last).toBeGreaterThanOrEqual(21 - 1e-9);
+  });
+
+  it("a disc dropping onto a still roller bounces off it at E2", () => {
+    const { world, a, b } = pair("ab");
+    Object.assign(a, { mode: "roll", th: 0, w: 0, x: 323.3, y: 79 });
+    // Falling at 2px a tick (after this tick's gravity) onto the top of the roller, 13px under it.
+    Object.assign(b, { x: 323.3, y: 64, vy: 1.55 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    stepWorld(world);
+    expect(a.w).toBe(0);
+    expect(b.vx).toBe(0);
+    expect(b.vy).toBeCloseTo(-0.3 * 2, 12);
+  });
+
+  it("a push a side rail clips to one axis is paid for by the distance moved", () => {
+    const { world, a, b } = pair("ba");
+    // a holds still on its curve at x 338.9; b sits 10px right of it and 10px up, against the right rail.
+    const th = Math.asin((338.9 - 323.3) / 44), x = 323.3 + 44 * Math.sin(th), y = 123 - 44 * Math.cos(th);
+    Object.assign(a, { mode: "roll", th, w: -(0.45 / 44) * Math.sin(th), x, y });
+    Object.assign(b, { x: x + 10, y: y - 10 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    const { at } = stepWorld(world);
+    expect(Math.hypot(b.x - at.get(b)!.x, b.y - at.get(b)!.y)).toBeLessThanOrEqual(MAX_PUSH + 1e-9);
+  });
+
+  it("a push the top rail stops is taken by the other disc: 20.1px opens to 21, not 20.55", () => {
+    const { world, a, b } = pair("ba");
+    // b hangs just under the top rail; a, under it, rises into it.
+    Object.assign(b, { landed: false, x: 200, y: 42.4 });
+    Object.assign(a, { x: 200, y: 63.5, vy: -1.45 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    stepWorld(world);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(21, 9);
+  });
+
+  it("a flight dropping onto a bouncer is met from where it stood before its step, as the integrator does", () => {
+    const { world, a, b } = pair("ba");
+    const line = 349, x = line + (line - 351) * 0.3;
+    // b (not yet down) falls 1.5px, stepped first; a bounces off the right rail and rises to 19px under it.
+    Object.assign(b, { landed: false, x, y: 45, vy: 1.05 });
+    Object.assign(a, { x: 347, vx: 4, y: 70, vy: -4.95 });
+    stepWorld(world);
+    expect(b.contact).toBe(true);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(Math.hypot(line - x, 65.5 - 46.5) - 1e-9);
   });
 
   it("a floor dropping away faster than gravity lets go: it falls 0.45px, not the floor's 1.2px", () => {

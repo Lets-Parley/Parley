@@ -42,6 +42,9 @@ type User struct {
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	NotificationSounds bool   `json:"-"`
+	AnnounceThrows     bool   `json:"-"`
+	// SettingsVersion rises with every settings write; see SetSettings.
+	SettingsVersion int64 `json:"-"`
 	// Issuer is empty for an anonymous account and names the identity provider
 	// for a federated one.
 	Issuer string `json:"-"`
@@ -208,9 +211,9 @@ func (s *Users) UpsertFederated(ctx context.Context, issuer, subject, name strin
 		insert into users (name, issuer, subject) values ($1, $2, $3)
 		on conflict (issuer, subject) where issuer <> ''
 		do update set name = excluded.name
-		returning id, name, avatar_icon, notification_sounds`,
+		returning id, name, avatar_icon, notification_sounds, announce_throws`,
 		name, issuer, subject,
-	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds); err != nil {
+	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows); err != nil {
 		return User{}, err
 	}
 	if _, err := tx.Exec(ctx,
@@ -253,6 +256,8 @@ const resolveTokenColumns = `user_id,
 	          (select subject from users where id = user_id),
 	          (select avatar_icon from users where id = user_id),
 	          (select notification_sounds from users where id = user_id),
+	          (select announce_throws from users where id = user_id),
+	          (select settings_version from users where id = user_id),
 	          ` + linkSessionExpr + `,
 	          ` + tokenExpiryExpr + `,
 	          embedded`
@@ -282,7 +287,7 @@ func (s *Users) ResolveToken(ctx context.Context, tokenHash []byte, touch bool) 
 	var expiresAt time.Time
 	var embedded bool
 	err := s.Pool.QueryRow(ctx, sql, tokenHash, s.idleTTL(), s.maxTTL()).
-		Scan(&u.ID, &u.Name, &u.Issuer, &u.Subject, &u.AvatarIcon, &u.NotificationSounds, &u.LinkSessionID, &expiresAt, &embedded)
+		Scan(&u.ID, &u.Name, &u.Issuer, &u.Subject, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion, &u.LinkSessionID, &expiresAt, &embedded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenSession{}, ErrNoUser
 	}
@@ -419,9 +424,9 @@ func (s *Users) Rename(ctx context.Context, userID, name string, oldTokenHash, n
 
 	var u User
 	if err := tx.QueryRow(ctx,
-		"update users set name = $2 where id = $1 returning id, name, avatar_icon, notification_sounds",
+		"update users set name = $2 where id = $1 returning id, name, avatar_icon, notification_sounds, announce_throws, settings_version",
 		userID, name,
-	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds); err != nil {
+	).Scan(&u.ID, &u.Name, &u.AvatarIcon, &u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion); err != nil {
 		return User{}, err
 	}
 	// The replacement is copied from the old row in the statement itself, so
@@ -443,9 +448,16 @@ func (s *Users) Rename(ctx context.Context, userID, name string, oldTokenHash, n
 	return u, tx.Commit(ctx)
 }
 
-func (s *Users) SetNotificationSounds(ctx context.Context, userID string, enabled bool) error {
-	_, err := s.Pool.Exec(ctx, "update users set notification_sounds = $2 where id = $1", userID, enabled)
-	return err
+// SetSettings writes every given setting in one statement, leaving nil ones as
+// they are, and returns both as saved with their settings version. The
+// users_settings_version trigger bumps that version when a value changes.
+func (s *Users) SetSettings(ctx context.Context, userID string, sounds, announce *bool) (User, error) {
+	u := User{ID: userID}
+	err := s.Pool.QueryRow(ctx, `update users
+		set notification_sounds = coalesce($2, notification_sounds), announce_throws = coalesce($3, announce_throws)
+		where id = $1 returning notification_sounds, announce_throws, settings_version`, userID, sounds, announce).
+		Scan(&u.NotificationSounds, &u.AnnounceThrows, &u.SettingsVersion)
+	return u, err
 }
 
 // SetAvatar stores the chosen icon and reports whether the row actually

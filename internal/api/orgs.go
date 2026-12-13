@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,10 +43,23 @@ func (a *app) refuseOpenMode(next http.Handler) http.Handler {
 	})
 }
 
-// handleCreateOrg creates an org, makes the operator its first admin, and
+// DefaultMaxOrgsPerUser is PARLEY_MAX_ORGS_PER_USER when it is unset.
+const DefaultMaxOrgsPerUser = 3
+
+var (
+	errRevokedCreator   = errors.New("your membership was revoked, so you cannot create an org")
+	errClaimNotOperator = errors.New("only an admin of the default org can set a claim value")
+)
+
+// handleCreateOrg creates an org, makes the caller its first admin, and
 // writes the org.create audit row in the default org's log, all in one
-// transaction: an org that cannot be audited is not created. Everyone else
-// joins at their next sign-in, through the claim value.
+// transaction: an org that cannot be audited is not created.
+//
+// Any signed-in OIDC user may create one. Only the instance operator may give
+// it a claim value, through which everyone else joins at their next sign-in;
+// anyone else's org has no claim value, so nobody can capture an existing
+// identity-provider group with it, and is capped at maxOrgsPerUser. A person
+// whose default-org membership was revoked is refused outright.
 func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name       string `json:"name"`
@@ -59,12 +73,37 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
+	if p.Embedded {
+		http.Error(w, `{"error":"an embedded session cannot create an org"}`, http.StatusForbidden)
+		return
+	}
+	def, err := a.org(r.Context())
+	if err != nil {
+		http.Error(w, `{"error":"could not load org"}`, http.StatusInternalServerError)
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), orgKey{}, def))
 	var org store.Org
-	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		var err error
-		org, err = a.orgs.Create(r.Context(), tx, store.NewOrg{
-			Slug: body.Slug, Name: body.Name, ClaimValue: body.ClaimValue, Admin: p.UserID,
-		})
+	// Read committed, whatever the database default: the creator's standing
+	// and their org count are read after the lock on their users row, and
+	// must see what committed while this create waited for it.
+	err = pgx.BeginTxFunc(r.Context(), a.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		operator, revoked, err := a.orgs.CreatorStanding(r.Context(), tx, def.ID, p.UserID)
+		if err != nil {
+			return err
+		}
+		n := store.NewOrg{Slug: body.Slug, Name: body.Name, ClaimValue: body.ClaimValue, Admin: p.UserID}
+		switch {
+		case operator && body.ClaimValue == "":
+			return store.ErrBadClaimValue
+		case revoked:
+			return errRevokedCreator
+		case !operator && body.ClaimValue != "":
+			return errClaimNotOperator
+		case !operator:
+			n.Cap = a.maxOrgsPerUser
+		}
+		org, err = a.orgs.Create(r.Context(), tx, n)
 		if err != nil {
 			return err
 		}
@@ -80,6 +119,12 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "slug"})
 	case errors.Is(err, store.ErrBadOrgName):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "name"})
+	case errors.Is(err, errRevokedCreator):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	case errors.Is(err, errClaimNotOperator):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "field": "claimValue"})
+	case errors.Is(err, store.ErrOrgCapReached):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrBadClaimValue):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "claimValue"})
 	case err != nil:

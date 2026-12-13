@@ -34,4 +34,22 @@ describe("tabletop.css component rules", () => {
     const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
     expect(css).not.toMatch(/\[data-testid="table-field"\]::(before|after)/);
   });
+
+  it("never lets a press take a lead's edge: a held Reveal keeps it", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const pressDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /box-shadow/.test(body))
+      .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((s) => s.trim()))
+      .filter((s) => s.includes(":active") && !/:not\([^)]*\[data-lead\]/.test(s));
+    expect(pressDrops).toEqual([]);
+  });
+
+  it("never lets a press take a focus ring: Space held on a focused Cancel keeps it", () => {
+    const css = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const ringDrops = [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /box-shadow/.test(body))
+      .flatMap(([, sel]) => sel.split(/,(?![^(]*\))/).map((s) => s.trim()))
+      .filter((s) => s.includes(":active") && !s.includes(":focus-visible"));
+    expect(ringDrops).toEqual([]);
+  });
 });
