@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { api, type Me } from "./api";
+import { api, ApiError, type Me } from "./api";
 
 const channelName = "parley-notification-settings";
 type Setting = "notificationSounds" | "announceThrows";
@@ -28,8 +28,6 @@ let clock = 0;
 const endedAt = new Map<string, number>();
 /** Take before reading the server, and pass to keepPendingSettings with the answer. */
 export const readStamp = () => clock;
-/** Set while the identity is read again after an answer named someone else: no save starts meanwhile. */
-let rereading: Promise<unknown> | null = null;
 
 /** After this the caller stops waiting, so a control is never held busy; the save itself carries on. */
 export const saveDeadlineMs = 10_000;
@@ -47,6 +45,9 @@ function tellOtherTabs() {
  */
 export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, since: number): Me {
   const kept = { ...fresh };
+  if (shown && shown.id !== fresh.id) {
+    for (const k of endedAt.keys()) if (!k.startsWith(`${fresh.id} `)) endedAt.delete(k);
+  }
   if (!shown || shown.id !== fresh.id) return kept;
   for (const s of slots.values()) {
     if (s.user !== fresh.id) continue;
@@ -56,6 +57,16 @@ export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, sin
     if ((endedAt.get(keyOf(fresh.id, field)) ?? -1) > since) kept[field] = shown[field];
   }
   return kept;
+}
+
+/**
+ * Writes a profile answer into ["me"]. An answer for someone other than the
+ * cached person is never written: the identity is read again instead.
+ */
+export function writeMe(qc: QueryClient, fresh: Me, since: number) {
+  const shown = qc.getQueryData<Me | null>(["me"]);
+  if (shown && shown.id !== fresh.id) return void qc.refetchQueries({ queryKey: ["me"], exact: true });
+  qc.setQueryData<Me | null>(["me"], keepPendingSettings(fresh, shown, since));
 }
 
 /** Writes one setting into the cache, only while it still holds this person. */
@@ -76,9 +87,7 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
 /** The slot's person is gone: nothing more is sent for them, and the identity is read again. */
 function lost(qc: QueryClient, s: Slot, reread: boolean) {
   finish(s, { error: new Error("Signed out before the setting was saved.") });
-  if (reread && !rereading) {
-    rereading = qc.refetchQueries({ queryKey: ["me"], exact: true }).finally(() => (rereading = null));
-  }
+  if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
 }
 
 /** False once the signed-in person changed. */
@@ -93,7 +102,8 @@ function send(qc: QueryClient, s: Slot) {
   const sent = s.desired;
   s.inFlight = sent;
   s.sends++;
-  api<Me>("PATCH", "/api/me/settings", { [s.field]: sent }).then(
+  // The server refuses (409) a save for anyone but the signed-in person, so a tab that has not caught up never writes there.
+  api<Me>("PATCH", "/api/me/settings", { userId: s.user, [s.field]: sent }).then(
     (me) => {
       s.inFlight = null;
       tellOtherTabs();
@@ -106,6 +116,7 @@ function send(qc: QueryClient, s: Slot) {
     },
     (e: unknown) => {
       s.inFlight = null;
+      if (e instanceof ApiError && e.status === 409) return lost(qc, s, true);
       void recover(qc, s, e);
     },
   );
@@ -154,7 +165,6 @@ export const waitingSaves = () => [...slots.values()].reduce((n, s) => n + s.wai
 function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
   const current = qc.getQueryData<Me | null>(["me"]);
   if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
-  if (rereading) return Promise.reject(new Error("Checking who is signed in. Try again."));
   const user = current.id;
   const key = keyOf(user, field);
   let s = slots.get(key);

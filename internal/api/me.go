@@ -133,11 +133,18 @@ func (a *app) handlePatchMeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// Raw, so an explicit null is told apart from a field left out.
 	var body struct {
+		// UserID is the account the client believes it is saving for. When it
+		// is sent and names anyone else, the save is refused with 409.
+		UserID             string          `json:"userId"`
 		NotificationSounds json.RawMessage `json:"notificationSounds"`
 		AnnounceThrows     json.RawMessage `json:"announceThrows"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	if body.UserID != "" && body.UserID != p.UserID {
+		http.Error(w, `{"error":"signed in as someone else"}`, http.StatusConflict)
 		return
 	}
 	sounds, okSounds := optionalBool(body.NotificationSounds)

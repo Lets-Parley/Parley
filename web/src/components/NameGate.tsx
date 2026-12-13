@@ -28,6 +28,9 @@ export function useAuthMode() {
  * that already holds a link-bound identity keeps this from asking a route it
  * knows it is refused.
  */
+/** When each `/api/me` answer's read started, for the merge at cache-write time. */
+const readAt = new WeakMap<Me, number>();
+
 export function useMe(enabled = true) {
   const qc = useQueryClient();
   const query = useQuery({
@@ -41,7 +44,8 @@ export function useMe(enabled = true) {
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
-        return keepPendingSettings(me, qc.getQueryData<Me | null>(["me"]), since);
+        readAt.set(me, since);
+        return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           if (e.message === "session ended") noteSessionEnded();
@@ -50,6 +54,9 @@ export function useMe(enabled = true) {
         throw e;
       }
     },
+    // Merged as the cache is written, not when the read returns: a save can end in between.
+    structuralSharing: (old: unknown, fresh: unknown) =>
+      fresh && readAt.has(fresh as Me) ? keepPendingSettings(fresh as Me, old as Me | null | undefined, readAt.get(fresh as Me)!) : fresh,
     staleTime: Infinity,
     retry: false,
   });

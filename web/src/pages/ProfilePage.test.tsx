@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
+import { waitingSaves } from "../lib/notificationSettings";
 
 type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean };
 
@@ -514,11 +515,12 @@ describe("/profile Jira section", () => {
       const settings = gate();
       const profile = gate();
       let sounds = false;
+      const who = { id };
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const path = String(input);
         const method = init?.method ?? "GET";
         const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
-        const me = () => ({ id, name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: sounds, announceThrows: false });
+        const me = () => ({ id: who.id, name: "Carrie Whitfield", avatarHue: 30, avatarIcon: BO, notificationSounds: sounds, announceThrows: false });
         if (path === "/api/auth") return json({ mode: "open" });
         if (path === "/api/orgs") return json([]);
         if (path === "/api/me/settings") {
@@ -536,11 +538,11 @@ describe("/profile Jira section", () => {
         return json({});
       });
       renderApp(<Routes><Route path="/profile" element={<ProfilePage />} /></Routes>, { route: "/profile" });
-      return { settings, profile };
+      return { settings, profile, who };
     };
     const edit = async () => {
       if (via === "avatar") await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
-      else await userEvent.type(screen.getByLabelText("Display name"), "!");
+      else await userEvent.type(await screen.findByLabelText("Display name"), "!");
       await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
     };
     const soundsOn = () => (screen.getByRole("switch", { name: "Notification sounds" }) as HTMLInputElement).checked;
@@ -560,11 +562,29 @@ describe("/profile Jira section", () => {
       await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
       await edit();
       settings.open();
-      await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/me/settings")).toBe(true));
-      await act(async () => {});
+      // The settings save has ended: its slot is gone, so only the completion stamp can mask the late answer.
+      await waitFor(() => expect(waitingSaves()).toBe(0));
       profile.open();
       await waitFor(() => expect(live()).toBe("Profile saved"));
       expect(soundsOn()).toBe(true);
+    });
+
+    it(`never writes ${via === "avatar" ? "an" : "a"} ${via} answer for someone the tab no longer shows`, async () => {
+      const { settings, profile, who } = profileServer(`gone-${via}-carrie`);
+      settings.open();
+      await screen.findByRole("switch", { name: "Notification sounds" });
+      await edit();
+      // Another tab signs in as someone else; this tab's focus refetch shows them.
+      who.id = `next-${via}-carrie`;
+      const getsBefore = () => vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u) === "/api/me" && (i?.method ?? "GET") === "GET").length;
+      const before = getsBefore();
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(getsBefore()).toBeGreaterThan(before));
+      await act(async () => {});
+      const afterFocus = getsBefore();
+      // The held profile answer names the person it was sent for, not the one shown now: it is read again instead of written.
+      profile.open();
+      await waitFor(() => expect(getsBefore()).toBeGreaterThan(afterFocus));
     });
   }
 

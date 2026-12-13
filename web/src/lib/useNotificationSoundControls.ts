@@ -36,6 +36,8 @@ export function useNotificationSoundControls(
       if (next && saved.notificationSounds) {
         void activation?.then(async (ready) => {
           if (request !== audioRequest.current || !mounted.current) return;
+          // Another tab or control may have turned sounds Off while audio was starting.
+          if (!qc.getQueryData<Me | null>(["me"])?.notificationSounds) return;
           onBlockedChange(!ready);
           if (ready) await notificationAudio.play("poker-start");
         });
