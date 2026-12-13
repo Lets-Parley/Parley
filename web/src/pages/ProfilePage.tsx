@@ -6,7 +6,7 @@ import { describeFace, faceId, faceLabel, parseFace, presets, type Face } from "
 import { squash } from "../lib/motion";
 import { useMotionPreference } from "../lib/motionPreference";
 import { notificationAudio } from "../lib/notificationAudio";
-import { saveNotificationSounds } from "../lib/notificationSettings";
+import { keepPendingSettings, saveNotificationSounds } from "../lib/notificationSettings";
 import { useDocumentTitle, useTheme, useToast } from "../lib/ui";
 import { AdminFrame } from "../components/AdminFrame";
 import { Avatar } from "../components/Avatar";
@@ -114,7 +114,7 @@ function ProfileEditor({ me }: { me: Me }) {
     if (tried.face) {
       try {
         const updated = await api<Me>("PATCH", "/api/me/avatar", { icon: face });
-        qc.setQueryData(["me"], updated);
+        qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(updated, m));
         setStored((s) => ({ ...s, face }));
       } catch {
         failed.face = true;
@@ -124,7 +124,7 @@ function ProfileEditor({ me }: { me: Me }) {
     if (tried.name) {
       try {
         const updated = await api<Me>("POST", "/api/me", { name: trimmed });
-        qc.setQueryData(["me"], updated);
+        qc.setQueryData<Me | null>(["me"], (m) => keepPendingSettings(updated, m));
         setStored((s) => ({ ...s, name: trimmed }));
       } catch {
         failed.name = true;
@@ -302,7 +302,6 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
   const headId = useId();
   const themeId = useId();
   const soundsId = useId();
-  const [sounds, setSounds] = useState(me.notificationSounds ?? false);
   const [signingOut, setSigningOut] = useState(false);
   return (
     <section aria-labelledby={headId} data-profile-sec="">
@@ -332,14 +331,13 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
               type="checkbox"
               role="switch"
               className="tt-switch"
-              checked={sounds}
+              checked={me.notificationSounds ?? false}
               onChange={(e) => {
                 const on = e.target.checked;
-                setSounds(on);
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
+                // The save shows the choice and then what the server holds; nothing to roll back here.
                 saveNotificationSounds(qc, on).catch((err) => {
-                  setSounds(!on);
                   say(errorText(err));
                 });
               }}
