@@ -162,16 +162,23 @@ func (o *Orgs) RoleOf(ctx context.Context, orgID, userID string) (string, error)
 	return role, nil
 }
 
-// IsRevoked reports whether userID's membership of orgID was revoked.
-func (o *Orgs) IsRevoked(ctx context.Context, orgID, userID string) (bool, error) {
-	var revoked bool
-	err := o.Pool.QueryRow(ctx,
-		"select exists (select 1 from org_members where org_id = $1 and user_id = $2 and revoked_at is not null)",
-		orgID, userID).Scan(&revoked)
-	if err != nil {
-		return false, fmt.Errorf("reading org revocation: %w", err)
+// CreatorStanding locks userID's users row for the rest of tx, then reports
+// whether they are an active admin of the default org (the instance operator)
+// and whether their default-org membership was revoked. Read after the lock,
+// a demotion or revocation that committed while a create waited is honored.
+func (o *Orgs) CreatorStanding(ctx context.Context, tx pgx.Tx, defaultOrgID, userID string) (operator, revoked bool, err error) {
+	if _, err := tx.Exec(ctx, "select 1 from users where id = $1 for update", userID); err != nil {
+		return false, false, fmt.Errorf("locking the org creator: %w", err)
 	}
-	return revoked, nil
+	err = tx.QueryRow(ctx, `
+		select coalesce(bool_or(role = 'admin' and revoked_at is null), false),
+		       coalesce(bool_or(revoked_at is not null), false)
+		from org_members where org_id = $1 and user_id = $2`,
+		defaultOrgID, userID).Scan(&operator, &revoked)
+	if err != nil {
+		return false, false, fmt.Errorf("reading the org creator's standing: %w", err)
+	}
+	return operator, revoked, nil
 }
 
 // OrgMembership is one org the caller belongs to, as the org switcher lists

@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lets-parley/parley/internal/auth"
+	"github.com/lets-parley/parley/internal/dbtest"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -148,10 +151,10 @@ func TestCreateOrgRefusesARevokedMember(t *testing.T) {
 	if _, err := pool.Exec(context.Background(), "update org_members set revoked_at = now() where user_id = $1", revokedID); err != nil {
 		t.Fatal(err)
 	}
-	for _, claim := range []string{"", "r" + s} {
-		if code, out := createOrgReq(t, srv, revoked, "r"+s, "R", claim); code != http.StatusForbidden {
-			t.Errorf("revoked, claim %q: got %d %v, want 403", claim, code, out)
-		}
+	// The empty-claim path is the one only the revocation gate refuses.
+	if code, out := createOrgReq(t, srv, revoked, "r"+s, "R", ""); code != http.StatusForbidden ||
+		out["error"] != "your membership was revoked, so you cannot create an org" {
+		t.Errorf("revoked: got %d %v, want 403 naming the revocation", code, out)
 	}
 	if orgCount(t, pool, "r"+s) != 0 {
 		t.Fatal("a revoked member wrote an org")
@@ -215,6 +218,7 @@ func TestCreateOrgConflictsAndInvalidInputNameTheField(t *testing.T) {
 		{"b" + s, "B", " padded", http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", strings.Repeat("c", 257), http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", "default", http.StatusBadRequest, "claimValue"},
+		{"b" + s, "B", "", http.StatusBadRequest, "claimValue"},
 		{"b" + s, "a\x00b", "c" + s, http.StatusBadRequest, "name"},
 		{"b" + s, "B", "c\x00" + s, http.StatusBadRequest, "claimValue"},
 		{"b" + s, "B", "default\u200b", http.StatusBadRequest, "claimValue"},
@@ -348,5 +352,56 @@ func TestInstanceOperatorRefusesEmbeddedAndLinkGuestPrincipals(t *testing.T) {
 		if _, got, err := a.instanceOperator(ctx, c.p); err != nil || got != c.want {
 			t.Errorf("%s: instanceOperator = %v, %v; want %v, nil", name, got, err, c.want)
 		}
+	}
+}
+
+// The cap holds even where the database defaults to repeatable read: the
+// create pins its own isolation, so the count sees the creates it waited on.
+func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
+	idp := newFakeIdP(t)
+	s := randomSlugSuffix(t)
+	_ = testPool(t)
+	cfg, err := pgxpool.ParseConfig(dbtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	srv := testServerWith(t, pool, Options{
+		AllowedOrigin: "http://example.test",
+		AuthMode:      ModeOIDC,
+		OIDC: auth.New(auth.Config{
+			Issuer: idp.URL, ClientID: "parley-test", RedirectURL: "http://example.test/auth/callback",
+		}),
+	})
+	idp.subject, idp.extra = "rr-"+s, nil
+	// One session per request: concurrent use of one session row is its own
+	// serialization conflict under repeatable read, unrelated to the cap.
+	codes := make([]int, 8)
+	cookies := make([]*http.Cookie, len(codes))
+	for i := range cookies {
+		cookies[i] = signIn(t, srv, idp)
+	}
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i], _ = createOrgReq(t, srv, cookies[i], fmt.Sprintf("rr%d-%s", i, s), "R", "")
+		}()
+	}
+	wg.Wait()
+	created := 0
+	for _, c := range codes {
+		if c == http.StatusCreated {
+			created++
+		}
+	}
+	if created != 3 {
+		t.Fatalf("parallel creates under repeatable read: %d created (%v), want 3", created, codes)
 	}
 }

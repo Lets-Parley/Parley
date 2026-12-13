@@ -46,6 +46,11 @@ func (a *app) refuseOpenMode(next http.Handler) http.Handler {
 // DefaultMaxOrgsPerUser is PARLEY_MAX_ORGS_PER_USER when it is unset.
 const DefaultMaxOrgsPerUser = 3
 
+var (
+	errRevokedCreator   = errors.New("your membership was revoked, so you cannot create an org")
+	errClaimNotOperator = errors.New("only an admin of the default org can set a claim value")
+)
+
 // handleCreateOrg creates an org, makes the caller its first admin, and
 // writes the org.create audit row in the default org's log, all in one
 // transaction: an org that cannot be audited is not created.
@@ -72,34 +77,32 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"an embedded session cannot create an org"}`, http.StatusForbidden)
 		return
 	}
-	def, operator, err := a.instanceOperator(r.Context(), p)
-	var revoked bool
-	if err == nil && !operator {
-		revoked, err = a.orgs.IsRevoked(r.Context(), def.ID, p.UserID)
-	}
+	def, err := a.org(r.Context())
 	if err != nil {
 		http.Error(w, `{"error":"could not load org"}`, http.StatusInternalServerError)
 		return
 	}
-	n := store.NewOrg{Slug: body.Slug, Name: body.Name, ClaimValue: body.ClaimValue, Admin: p.UserID}
-	switch {
-	case operator && body.ClaimValue == "":
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": store.ErrBadClaimValue.Error(), "field": "claimValue"})
-		return
-	case revoked:
-		http.Error(w, `{"error":"your membership was revoked, so you cannot create an org"}`, http.StatusForbidden)
-		return
-	case !operator && body.ClaimValue != "":
-		writeJSON(w, http.StatusForbidden, map[string]string{
-			"error": "only an admin of the default org can set a claim value", "field": "claimValue"})
-		return
-	case !operator:
-		n.Cap = a.maxOrgsPerUser
-	}
 	r = r.WithContext(context.WithValue(r.Context(), orgKey{}, def))
 	var org store.Org
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		var err error
+	// Read committed, whatever the database default: the creator's standing
+	// and their org count are read after the lock on their users row, and
+	// must see what committed while this create waited for it.
+	err = pgx.BeginTxFunc(r.Context(), a.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		operator, revoked, err := a.orgs.CreatorStanding(r.Context(), tx, def.ID, p.UserID)
+		if err != nil {
+			return err
+		}
+		n := store.NewOrg{Slug: body.Slug, Name: body.Name, ClaimValue: body.ClaimValue, Admin: p.UserID}
+		switch {
+		case operator && body.ClaimValue == "":
+			return store.ErrBadClaimValue
+		case revoked:
+			return errRevokedCreator
+		case !operator && body.ClaimValue != "":
+			return errClaimNotOperator
+		case !operator:
+			n.Cap = a.maxOrgsPerUser
+		}
 		org, err = a.orgs.Create(r.Context(), tx, n)
 		if err != nil {
 			return err
@@ -116,6 +119,10 @@ func (a *app) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "slug"})
 	case errors.Is(err, store.ErrBadOrgName):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "field": "name"})
+	case errors.Is(err, errRevokedCreator):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	case errors.Is(err, errClaimNotOperator):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "field": "claimValue"})
 	case errors.Is(err, store.ErrOrgCapReached):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 	case errors.Is(err, store.ErrBadClaimValue):

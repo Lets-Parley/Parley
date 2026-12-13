@@ -615,8 +615,9 @@ written as `issuer|subject` — for example
 It is the pair from the `id_token` rather than a user id because the account
 does not exist until that person first signs in. Ignored in open mode.
 
-Without it a fresh instance is unusable: no org matches any claim, so nobody is
-an admin, and nobody can create the first org. It grants membership; it never
+Without it nobody is an admin of the default org, so a fresh instance has no
+instance operator and nobody can create an org that a claim maps people into;
+any signed-in user can still create an unclaimed org of their own. It grants membership; it never
 restores one an admin revoked.
 
 That admin of the default org is the instance operator: besides running the

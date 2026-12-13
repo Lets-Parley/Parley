@@ -859,7 +859,7 @@ export function Landing() {
               <>
                 <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
                   Spaces live inside an org, and your account isn't in one. Create
-                  your own and invite people, or wait for someone to add you.
+                  your own to start on your own, or wait for someone to add you.
                 </p>
                 <button type="button" className={buttonPrimary + " mt-3"} onClick={() => setCreatingOrg(true)}>
                   Create an org

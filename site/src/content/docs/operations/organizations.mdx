@@ -82,8 +82,10 @@ point an org at it.
 ## Bootstrapping the first admin
 
 A fresh OIDC instance has a problem: no org matches anybody's claim, so nobody
-is a member of anything, so nobody can create the first org. Two variables break
-that circle, both read only in OIDC mode and both meant to be removed once the
+is a member of anything and nobody is the instance operator. Anyone signed in
+can still create an unclaimed org of their own, but only the operator — an
+admin of the default org — can create orgs that a claim maps people into. Two
+variables establish that operator, both read only in OIDC mode and both meant to be removed once the
 instance is running.
 
 `PARLEY_DEFAULT_ORG_CLAIM` points the built-in `default` org at one of your
@@ -136,8 +138,10 @@ The form asks for:
 You become the new org's first admin, and the page takes you there. With a
 claim value, everyone else whose sign-in carries it becomes a member at their
 **next** sign-in. An org created by anyone but the operator has **no** claim
-value — the server refuses one — so its members come from invites and manual
-adds, and nobody can take over an existing group with it. Each such person may
+value — the server refuses one — so nobody can take over an existing group
+with it. Such an org holds **only its creator**: there is no way yet for its
+admin to add members, so it stays solo until the operator gives it a claim
+value with SQL (`update orgs set claim_value = … where slug = …`). Each such person may
 create at most
 [`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
 orgs (default 3); the operator has no cap. Creating an org is recorded as

@@ -67,13 +67,14 @@ claim value (`POST /api/orgs`).
 Any other signed-in OIDC user may also create an org, with three limits. They
 may not send a claim value: the request is refused `403` naming `claimValue`,
 so nobody can capture an identity-provider group, registered or not, and their
-org's members come only from invites and manual adds. A person whose
+org holds only its creator until the operator gives it a claim value. A person whose
 default-org membership was revoked is refused `403`. And they may create at
 most [`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
 orgs (default 3), counted from `orgs.created_by` inside the creating
 transaction under a lock on the creator's row, so parallel creates cannot pass
 the cap. The operator is exempt. Signed-link guests (`401`) and embedded
-sessions (`403`) are refused.
+sessions (`403`) are refused. A `409` on a taken slug tells the caller an org
+with that slug exists somewhere on the instance; that disclosure is accepted.
 
 Creating an org is refused `403` for everyone on an instance without sign-in
 configured (`AUTH_MODE=open`), before any store read: every identity there is

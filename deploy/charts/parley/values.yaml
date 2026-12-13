@@ -156,7 +156,8 @@ auth:
     # PARLEY_BOOTSTRAP_ADMIN — bootstrap only: "issuer|subject" from the
     # id_token, granted admin of the default org at its first sign-in. It is
     # the pair rather than a user id because the account does not exist until
-    # then. Without it nobody is an admin and nobody can create the first org.
+    # then. Without it there is no instance operator: users can still create
+    # unclaimed orgs of their own, but nobody can create a claim-mapped org.
     bootstrapAdmin: ""
     # PARLEY_MAX_ORGS_PER_USER — how many orgs one signed-in user other than
     # the instance operator may create. Empty leaves Parley's default, 3.
