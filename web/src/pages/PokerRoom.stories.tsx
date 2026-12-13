@@ -402,6 +402,11 @@ async function phoneLongWords(c: HTMLElement) {
     const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
     await expect(r.left >= seat.left - 0.5 && r.right <= seat.right + 0.5, `"${name}" ${box(r)} inside its seat ${box(seat)}`).toBe(true);
     await expect(parseFloat(getComputedStyle(t).fontSize)).toBeGreaterThanOrEqual(12);
+    // Scrolled to, the name's center is the name itself, not the fixed hand over it.
+    t.scrollIntoView({ block: "center" });
+    const m = t.getBoundingClientRect();
+    const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+    await expect(!!hit && t.contains(hit), `"${name}" center shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
   }
 }
 export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", phoneLongWords);
