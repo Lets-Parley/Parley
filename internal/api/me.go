@@ -23,7 +23,9 @@ type meResponse struct {
 	AvatarHue          int    `json:"avatarHue"`
 	AvatarIcon         string `json:"avatarIcon"`
 	NotificationSounds bool   `json:"notificationSounds"`
-	AnnounceThrows     bool   `json:"announceThrows"`
+	// AnnounceThrows is omitted for a link guest, which has no settings of
+	// its own to read back.
+	AnnounceThrows *bool `json:"announceThrows,omitempty"`
 	// LinkSessionID and LinkExpiresAt are set only for a link guest, and name
 	// the one room it may take part in and the moment its seat runs out. Both
 	// are omitted for an ordinary account, so their presence is what tells a
@@ -48,7 +50,7 @@ func toMeResponse(u store.User) meResponse {
 	return meResponse{
 		ID: u.ID, Name: u.Name, AvatarHue: avatarHue(u.ID),
 		AvatarIcon: u.AvatarIcon, NotificationSounds: u.NotificationSounds,
-		AnnounceThrows: u.AnnounceThrows,
+		AnnounceThrows: &u.AnnounceThrows,
 	}
 }
 
@@ -104,6 +106,7 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 	})
 	if p.IsLinkGuest() {
 		me.NotificationSounds = false
+		me.AnnounceThrows = nil
 		me.LinkSessionID = p.LinkSessionID
 		me.LinkExpiresAt = p.TokenExpiresAt.UTC().Format(time.RFC3339)
 	}
