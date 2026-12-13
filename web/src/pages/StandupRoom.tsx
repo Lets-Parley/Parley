@@ -618,15 +618,26 @@ export function StandupRoom({
   const mentions = useQuery({
     queryKey: mentionKey,
     queryFn: async ({ signal }) => {
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-      const result = await api<unknown>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, requestSignal);
-      requestSignal.throwIfAborted();
-      const latest = latestMentionRevision.current;
-      if (!isPrivateMentions(result) || (latest?.room === env.id && latest.viewer === me.id &&
-          latest.revision !== undefined && result.revision !== undefined && result.revision < latest.revision)) {
-        throw new Error("The current help requests could not be loaded.");
+      // Keep the deadline through body parsing on browsers without the newer signal helpers.
+      const controller = new AbortController();
+      const cancelRead = () => controller.abort(signal.reason);
+      if (signal.aborted) cancelRead();
+      else signal.addEventListener("abort", cancelRead, { once: true });
+
+      const deadline = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const result = await api<unknown>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, controller.signal);
+        if (controller.signal.aborted) throw controller.signal.reason;
+        const latest = latestMentionRevision.current;
+        if (!isPrivateMentions(result) || (latest?.room === env.id && latest.viewer === me.id &&
+            latest.revision !== undefined && result.revision !== undefined && result.revision < latest.revision)) {
+          throw new Error("The current help requests could not be loaded.");
+        }
+        return result;
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancelRead);
       }
-      return result;
     },
     enabled: canReadMentions,
     retry: false,

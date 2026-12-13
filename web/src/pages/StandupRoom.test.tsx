@@ -3850,7 +3850,27 @@ describe("StandupRoom async mode", () => {
 });
 
 describe("StandupRoom async follow-through and mentions", () => {
-  afterEach(() => vi.restoreAllMocks());
+  let restoreAbortCheck: (() => void) | undefined;
+  afterEach(() => {
+    restoreAbortCheck?.();
+    restoreAbortCheck = undefined;
+    vi.restoreAllMocks();
+  });
+
+  function hideAbortSignalHelpers() {
+    const prototype = AbortSignal.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, "throwIfAborted");
+    if (descriptor) {
+      Object.defineProperty(prototype, "throwIfAborted", { ...descriptor, value: undefined });
+      restoreAbortCheck = () => Object.defineProperty(prototype, "throwIfAborted", descriptor);
+    }
+    vi.stubGlobal("AbortSignal", new Proxy(AbortSignal, {
+      get(target, property, receiver) {
+        if (property === "any" || property === "timeout") return undefined;
+        return Reflect.get(target, property, receiver);
+      },
+    }));
+  }
 
   function asyncRoom(over: Partial<Envelope> = {}, commitments: Partial<Commitment>[] = [], mentionsRevision: number | null = 0): Envelope {
     return envelope({
@@ -3911,7 +3931,8 @@ describe("StandupRoom async follow-through and mentions", () => {
   const writes = (f: ReturnType<typeof serveRoom>) =>
     f.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method && (c[1] as RequestInit).method !== "GET");
 
-  it("reads needs you for the caller alone and puts it at the top of the digest", async () => {
+  it("reads private needs-you for the caller without signal helpers", async () => {
+    hideAbortSignalHelpers();
     const f = serveRoom();
     renderApp(<StandupRoom env={asyncRoom()} me={me} />);
     const needs = await screen.findByRole("region", { name: "Needs you" });
@@ -3933,7 +3954,8 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(mentionReads(fetch)).toBe(1);
   });
 
-  it("refreshes on mention, withdrawal and reconnect, without another edit", async () => {
+  it("refreshes private mentions on revision and reconnect without signal helpers", async () => {
+    hideAbortSignalHelpers();
     let needs: string[] = [];
     const fetch = serveRoom(() => Promise.resolve(mentionJSON(needs)));
     const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
@@ -3969,16 +3991,23 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(screen.getByRole("region", { name: "Needs you" })).toBeTruthy();
   });
 
-  it("keeps an old identity's late response out of the new view", async () => {
+  it("cancels the old identity's private read without signal helpers", async () => {
+    hideAbortSignalHelpers();
     let finishOld!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { finishOld = resolve; });
     let request = 0;
-    const fetch = serveRoom(() => request++ === 0 ? pending : Promise.resolve(mentionJSON()));
+    let oldSignal: AbortSignal | null | undefined;
+    const fetch = serveRoom((signal) => {
+      if (request++ > 0) return Promise.resolve(mentionJSON());
+      oldSignal = signal;
+      return pending;
+    });
     const room = asyncRoom();
     const view = renderApp(<StandupRoom env={room} me={me} />);
     await waitFor(() => expect(mentionReads(fetch)).toBe(1));
     view.rerender(<StandupRoom env={room} me={{ ...me, id: "priya" }} />);
     await waitFor(() => expect(mentionReads(fetch)).toBe(2));
+    expect(oldSignal?.aborted).toBe(true);
     await act(async () => finishOld(mentionJSON(["dana"], ["priya"])));
     expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
   });
@@ -4051,7 +4080,8 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(mentionReads(f)).toBe(2);
   });
 
-  it("aborts a past confirmed read for a newer revision and ignores its late reply", async () => {
+  it("aborts a stale private read for a newer revision without signal helpers", async () => {
+    hideAbortSignalHelpers();
     let finishOld!: (response: Response) => void;
     const slowRead = new Promise<Response>((resolve) => { finishOld = resolve; });
     let staleSignal: AbortSignal | null | undefined;
@@ -4082,35 +4112,69 @@ describe("StandupRoom async follow-through and mentions", () => {
     expect(writes(f)).toHaveLength(1);
   });
 
-  it("times out a never-replying read and refreshes its waiting revision", async () => {
-    const deadlines = [new AbortController(), new AbortController(), new AbortController()];
-    let deadline = 0;
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => deadlines[deadline++].signal);
+  it("forwards an already-aborted private read and detaches after success without signal helpers", async () => {
+    hideAbortSignalHelpers();
+    const f = serveRoom((signal) => signal?.aborted
+      ? Promise.reject(signal.reason)
+      : Promise.resolve(mentionJSON(["dana"], [], 0)));
+    const { queryClient } = renderApp(<StandupRoom env={asyncRoom()} me={me} />);
+    await screen.findByRole("region", { name: "Needs you" });
+    const queryKey = ["standup-mentions", "sess-1", me.id];
+    const read = queryClient.getQueryCache().find({ queryKey, exact: true })?.options.queryFn;
+    if (typeof read !== "function") throw new Error("missing private mentions query");
+
+    const canceled = new AbortController();
+    const reason = new Error("query canceled");
+    canceled.abort(reason);
+    await expect(read({ client: queryClient, queryKey, signal: canceled.signal, meta: undefined })).rejects.toThrow();
+    const privateRequests = () => f.mock.calls.filter(([url]) => String(url).endsWith("/mentions"));
+    expect(privateRequests()).toHaveLength(2);
+    expect(privateRequests()[1][1]?.signal).toMatchObject({ aborted: true, reason });
+
+    const completed = new AbortController();
+    await expect(read({ client: queryClient, queryKey, signal: completed.signal, meta: undefined }))
+      .resolves.toEqual({ needsYou: ["dana"], asked: [], revision: 0 });
+    expect(privateRequests()).toHaveLength(3);
+    completed.abort();
+    expect(privateRequests()[2][1]?.signal?.aborted).toBe(false);
+  });
+
+  it("times out a stalled private response body and refreshes without signal helpers", async () => {
+    hideAbortSignalHelpers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let reads = 0;
     let stalled: AbortSignal | null | undefined;
+    let recovered: AbortSignal | null | undefined;
+    const response = mentionJSON([], [], 1);
+    const readBody = vi.spyOn(response, "text").mockImplementation(() => new Promise<string>((_resolve, reject) => {
+      stalled?.addEventListener("abort", () => reject(stalled?.reason), { once: true });
+    }));
     const f = serveRoom((signal) => {
       reads += 1;
       if (reads === 1) return Promise.resolve(mentionJSON([], [], 0));
       if (reads === 2) {
         stalled = signal;
-        return new Promise<Response>((_resolve, reject) => {
-          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
-        });
+        return Promise.resolve(response);
       }
+      recovered = signal;
       return Promise.resolve(mentionJSON([], ["dana"], 1));
     });
     const view = renderApp(<StandupRoom env={asyncRoom({ version: 1 })} me={me} />);
     const box = await danaCheckbox();
-    await userEvent.click(box);
-    await waitFor(() => expect(mentionReads(f)).toBe(2));
+    await user.click(box);
+    await waitFor(() => expect(readBody).toHaveBeenCalledOnce());
     await act(async () => view.rerender(<StandupRoom env={asyncRoom({ version: 2 }, [], 1)} me={me} />));
     expect(mentionReads(f)).toBe(2);
-    await act(async () => deadlines[1].abort());
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+    expect(stalled?.aborted).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
     expect(stalled?.aborted).toBe(true);
     await waitFor(() => expect(box.checked).toBe(true));
-    expect(timeout).toHaveBeenCalledWith(10_000);
     expect(mentionReads(f)).toBe(3);
     expect(writes(f)).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(recovered?.aborted).toBe(false);
   });
 
   it("offers a read-only refresh when the post-204 read fails and no frame arrives", async () => {
