@@ -405,6 +405,7 @@ export function StandupRoom({
   const busyRef = useRef(false);
   // The request that holds busy: a revoked one still releases it when it settles.
   const busyOwner = useRef(0);
+  const heldBy = useRef(0);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
@@ -442,13 +443,22 @@ export function StandupRoom({
   useLayoutEffect(() => {
     const req = turnReq;
     const stall = stallTimer;
-    if (busyRef.current)
+    const owner = busyOwner;
+    // Shown again: the pending request answers here once more.
+    const held = heldBy.current;
+    heldBy.current = 0;
+    if (busyRef.current) {
+      owner.current = held;
       stall.current = setTimeout(() => {
         busyRef.current = false;
         setBusy(false);
       }, TURN_TIMEOUT_MS);
+    }
     return () => {
       req.current++;
+      // Hidden or gone, nothing answers; a room shown again takes the request back above.
+      heldBy.current = owner.current;
+      owner.current = 0;
       clearTimeout(stall.current);
       setPressedKey(null);
     };
@@ -488,9 +498,9 @@ export function StandupRoom({
         // takes back the timeout's error (only that one), and a 409 refetches the room.
         const takeBack = () => setFail((f) => (f?.turn === turn && f.msg === errorText(stalled) ? null : f));
         req.then(
-          () => timedOut && mine === turnReq.current && takeBack(),
+          () => timedOut && mine === busyOwner.current && takeBack(),
           (late: unknown) => {
-            if (!timedOut || mine !== turnReq.current || !(late instanceof ApiError && late.status === 409)) return;
+            if (!timedOut || mine !== busyOwner.current || !(late instanceof ApiError && late.status === 409)) return;
             void qc.invalidateQueries({ queryKey: ["session", env.id] });
             takeBack();
           },
@@ -506,7 +516,7 @@ export function StandupRoom({
           }),
         ]);
       } catch (err) {
-        if (mine !== turnReq.current) return;
+        if (mine !== busyOwner.current) return;
         // The latest request owns the press, whatever became of the turn.
         setPressedKey(null);
         const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
@@ -517,7 +527,8 @@ export function StandupRoom({
         throw err;
       } finally {
         clearTimeout(stallId);
-        if (mine === busyOwner.current) {
+        // Settled while hidden: the lock still goes, though nothing else answers.
+        if (mine === busyOwner.current || mine === heldBy.current) {
           clearTimeout(stallTimer.current);
           busyRef.current = false;
           setBusy(false);

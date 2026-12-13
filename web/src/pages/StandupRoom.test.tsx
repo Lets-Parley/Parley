@@ -2158,7 +2158,8 @@ describe("StandupRoom turn controls per role", () => {
       rerender(room("hidden"));
       rerender(room("visible"));
       await act(async () => settles[0]());
-      act(() => void vi.advanceTimersByTime(400));
+      // Well inside the original beat: hiding ended it, it does not run on.
+      act(() => void vi.advanceTimersByTime(100));
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
       expect(settles).toHaveLength(2);
     } finally {
@@ -2195,6 +2196,81 @@ describe("StandupRoom turn controls per role", () => {
       await act(async () => {});
       expect(settles).toHaveLength(2);
     } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up a Done that never answers at the stall timeout armed on show, not before", async () => {
+    vi.useFakeTimers();
+    let posts = 0;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input).includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      posts++;
+      return new Promise<Response>(() => {});
+    });
+    const room = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <StandupRoom env={envelope({ state: midState() })} me={me} />
+      </Activity>
+    );
+    try {
+      const { rerender } = renderApp(room("visible"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      act(() => void vi.advanceTimersByTime(5000));
+      rerender(room("hidden"));
+      rerender(room("visible"));
+      // 10s from the show, not from the press: at 9.999s it still holds.
+      await act(async () => void vi.advanceTimersByTime(9999));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(posts).toBe(1);
+      await act(async () => void vi.advanceTimersByTime(1));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      expect(posts).toBe(2);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [500, { error: "boom" }],
+    [409, { error: "who is next has changed" }],
+  ])("still answers a Done that fails with %i after a hide and show", async (code, body) => {
+    vi.useFakeTimers();
+    const fails: Array<() => void> = [];
+    const posts: string[] = [];
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input).includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      posts.push(String(input));
+      return new Promise<Response>((res) => { fails.push(() => res(new Response(JSON.stringify(body), { status: code }))); });
+    });
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const room = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <StandupRoom env={envelope({ state: midState() })} me={me} />
+      </Activity>
+    );
+    try {
+      const { rerender } = renderApp(room("visible"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      rerender(room("hidden"));
+      rerender(room("visible"));
+      invalidate.mockClear();
+      await act(async () => fails[0]());
+      if (code === 409) {
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+      } else {
+        expect(screen.getByRole("alert")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        await act(async () => {});
+        expect(posts).toHaveLength(2);
+      }
+    } finally {
+      invalidate.mockRestore();
       send.mockRestore();
       vi.useRealTimers();
     }
