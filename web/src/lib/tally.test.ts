@@ -210,6 +210,17 @@ describe("resultStats", () => {
 });
 
 describe("resultStats near the float limit", () => {
+  it("the overflow fallback keeps a tiny vote: -1e308, -1e308, 0.025, 1e308, 1e308 average 0.005, shown 0.01", () => {
+    const deck = ["-1e308", "0.025", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "0.025", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.01");
+  });
+  it("a finite sum stays the direct sum: -1e16, 1, 1e16 is (-1e16 + 1) + 1e16 = 0 over 3", () => {
+    const deck = ["-1e16", "1", "1e16"];
+    const r = tally({ a: "-1e16", b: "1", c: "1e16" }, ["a", "b", "c"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0");
+  });
+
   it("the overflow fallback keeps a small vote: -1e308, -1e308, 1, 1e308, 1e308 average 0.2", () => {
     const deck = ["-1e308", "1", "1e308"];
     const r = tally({ a: "-1e308", b: "-1e308", c: "1", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);

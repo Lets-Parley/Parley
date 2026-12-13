@@ -113,22 +113,20 @@ export type ResultStats = {
 };
 
 /**
- * The mean when the direct sum overflows: every term scaled by a power of two
- * (exact) to within ±1, then a Neumaier-compensated sum, so a 1 among ±1e308
+ * The mean when the direct sum overflows: a Neumaier-compensated sum of each
+ * card over the count, so no term overflows and a small card among ±1e308
  * cards still counts.
  */
-function scaledMean(nums: number[], max: number) {
-  const k = Math.ceil(Math.log2(max));
-  const down = 2 ** -k;
+function compensatedMean(nums: number[]) {
   let s = 0;
   let c = 0;
   for (const x of nums) {
-    const y = x * down;
+    const y = x / nums.length;
     const t = s + y;
     c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
     s = t;
   }
-  return ((s + c) / nums.length) * 2 ** (k - 1) * 2;
+  return s + c;
 }
 
 /**
@@ -165,7 +163,7 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
   const sum = nums.reduce((a, x) => a + x, 0);
-  const mean = Number.isFinite(sum) ? sum / nums.length : scaledMean(nums, Math.max(Math.abs(lo), Math.abs(hi)));
+  const mean = Number.isFinite(sum) ? sum / nums.length : compensatedMean(nums);
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.
