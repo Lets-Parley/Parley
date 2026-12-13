@@ -438,6 +438,9 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 		// ExpectedNextID is who the client showed as next ("" = the round
 		// ends). A roster change since then is refused rather than acted on.
 		ExpectedNextID *string `json:"expectedNextId"`
+		// SpeakerStartedAt names the turn itself, so a retry sent before a
+		// restart with the same speakers cannot end the new turn.
+		SpeakerStartedAt *time.Time `json:"speakerStartedAt"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil && !errors.Is(err, io.EOF) {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -446,11 +449,15 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, markSkipped,
 		func(tx pgx.Tx, sess store.Session) error {
 			var speaker *string
+			var startedAt *time.Time
 			if err := tx.QueryRow(r.Context(),
-				"select current_speaker_id::text from sessions where id = $1", sess.ID).Scan(&speaker); err != nil {
+				"select current_speaker_id::text, speaker_started_at from sessions where id = $1", sess.ID).Scan(&speaker, &startedAt); err != nil {
 				return err
 			}
 			if body.ExpectedSpeakerID != nil && (speaker == nil || *speaker != *body.ExpectedSpeakerID) {
+				return errTurnMoved
+			}
+			if body.SpeakerStartedAt != nil && (startedAt == nil || !startedAt.Equal(*body.SpeakerStartedAt)) {
 				return errTurnMoved
 			}
 			if sess.FacilitatorID != ac.UserID && (speaker == nil || *speaker != ac.UserID) {

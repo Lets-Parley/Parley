@@ -187,3 +187,35 @@ func TestRestartClearsSkips(t *testing.T) {
 		t.Fatalf("after restart and Done the speaker is %s, want Ben", who)
 	}
 }
+
+// A Done retried across a restart with the same speakers names the old turn's
+// start, so it is refused rather than ending the new turn.
+func TestAdvanceRefusesAStaleTurnAfterRestart(t *testing.T) {
+	pool := testPool(t)
+	sess, ids := startedRound(t, pool)
+	var old time.Time
+	if err := pool.QueryRow(context.Background(), "select speaker_started_at from sessions where id = $1", sess.ID).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if code := roundCall(t, pool, sess, ids[0], start, ""); code != http.StatusNoContent {
+		t.Fatalf("restart: %d", code)
+	}
+	_, before := speakerAndVersion(t, pool, sess.ID)
+	stamp, _ := old.MarshalJSON()
+	body := `{"expectedSpeakerId":"` + ids[0] + `","expectedNextId":"` + ids[1] + `","speakerStartedAt":` + string(stamp) + `}`
+	if code := roundCall(t, pool, sess, ids[0], next, body); code != http.StatusConflict {
+		t.Fatalf("stale retry after restart: %d, want 409", code)
+	}
+	if who, v := speakerAndVersion(t, pool, sess.ID); who != ids[0] || v != before {
+		t.Fatalf("after a refused retry: speaker %s version %d, want Ann at %d", who, v, before)
+	}
+	var live time.Time
+	if err := pool.QueryRow(context.Background(), "select speaker_started_at from sessions where id = $1", sess.ID).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	stamp, _ = live.MarshalJSON()
+	body = `{"expectedSpeakerId":"` + ids[0] + `","expectedNextId":"` + ids[1] + `","speakerStartedAt":` + string(stamp) + `}`
+	if code := roundCall(t, pool, sess, ids[0], next, body); code != http.StatusNoContent {
+		t.Fatalf("matching turn: %d", code)
+	}
+}

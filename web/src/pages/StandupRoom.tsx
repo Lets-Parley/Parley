@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
+import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
@@ -31,6 +31,8 @@ import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../l
 
 // Marigold is "me, now": the speaker ending their own turn.
 const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
+// How long a Done, Next or Skip may hold the turn lock before it is given up.
+const TURN_TIMEOUT_MS = 10_000;
 
 export type StandupEntry = {
   userId: string;
@@ -438,12 +440,22 @@ export function StandupRoom({
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
     const turn = turnKey;
+    const startedAt = st.speakerStartedAt;
+    let stall: ReturnType<typeof setTimeout> | undefined;
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
       if (press) setPressedKey(press);
       try {
-        await action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current });
+        // A stalled response would hold the lock forever: after a while the
+        // press is given up and offered again. The server's turn check refuses
+        // the old request if it lands after a retry.
+        await Promise.race([
+          action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt }),
+          new Promise((_, reject) => {
+            stall = setTimeout(() => reject(new NetworkError("turn request timed out")), TURN_TIMEOUT_MS);
+          }),
+        ]);
       } catch (err) {
         if (mine !== turnReq.current) return;
         // The latest request owns the press, whatever became of the turn.
@@ -455,6 +467,7 @@ export function StandupRoom({
         if (moved || turnNow.current !== turn) return;
         throw err;
       } finally {
+        clearTimeout(stall);
         if (mine === turnReq.current) {
           busyRef.current = false;
           setBusy(false);
@@ -1292,7 +1305,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && !myTurn) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={(barLocked && pressedKey !== turnBtnKey && (!myTurn || busy)) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
