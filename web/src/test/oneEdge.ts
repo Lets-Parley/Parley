@@ -10,13 +10,13 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", 
   return out;
 }
 
-/** Visible, enabled controls that wear the theme's piece edge, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
+/** Visible controls that wear the theme's piece edge, disabled, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
   return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
     (b) =>
       b.checkVisibility() &&
-      !b.matches(":disabled, .hand-card") &&
+      !b.matches(".hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
 }
@@ -36,6 +36,7 @@ export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | 
       await expect(lit.map((b) => b.textContent)).toHaveLength(1);
       await expect(lit[0].textContent).toMatch(label);
       await expect(lit[0]).toHaveAttribute("data-lead");
+      await leadsKeepEdge(topDialog() ?? root, root);
       return lit[0];
     },
     { timeout: 4000 },
@@ -81,6 +82,15 @@ async function leadsKeepEdge(scope: HTMLElement, root: HTMLElement) {
   }
 }
 
+/** A radio group is one Tab stop: its checked radio, else its first. */
+function radioStop(el: HTMLElement) {
+  if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name) return true;
+  const group = [...(el.form ?? document).querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)].filter(
+    (r) => r.checkVisibility() && !r.closest("[inert]") && !r.matches(":disabled"),
+  );
+  return el === (group.find((r) => r.checked) ?? group[0]);
+}
+
 /** Tabs through every control: after each press there is still one edge, on the lead, and the focused control draws the ring.
  *  With `order`, the stops are exactly those, in that order. */
 async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null) {
@@ -88,10 +98,11 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
   // An open modal traps focus, so its controls are the stops.
   const dialog = topDialog();
   const scope = dialog ?? root;
-  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(
-    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]'),
+  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]')].filter(
+    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]') && radioStop(el),
   );
   const visited: string[] = [];
+  const landed = new Set<Element>();
   (document.activeElement as HTMLElement | null)?.blur();
   // A dialog is entered from itself, so every stop, the first included, is reached by a real Tab.
   if (dialog) {
@@ -102,6 +113,10 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await userEvent.tab();
     finishTransitions();
     const focused = document.activeElement as HTMLElement;
+    // Focus lands on a new stop in scope each press: a control that traps Tab, or one that lets it escape, fails here.
+    await expect(stops).toContain(focused);
+    await expect(landed.has(focused)).toBe(false);
+    landed.add(focused);
     visited.push(stopName(focused));
     const lit = edgedControls(root);
     await expect(lit.map((b) => b.textContent)).toHaveLength(1);
@@ -109,6 +124,18 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await expect(lit[0]).toHaveAttribute("data-lead");
     await leadsKeepEdge(scope, root);
     if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
+  }
+  // One more Tab from the last stop: a control that swallows it, keeping focus, fails here. (user-event cannot step past
+  // every last stop, a summary say, so an unmoved focus alone is not the failure; a swallowed key that held it is.)
+  const last = document.activeElement;
+  if (stops.length > 0) {
+    // Caught first, in capture, so a handler that stops propagation cannot hide it; read once the press is done.
+    let key: KeyboardEvent | null = null;
+    const catchKey = (e: KeyboardEvent) => void (e.key === "Tab" && (key = e));
+    document.addEventListener("keydown", catchKey, { capture: true });
+    await userEvent.tab();
+    document.removeEventListener("keydown", catchKey, { capture: true });
+    await expect(!!(key as KeyboardEvent | null)?.defaultPrevented && document.activeElement === last, "the last stop swallowed Tab").toBe(false);
   }
   dialog?.removeAttribute("tabindex");
   if (order) {
@@ -125,6 +152,120 @@ export async function focusKeepsEdge(root: HTMLElement, lead: HTMLElement) {
   const shadow = getComputedStyle(lead).boxShadow;
   await expect(shadow.startsWith(probe(root, "boxShadow", "var(--tt-edge-piece)"))).toBe(true);
   await expect(shadow.endsWith(probe(root, "boxShadow", "var(--tt-focus-ring)"))).toBe(true);
+}
+
+/** One painted edge as a frame shows it: its control's text, whether it is a lead, and how opaque it reads through its ancestors. */
+export type Painted = { name: string; lead: boolean; opacity: number; seen: boolean; contrast: number };
+
+/** Stacking rank: the highest z-index on the way up. */
+const zOf = (el: Element) => {
+  let z = 0;
+  for (let n: Element | null = el; n; n = n.parentElement) z = Math.max(z, Number(getComputedStyle(n).zIndex) || 0);
+  return z;
+};
+/** Nothing covers the control: its center and three points along its bottom edge are on screen and hit it (hit testing
+ *  skips inert content, so a point that falls through to an ancestor counts), and no inert or pointer-less element that
+ *  paints after it, by stacking or DOM order, overlaps its box. */
+const unoccluded = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  const pts: [number, number][] = [
+    [r.left + r.width / 2, r.top + r.height / 2],
+    [r.left + 2, r.bottom - 1],
+    [r.left + r.width / 2, r.bottom - 1],
+    [r.right - 2, r.bottom - 1],
+  ];
+  for (const [x, y] of pts) {
+    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) return false;
+  }
+  const z = zOf(el);
+  const modal = el.closest("dialog:modal");
+  return ![...document.querySelectorAll<HTMLElement>('[inert], [aria-hidden="true"], [style*="pointer-events"]')].some((c) => {
+    if (c.contains(el) || el.contains(c) || !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    // An open modal is in the top layer: only what is inside it can cover its controls.
+    if (modal && !modal.contains(c)) return false;
+    // An empty, unfilled layer paints nothing.
+    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)") return false;
+    if (!c.inert && c.getAttribute("aria-hidden") !== "true" && getComputedStyle(c).pointerEvents !== "none") return false;
+    const o = c.getBoundingClientRect();
+    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom) return false;
+    const zc = zOf(c);
+    return zc > z || (zc === z && !!(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(c).position !== "static");
+  });
+};
+
+/** WCAG contrast of a control's text on its own fill, read off computed rgb(). */
+export function contrastOf(el: Element) {
+  const lum = (c: string) => {
+    const [r, g, b] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
+      const x = Number(v) / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const style = getComputedStyle(el);
+  const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+const seenOpacity = (el: Element) => {
+  let o = 1;
+  for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+  return o;
+};
+
+/** The edges painted right now. */
+export const paintedNow = (root: HTMLElement): Painted[] =>
+  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b), seen: unoccluded(b), contrast: contrastOf(b) }));
+
+/** The edges the first frame after the next click paints, so a handoff that fades, or paints two or none for a frame, is caught. */
+export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {
+  const frame = new Promise<Painted[]>((resolve) =>
+    document.addEventListener(
+      "click",
+      () => requestAnimationFrame(() => resolve(paintedNow(root))),
+      { capture: true, once: true },
+    ),
+  );
+  await act();
+  return frame;
+}
+
+/** A frame with exactly one edge, on a data-lead control matching `label`, at full strength. */
+export async function oneLeadPainted(frame: Painted[], label: RegExp) {
+  await expect(frame.map((p) => p.name)).toHaveLength(1);
+  await expect(frame[0].name).toMatch(label);
+  await expect(frame[0]).toMatchObject({ lead: true, opacity: 1, seen: true });
+  await expect(frame[0].contrast).toBeGreaterThanOrEqual(4.5);
+}
+
+/** Every frame paints exactly one edge, on a lead, at full strength, uncovered and AA: never none, never two. */
+export async function oneLeadEveryFrame(frames: Painted[][]) {
+  await expect(frames.length).toBeGreaterThan(0);
+  for (const [i, f] of frames.entries()) {
+    await expect(f.map((p) => p.name), `frame ${i}`).toHaveLength(1);
+    await expect(f[0], `frame ${i}`).toMatchObject({ lead: true, opacity: 1, seen: true });
+    await expect(f[0].contrast, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
+  }
+}
+
+/** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */
+export async function entersWithMotion(act: () => Promise<void>, selector: string) {
+  const at = (el: Element) => `${getComputedStyle(el).transform} ${el.getBoundingClientRect().top}`;
+  await act();
+  const before = await new Promise<string>((resolve, reject) => {
+    const t0 = performance.now();
+    const tick = () => {
+      const el = document.querySelector(selector);
+      if (el) resolve(at(el));
+      else if (performance.now() - t0 > 1000) reject(new Error(`${selector} never drawn`));
+      else requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  await expect(at(document.querySelector(selector)!)).not.toBe(before);
 }
 
 /** The edges painted on the very frame the open dialog leaves the page, so a lead that fades back in is caught. */
