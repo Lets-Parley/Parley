@@ -32,8 +32,8 @@ export type Throws = {
   /** Throw at `to` (yourself for a self emote). Resolves null when sent, else what to say. */
   send: (to: string, emote: SeatEmote) => Promise<string | null>;
   reactions: ReceivedReaction[];
-  /** The latest thing you did, said at once in the room's live region. */
-  said: { text: string; n: number };
+  /** The stage registers where confirmations of what you did are said; null unregisters. */
+  listen: (say: ((text: string) => void) | null) => void;
 };
 
 export const ThrowsContext = createContext<Throws | null>(null);

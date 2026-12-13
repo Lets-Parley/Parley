@@ -960,8 +960,8 @@ describe("throws on the shared screen", () => {
   const showThrow = (throwsEnabled?: boolean) => {
     mockEnv = { ...poker(false), throwsEnabled };
     const view = renderApp(<PresentPage id="sess-1" />);
-    // As useSession stamps it: received while the room's switch was off.
-    mockReactions = [{ ...heart, whileOff: throwsEnabled === false }];
+    // As the server stamps the frame: accepted while the room's switch was off.
+    mockReactions = [{ ...heart, throwsOn: throwsEnabled !== false }];
     view.rerender(<PresentPage id="sess-1" />);
     return view.container;
   };
@@ -1009,7 +1009,7 @@ describe("throws on the shared screen", () => {
     expect(disc.style.transform).not.toBe(before);
     // A throw received while off, delivered in the same batch as the frame that turns throws back on: never drawn.
     act(() => {
-      mockReactions = [heart, { ...heart, id: "r2", whileOff: true }];
+      mockReactions = [heart, { ...heart, id: "r2", throwsOn: false }];
       mockEnv = { ...poker(false), throwsEnabled: true };
       view.rerender(<PresentPage id="sess-1" />);
     });
@@ -1018,6 +1018,20 @@ describe("throws on the shared screen", () => {
     tick();
     expect(view.container.querySelector('[data-reaction="r2"]')).toBeNull();
     frames = [];
+  });
+
+  it("follows the frame, not the room's envelope, when the switch frame is late either way", () => {
+    // The off frame has not arrived yet: the envelope still says on, the reaction says off.
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-off"]')).toBeNull();
+    // The on frame has not arrived yet: the envelope still says off, the reaction says on.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }, { ...heart, id: "late-on", throwsOn: true }];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-on"]')).not.toBeNull();
   });
 
   it("draws nothing when the facilitator has turned throws off", () => {

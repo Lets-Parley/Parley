@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
 import { ThrowsProvider } from "./Throws";
+import { useThrows } from "../lib/throws";
 
 const sendEmote = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote }));
@@ -132,14 +133,17 @@ describe("announcing other people's throws", () => {
     expect(screen.getByTestId("throw-announcer").textContent).toBe("");
   });
 
-  /** Every sentence the region holds over `ms`, sampled every 5ms. */
-  const heard = (ms: number) => {
-    const all = new Set<string>();
+  /** Every sentence the region is filled with over `ms`, in order, sampled every 5ms. */
+  const spoken = (ms: number) => {
+    const out: string[] = [];
+    let last = "";
     for (let i = 0; i < ms / 5; i++) {
       act(() => void vi.advanceTimersByTime(5));
-      all.add(screen.getByTestId("throw-announcer").textContent ?? "");
+      const now = screen.getByTestId("throw-announcer").textContent ?? "";
+      if (now && now !== last) out.push(now);
+      last = now;
     }
-    return all;
+    return out;
   };
   const atMe: ReceivedReaction = { id: "y1", from: "derek", to: "carrie", emote: "laugh", at: 0 };
   const throwAtKyle = async () => {
@@ -152,9 +156,7 @@ describe("announcing other people's throws", () => {
     rerender(<Named reactions={[atMe]} />);
     act(() => void vi.advanceTimersByTime(1180));
     await throwAtKyle();
-    const all = heard(900);
-    expect(all.has("You threw a heart at Kyle Brennan.")).toBe(true);
-    expect(all.has("Derek Holt threw a laugh at you.")).toBe(true);
+    expect(spoken(1500)).toEqual(["You threw a heart at Kyle Brennan.", "Derek Holt threw a laugh at you."]);
   });
 
   it("says both an incoming batch and your confirmation that lands just after it", async () => {
@@ -162,9 +164,35 @@ describe("announcing other people's throws", () => {
     rerender(<Named reactions={[atMe]} />);
     act(() => void vi.advanceTimersByTime(1220));
     await throwAtKyle();
-    const all = heard(900);
-    expect(all.has("Derek Holt threw a laugh at you.")).toBe(true);
-    expect(all.has("You threw a heart at Kyle Brennan.")).toBe(true);
+    expect(spoken(1500)).toEqual(["Derek Holt threw a laugh at you.", "You threw a heart at Kyle Brennan."]);
+  });
+
+  /** Sends straight from the room's throws, as many at once as a test needs. */
+  function Sender({ go }: { go: (send: (to: string) => Promise<unknown>) => void }) {
+    const t = useThrows()!;
+    return <button type="button" onClick={() => go((to) => t.send(to, "heart"))}>go</button>;
+  }
+  const sending = (go: (send: (to: string) => Promise<unknown>) => void) =>
+    render(
+      <ThrowsProvider sessionId="s" meId="carrie" people={NAMED} reactions={[]} live>
+        {NAMED.map((p) => <Seat key={p.userId} userId={p.userId} name={p.name} hue={200} me={p.userId === "carrie"} />)}
+        <Sender go={go} />
+      </ThrowsProvider>,
+    );
+
+  it("says both of two sends that settle in the same batch, in order", async () => {
+    sending((send) => void Promise.all([send("kyle"), send("derek")]));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "go" })));
+    expect(spoken(1500)).toEqual(["You threw a heart at Kyle Brennan.", "You threw a heart at Derek Holt."]);
+  });
+
+  it("keeps only the newest waiting confirmation, so a burst stays short", async () => {
+    sending((send) => {
+      for (const to of ["kyle", "derek", "kyle", "derek", "kyle", "derek", "kyle", "derek", "kyle", "derek"]) void send(to);
+    });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "go" })));
+    // The first is already being said; of the nine that queued behind it, only the newest is.
+    expect(spoken(3000)).toEqual(["You threw a heart at Kyle Brennan.", "You threw a heart at Derek Holt."]);
   });
 
   it("is a checkbox in your own seat menu that saves the choice", () => {

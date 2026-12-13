@@ -65,7 +65,12 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
     }
   });
   const [lastEmote, setLastEmote] = useState<SeatEmote | null>(null);
-  const [said, setSaid] = useState({ text: "", n: 0 });
+  // Confirmations go straight to the stage's queue, never through state a render could coalesce.
+  const speaker = useRef<((text: string) => void) | null>(null);
+  const confirm = useCallback((text: string) => speaker.current?.(text), []);
+  const listen = useCallback((say: ((text: string) => void) | null) => {
+    speaker.current = say;
+  }, []);
   const byId = useMemo(() => new Map(people.map((p) => [p.userId, p])), [people]);
   const mine = byId.get(meId);
   // The device default is per person: another account on this browser never inherits it.
@@ -74,8 +79,8 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
 
   const setOptedOut = useCallback((on: boolean) => {
     write(optKey, on ? "1" : "0");
-    setThrowPref(sessionId, !on).catch(() => setSaid((s) => ({ text: "Couldn't change that. Try again.", n: s.n + 1 })));
-  }, [sessionId, optKey]);
+    setThrowPref(sessionId, !on).catch(() => confirm("Couldn't change that. Try again."));
+  }, [sessionId, optKey, confirm]);
   // A room you have not seen on this device starts from your device default.
   // Opting out is the only explicit server value (the default is to accept),
   // so a stored opt-in never undoes it, and a room is initialized here once.
@@ -91,8 +96,8 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   }, [seated, sessionId]);
 
   const setThrowsOn = useCallback((on: boolean) => {
-    setThrowsEnabled(sessionId, on).catch(() => setSaid((s) => ({ text: "Couldn't change that. Try again.", n: s.n + 1 })));
-  }, [sessionId]);
+    setThrowsEnabled(sessionId, on).catch(() => confirm("Couldn't change that. Try again."));
+  }, [sessionId, confirm]);
 
   const toggleMute = useCallback((id: string) => {
     setMuted((prev) => {
@@ -108,7 +113,7 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
       await sendEmote(sessionId, emote, to === meId ? undefined : to);
       setLastEmote(emote);
       const who = byId.get(to)?.name ?? "them";
-      setSaid((s) => ({ text: to === meId ? `You reacted with ${PHRASE[emote]}.` : `You threw ${PHRASE[emote]} at ${who}.`, n: s.n + 1 }));
+      confirm(to === meId ? `You reacted with ${PHRASE[emote]}.` : `You threw ${PHRASE[emote]} at ${who}.`);
       return null;
     } catch (e) {
       if (!(e instanceof ApiError)) return errorText(e);
@@ -130,11 +135,11 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
       if (e.status === 404) return `${first} isn't here.`;
       return errorText(e);
     }
-  }, [sessionId, meId, byId]);
+  }, [sessionId, meId, byId, confirm]);
 
   const value = useMemo<Throws>(() => ({
-    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, said,
-  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, said]);
+    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, listen,
+  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, listen]);
 
   return (
     <ThrowsContext.Provider value={value}>
@@ -231,38 +236,42 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
 
   // One ordered queue of sentences that always drains: each empties the region,
   // then fills it a beat later (so a sentence identical to the last is still
-  // read), and holds it before the next.
-  // A sentence about others is checked again right before it is written.
-  const lines = useRef<{ text: string; others: boolean }[]>([]);
+  // read), and holds it before the next. Only the newest waiting confirmation
+  // of your own action is kept, a sentence waiting over 3s is dropped as stale,
+  // and one about others is checked again right before it is written.
+  type Line = { text: string; kind: "confirm" | "you" | "others"; at: number };
+  const lines = useRef<Line[]>([]);
   const writing = useRef(0);
-  const allowed = (l: { others: boolean }) => !l.others || !!live.current?.announceOthers;
+  const sayable = (l: Line) => Date.now() - l.at <= 3000 && (l.kind !== "others" || !!live.current?.announceOthers);
   const drain = useCallback(function drain() {
     if (writing.current) return;
     let next = lines.current.shift();
-    while (next && !allowed(next)) next = lines.current.shift();
+    while (next && !sayable(next)) next = lines.current.shift();
     if (!next) return;
     const line = next;
     setAnnounce("");
     writing.current = window.setTimeout(() => {
-      if (allowed(line)) setAnnounce(line.text);
-      // Held long enough to be read before the next sentence empties the region.
+      if (line.kind !== "others" || live.current?.announceOthers) setAnnounce(line.text);
       writing.current = window.setTimeout(() => {
         writing.current = 0;
         drain();
       }, 500);
     }, 50);
   }, []);
-  const say = useCallback((text: string, others = false) => {
-    lines.current.push({ text, others });
+  const say = useCallback((text: string, kind: Line["kind"]) => {
+    if (kind === "confirm") lines.current = lines.current.filter((l) => l.kind !== "confirm");
+    lines.current.push({ text, kind, at: Date.now() });
     drain();
   }, [drain]);
   useEffect(() => () => clearTimeout(writing.current), []);
 
-  // Your own actions are said at once and never throttled.
-  const said = t?.said;
+  // Your own actions are said as they settle, never throttled.
+  const listen = t?.listen;
   useEffect(() => {
-    if (said?.text && !present) say(said.text);
-  }, [said, present, say]);
+    if (!listen || present) return;
+    listen((text) => say(text, "confirm"));
+    return () => listen(null);
+  }, [listen, present, say]);
 
   const flush = useCallback(() => {
     sayTimer.current = 0;
@@ -281,8 +290,8 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     };
     // Throws at you, then everyone else's: the second is said only while the setting is on.
     const atMe = q.filter((e) => e.to === me), others = q.filter((e) => e.to !== me);
-    if (atMe.length) say(sentence(atMe));
-    if (others.length) say(sentence(others), true);
+    if (atMe.length) say(sentence(atMe), "you");
+    if (others.length) say(sentence(others), "others");
   }, [say]);
 
   const reducedNow = useRef(reduced);
@@ -360,8 +369,9 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     for (const r of reactions) {
       if (seen.current!.has(r.id)) continue;
       seen.current!.add(r.id);
-      // The shared screen drops what arrived while throws were off, for good; discs already flying finish.
-      if (present && r.whileOff) continue;
+      // The shared screen follows the server's reading on the frame: what it accepted while throws
+      // were off is dropped for good; discs already flying finish. The room still shows self reactions.
+      if (present && r.throwsOn === false) continue;
       const mine = r.from === cur.meId;
       // Muted: dropped on this device before anything is drawn or said.
       if (!mine && cur.muted.has(r.from)) continue;

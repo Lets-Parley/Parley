@@ -166,6 +166,16 @@ const throwsDrawn = (width: number): Story["play"] => async ({ canvasElement }) 
   await expect(getComputedStyle(disc).opacity).toBe("1");
   const b = disc.getBoundingClientRect();
   await expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(1);
+  // Not hidden by its layer's clip: the disc's center sits inside the stage's inset, if it has one.
+  const clip = getComputedStyle(disc.parentElement!).clipPath;
+  const inset = /^inset\(([^)]*)\)/.exec(clip)?.[1].split(/\s+/).map(parseFloat);
+  if (inset) {
+    const [top, right, bottom, left] = inset.length === 4 ? inset : [inset[0], inset[1] ?? inset[0], inset[2] ?? inset[0], inset[1] ?? inset[0]];
+    const cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2;
+    await expect(cx > left && cx < window.innerWidth - right && cy > top && cy < window.innerHeight - bottom).toBe(true);
+  } else {
+    await expect(clip).toBe("none");
+  }
   for (const r of [a, b]) {
     await expect(r.left).toBeGreaterThanOrEqual(0);
     await expect(r.right).toBeLessThanOrEqual(window.innerWidth);

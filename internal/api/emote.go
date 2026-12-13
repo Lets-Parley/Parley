@@ -222,28 +222,31 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, throwsOff, http.StatusForbidden)
 			return
 		}
-		a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
+		a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, true)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
-	a.notifyEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, sess.ThrowsEnabled)
+	a.notifyEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id, sess.ThrowsEnabled)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // broadcastEmote sends the emote event to this replica's sockets in the room.
 // Guests get the same frame: user ids, an event id and a name from the fixed
-// set. `to` is omitted for a self emote.
-func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
+// set. `to` is omitted for a self emote. throwsOn is the room's switch as the
+// server read it when it accepted the emote (under the share lock for a
+// throw), so a shared screen can decide from the frame alone.
+func (a *app) broadcastEmote(sessionID, userID, emote, to, id string, throwsOn bool) {
 	type frame struct {
-		ID     string `json:"id"`
-		UserID string `json:"userId"`
-		Emote  string `json:"emote"`
-		To     string `json:"to,omitempty"`
+		ID       string `json:"id"`
+		UserID   string `json:"userId"`
+		Emote    string `json:"emote"`
+		To       string `json:"to,omitempty"`
+		ThrowsOn bool   `json:"throwsOn"`
 	}
 	msg, err := json.Marshal(struct {
 		Emote frame `json:"emote"`
-	}{frame{id, userID, emote, to}})
+	}{frame{id, userID, emote, to, throwsOn}})
 	if err != nil {
 		slog.Error("could not encode an emote frame", "session", sessionID, "error", err)
 		return
@@ -271,7 +274,7 @@ func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id 
 	if ended || !on {
 		return !on, ended, nil
 	}
-	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
+	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id + " on"
 	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
 		return false, false, err
 	}
@@ -280,11 +283,15 @@ func (a *app) acceptThrow(ctx context.Context, sessionID, userID, emote, to, id 
 
 // notifyEmote is best-effort like notify: a lost emote costs nothing. The id
 // is minted once, at the origin; receivers carry it and never mint one.
-func (a *app) notifyEmote(ctx context.Context, sessionID, userID, emote, to, id string) {
+func (a *app) notifyEmote(ctx context.Context, sessionID, userID, emote, to, id string, throwsOn bool) {
 	if to == "" {
 		to = "-"
 	}
-	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
+	on := "off"
+	if throwsOn {
+		on = "on"
+	}
+	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id + " " + on
 	if _, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
 		slog.Error("could not notify other replicas of an emote", "session", sessionID, "error", err)
 	}

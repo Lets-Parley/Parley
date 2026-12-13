@@ -312,10 +312,10 @@ func (a *app) listenOnce(ctx context.Context) error {
 			}
 			a.hub.DisconnectSpaceMember(spaceID, userID)
 		case emoteChannel:
-			// session user emote to id, with "-" for no target. An older
-			// pod's payload is dropped during a rolling deploy: cosmetic.
+			// session user emote to id on|off, with "-" for no target. An
+			// older pod's payload is dropped during a rolling deploy: cosmetic.
 			parts := strings.Fields(rest)
-			if len(parts) != 5 || !seatEmotes[parts[2]] {
+			if len(parts) != 6 || !seatEmotes[parts[2]] || (parts[5] != "on" && parts[5] != "off") {
 				slog.Warn("ignoring malformed emote notification")
 				continue
 			}
@@ -323,7 +323,7 @@ func (a *app) listenOnce(ctx context.Context) error {
 			if to == "-" {
 				to = ""
 			}
-			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4])
+			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4], parts[5] == "on")
 		case participantRemoveChannel:
 			sessionID, rest, ok := strings.Cut(rest, " ")
 			if !ok {
