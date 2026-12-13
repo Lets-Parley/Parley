@@ -141,8 +141,8 @@ export const PhoneDealReviewFails: Story = {
 
 // A full room of twelve: the shell, the queue, the table and the hand, as SessionPage composes them.
 // Six peers have voted, so six face-down cards sit on the felt.
-const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Price", "Derek Shaw", "Priya Raman",
-  "Tomás Ortega", "Ingrid Vasquez-Holloway", "Femi Adebayo", "Hannah Lindqvist", "Jun Park", "Sofia Marchetti"];
+const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Pierce", "Derek Holt", "Meghan Fischer",
+  "Rafael Ortiz", "Ingrid Vasquez-Holloway", "Levi Hartmann", "Christopher Nakamura", "Jun Park", "Alexandria Whitfield"];
 const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
 function roomEnv(split: boolean): Envelope {
   const e = env();
@@ -260,6 +260,76 @@ export const RoomTwelveAt1440 = full("w1440");
 export const RoomTwelveAt1920 = full("w1920");
 export const RoomTwelveAt2560 = full("w2560");
 export const RoomTwelveSplitAt1440 = full("w1440", true);
+
+const handInView = async (c: HTMLElement) => {
+  const cards = [...c.querySelectorAll<HTMLElement>("[data-hand-fan] button")];
+  await expect(cards.length).toBeGreaterThan(0);
+  for (const card of cards) {
+    const r = card.getBoundingClientRect();
+    await expect(onScreen(r), `hand card ${box(r)} in view without scrolling`).toBe(true);
+  }
+};
+const splitAt1440 = (theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+  ...full("w1440", true),
+  globals: { viewport: { value: "w1440", isRotated: false }, theme },
+  play: async ({ canvasElement }) => {
+    window.scrollTo(0, 0);
+    await play(canvasElement);
+  },
+});
+
+/** A split round of twelve at 1440×900 (#1266): the facilitator's cards show without scrolling. */
+export const SplitHandInViewAt1440 = splitAt1440("light", (c) => waitFor(() => handInView(c)));
+export const SplitHandInViewAt1440Dark = splitAt1440("dark", (c) => waitFor(() => handInView(c)));
+
+/** Dense seats (#1266): every first name shows whole, and the D puck clears the initials. */
+async function denseReads(c: HTMLElement) {
+  await waitFor(() => expect(c.querySelector("[data-testid='table-field']")?.getAttribute("data-density")).toBe("dense"));
+  for (const t of c.querySelectorAll<HTMLElement>("[data-seat-name-text]")) {
+    const text = t.firstChild!;
+    const first = (text.textContent ?? "").split(" ")[0];
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, first.length);
+    const word = range.getBoundingClientRect();
+    const clip = t.getBoundingClientRect();
+    await expect(word.right <= clip.right + 0.5 && word.bottom <= clip.bottom + 0.5, `"${first}" ${box(word)} whole in ${box(clip)}`).toBe(true);
+  }
+  const dot = c.querySelector<HTMLElement>("[data-facilitator-dot]")!.getBoundingClientRect();
+  const av = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-av]')!;
+  const walker = document.createTreeWalker(av, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/^[A-Z]{1,3}$/.test(n.textContent?.trim() ?? "") ? 1 : 3) });
+  const range = document.createRange();
+  range.selectNodeContents(walker.nextNode()!);
+  const glyphs = range.getBoundingClientRect();
+  await expect(overlaps(glyphs, dot), `D puck ${box(dot)} clear of the initials ${box(glyphs)}`).toBe(false);
+}
+export const DenseSeatsReadAt1440 = splitAt1440("light", denseReads);
+export const DenseSeatsReadAt1440Dark = splitAt1440("dark", denseReads);
+
+/** Resizing across the density breakpoint refits at once (#1266): no stale density puts a seat under the hand. */
+async function refitsOnResize(c: HTMLElement) {
+  await waitFor(() => handInView(c));
+  try {
+    for (const w of ["1300px", "1200px", "1100px", "1000px", "900px", "800px", "", "1000px", "", "860px", "1250px", ""]) {
+      const field = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
+      document.body.style.width = w;
+      // Checked in the first resize notice after the table's own: the layout pass the resize lands in.
+      await new Promise<void>((r) => {
+        const ro = new ResizeObserver(() => (ro.disconnect(), r()));
+        ro.observe(field);
+      });
+      const dock = c.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
+      if (field.hasAttribute("data-overflow")) continue;
+      for (const s of c.querySelectorAll<HTMLElement>("[data-seat-user]")) {
+        const r = s.getBoundingClientRect();
+        await expect(overlaps(r, dock), `at ${w || "full"} (${field.dataset.density ?? "full"}) ${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
+      }
+    }
+  } finally {
+    document.body.style.width = "";
+  }
+}
+export const DensityRefitsOnResize = splitAt1440("light", refitsOnResize);
 // A story on the table: exactly one control wears the piece edge (#1225).
 type Round = "voting" | "revealed" | "saved" | "again" | "undo" | "question" | "questionQueued" | "questionUndo" | "undoRefused" | "draft" | "last";
 const ROUND = 7;
@@ -734,3 +804,4 @@ export const LeadRemoveChild = removeChild("wide1440", "light");
 export const LeadRemoveChildDark = removeChild("wide1440", "dark");
 export const LeadRemoveChildPhone = removeChild("phone", "light");
 export const LeadRemoveChildPhoneDark = removeChild("phone", "dark");
+

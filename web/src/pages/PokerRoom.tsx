@@ -604,7 +604,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [shownSplits, setShownSplits] = useState<Record<string, boolean>>({});
   const canCollapseSplit = Boolean(
     fan &&
-      fan.isAdopted &&
       fan.drafted.length === 0 &&
       draftingParentId !== fan.parent.id &&
       !ended &&
