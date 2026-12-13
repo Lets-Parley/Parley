@@ -423,21 +423,22 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
     </>
   ) : null;
   // At a watched reveal the count falls through the felt instead of vanishing.
-  const lastCount = useRef<ReactNode>(null);
+  const lastCount = useRef<{ round: string; count: ReactNode } | null>(null);
   const [leaving, setLeaving] = useState<ReactNode>(null);
   const leavingRef = useRef<HTMLDivElement>(null);
   const wasRevealed = useRef(env.revealed);
   useLayoutEffect(() => {
-    if (env.revealed && !wasRevealed.current && lastCount.current && watched && !motionReduced()) setLeaving(lastCount.current);
+    // Only this round's own count falls; another round's is simply gone.
+    if (env.revealed && !wasRevealed.current && lastCount.current?.round === round && watched && !motionReduced()) setLeaving(lastCount.current.count);
     wasRevealed.current = env.revealed;
-  }, [env.revealed, watched]);
+  }, [env.revealed, watched, round]);
   useLayoutEffect(() => {
     if (!leaving) return;
     const t = setTimeout(() => setLeaving(null), sink(leavingRef.current));
     return () => clearTimeout(t);
   }, [leaving]);
   useLayoutEffect(() => {
-    if (!env.revealed) lastCount.current = count;
+    if (!env.revealed) lastCount.current = { round, count };
   });
 
   return (
@@ -510,17 +511,19 @@ function Poker({ env, status, exit, meId, catchUp }: { env: Envelope; status: Co
 }
 
 /** Face-up `delay` ms after the reveal reaches this seat; at once on a view opened after it. */
-function useDelayedFace(revealed: boolean, delay: number, watched: boolean) {
+function useDelayedFace(revealed: boolean, delay: number, watched: boolean, round: string) {
   const instant = !watched || motionReduced();
-  const [turned, setTurned] = useState(false);
+  // Turned for one round: a reveal that replaces another starts face down.
+  const [turnedIn, setTurnedIn] = useState<string | null>(null);
+  const turned = turnedIn === round;
   // Once turned, a card stays turned until the round is hidden again, even if
   // the table changes size and moves this seat's place in the wave.
-  if (!revealed && turned) setTurned(false);
+  if (!revealed && turnedIn !== null) setTurnedIn(null);
   useEffect(() => {
     if (!revealed || instant || turned) return;
-    const t = setTimeout(() => setTurned(true), delay);
+    const t = setTimeout(() => setTurnedIn(round), delay);
     return () => clearTimeout(t);
-  }, [revealed, delay, instant, turned]);
+  }, [revealed, delay, instant, turned, round]);
   return revealed && (instant || turned);
 }
 
@@ -531,7 +534,7 @@ function PokerSeat({
   hasRound: boolean; revealed: boolean; delay: number; flipMs: number; watched: boolean; onTurned: () => void; cardKey: string;
 }) {
   // Everything about the seat changes when the reveal's wave reaches it, not before.
-  const reached = useDelayedFace(revealed, delay, watched);
+  const reached = useDelayedFace(revealed, delay, watched, cardKey);
   const tilt = ((index * 37) % 15) - 7;
   const thinking = hasRound && !reached && !away && !has;
   const state = !hasRound ? (away ? "away" : "here") : reached ? (has ? "" : away ? "away" : "no card") : has ? "played" : away ? "away" : "thinking";

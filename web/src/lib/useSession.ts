@@ -77,7 +77,8 @@ export function useSession(
       const n = newData as Envelope;
       // Both socket frames and GETs land here. A rejected frame comes back
       // as the cached envelope itself and leaves catch-up pending.
-      if (o && (o === n || o.version > n.version)) return o;
+      // A GET from before a reconnect is dropped whole: it is not catch-up.
+      if (o && (o === n || o.version > n.version || (born.current.get(n) ?? epoch.current) < epoch.current)) return o;
       if (resyncing.current && born.current.get(n) === epoch.current) {
         resyncing.current = false;
         catchUp.current = n;
@@ -92,7 +93,6 @@ export function useSession(
     if (!active) return;
     let previousFrame: Envelope | undefined;
     let reconnecting = false;
-    epoch.current += 1;
     resyncing.current = false;
     catchUp.current = null;
     const stop = connectSession({

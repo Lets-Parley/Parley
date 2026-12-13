@@ -192,6 +192,50 @@ describe("PresentPage", () => {
     expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
   });
 
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("turns every card from face down when %s is caught up after a played wave", (_, next) => {
+    vi.useFakeTimers();
+    try {
+      const at = (revealed: boolean, version: number, change = true) => {
+        const e = poker(revealed);
+        const st = e.state as unknown as { stories: { id: string }[] };
+        return { ...e, version, state: { ...e.state, ...(change ? next : {}), stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+      };
+      mockEnv = at(false, 1, false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = at(true, 2, false);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="face"]').length).toBe(1);
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockCatchUp = at(false, 3);
+      mockEnv = at(true, 4);
+      view.rerender(<PresentPage />);
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not sink an earlier round's count when a caught-up round is revealed", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    mockEnv = { ...poker(true), version: 3, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
+  });
+
   it("plays the wave for a live reveal batched with a voting catch-up into one render", () => {
     mockEnv = poker(false);
     const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });

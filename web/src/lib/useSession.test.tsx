@@ -207,7 +207,8 @@ describe("useSession", () => {
           act(() => hub.onStatus("live"));
         },
         // Opens the socket with the GET held.
-        open() {
+        open(next?: unknown) {
+          if (next) body = next;
           hold = true;
           act(() => hub.onStatus("live"));
         },
@@ -258,6 +259,23 @@ describe("useSession", () => {
       act(() => hub.onStatus("reconnecting"));
       // Resolves during backoff, same version as the cache.
       await v.release();
+      v.open();
+      act(() => hub.onState(envelope(6, "missed")));
+      await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 6 }));
+      await v.release();
+    });
+
+    it("never publishes a GET from before the drop, even a newer one", async () => {
+      const v = caught();
+      await waitFor(() => expect(v.result.current.data).toBeTruthy());
+      v.open(envelope(6, "pre-drop"));
+      act(() => hub.onStatus("reconnecting"));
+      // Resolves during backoff, newer than the cache.
+      await v.release();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(v.seen.some(([d]) => d === 6)).toBe(false);
       v.open();
       act(() => hub.onState(envelope(6, "missed")));
       await waitFor(() => expect(v.result.current.catchUp).toMatchObject({ version: 6 }));
