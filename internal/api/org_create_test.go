@@ -394,7 +394,10 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 	// read each one has then taken its snapshot before the first commit,
 	// which is the overlap the cap must survive.
 	userID := userIDOf(t, srv, cookies[0])
-	ctx := context.Background()
+	// Every database call below shares one 20s deadline.
+	deadline := time.Now().Add(20 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	t.Cleanup(cancel)
 	srv.Client().Timeout = 30 * time.Second
 	var wg sync.WaitGroup
 	// Cleanups run last-in first-out: the holder rolls back (a no-op once
@@ -423,7 +426,6 @@ func TestCreateOrgCapHoldsUnderRepeatableReadDefault(t *testing.T) {
 	}
 	// Only this test's server connections count, so an unrelated waiter
 	// elsewhere in the database cannot release the holder early.
-	deadline := time.Now().Add(20 * time.Second)
 	for waiting := 0; waiting < len(codes); {
 		if time.Now().After(deadline) {
 			t.Fatalf("only %d creates reached the lock", waiting)

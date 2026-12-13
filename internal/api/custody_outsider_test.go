@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -77,6 +78,15 @@ func TestSelfServiceOrgRefusesRevokingAnOutsider(t *testing.T) {
 	ada, adaID := signupWithID(t, srv, "Ada")
 	token := mintICS(t, srv, ada, 0)
 
+	audits := func() (n int) {
+		t.Helper()
+		if err := pool.QueryRow(context.Background(), `
+			select count(*) from org_audit_log l join orgs o on o.id = l.org_id where o.slug = $1`, bSlug).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := audits()
 	resp, body := doJSON(t, srv, http.MethodDelete, bPath+"/members/"+adaID, "", bAdmin)
 	if resp.StatusCode != http.StatusNotFound || body["error"] != "no such member" {
 		t.Fatalf("revoke outsider = %d %v, want 404 no such member", resp.StatusCode, body)
@@ -86,8 +96,15 @@ func TestSelfServiceOrgRefusesRevokingAnOutsider(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound || unknown["error"] != "no such member" {
 		t.Fatalf("revoke unknown = %d %v, want the same 404", resp.StatusCode, unknown)
 	}
+	if after := audits(); after != before {
+		t.Fatalf("audit rows went %d to %d, want no audit for a refused revoke", before, after)
+	}
 	if r, _ := getICS(t, srv, token); r.StatusCode != http.StatusOK {
 		t.Fatalf("outsider's calendar feed = %d, want 200", r.StatusCode)
+	}
+	resp, body = doJSON(t, srv, http.MethodPost, bPath+"/members/"+adaID+"/restore", "", bAdmin)
+	if resp.StatusCode != http.StatusNotFound || orgSlugsOf(t, srv, ada)[bSlug] {
+		t.Fatalf("restore outsider = %d %v, enrolled %v; want 404 and not enrolled", resp.StatusCode, body, orgSlugsOf(t, srv, ada)[bSlug])
 	}
 	if n, _ := orgMemberRows(t, pool, bSlug, adaID); n != 0 {
 		t.Fatalf("org_members rows for the outsider = %d, want 0", n)
@@ -136,5 +153,51 @@ func TestSelfServiceOrgRestoresAFormerMember(t *testing.T) {
 	}
 	if !orgSlugsOf(t, srv, ada)[bSlug] {
 		t.Fatal("restoring a former member did not re-enroll them")
+	}
+}
+
+// A replica still on the older revoke writes the outsider tombstone and the
+// calendar revoke in one transaction; the database refuses the tombstone, so
+// both roll back. An upsert over a real member still goes through.
+func TestOlderRevokeSQLCannotTombstoneAnOutsiderInASelfServiceOrg(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
+	_, bAdminID := signupWithID(t, srv, "B Admin")
+	_, bSlug := otherOrgAdmin(t, pool, bAdminID, false)
+	ada, adaID := signupWithID(t, srv, "Ada")
+	token := mintICS(t, srv, ada, 0)
+	ctx := context.Background()
+	var orgID string
+	if err := pool.QueryRow(ctx, "select id from orgs where slug = $1", bSlug).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	oldRevoke := func(userID string) error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `
+				insert into org_members (org_id, user_id, role, revoked_at)
+				values ($1, $2, $3, now())
+				on conflict (org_id, user_id) do update set revoked_at = now()`,
+				orgID, userID, "member"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx,
+				"update ics_feed_tokens set revoked_at = now() where user_id = $1 and revoked_at is null", userID)
+			return err
+		})
+	}
+	if err := oldRevoke(adaID); err == nil {
+		t.Fatal("the older revoke wrote an outsider tombstone in a self-service org")
+	}
+	if n, _ := orgMemberRows(t, pool, bSlug, adaID); n != 0 {
+		t.Fatalf("org_members rows for the outsider = %d, want 0", n)
+	}
+	if r, _ := getICS(t, srv, token); r.StatusCode != http.StatusOK {
+		t.Fatalf("outsider's calendar feed = %d after the refused revoke, want 200", r.StatusCode)
+	}
+	if err := oldRevoke(bAdminID); err != nil {
+		t.Fatalf("the older revoke of a real member: %v, want it to go through", err)
+	}
+	if n, revoked := orgMemberRows(t, pool, bSlug, bAdminID); n != 1 || revoked != 1 {
+		t.Fatalf("real member rows = %d revoked %d, want 1 and 1", n, revoked)
 	}
 }
