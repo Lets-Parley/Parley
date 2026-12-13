@@ -406,6 +406,9 @@ export function StandupRoom({
   // The request that holds busy: a revoked one still releases it when it settles.
   const busyOwner = useRef(0);
   const heldBy = useRef(0);
+  // The request in flight (its turn and its retry), and an answer that came while the room was hidden.
+  const inflight = useRef<{ turn: string; again: () => void } | null>(null);
+  const parked = useRef<{ turn: string; replay: () => void } | null>(null);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
@@ -452,8 +455,14 @@ export function StandupRoom({
       stall.current = setTimeout(() => {
         busyRef.current = false;
         setBusy(false);
+        const f = inflight.current;
+        if (f) void run(() => Promise.reject(new NetworkError("turn request timed out")), { turn: f.turn, again: f.again });
       }, TURN_TIMEOUT_MS);
     }
+    // An answer that came while hidden is given now, unless the turn has moved on.
+    const p = parked.current;
+    parked.current = null;
+    if (p && p.turn === turnNow.current) p.replay();
     return () => {
       req.current++;
       // Hidden or gone, nothing answers; a room shown again takes the request back above.
@@ -481,6 +490,8 @@ export function StandupRoom({
     const expected = st.currentSpeakerId;
     const turn = turnKey;
     const startedAt = st.speakerStartedAt;
+    const again = () => turnActionRef.current(name, { detail: 0 });
+    inflight.current = { turn, again };
     void run(async () => {
       // Only the latest request may clear the press or speak; a retry is a new one.
       const mine = ++turnReq.current;
@@ -516,15 +527,20 @@ export function StandupRoom({
           }),
         ]);
       } catch (err) {
+        const answer = () => {
+          // The latest request owns the press, whatever became of the turn.
+          setPressedKey(null);
+          const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
+          // The advance's broadcast may have been lost, or who is next changed
+          // under us: fetch the room's state afresh.
+          if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+          if (moved || turnNow.current !== turn) return;
+          throw err;
+        };
+        // Answered while hidden: kept for the show, which never comes after an unmount.
+        if (mine === heldBy.current) parked.current = { turn, replay: () => void run(async () => answer(), { turn, again }) };
         if (mine !== busyOwner.current) return;
-        // The latest request owns the press, whatever became of the turn.
-        setPressedKey(null);
-        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        // The advance's broadcast may have been lost, or who is next changed
-        // under us: fetch the room's state afresh.
-        if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
-        if (moved || turnNow.current !== turn) return;
-        throw err;
+        answer();
       } finally {
         clearTimeout(stallId);
         // Settled while hidden: the lock still goes, though nothing else answers.
@@ -534,7 +550,7 @@ export function StandupRoom({
           setBusy(false);
         }
       }
-    }, { turn, again: () => turnActionRef.current(name, { detail: 0 }) });
+    }, { turn, again });
   };
   // Try again goes through the same guarded entry as the click, from the latest render.
   const turnActionRef = useRef(turnAction);

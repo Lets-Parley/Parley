@@ -2201,6 +2201,44 @@ describe("StandupRoom turn controls per role", () => {
     }
   });
 
+  it.each([
+    [500, { error: "boom" }],
+    [409, { error: "who is next has changed" }],
+  ])("gives a Done that fails with %i while hidden its answer once shown", async (code, body) => {
+    vi.useFakeTimers();
+    const fails: Array<() => void> = [];
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).includes("/plugins/panels")
+        ? Promise.resolve(new Response("[]", { status: 200 }))
+        : new Promise<Response>((res) => { fails.push(() => res(new Response(JSON.stringify(body), { status: code }))); }),
+    );
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const room = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <StandupRoom env={envelope({ state: midState() })} me={me} />
+      </Activity>
+    );
+    try {
+      const { rerender } = renderApp(room("visible"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      rerender(room("hidden"));
+      invalidate.mockClear();
+      await act(async () => fails[0]());
+      rerender(room("visible"));
+      await act(async () => {});
+      if (code === 409) expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session", "sess-1"] });
+      else {
+        expect(screen.getByRole("alert")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      }
+    } finally {
+      invalidate.mockRestore();
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("gives up a Done that never answers at the stall timeout armed on show, not before", async () => {
     vi.useFakeTimers();
     let posts = 0;
@@ -2225,7 +2263,11 @@ describe("StandupRoom turn controls per role", () => {
       await act(async () => void vi.advanceTimersByTime(9999));
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
       expect(posts).toBe(1);
+      expect(screen.queryByRole("alert")).toBeNull();
       await act(async () => void vi.advanceTimersByTime(1));
+      // The same feedback as the original race's timeout: the error and its retry.
+      expect(screen.getByRole("alert").textContent).toMatch(/./);
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
       await act(async () => {});
       expect(posts).toBe(2);
