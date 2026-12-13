@@ -413,6 +413,12 @@ votes and updates stay in the meeting they took part in, and so does their name.
 A revoked or expired link takes away the seat, not the attribution — a CSV
 exported afterwards still carries the guest by name.
 
+That holds for the poker CSV (`GET /api/sessions/{id}/export.csv`): the guest's
+display name and revealed ballots stay in it after they leave or are revoked. A
+guest cannot download the export themselves, in or out of the room. It is
+open to any member of the room's space (not only the facilitator), because the
+route sits behind the room-membership check and refuses only link principals.
+
 ## Join-code lookup
 
 The **join code** is the space's passcode under its user-facing name; there
