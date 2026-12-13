@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor } from "storybook/test";
 
 /** A token's computed value, read off a probe inside the room's world. */
-export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", value: string) {
+export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor" | "color", value: string) {
   const el = document.createElement("div");
   el.style[prop] = value;
   (root.querySelector("[data-world]") ?? root).append(el);
@@ -163,16 +163,17 @@ const zOf = (el: Element) => {
   for (let n: Element | null = el; n; n = n.parentElement) z = Math.max(z, Number(getComputedStyle(n).zIndex) || 0);
   return z;
 };
-/** Nothing covers the control: its center and three points along its bottom edge are on screen and hit it (hit testing
+/** Nothing covers the control: its center and three points in its piece shadow below it are on screen and hit it (hit testing
  *  skips inert content, so a point that falls through to an ancestor counts), and no inert or pointer-less element that
  *  paints after it, by stacking or DOM order, overlaps its box. */
 const unoccluded = (el: Element) => {
   const r = el.getBoundingClientRect();
   const pts: [number, number][] = [
     [r.left + r.width / 2, r.top + r.height / 2],
-    [r.left + 2, r.bottom - 1],
-    [r.left + r.width / 2, r.bottom - 1],
-    [r.right - 2, r.bottom - 1],
+    // Inside the piece shadow, which paints 2px below the box: a layer over the shadow hides the edge too.
+    [r.left + 2, r.bottom + 1],
+    [r.left + r.width / 2, r.bottom + 1],
+    [r.right - 2, r.bottom + 1],
   ];
   for (const [x, y] of pts) {
     if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
@@ -181,15 +182,17 @@ const unoccluded = (el: Element) => {
   }
   const z = zOf(el);
   const modal = el.closest("dialog:modal");
-  return ![...document.querySelectorAll<HTMLElement>('[inert], [aria-hidden="true"], [style*="pointer-events"]')].some((c) => {
+  // A pointer-less layer is found by its computed style: a stylesheet rule hides a lead as surely as an inline one.
+  const layers = [...document.querySelectorAll<HTMLElement>("body *")].filter((c) => c.inert || c.getAttribute("aria-hidden") === "true" || getComputedStyle(c).pointerEvents === "none");
+  return !layers.some((c) => {
     if (c.contains(el) || el.contains(c) || !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     // An open modal is in the top layer: only what is inside it can cover its controls.
     if (modal && !modal.contains(c)) return false;
     // An empty, unfilled layer paints nothing.
-    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)") return false;
+    if (c.childElementCount === 0 && !c.textContent?.trim() && getComputedStyle(c).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(c).backgroundImage === "none") return false;
     if (!c.inert && c.getAttribute("aria-hidden") !== "true" && getComputedStyle(c).pointerEvents !== "none") return false;
     const o = c.getBoundingClientRect();
-    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom) return false;
+    if (o.width === 0 || o.height === 0 || o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom + 2) return false;
     const zc = zOf(c);
     return zc > z || (zc === z && !!(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(c).position !== "static");
   });
@@ -240,14 +243,24 @@ export async function oneLeadPainted(frame: Painted[], label: RegExp) {
   await expect(frame[0].contrast).toBeGreaterThanOrEqual(4.5);
 }
 
-/** Every frame paints exactly one edge, on a lead, at full strength, uncovered and AA: never none, never two. */
-export async function oneLeadEveryFrame(frames: Painted[][]) {
+/** The visible data-lead controls right now, painted or not: what a handoff's incoming lead is looked for in. */
+export const leadsNow = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>("[data-lead]")].filter((b) => b.checkVisibility()).map((b) => b.textContent ?? "");
+
+/** Every frame paints exactly one edge, on a lead, at full strength, uncovered and AA: never none, never two.
+ *  With a handoff, from the first frame its incoming lead (`to`) is on screen, the edge is on it: the outgoing one may not linger. */
+export async function oneLeadEveryFrame(frames: Painted[][], handoff?: { to: RegExp; leads: string[][] }) {
   await expect(frames.length).toBeGreaterThan(0);
+  let arrived = false;
   for (const [i, f] of frames.entries()) {
     await expect(f.map((p) => p.name), `frame ${i}`).toHaveLength(1);
     await expect(f[0], `frame ${i}`).toMatchObject({ lead: true, opacity: 1, seen: true });
     await expect(f[0].contrast, `frame ${i}`).toBeGreaterThanOrEqual(4.5);
+    if (!handoff) continue;
+    arrived ||= handoff.leads[i].some((n) => handoff.to.test(n));
+    if (arrived) await expect(f[0].name, `frame ${i}: the incoming lead is on screen`).toMatch(handoff.to);
   }
+  if (handoff) await expect(arrived, "the incoming lead never came").toBe(true);
 }
 
 /** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */
@@ -285,3 +298,24 @@ export async function edgesAfterDismiss(dismiss: () => Promise<void>) {
 
 /** What Escape does to a modal: the browser's cancel event on the dialog (a synthetic key press never reaches it). */
 export const pressEscape = async () => void topDialog()!.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+/** A dialog's one-edge story at 390 and at 1440 (each run in both themes): `open` brings the dialog up, then the dialog's
+ *  one lead, `label`, carries data-lead and the only edge on the page, kept through a full keyboard walk, or with `walk`
+ *  false, through focus on the lead. */
+export function dialogLeads(label: RegExp, open?: (body: HTMLElement) => Promise<void>, walk = true) {
+  const at = (value: "phone" | "wide1440") => ({
+    globals: { viewport: { value, isRotated: false } },
+    play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      const body = canvasElement.ownerDocument.body;
+      await open?.(body);
+      await waitFor(() => expect(topDialog()).not.toBeNull());
+      const lead = await oneEdge(body, label, walk);
+      // The edge is seen: nothing covers the lead or its shadow, and an enabled lead's text is AA on its fill.
+      await expect(unoccluded(lead), "the lead or its edge is covered").toBe(true);
+      if (!lead.matches(':disabled, [aria-disabled="true"]')) await expect(contrastOf(lead)).toBeGreaterThanOrEqual(4.5);
+      // Without the walk (user-event cannot step past a <summary>), focus is checked on the lead itself.
+      if (!walk) await focusKeepsEdge(body, lead);
+    },
+  });
+  return [at("phone"), at("wide1440")] as const;
+}

@@ -1490,9 +1490,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             />
             </div>
             )}
-            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325). */}
+            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325), its edge clear of the screen bottom. */}
             {phone && env.revealed && !handGone && roundVerdict && (
-              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 pt-2">
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 py-2">
                 {roundVerdict}
               </div>
             )}
@@ -1577,6 +1577,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setEstimateEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!estimateCard || !isFacilitator || ended || status !== "live"}
               onClick={async () => {
@@ -1606,6 +1607,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setScopeEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!scopeTitle.trim() || !isFacilitator || ended}
               onClick={async () => {
@@ -1679,6 +1681,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Keep them
             </button>
             <button
+              data-lead=""
               className={buttonDanger}
               onClick={async () => {
                 const target = confirmRemove;

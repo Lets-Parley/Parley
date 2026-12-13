@@ -372,7 +372,7 @@ function AddBundle({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="mt-4 flex justify-end">
-        <button type="button" className={buttonQuiet} onClick={onClose}>
+        <button type="button" data-lead="" className={buttonPrimary} onClick={onClose}>
           Done
         </button>
       </div>
@@ -529,7 +529,7 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
         </table>
       </div>
       <div className="mt-4 flex justify-end">
-        <button type="button" className={buttonQuiet} onClick={onClose}>
+        <button type="button" data-lead="" className={buttonPrimary} onClick={onClose}>
           Close
         </button>
       </div>
@@ -614,7 +614,7 @@ function Install({
           Cancel
         </button>
         {!installed && (
-          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${name} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
+          <button type="button" data-lead="" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${name} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
             <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />
             {action}
           </button>

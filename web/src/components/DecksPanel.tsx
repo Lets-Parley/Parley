@@ -229,7 +229,7 @@ function DeckForm({
         </label>
         <div data-dialog-foot="">
           <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="submit" className="tt-btn tt-btn-piece" disabled={busy || !name.trim() || list.length === 0}>Save deck</button>
+          <button type="submit" data-lead="" className="tt-btn tt-btn-piece" disabled={busy || !name.trim() || list.length === 0}>Save deck</button>
         </div>
       </form>
     </Modal>
