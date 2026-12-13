@@ -258,7 +258,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
-  transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
+  transition: transform var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
 }
 [data-world="tabletop"] .tt-btn-piece { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
@@ -280,7 +280,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
-/* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
+/* The lead while its answer is pending (data-pending, never a disconnected one) keeps its fill and edge, as a pressed one does: the view keeps its one edge. */
+[data-world="tabletop"] .tt-btn-piece[data-lead][data-pending]:not(:disabled) { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
+[data-world="tabletop"] .tt-btn-go[data-lead][data-pending]:not(:disabled) { background: var(--tt-go); color: var(--tt-go-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go)[data-lead][data-pending]:not(:disabled):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
+/* Pressed and on its way: keeps its own fill, held in the press, through the exit,
+   locked or not. */
+[data-world="tabletop"] .tt-btn-piece[data-pressed][aria-disabled="true"] { background: var(--tt-action); color: var(--tt-action-ink); }
+[data-world="tabletop"] .tt-btn-signal[data-pressed][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); }
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
@@ -801,7 +808,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
 /* Dense ranks (Table sets data-density when the wrapped ranks measure taller
-   than the room above the hand): a 32px avatar over a one-line 68px name beside a
+   than the room above the hand): a 32px avatar over an 84px name that wraps beside a
    phone-size card. The full name stays in the name's title and the avatar's label;
    the avatar keeps a 44px hit area. */
 [data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 12px 8px; }
@@ -813,8 +820,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 11px !important; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av]::after { content: ""; position: absolute; inset: -6px; }
-[data-world="tabletop"] [data-density="dense"] [data-seat-name] { width: 68px; max-width: 68px; overflow: hidden; justify-content: center; }
-[data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-name] { width: 84px; max-width: 84px; overflow: hidden; justify-content: center; }
+/* Broken between words, so the first name shows whole; a single word wider than the seat
+   (a name can be one 64-character word) breaks inside itself. Never clamped, so no part of
+   a name is hidden (#1266). */
+[data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { display: block; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+/* A word longer than the column (Seat marks it data-long-word) runs under the avatar and the
+   card at the 12px floor, 164px wide: a row of six dense seats has that much slack, so even
+   a 64-character first name shows whole in three lines and the ranks still fit. */
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { grid-column: 1 / span 2; grid-row: 4; width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
+/* The D puck sits off the 32px disc's corner, clear of the initials. */
+[data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; }
 /* Past even the dense ranks (data-overflow) the hand leaves the viewport's
    foot and follows the felt in the flow, so no seat ever sits under it. */
 @media (min-width: 1024px) and (min-height: 880px) {
@@ -1244,7 +1260,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* A button that changes tone in a shown bar (a facilitator's Next becoming
    their own Done) is a new node: it fades in rather than popping. No fill
    tween: the label's color snaps, so a tweening fill would pass under it. */
-[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { opacity: 0; } }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
@@ -1889,7 +1905,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-band][data-danger] h2 svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-band][data-danger] .tt-card { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tt-stop) 55%, var(--tt-line)); }
 /* The edge is for the confirm dialog's action, not this button. */
-[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible) { box-shadow: none; }
+[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible, [data-lead]) { box-shadow: none; }
 @container settings (min-width: 900px) {
   [data-world="tabletop"] [data-band] { grid-template-columns: 240px minmax(0, 1fr); gap: var(--tt-s10); }
   [data-world="tabletop"] [data-band-h] { position: sticky; top: var(--tt-s6); align-self: start; }
@@ -1932,14 +1948,26 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-door-ic] { width: 56px; height: 56px; }
 }
 /* One piece edge per view. A minted guest link, a dirty schedule or an open
-   dialog outranks Copy invite link; the outranked action goes quiet. */
+   dialog outranks Copy invite link, and a shown-once webhook secret outranks
+   a minted guest link; the outranked action goes quiet. */
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled,
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled,
-[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece {
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece {
   background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none;
+}
+/* Quieted, it still draws the focus ring. */
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece:focus-visible {
+  box-shadow: var(--tt-focus-ring);
 }
 [data-world="tabletop"] [data-link-new] { display: flex; flex-direction: column; gap: var(--tt-s2); padding: var(--tt-s3); border-radius: var(--tt-r-control); background: var(--tt-sunken); }
 [data-world="tabletop"] [data-empty-line] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); margin: 0; padding: var(--tt-s6) var(--tt-s5); text-align: center; color: var(--tt-ink-soft); font: 400 var(--tt-t-ui) var(--tt-font-sans); }
@@ -2613,6 +2641,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* The piece edge is for the one primary of a view (buttonLead); every other
    filled button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
+/* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
+   (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }
+/* One lead on the profile: pending changes (Save) outrank Reconnect or Connect Jira, which goes quiet. */
+[data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none; }
+[data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary]:focus-visible { box-shadow: var(--tt-focus-ring); }
 /* A compact button for dense rows; phones keep the tap height. */
 [data-world="tabletop"] .tt-btn.tt-btn-sm { height: 32px; padding: 0 10px; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
 /* A full-width, left-aligned row: an avatar and a name, a queue entry. */

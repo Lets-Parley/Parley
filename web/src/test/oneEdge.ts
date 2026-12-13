@@ -10,14 +10,13 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor", 
   return out;
 }
 
-/** Visible, operable controls that wear the theme's piece edge. Hand cards are pieces, not controls. */
+/** Visible, enabled controls that wear the theme's piece edge, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
   return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
     (b) =>
       b.checkVisibility() &&
-      !b.closest("[inert]") &&
-      !b.matches(':disabled, [aria-disabled="true"], .hand-card') &&
+      !b.matches(":disabled, .hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
 }
@@ -30,12 +29,13 @@ async function settle() {
 }
 
 /** Exactly one control per view wears the piece edge (#1151, #1225); at a phone width nothing of it is clipped. */
-export async function oneEdge(root: HTMLElement, label: RegExp, walk = true) {
+export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | RegExp[] = true) {
   const lead = await waitFor(
     async () => {
       const lit = edgedControls(root);
       await expect(lit.map((b) => b.textContent)).toHaveLength(1);
       await expect(lit[0].textContent).toMatch(label);
+      await expect(lit[0]).toHaveAttribute("data-lead");
       return lit[0];
     },
     { timeout: 4000 },
@@ -50,27 +50,70 @@ export async function oneEdge(root: HTMLElement, label: RegExp, walk = true) {
     await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
   }
-  if (walk) await tabWalk(root, label);
+  if (walk) await tabWalk(root, label, walk === true ? null : walk);
   return lead;
 }
 
 const finishTransitions = () => document.getAnimations().forEach((a) => a instanceof CSSTransition && a.finish());
 
-/** Tabs through every control: after each press there is still one edge, on the lead, and the focused control draws the ring. */
-async function tabWalk(root: HTMLElement, label: RegExp) {
+/** The accessible name a focus stop is read by: its label, else its text. */
+const stopName = (el: HTMLElement) => el.getAttribute("aria-label") ?? (el as HTMLInputElement).labels?.[0]?.textContent ?? el.textContent ?? "";
+
+/** The topmost open modal: the innermost dialog holding whatever answers at a dialog's center, whatever the DOM order. */
+export function topDialog() {
+  const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")];
+  for (const d of open) {
+    const r = d.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("dialog");
+    if (hit && open.includes(hit as HTMLDialogElement)) return hit as HTMLDialogElement;
+  }
+  return open.at(-1) ?? null;
+}
+
+/** Every enabled, visible lead wears the edge or is quieted to the sunken fill: none is left bare. */
+async function leadsKeepEdge(scope: HTMLElement, root: HTMLElement) {
+  const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
+  const quiet = probe(root, "backgroundColor", "var(--tt-sunken)");
+  for (const lead of scope.querySelectorAll<HTMLElement>("[data-lead]")) {
+    if (!lead.checkVisibility() || lead.closest("[inert]") || lead.matches(':disabled, [aria-disabled="true"]')) continue;
+    const style = getComputedStyle(lead);
+    await expect(style.boxShadow.startsWith(edge) || style.backgroundColor === quiet).toBe(true);
+  }
+}
+
+/** Tabs through every control: after each press there is still one edge, on the lead, and the focused control draws the ring.
+ *  With `order`, the stops are exactly those, in that order. */
+async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null) {
   const ring = probe(root, "boxShadow", "var(--tt-focus-ring)");
-  const stops = [...root.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
-    (el) => el.checkVisibility() && !el.closest("[inert]"),
-  ).length;
+  // An open modal traps focus, so its controls are the stops.
+  const dialog = topDialog();
+  const scope = dialog ?? root;
+  const stops = [...scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')].filter(
+    (el) => el.checkVisibility() && !el.closest("[inert]") && !el.matches(':disabled, [tabindex="-1"]'),
+  );
+  const visited: string[] = [];
   (document.activeElement as HTMLElement | null)?.blur();
-  for (let i = 0; i < stops; i++) {
+  // A dialog is entered from itself, so every stop, the first included, is reached by a real Tab.
+  if (dialog) {
+    dialog.tabIndex = -1;
+    dialog.focus();
+  }
+  for (let i = 0; i < stops.length; i++) {
     await userEvent.tab();
     finishTransitions();
     const focused = document.activeElement as HTMLElement;
+    visited.push(stopName(focused));
     const lit = edgedControls(root);
     await expect(lit.map((b) => b.textContent)).toHaveLength(1);
     await expect(lit[0].textContent).toMatch(label);
+    await expect(lit[0]).toHaveAttribute("data-lead");
+    await leadsKeepEdge(scope, root);
     if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
+  }
+  dialog?.removeAttribute("tabindex");
+  if (order) {
+    await expect(visited).toHaveLength(order.length);
+    for (const [i, name] of order.entries()) await expect(visited[i]).toMatch(name);
   }
 }
 
@@ -83,3 +126,21 @@ export async function focusKeepsEdge(root: HTMLElement, lead: HTMLElement) {
   await expect(shadow.startsWith(probe(root, "boxShadow", "var(--tt-edge-piece)"))).toBe(true);
   await expect(shadow.endsWith(probe(root, "boxShadow", "var(--tt-focus-ring)"))).toBe(true);
 }
+
+/** The edges painted on the very frame the open dialog leaves the page, so a lead that fades back in is caught. */
+export async function edgesAfterDismiss(dismiss: () => Promise<void>) {
+  const dialog = topDialog()!;
+  const frame = new Promise<(string | null)[]>((resolve) => {
+    const watch = new MutationObserver(() => {
+      if (dialog.isConnected && dialog.open) return;
+      watch.disconnect();
+      resolve(edgedControls(document.body).map((b) => b.textContent));
+    });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+  });
+  await dismiss();
+  return frame;
+}
+
+/** What Escape does to a modal: the browser's cancel event on the dialog (a synthetic key press never reaches it). */
+export const pressEscape = async () => void topDialog()!.dispatchEvent(new Event("cancel", { cancelable: true }));

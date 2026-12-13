@@ -258,12 +258,16 @@ func TestEmoteReceiverRevalidatesForeignNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notify("other-instance " + id + " " + mel + " skull - abc")
-	notify("other-instance " + id + " " + mel + " party")
-	notify("other-instance " + id + " " + mel + " party - abc extra")
+	// Each malformed case breaks one rule, from a sender and with an
+	// emote of its own, so a relayed one can never pass for the valid frame.
+	fred := userID(t, srvA, fac)
+	notify("other-instance " + id + " " + fred + " skull - abc on")
+	notify("other-instance " + id + " " + fred + " laugh")
+	notify("other-instance " + id + " " + fred + " heart - abc maybe")
+	notify("other-instance " + id + " " + fred + " thinking - abc on extra")
 	// Notifications arrive in order, and awaitEmote fails on the first emote
 	// frame that is not this one, so a relayed malformed payload is caught.
-	notify("other-instance " + id + " " + mel + " party - abc")
+	notify("other-instance " + id + " " + mel + " party - abc on")
 	awaitEmote(t, witness, mel, "party", "a valid foreign emote never arrived")
 }
 
@@ -326,5 +330,76 @@ func TestEmoteLimitIsPerRoom(t *testing.T) {
 		if r, _ := doJSON(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party"}`, member); r.StatusCode != http.StatusNoContent {
 			t.Fatalf("emote in %s = %d, want 204", id, r.StatusCode)
 		}
+	}
+}
+
+// emoteFrame reads frames until an emote arrives and returns it.
+func emoteFrame(t *testing.T, ws *websocket.Conn) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		frame, ok := readEnvelope(t, ws, time.Until(deadline))
+		if !ok {
+			break
+		}
+		if emote, ok := frame["emote"].(map[string]any); ok {
+			return emote
+		}
+	}
+	t.Fatal("no emote frame arrived")
+	return nil
+}
+
+func TestAnEmoteFrameCarriesTheRoomsThrowsSwitch(t *testing.T) {
+	srvA := testServer(t)
+	srvB := secondInstance(t)
+	fac, member, id := setupSession(t, srvA, "Emote Switch Space")
+	waitReady(t, srvB, true, 10*time.Second)
+	local, _, err := dialWS(t, srvA, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	consumePresenceFrames(t, local)
+	remote, _, err := dialWS(t, srvB, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	consumePresenceFrames(t, remote)
+
+	for _, on := range []bool{false, true} {
+		if code, _, body := throwReq(t, srvA, "PUT", "/api/sessions/"+id+"/throws", fmt.Sprintf(`{"enabled":%t}`, on), fac); code != http.StatusNoContent {
+			t.Fatalf("switch to %t = %d (%s)", on, code, body)
+		}
+		if resp, body := doJSON(t, srvA, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party"}`, member); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("self emote = %d (%v)", resp.StatusCode, body)
+		}
+		for name, ws := range map[string]*websocket.Conn{"local": local, "remote": remote} {
+			if got := emoteFrame(t, ws)["throwsOn"]; got != on {
+				t.Errorf("%s frame with throws %t: throwsOn = %v", name, on, got)
+			}
+		}
+	}
+}
+
+func TestAPreviousVersionsEmoteNoticeIsDeliveredAsThrowsOn(t *testing.T) {
+	srvA := testServer(t)
+	srvB := secondInstance(t)
+	fac, member, id := setupSession(t, srvA, "Emote Old Payload Space")
+	mel := userID(t, srvA, member)
+	waitReady(t, srvB, true, 10*time.Second)
+	witness, _, err := dialWS(t, srvB, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer witness.Close()
+	consumePresenceFrames(t, witness)
+	// A replica on the previous version sends five fields, with no switch reading.
+	if _, err := testDBPool(t).Exec(context.Background(), "select pg_notify($1, $2)", emoteChannel, "old-instance "+id+" "+mel+" party - old1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := emoteFrame(t, witness); got["id"] != "old1" || got["throwsOn"] != true {
+		t.Fatalf("five-field notice = %v, want id old1 with throwsOn true", got)
 	}
 }

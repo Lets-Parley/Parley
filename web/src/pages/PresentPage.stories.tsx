@@ -1,9 +1,10 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { expect } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import { PresentView } from "./PresentPage";
 import type { Envelope, Person } from "../lib/api";
+import type { ReceivedReaction } from "../lib/useSession";
 
 const people: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada", spectator: false },
@@ -137,3 +138,49 @@ export const LongNames2560 = clear(longNames, "projector", 2560);
 export const ShortNames1440 = clear(people, "laptop", 1440);
 export const ShortNames1920 = clear(people, "wide", 1920);
 export const ShortNames2560 = clear(people, "projector", 2560);
+
+/** Throws arrive on the shared screen a beat apart: a column on Yolanda, Kyle's own reaction, one at Derek. */
+function Throwing({ env }: { env: Envelope }) {
+  const [reactions, setReactions] = useState<ReceivedReaction[]>([]);
+  useEffect(() => {
+    const script: [number, Omit<ReceivedReaction, "at">][] = [
+      [300, { id: "t1", from: "kyle", to: "yolanda", emote: "heart" }],
+      [600, { id: "t2", from: "derek", to: "yolanda", emote: "party" }],
+      [900, { id: "t3", from: "kyle", to: "kyle", emote: "laugh" }],
+      [1200, { id: "t4", from: "meghan", to: "derek", emote: "thumbs-up" }],
+    ];
+    const timers = script.map(([ms, r]) => setTimeout(() => setReactions((list) => [...list, { ...r, at: Date.now() }]), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  return <PresentView env={env} status="live" roomUrl="/session/sess-1" reactions={reactions} />;
+}
+/** The room's throws engine draws on the display, inside the page: nothing scrolls sideways or opens a menu. */
+const throwsDrawn = (width: number): Story["play"] => async ({ canvasElement }) => {
+  await expect(window.innerWidth).toBe(width);
+  await waitFor(() => expect(canvasElement.querySelector('[data-reaction="t4"]')).not.toBeNull(), { timeout: 4000 });
+  // In flight: it moves between two samples and stays on the screen, so a frozen or clipped disc fails.
+  const disc = canvasElement.querySelector<HTMLElement>('[data-reaction="t4"]')!;
+  const a = disc.getBoundingClientRect();
+  await new Promise((r) => setTimeout(r, 120));
+  await expect(disc.isConnected).toBe(true);
+  await expect(getComputedStyle(disc).opacity).toBe("1");
+  const b = disc.getBoundingClientRect();
+  await expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(1);
+  // Present has no felt, so its layers carry no clip; the disc stays inside Present's own screen instead.
+  await expect(getComputedStyle(disc.parentElement!).clipPath).toBe("none");
+  const screenBox = canvasElement.querySelector("main[data-present]")!.getBoundingClientRect();
+  const cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2;
+  await expect(cx > screenBox.left && cx < screenBox.right && cy > screenBox.top && cy < screenBox.bottom).toBe(true);
+  for (const r of [a, b]) {
+    await expect(r.left).toBeGreaterThanOrEqual(0);
+    await expect(r.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(r.top).toBeGreaterThanOrEqual(0);
+    await expect(r.bottom).toBeLessThanOrEqual(window.innerHeight);
+  }
+  await expect(canvasElement.querySelector("[aria-haspopup=menu]")).toBeNull();
+  await expect(document.documentElement.scrollWidth).toBe(document.documentElement.clientWidth);
+};
+const throwing = (value: string, w: number, env = poker(false, split)): Story => ({ render: () => <Throwing env={env} />, globals: { viewport: { value, isRotated: false } }, play: throwsDrawn(w) });
+export const Throws390 = throwing("phone", 390);
+export const Throws1440 = throwing("laptop", 1440);
+export const ThrowsStandup1440 = throwing("laptop", 1440, standup("speaking"));

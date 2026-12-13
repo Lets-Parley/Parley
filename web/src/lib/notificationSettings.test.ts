@@ -1,0 +1,374 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Me } from "./api";
+
+/** PATCHes wait here to be settled by the test; a GET answers with `server`, or as `getMode` says. */
+const pending: { body: Partial<Me>; resolve: (me: Me) => void; reject: (e: Error) => void }[] = [];
+const gets: { resolve: (me: Me) => void }[] = [];
+let server: Me;
+let getMode: "ok" | "fail" | "held" = "ok";
+vi.mock("./api", async (orig) => ({
+  ...(await orig<typeof import("./api")>()),
+  api: vi.fn((method: string, _p: string, body: Partial<Me>) =>
+    method !== "GET" ? new Promise<Me>((resolve, reject) => pending.push({ body, resolve, reject }))
+    : getMode === "ok" ? Promise.resolve({ ...server })
+    : getMode === "fail" ? Promise.reject(new Error("still offline"))
+    : new Promise<Me>((resolve) => gets.push({ resolve }))),
+}));
+const { listenForNotificationChanges, saveAnnounceThrows, saveNotificationSounds, saveDeadlineMs, waitingSaves } = await import("./notificationSettings");
+const { useNotificationSoundControls } = await import("./useNotificationSoundControls");
+const { notificationAudio } = await import("./notificationAudio");
+const { useMe } = await import("../components/NameGate");
+const { api } = await import("./api");
+
+type Field = "announceThrows" | "notificationSounds";
+const saver = { announceThrows: saveAnnounceThrows, notificationSounds: saveNotificationSounds };
+const other = (f: Field): Field => (f === "announceThrows" ? "notificationSounds" : "announceThrows");
+
+// Settings state is kept per person, so every test takes a seat of its own.
+let seat = 0;
+let me: Me;
+beforeEach(() => {
+  me = { id: `carrie-${++seat}`, name: "Carrie Lawson", avatarHue: 30, notificationSounds: false, announceThrows: false };
+  server = { ...me };
+  vi.mocked(api).mockClear();
+});
+afterEach(() => {
+  pending.splice(0);
+  gets.splice(0);
+  getMode = "ok";
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const room = () => {
+  const qc = new QueryClient();
+  qc.setQueryData(["me"], me);
+  return qc;
+};
+const shown = (qc: QueryClient, f: Field) => qc.getQueryData<Me>(["me"])?.[f];
+const patches = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "PATCH");
+/** Settles a PATCH the way the server would: it commits what it was sent. */
+const commit = (i: number) => {
+  server = { ...server, ...pending[i].body };
+  pending[i].resolve({ ...server });
+};
+/** The PATCH reached the server and committed, but its answer was lost. */
+const commitLost = (i: number) => {
+  server = { ...server, ...pending[i].body };
+  pending[i].reject(new Error("offline"));
+};
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("settings saves", () => {
+  it("sends one save per setting at a time and ends on the last choice", async () => {
+    const qc = room();
+    const on = saveAnnounceThrows(qc, true);
+    const off = saveAnnounceThrows(qc, false);
+    expect(shown(qc, "announceThrows")).toBe(false);
+    expect(patches()).toHaveLength(1);
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].body).toEqual({ announceThrows: false });
+    commit(1);
+    await Promise.all([on, off]);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  for (const field of ["announceThrows", "notificationSounds"] as const) {
+    it(`never has two PATCHes of ${field} in flight, even past the deadline, and ends on the last of several toggles`, async () => {
+      vi.useFakeTimers();
+      const qc = room();
+      const saves = [true, false, true, false].map((v) => saver[field](qc, v).catch(() => {}));
+      await vi.advanceTimersByTimeAsync(saveDeadlineMs + 1);
+      await Promise.all(saves);
+      vi.useRealTimers();
+      // The control is free, but the stalled PATCH is still the only one.
+      expect(patches()).toHaveLength(1);
+      saver[field](qc, true).catch(() => {});
+      saver[field](qc, false).catch(() => {});
+      commit(0);
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+      expect(pending[1].body).toEqual({ [field]: false });
+      commit(1);
+      await settle();
+      expect(patches()).toHaveLength(2);
+      expect(server[field]).toBe(false);
+      expect(shown(qc, field)).toBe(false);
+    });
+
+    it(`believes the read-back when a ${field} PATCH rejects late after committing`, async () => {
+      vi.useFakeTimers();
+      const qc = room();
+      const on = saver[field](qc, true).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(saveDeadlineMs + 1);
+      vi.useRealTimers();
+      expect(await on).toBeInstanceOf(Error);
+      commitLost(0);
+      await vi.waitFor(() => expect(vi.mocked(api)).toHaveBeenLastCalledWith("GET", "/api/me"));
+      await settle();
+      expect(shown(qc, field)).toBe(true);
+      expect(patches()).toHaveLength(1);
+    });
+
+    it(`a ${field} recovery read leaves the other setting's completed save alone`, async () => {
+      const qc = room();
+      const failed = saver[field](qc, true);
+      const saved = saver[other(field)](qc, true);
+      // The read-back is stale for the other setting: its save has not reached it.
+      pending[1].resolve({ ...me, [other(field)]: true });
+      await saved;
+      getMode = "fail";
+      pending[0].reject(new Error("offline"));
+      await vi.waitFor(() => expect(pending).toHaveLength(3));
+      pending[2].reject(new Error("offline"));
+      await expect(failed).rejects.toThrow("offline");
+      expect(shown(qc, other(field))).toBe(true);
+      expect(shown(qc, field)).toBe(false);
+    });
+  }
+
+  it("never lets a stale recovery read change what the server confirmed", async () => {
+    const qc = room();
+    getMode = "held";
+    const on = saveAnnounceThrows(qc, true).catch(() => {});
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    // A newer choice goes out and commits while the read is outstanding.
+    const off = saveAnnounceThrows(qc, false);
+    commit(1);
+    await off;
+    gets[0].resolve({ ...me, announceThrows: true });
+    await on;
+    expect(shown(qc, "announceThrows")).toBe(false);
+    // Later both a save and its read-back fail: the display falls back to the confirmed Off.
+    getMode = "fail";
+    const again = saveAnnounceThrows(qc, true);
+    pending[2].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(4));
+    pending[3].reject(new Error("offline"));
+    await expect(again).rejects.toThrow("offline");
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("sends nothing for a person who is no longer signed in", async () => {
+    const qc = room();
+    const off = saveAnnounceThrows(qc, false).catch(() => {});
+    const on = saveAnnounceThrows(qc, true).catch(() => {});
+    qc.setQueryData(["me"], { ...me, id: "someone-else" });
+    pending[0].resolve({ ...me });
+    await Promise.all([off, on]);
+    expect(patches()).toHaveLength(1);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("re-sends the choice when a save and its read-back both fail, since the server's value is unknown", async () => {
+    const qc = room();
+    const on = saveAnnounceThrows(qc, true).catch(() => {});
+    const off = saveAnnounceThrows(qc, false).catch(() => {});
+    getMode = "fail";
+    commitLost(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].body).toEqual({ announceThrows: false });
+    commit(1);
+    await Promise.all([on, off]);
+    expect(server.announceThrows).toBe(false);
+    expect(shown(qc, "announceThrows")).toBe(false);
+  });
+
+  it("ignores a recovery read once a newer save has started", async () => {
+    const qc = room();
+    getMode = "held";
+    void saveAnnounceThrows(qc, true).catch(() => {});
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    let settled = false;
+    const off = saveAnnounceThrows(qc, false).finally(() => (settled = true)).catch(() => {});
+    pending[1].reject(new Error("offline"));
+    await vi.waitFor(() => expect(gets).toHaveLength(2));
+    // The first read finishes late: it must not settle, retry, or change anything.
+    gets[0].resolve({ ...me, announceThrows: false });
+    await settle();
+    expect(settled).toBe(false);
+    expect(patches()).toHaveLength(2);
+    expect(shown(qc, "announceThrows")).toBe(false);
+    gets[1].resolve({ ...me, announceThrows: false });
+    await off;
+    expect(settled).toBe(true);
+    expect(patches()).toHaveLength(2);
+  });
+
+  it("stops sending once a response names someone else", async () => {
+    const qc = room();
+    const on = saveAnnounceThrows(qc, true).catch(() => {});
+    const off = saveAnnounceThrows(qc, false).catch(() => {});
+    pending[0].resolve({ ...me, id: "someone-else", announceThrows: true });
+    await Promise.all([on, off]);
+    await settle();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("never sends for a link guest, who has no settings", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], { id: "guest", name: "Guest", avatarHue: 1, linkSessionId: "s1" });
+    await expect(saveAnnounceThrows(qc, true)).rejects.toThrow();
+    await expect(saveNotificationSounds(qc, true)).rejects.toThrow();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("trusts the next server read after a save finally fails", async () => {
+    server = { ...me };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useMe(), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    getMode = "fail";
+    const on = saveAnnounceThrows(qc, true);
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    pending[1].reject(new Error("offline"));
+    await expect(on).rejects.toThrow("offline");
+    // Another tab turns it on; this tab's focus refetch must show it.
+    getMode = "ok";
+    server = { ...me, announceThrows: true };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(result.current.data?.announceThrows).toBe(true);
+  });
+
+  it("keeps waiting callers bounded while a PATCH never answers", async () => {
+    const qc = room();
+    for (let i = 0; i < 50; i++) void saveAnnounceThrows(qc, i % 2 === 0).catch(() => {});
+    expect(waitingSaves()).toBeLessThanOrEqual(1);
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("a stale read-back for one setting leaves the other setting's pending choice alone", async () => {
+    const qc = room();
+    const sounds = saveNotificationSounds(qc, true).catch(() => {});
+    void saveAnnounceThrows(qc, true).catch(() => {});
+    // The sounds read-back still carries announce Off: that save has not landed.
+    server = { ...me, notificationSounds: true, announceThrows: false };
+    pending[0].reject(new Error("offline"));
+    await sounds;
+    expect(shown(qc, "announceThrows")).toBe(true);
+    expect(shown(qc, "notificationSounds")).toBe(true);
+  });
+
+  it("keeps a setting's pending choice when another tab's change refetches me", async () => {
+    server = { ...me, notificationSounds: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useMe(), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    const saving = saveAnnounceThrows(qc, true);
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(qc.getQueryData(["me"])).toMatchObject({ announceThrows: true, notificationSounds: true });
+    commit(0);
+    await saving;
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(result.current.data).toMatchObject({ announceThrows: true });
+  });
+
+  it("never lets one save's response flip the other setting back", async () => {
+    const qc = room();
+    const sounds = saveNotificationSounds(qc, true);
+    const announce = saveAnnounceThrows(qc, true);
+    pending[0].resolve({ ...me, notificationSounds: true, announceThrows: false });
+    await sounds;
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
+    pending[1].resolve({ ...me, notificationSounds: true, announceThrows: true });
+    await announce;
+    expect(qc.getQueryData<Me>(["me"])).toMatchObject({ notificationSounds: true, announceThrows: true });
+  });
+
+  it("tells other tabs when the announce setting changes, and they refetch", async () => {
+    const open = new Set<{ name: string; onmessage: ((e: { data: unknown }) => void) | null }>();
+    vi.stubGlobal("BroadcastChannel", class {
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      name: string;
+      constructor(name: string) { this.name = name; open.add(this); }
+      postMessage(data: unknown) { for (const c of open) if (c !== this && c.name === this.name) c.onmessage?.({ data }); }
+      close() { open.delete(this); }
+    });
+    const refetch = vi.fn();
+    const stop = listenForNotificationChanges(refetch);
+    const qc = room();
+    const announce = saveAnnounceThrows(qc, true);
+    commit(0);
+    await announce;
+    expect(refetch).toHaveBeenCalledTimes(1);
+    stop();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the sound control", () => {
+  const control = (start: Me) => {
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], start);
+    const onBlocked = vi.fn();
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    const hook = renderHook(() => useNotificationSoundControls(qc.getQueryData<Me>(["me"]) ?? null, onBlocked), { wrapper });
+    return { qc, onBlocked, ...hook };
+  };
+
+  it("shows On when the save committed but lost its answer", async () => {
+    const { qc, result } = control(me);
+    const toggled = result.current.toggle();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    commitLost(0);
+    await act(() => toggled);
+    expect(qc.getQueryData<Me>(["me"])?.notificationSounds).toBe(true);
+  });
+
+  it("shows the pre-click value when every request fails", async () => {
+    getMode = "fail";
+    const { qc, result } = control(me);
+    const toggled = result.current.toggle();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending[0].reject(new Error("offline"));
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    pending[1].reject(new Error("offline"));
+    await act(() => toggled);
+    expect(qc.getQueryData<Me>(["me"])?.notificationSounds).toBe(false);
+    expect(result.current.saving).toBe(false);
+  });
+
+  it("is free again at the deadline when the save stalls", async () => {
+    vi.useFakeTimers();
+    const { result } = control(me);
+    let toggled!: Promise<void>;
+    act(() => void (toggled = result.current.toggle()));
+    await act(() => vi.advanceTimersByTimeAsync(saveDeadlineMs + 1));
+    await act(() => toggled);
+    expect(result.current.saving).toBe(false);
+  });
+
+  it("says nothing about blocked audio after the control unmounts", async () => {
+    vi.spyOn(notificationAudio, "activate").mockResolvedValue(true);
+    vi.spyOn(notificationAudio, "play").mockResolvedValue(true);
+    const { onBlocked, result, unmount } = control(me);
+    const toggled = result.current.toggle();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    unmount();
+    commit(0);
+    await toggled;
+    await settle();
+    expect(onBlocked).not.toHaveBeenCalled();
+  });
+
+  it("neither reports nor previews when Enable audio finishes after the control unmounts", async () => {
+    let ready!: (v: boolean) => void;
+    vi.spyOn(notificationAudio, "activate").mockReturnValue(new Promise<boolean>((r) => (ready = r)));
+    const play = vi.spyOn(notificationAudio, "play").mockResolvedValue(true);
+    const { onBlocked, result, unmount } = control(me);
+    const recovering = result.current.recover();
+    unmount();
+    ready(true);
+    await recovering;
+    expect(onBlocked).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+  });
+});

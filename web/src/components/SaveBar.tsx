@@ -65,7 +65,7 @@ export function SaveBar({
         <TtIcon name="replay" size={16} />
         Discard
       </button>
-      <button type="button" className="tt-btn tt-btn-piece" disabled={saving || !dirty} onClick={onSave}>
+      <button type="button" className="tt-btn tt-btn-piece" data-lead={dirty || saving || undefined} disabled={saving || !dirty} onClick={onSave}>
         {saving ? "Saving…" : state === "error" ? "Try again" : "Save"}
       </button>
     </div>

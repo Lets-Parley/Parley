@@ -109,8 +109,9 @@ const FINISH_RENAMING = "Save or cancel the rename first";
  * an open split panel, the parent-estimate question, the round verdict, then a
  * Deal. Nothing else wears the piece edge; each candidate takes its `lead`.
  */
-function pokerLead(view: { facilitator: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
+function pokerLead(view: { facilitator: boolean; ended: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
   if (!view.facilitator) return null;
+  if (view.ended) return "summary";
   if (view.queuePane) return "deal";
   if (view.splitPanel) return "split";
   if (view.question) return "question";
@@ -604,7 +605,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canCollapseSplit = Boolean(
     fan &&
       fan.isAdopted &&
-      fan.drafted.length === 0 &&
       draftingParentId !== fan.parent.id &&
       !ended &&
       current?.parentId === fan.parent.id &&
@@ -752,12 +752,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const lead = pokerLead({
-    facilitator: isFacilitator && !ended,
+    facilitator: isFacilitator,
+    ended,
     queuePane: phone && pane === "queue",
     splitPanel: Boolean(fan) && treeLeads,
     question: Boolean(questionFan),
-    // An empty table's Next story leads only on a phone; on a desktop the queue's Deal beside it does (#1223).
-    verdict: Boolean(current || (phone && fan && !questionFan && nextStory)),
+    // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
+    verdict: Boolean(current || (status === "live" && (phone || !dealNext) && fan && !questionFan && nextStory)),
   });
   const verdictLeads = lead === "verdict";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
@@ -770,7 +771,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-lead={verdictLeads || undefined}
       className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
-      aria-disabled={isAnswerPending || undefined}
+      data-pending={(isAnswerPending && status === "live") || undefined}
+      aria-disabled={isAnswerPending || status !== "live" || undefined}
       onClick={() => requestDeal(nextStory)}
     >
       <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
@@ -784,9 +786,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           data-lead={verdictLeads || undefined}
           className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
-          disabled={!current || (current.votedUserIds.length === 0)}
+          disabled={!current}
+          data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
-          onClick={(e) => { revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
+          // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
+          onClick={(e) => { if (isAnswerPending) return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
@@ -817,6 +821,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               data-lead={verdictLeads || undefined}
               className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonGo}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => {
                 const value = hero.save!;
@@ -985,6 +990,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     />
   );
   // During a round, and always on a phone, the split's quieter controls fold into one menu so the table keeps the screen.
+  // Folded, the split names its waiting drafts wherever it can be opened from.
+  const draftCue = fan && isSplitCollapsed && fan.drafted.length ? ` · ${draftStoriesText(fan.drafted.length)}` : "";
   const splitToggleButton = fan && canCollapseSplit && (
     <button
       type="button"
@@ -995,7 +1002,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-neutral-control=""
       onClick={() => showSplit(isSplitCollapsed)}
     >
-      {isSplitCollapsed ? "Show the split" : "Hide the split"}
+      {isSplitCollapsed ? `Show the split${draftCue}` : "Hide the split"}
     </button>
   );
   const splitExtras = fan && (
@@ -1025,7 +1032,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <>
       {(!phone || !isSplitExtrasShown) && splitToggleButton}
       {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
-        <ActionMenu label="Split options" triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"} trigger={<><span>Split</span><MoreGlyph /></>}>
+        <ActionMenu
+          label={`Split${draftCue} options`}
+          triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
+          trigger={<><span>Split{draftCue}</span><MoreGlyph /></>}>
           {(close) => (
             <div className="flex flex-col" onClick={close}>
               {phone && splitToggleButton}
@@ -1046,6 +1056,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         <button
           type="button"
           className={buttonQuiet + " min-h-[44px]"}
+          data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           onClick={() => void recordTotalFor(fan)}
         >
@@ -1092,6 +1103,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               type="button"
               data-lead={lead === "question" || undefined}
               className={leadClass(lead === "question") + " min-h-[44px]"}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => void recordTotalFor(questionFan)}
             >
@@ -1102,6 +1114,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             type="button"
             data-lead={(lead === "question" && questionTotal === null) || undefined}
             className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
               if (isAnswerInFlight.current) return;
@@ -1115,6 +1128,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ref={leaveChoice}
             type="button"
             className={buttonQuiet + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => void leaveParentUnestimated(questionFan)}
           >
@@ -1324,6 +1338,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
+            lead={lead === "summary"}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
           </div>
@@ -1346,6 +1361,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
         {parentQuestion}
 
+        {/* A finished split with nothing queued: a phone has no queue beside it, so Add a story leads here (#1270). */}
+        {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
+          <section aria-label="On the table" data-fan-item="now" data-split-now="">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Every story has an estimate</p>
+              <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
+                Add a story
+              </button>
+            </div>
+          </section>
+        )}
         {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
           <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
@@ -1371,7 +1397,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
                   : st.stories.length === 0
                   ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
-                  : "Pick a story from the queue and the table opens for votes."
+                  : dealNext
+                  ? "Pick a story from the queue and the table opens for votes."
+                  : "Every story has an estimate. Add a story to keep going."
               }
               footnote={
                 isFacilitator && st.stories.length === 0
@@ -1379,8 +1407,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   : undefined
               }
               actions={
-                isFacilitator && !ended && st.stories.length === 0 ? (
-                  <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
+                // A phone Table with no Deal to draw leads with Add a story too (#1270).
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
+                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
                     Add a story
                   </button>
                 ) : undefined
@@ -1448,6 +1477,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         allStories={st.stories}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
         leadDeal={lead === "deal" && (!phone || pane === "queue")}
+        // With no Deal drawn, the queue's Add story leads; a desktop's empty table has its own.
+        leadAdd={lead === "deal" && (phone ? pane === "queue" : st.stories.length > 0)}
         ended={ended || overlap}
         shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
