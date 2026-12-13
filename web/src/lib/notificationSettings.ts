@@ -23,6 +23,13 @@ type Slot = {
 };
 const slots = new Map<string, Slot>();
 const keyOf = (user: string, field: Setting) => `${user} ${field}`;
+/** Ticks when a save ends; a read of the server that started before the tick may predate that save. */
+let clock = 0;
+const endedAt = new Map<string, number>();
+/** Take before reading the server, and pass to keepPendingSettings with the answer. */
+export const readStamp = () => clock;
+/** Set while the identity is read again after an answer named someone else: no save starts meanwhile. */
+let rereading: Promise<unknown> | null = null;
 
 /** After this the caller stops waiting, so a control is never held busy; the save itself carries on. */
 export const saveDeadlineMs = 10_000;
@@ -38,11 +45,15 @@ function tellOtherTabs() {
  * A refetched identity, with every setting whose save is in flight or not yet
  * confirmed kept at the value this tab is showing: the server has not caught up.
  */
-export function keepPendingSettings(fresh: Me, shown: Me | null | undefined): Me {
+export function keepPendingSettings(fresh: Me, shown: Me | null | undefined, since: number): Me {
   const kept = { ...fresh };
+  if (!shown || shown.id !== fresh.id) return kept;
   for (const s of slots.values()) {
-    if (s.user !== fresh.id || !shown || shown.id !== fresh.id) continue;
+    if (s.user !== fresh.id) continue;
     if (s.inFlight !== null || s.desired !== s.confirmed) kept[s.field] = shown[s.field];
+  }
+  for (const field of ["notificationSounds", "announceThrows"] as const) {
+    if ((endedAt.get(keyOf(fresh.id, field)) ?? -1) > since) kept[field] = shown[field];
   }
   return kept;
 }
@@ -55,6 +66,7 @@ function show(qc: QueryClient, s: Slot, v: boolean) {
 /** Ends a slot: its callers are told, and later reads of the server are no longer masked. */
 function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
   if (slots.get(keyOf(s.user, s.field)) === s) slots.delete(keyOf(s.user, s.field));
+  endedAt.set(keyOf(s.user, s.field), ++clock);
   for (const w of s.waiters.splice(0)) {
     if ("me" in outcome) w.resolve(outcome.me);
     else w.reject(outcome.error);
@@ -64,7 +76,9 @@ function finish(s: Slot, outcome: { me: Me } | { error: unknown }) {
 /** The slot's person is gone: nothing more is sent for them, and the identity is read again. */
 function lost(qc: QueryClient, s: Slot, reread: boolean) {
   finish(s, { error: new Error("Signed out before the setting was saved.") });
-  if (reread) void qc.refetchQueries({ queryKey: ["me"], exact: true });
+  if (reread && !rereading) {
+    rereading = qc.refetchQueries({ queryKey: ["me"], exact: true }).finally(() => (rereading = null));
+  }
 }
 
 /** False once the signed-in person changed. */
@@ -140,6 +154,7 @@ export const waitingSaves = () => [...slots.values()].reduce((n, s) => n + s.wai
 function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
   const current = qc.getQueryData<Me | null>(["me"]);
   if (!current || !("announceThrows" in current)) return Promise.reject(new Error("Settings can't be changed here."));
+  if (rereading) return Promise.reject(new Error("Checking who is signed in. Try again."));
   const user = current.id;
   const key = keyOf(user, field);
   let s = slots.get(key);
@@ -147,7 +162,8 @@ function save(qc: QueryClient, field: Setting, enabled: boolean): Promise<Me> {
     s = { user, field, desired: enabled, confirmed: current[field] ?? false, inFlight: null, sends: 0, retried: false, waiters: [] };
     slots.set(key, s);
   }
-  for (const w of s.waiters.splice(0)) w.resolve(current);
+  // A replaced caller is told the newer choice, so it never acts as if its own was saved.
+  for (const w of s.waiters.splice(0)) w.resolve({ ...current, [field]: enabled });
   s.desired = enabled;
   s.retried = false;
   show(qc, s, enabled);

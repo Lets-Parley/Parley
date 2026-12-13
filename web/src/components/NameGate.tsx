@@ -8,7 +8,7 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
-import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
+import { keepPendingSettings, listenForNotificationChanges, readStamp } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -35,12 +35,13 @@ export function useMe(enabled = true) {
     queryKey: ["me"],
     queryFn: async () => {
       try {
+        const since = readStamp();
         const me = await api<Me>("GET", "/api/me");
         // Link guests are a one-room capability, not an open-mode seat to
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
-        return keepPendingSettings(me, qc.getQueryData<Me | null>(["me"]));
+        return keepPendingSettings(me, qc.getQueryData<Me | null>(["me"]), since);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           if (e.message === "session ended") noteSessionEnded();

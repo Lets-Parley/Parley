@@ -32,8 +32,8 @@ export function useNotificationSoundControls(
     }
     setSaving(true);
     try {
-      await saveNotificationSounds(qc, next);
-      if (next) {
+      const saved = await saveNotificationSounds(qc, next);
+      if (next && saved.notificationSounds) {
         void activation?.then(async (ready) => {
           if (request !== audioRequest.current || !mounted.current) return;
           onBlockedChange(!ready);

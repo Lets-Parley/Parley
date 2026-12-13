@@ -200,14 +200,61 @@ describe("settings saves", () => {
     expect(patches()).toHaveLength(2);
   });
 
-  it("stops sending once a response names someone else", async () => {
-    const qc = room();
-    const on = saveAnnounceThrows(qc, true).catch(() => {});
-    const off = saveAnnounceThrows(qc, false).catch(() => {});
+  const signedIn = async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useMe(), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    vi.mocked(api).mockClear();
+    return qc;
+  };
+  const getsSent = () => vi.mocked(api).mock.calls.filter((c) => c[0] === "GET").length;
+
+  it("stops sending once a response names someone else, and saves nothing until the identity is read again", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true);
+    const off = saveAnnounceThrows(qc, false);
+    getMode = "held";
     pending[0].resolve({ ...me, id: "someone-else", announceThrows: true });
-    await Promise.all([on, off]);
-    await settle();
+    await expect(off).rejects.toThrow("Signed out");
+    await expect(on).resolves.toMatchObject({ announceThrows: false });
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    // A click before the identity read lands must not send for the old person.
+    await expect(saveAnnounceThrows(qc, true)).rejects.toThrow();
     expect(patches()).toHaveLength(1);
+    gets[0].resolve({ ...me, id: "someone-else" });
+    await vi.waitFor(() => expect(qc.getQueryData<Me>(["me"])?.id).toBe("someone-else"));
+  });
+
+  it("stops and reads the identity again when a recovery read names someone else", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true);
+    server = { ...me, id: "someone-else" };
+    pending[0].reject(new Error("offline"));
+    await expect(on).rejects.toThrow("Signed out");
+    // One recovery read, then the identity refetch.
+    await vi.waitFor(() => expect(getsSent()).toBe(2));
+    await vi.waitFor(() => expect(qc.getQueryData<Me>(["me"])?.id).toBe("someone-else"));
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("never lets a read that started before a save committed undo it once the save ends", async () => {
+    const qc = await signedIn();
+    const on = saveAnnounceThrows(qc, true);
+    getMode = "held";
+    const refetch = qc.refetchQueries({ queryKey: ["me"], exact: true });
+    await vi.waitFor(() => expect(gets).toHaveLength(1));
+    commit(0);
+    await on;
+    // The read left before the commit and carries the old Off.
+    gets[0].resolve({ ...me, announceThrows: false });
+    await act(() => refetch);
+    expect(shown(qc, "announceThrows")).toBe(true);
+    // A read that starts afterwards is believed.
+    getMode = "ok";
+    server = { ...server, announceThrows: false };
+    await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(shown(qc, "announceThrows")).toBe(false);
   });
 
   it("never sends for a link guest, who has no settings", async () => {
@@ -230,18 +277,27 @@ describe("settings saves", () => {
     await vi.waitFor(() => expect(pending).toHaveLength(2));
     pending[1].reject(new Error("offline"));
     await expect(on).rejects.toThrow("offline");
+    expect(shown(qc, "announceThrows")).toBe(false);
     // Another tab turns it on; this tab's focus refetch must show it.
     getMode = "ok";
     server = { ...me, announceThrows: true };
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
+    expect(shown(qc, "announceThrows")).toBe(true);
     expect(result.current.data?.announceThrows).toBe(true);
   });
 
   it("keeps waiting callers bounded while a PATCH never answers", async () => {
+    vi.useFakeTimers();
     const qc = room();
-    for (let i = 0; i < 50; i++) void saveAnnounceThrows(qc, i % 2 === 0).catch(() => {});
-    expect(waitingSaves()).toBeLessThanOrEqual(1);
+    const first = saveAnnounceThrows(qc, true);
+    for (let i = 1; i < 50; i++) void saveAnnounceThrows(qc, i % 2 === 0).catch(() => {});
+    expect(waitingSaves()).toBe(1);
     expect(patches()).toHaveLength(1);
+    // Replaced at once, without waiting on the stalled PATCH, and told the newer choice (49 is odd: Off).
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(first).resolves.toMatchObject({ announceThrows: false });
+    await vi.advanceTimersByTimeAsync(saveDeadlineMs + 1);
+    expect(waitingSaves()).toBe(0);
   });
 
   it("a stale read-back for one setting leaves the other setting's pending choice alone", async () => {
@@ -268,7 +324,8 @@ describe("settings saves", () => {
     commit(0);
     await saving;
     await act(() => qc.refetchQueries({ queryKey: ["me"], exact: true }));
-    expect(result.current.data).toMatchObject({ announceThrows: true });
+    // The other-tab broadcast's own refetch can leave the render a tick behind the cache.
+    await waitFor(() => expect(result.current.data).toMatchObject({ announceThrows: true }));
   });
 
   it("never lets one save's response flip the other setting back", async () => {
@@ -344,6 +401,23 @@ describe("the sound control", () => {
     await act(() => vi.advanceTimersByTimeAsync(saveDeadlineMs + 1));
     await act(() => toggled);
     expect(result.current.saving).toBe(false);
+  });
+
+  it("does not preview an enable that a newer save has already replaced", async () => {
+    vi.spyOn(notificationAudio, "activate").mockResolvedValue(true);
+    const play = vi.spyOn(notificationAudio, "play").mockResolvedValue(true);
+    const { qc, onBlocked, result } = control(me);
+    const toggled = result.current.toggle();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    const off = saveNotificationSounds(qc, false);
+    await act(() => toggled);
+    await settle();
+    expect(play).not.toHaveBeenCalled();
+    expect(onBlocked).not.toHaveBeenCalled();
+    commit(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    commit(1);
+    await off;
   });
 
   it("says nothing about blocked audio after the control unmounts", async () => {
