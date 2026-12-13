@@ -149,7 +149,8 @@ const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
 // splitRevision counts the adoption and every child added. "proposed" adds a child typed
 // since, not yet committed; "fresh" deals the child before anyone has voted; "longword"
 // gives the local seat a 64-character first name with no hyphen, the longest a name can be.
-type Split = false | "adopted" | "proposed" | "fresh" | "longword";
+// "longwords" gives two adjacent peers 17- and 16-character one-word first names.
+type Split = false | "adopted" | "proposed" | "fresh" | "longword" | "longwords";
 type WireStory = Envelope["state"]["stories"][number];
 const LONG_ME = "Maximiliana-Anastasia Okonjo";
 const LONG_WORD = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft".slice(0, 64);
@@ -157,6 +158,7 @@ const localName = (split: Split) => (split === "longword" ? LONG_WORD : split ? 
 function roomEnv(split: Split): Envelope {
   const e = env();
   e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: i ? name : localName(split), avatarHue: (i * 37) % 360, spectator: false }));
+  if (split === "longwords") [e.participants[1].name, e.participants[2].name] = ["Konstantinopoulos Lawson", "Bartholomaeusine Brennan"];
   e.presence = e.participants.map((p) => p.userId);
   const st = e.state;
   if (split) {
@@ -293,7 +295,7 @@ const handInView = async (c: HTMLElement) => {
     await expect(inPort, `hand card ${box(r)} in the scrollport without scrolling`).toBe(true);
   }
 };
-const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+const splitAt = (w: "phone" | "w1024" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
   ...full(w, split),
   globals: { viewport: { value: w, isRotated: false }, theme },
   play: async ({ canvasElement }) => {
@@ -372,6 +374,42 @@ export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", longWordFits
 /** And at 390: nothing clipped across, every seat clear of the hand once scrolled to. */
 export const LongWordAt390 = splitAt("phone", "longword", "light", (c) => roomFits(c, true));
 export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roomFits(c, true));
+/** Two adjacent dense seats with long one-word names: no overlap, no clip, no seat pushed off its row, at 1440 and the narrowest felt. */
+async function adjacentLongWords(c: HTMLElement) {
+  await expect(c.querySelector('[data-seat-user="p1"] [data-seat-name-text]')?.getAttribute("title")).toBe("Konstantinopoulos Lawson");
+  await denseReads(c);
+  await roomFits(c, false);
+  const [p1, p2] = ["p1", "p2"].map((id) => c.querySelector<HTMLElement>(`[data-seat-user="${id}"]`)!.getBoundingClientRect());
+  await expect(Math.abs(p1.top - p2.top), `p1 ${box(p1)} and p2 ${box(p2)} share a row`).toBeLessThan(1);
+  await expect(Math.min(Math.abs(p1.right - p2.left), Math.abs(p2.right - p1.left)), "side by side").toBeLessThan(40);
+}
+export const AdjacentLongWordsAt1440 = splitAt("w1440", "longwords", "light", adjacentLongWords);
+export const AdjacentLongWordsAt1440Dark = splitAt("w1440", "longwords", "dark", adjacentLongWords);
+export const AdjacentLongWordsAt1024 = splitAt("w1024", "longwords", "light", adjacentLongWords);
+/** On a phone the two long names read whole too: rendered, unclipped, inside their seats, at the 12px floor. */
+async function phoneLongWords(c: HTMLElement) {
+  await roomFits(c, true);
+  for (const [id, name] of [["p1", "Konstantinopoulos Lawson"], ["p2", "Bartholomaeusine Brennan"]]) {
+    const t = c.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-name-text]`)!;
+    await expect(t.textContent, `${id} shows its first name`).toContain(name.split(" ")[0]);
+    await expect(t.getAttribute("title")).toBe(name);
+    for (let e: HTMLElement | null = t; e && e !== c; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      await expect([cs.display, cs.visibility, cs.opacity], `"${name}" seen`).not.toSatisfy(([d, v, o]: string[]) => d === "none" || v !== "visible" || o !== "1");
+    }
+    await expect(t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight + 0.5, `"${name}" not clipped`).toBe(true);
+    const r = t.getBoundingClientRect();
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    await expect(r.left >= seat.left - 0.5 && r.right <= seat.right + 0.5, `"${name}" ${box(r)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(parseFloat(getComputedStyle(t).fontSize)).toBeGreaterThanOrEqual(12);
+    // Scrolled to, the name's center is the name itself, not the fixed hand over it.
+    t.scrollIntoView({ block: "center" });
+    const m = t.getBoundingClientRect();
+    const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+    await expect(!!hit && t.contains(hit), `"${name}" center shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
+  }
+}
+export const AdjacentLongWordsAt390 = splitAt("phone", "longwords", "light", phoneLongWords);
 
 /** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
 async function phoneDraftCue(c: HTMLElement) {

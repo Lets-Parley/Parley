@@ -208,3 +208,37 @@ describe("resultStats", () => {
     expect(s).toEqual({ headline: null, stats: [{ label: "Most", value: "M (2 of 3)" }], card: "M", note: "", sentence: "Most M, 2 of 3 votes." });
   });
 });
+
+describe("resultStats near the float limit", () => {
+  it("the overflow fallback keeps a tiny vote: -1e308, -1e308, 0.025, 1e308, 1e308 average 0.005, shown 0.01", () => {
+    const deck = ["-1e308", "0.025", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "0.025", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.01");
+  });
+  it("a finite sum stays the direct sum: -1e16, 1, 1e16 is (-1e16 + 1) + 1e16 = 0 over 3", () => {
+    const deck = ["-1e16", "1", "1e16"];
+    const r = tally({ a: "-1e16", b: "1", c: "1e16" }, ["a", "b", "c"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0");
+  });
+
+  it("the overflow fallback keeps a small vote: -1e308, -1e308, 1, 1e308, 1e308 average 0.2", () => {
+    const deck = ["-1e308", "1", "1e308"];
+    const r = tally({ a: "-1e308", b: "-1e308", c: "1", d: "1e308", e: "1e308" }, ["a", "b", "c", "d", "e"], deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("0.2");
+  });
+
+  it("an ordinary mean keeps its rounding: six 0s, a 2 and a 13 is 1.875, shown 1.88", () => {
+    const deck = ["0", "0.5", "1", "2", "3", "5", "8", "13", "20", "40", "100"];
+    const ids8 = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const r = tally({ a: "0", b: "0", c: "0", d: "0", e: "0", f: "0", g: "2", h: "13" }, ids8, deck);
+    expect(resultStats(r).stats.find((s) => s.label === "Mean")!.value).toBe("1.88");
+  });
+
+  it("a mean of cards near ±1e308 stays finite and in the lane, never clamped to Max", () => {
+    const deck = ["-1e308", "1e308"];
+    const r = tally({ a: "-1e308", b: "1e308", c: "1e308", d: "1e308" }, ["a", "b", "c", "d"], deck);
+    const mean = resultStats(r).stats.find((s) => s.label === "Mean")!.value;
+    // (-1e308 + 3 × 1e308) / 4 = 5e307; the plain sum and the running mean both overflow.
+    expect(Number(mean) / 1e307).toBeCloseTo(5, 6);
+  });
+});

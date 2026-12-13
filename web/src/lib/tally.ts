@@ -113,6 +113,23 @@ export type ResultStats = {
 };
 
 /**
+ * The mean when the direct sum overflows: a Neumaier-compensated sum of each
+ * card over the count, so no term overflows and a small card among ±1e308
+ * cards still counts.
+ */
+function compensatedMean(nums: number[]) {
+  let s = 0;
+  let c = 0;
+  for (const x of nums) {
+    const y = x / nums.length;
+    const t = s + y;
+    c += Math.abs(s) >= Math.abs(y) ? s - t + y : y - t + s;
+    s = t;
+  }
+  return s + c;
+}
+
+/**
  * The result as labeled stats over numeric cards only. "?", coffee and
  * missing voters stay out of the math and are named in the note. An
  * `ordinal` deck reports Most and its range (Min, Max in deck order), never
@@ -145,8 +162,8 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   const lo = nums[0];
   const hi = nums[nums.length - 1];
   if (lo === hi && allNumeric) return { headline: null, stats: [{ label: "Most", value: most }], card, note, sentence: mostSay };
-  const sum = nums.reduce((a, b) => a + b, 0);
-  const mean = Number.isFinite(sum) ? sum / nums.length : nums.reduce((m, x, i) => m + (x - m) / (i + 1), 0);
+  const sum = nums.reduce((a, x) => a + x, 0);
+  const mean = Number.isFinite(sum) ? sum / nums.length : compensatedMean(nums);
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.
