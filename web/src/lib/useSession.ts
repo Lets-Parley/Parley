@@ -57,14 +57,14 @@ export function useSession(
   const resyncing = useRef(false);
   const catchUp = useRef<Envelope | null>(null);
   const epoch = useRef(0);
-  const [born] = useState(() => new WeakMap<object, number>());
+  const born = useRef(new WeakMap<object, number>());
 
   const query = useQuery({
     queryKey: ["session", id],
     queryFn: async () => {
       const at = epoch.current;
       const env = await api<Envelope>("GET", `/api/sessions/${encodeURIComponent(id)}`);
-      born.set(env, at);
+      born.current.set(env, at);
       return env;
     },
     staleTime: Infinity,
@@ -78,7 +78,7 @@ export function useSession(
       // Both socket frames and GETs land here. A rejected frame comes back
       // as the cached envelope itself and leaves catch-up pending.
       if (o && (o === n || o.version > n.version)) return o;
-      if (resyncing.current && born.get(n) === epoch.current) {
+      if (resyncing.current && born.current.get(n) === epoch.current) {
         resyncing.current = false;
         catchUp.current = n;
       }
@@ -108,7 +108,7 @@ export function useSession(
         }
         // Drop anything older than what we already show — a refetch racing a
         // broadcast must never regress the board.
-        born.set(env, epoch.current);
+        born.current.set(env, epoch.current);
         qc.setQueryData<Envelope>(["session", id], (prev) =>
           prev && prev.version > env.version ? prev : env,
         );
