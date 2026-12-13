@@ -393,6 +393,10 @@ async function phoneLongWords(c: HTMLElement) {
     const t = c.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-name-text]`)!;
     await expect(t.textContent, `${id} shows its first name`).toContain(name.split(" ")[0]);
     await expect(t.getAttribute("title")).toBe(name);
+    for (let e: HTMLElement | null = t; e && e !== c; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      await expect([cs.display, cs.visibility, cs.opacity], `"${name}" seen`).not.toSatisfy(([d, v, o]: string[]) => d === "none" || v !== "visible" || o !== "1");
+    }
     await expect(t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight + 0.5, `"${name}" not clipped`).toBe(true);
     const r = t.getBoundingClientRect();
     const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
