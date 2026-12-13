@@ -2,7 +2,9 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
 import { edgedControls, edgesAfterDismiss, oneEdge } from "../test/oneEdge";
+import { useState } from "react";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
+import { SaveBar, type SaveState } from "./SaveBar";
 
 const sites = [
   { id: "c1", name: "acme", url: "https://acme.atlassian.net" },
@@ -11,6 +13,20 @@ const sites = [
 const off: JiraStatus = { connected: false, sites: [], needsReconnect: false };
 const connected: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false };
 const reconnect: JiraStatus = { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true };
+
+function ProfileSave({ save, editable }: { save?: SaveState; editable?: boolean }) {
+  const [dirty, setDirty] = useState(save !== undefined);
+  return (
+    <>
+      {editable && (
+        <button type="button" className="tt-btn" onClick={() => setDirty(true)}>
+          Edit portrait
+        </button>
+      )}
+      <SaveBar state={save ?? "idle"} dirty={dirty} name="Carrie Lawson" face="a-0052030" onDiscard={() => setDirty(false)} onSave={() => {}} />
+    </>
+  );
+}
 
 /** Seeds the status query per org, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
@@ -24,14 +40,8 @@ const providers: Decorator = (Story, { globals, parameters }) => {
       <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
         <div data-profile-page="">
           <Story />
-          {/* A pending profile change: the page's Save leads. */}
-          {parameters.dirty && (
-            <div data-savebar="">
-              <button type="button" data-lead="" className="tt-btn tt-btn-piece">
-                Save
-              </button>
-            </div>
-          )}
+          {/* The profile's real save bar: a pending change's Save leads. */}
+          <ProfileSave save={parameters.save} editable={parameters.editable} />
         </div>
       </div>
     </QueryClientProvider>
@@ -137,10 +147,10 @@ const failing: Story["beforeEach"] = () => {
   window.fetch = async () => new Response("{}", { status: 500 });
   return () => void (window.fetch = real);
 };
-const statusDown = (dirty: boolean, label: RegExp, globals?: Story["globals"]): Story => ({
+const statusDown = (save: SaveState | undefined, label: RegExp, globals?: Story["globals"]): Story => ({
   // An org with no seeded status, so the check goes out and fails.
   args: { orgs: [{ slug: "down", name: "Down", role: "member" }] },
-  parameters: { dirty },
+  parameters: { save },
   globals,
   beforeEach: failing,
   play: async ({ canvasElement }) => {
@@ -148,17 +158,50 @@ const statusDown = (dirty: boolean, label: RegExp, globals?: Story["globals"]): 
     await oneEdge(canvasElement, label);
   },
 });
-export const StatusDownLeads = statusDown(false, /^Try again$/);
-export const StatusDownBesideSave = statusDown(true, /^Save$/);
-export const StatusDownBesideSavePhoneDark = statusDown(true, /^Save$/, { ...phone, theme: "dark" });
+export const StatusDownLeads = statusDown(undefined, /^Try again$/);
+export const StatusDownBesideSave = statusDown("idle", /^Save$/);
+export const StatusDownBesideSavePhoneDark = statusDown("idle", /^Save$/, { ...phone, theme: "dark" });
+/** While the profile saves, the pending Save keeps the one edge: the view never drops to none (#1325). */
+export const StatusDownWhileSaving = statusDown("saving", /^Saving…$/);
+export const StatusDownWhileSavingDark = statusDown("saving", /^Saving…$/, { theme: "dark" });
 /** A clean, disconnected profile: Connect Jira is the one lead; a pending Save outranks it. */
-const notConnected = (dirty: boolean, label: RegExp, globals?: Story["globals"]): Story => ({
-  parameters: { dirty },
+const notConnected = (save: SaveState | undefined, label: RegExp, globals?: Story["globals"]): Story => ({
+  parameters: { save },
   globals,
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, label);
   },
 });
-export const NotConnectedLeads = notConnected(false, /^Connect Jira$/);
-export const NotConnectedLeadsPhoneDark = notConnected(false, /^Connect Jira$/, { ...phone, theme: "dark" });
-export const NotConnectedBesideSave = notConnected(true, /^Save$/);
+export const NotConnectedLeads = notConnected(undefined, /^Connect Jira$/);
+export const NotConnectedLeadsPhoneDark = notConnected(undefined, /^Connect Jira$/, { ...phone, theme: "dark" });
+export const NotConnectedBesideSave = notConnected("idle", /^Save$/);
+
+/** WCAG contrast of an element's text on its own fill, read off computed rgb(). */
+function contrast(el: Element) {
+  const lum = (c: string) => {
+    const [r, g, b] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
+      const x = Number(v) / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const style = getComputedStyle(el);
+  const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+/** Connect Jira handing its lead to Save goes quiet in one step: text and fill flip together, AA on the first frame (#1325). */
+const quietHandoff = (globals?: Story["globals"]): Story => ({
+  parameters: { editable: true },
+  globals,
+  play: async ({ canvasElement }) => {
+    const connect = within(canvasElement).getByRole("button", { name: "Connect Jira" });
+    const ratio = new Promise<number>((resolve) =>
+      document.addEventListener("click", () => requestAnimationFrame(() => resolve(contrast(connect))), { capture: true, once: true }),
+    );
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Edit portrait" }));
+    await expect(await ratio).toBeGreaterThanOrEqual(4.5);
+    await oneEdge(canvasElement, /^Save$/, false);
+  },
+});
+export const QuietHandoff = quietHandoff();
+export const QuietHandoffDark = quietHandoff({ theme: "dark" });

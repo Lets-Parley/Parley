@@ -5,7 +5,7 @@ import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueParts } from "../lib/splitFan";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueDealIds, queueParts } from "../lib/splitFan";
 import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
@@ -46,8 +46,9 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
+    // The old queue drops away, gathering speed as it goes; the new one is there at full strength under it,
+    // so a lead in it has its edge from the first frame (#1325).
+    ghost.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${motionReduced() ? 0 : 16}px)` }], { duration: ms, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
     const from = easing.current ? shown : prev.h;
     easing.current?.cancel();
     easing.current = null;
@@ -226,12 +227,7 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
-  const dealIds = isFacilitator
-    ? [
-        ...groups.filter((p) => p.planningRole !== "context" && p.id !== currentStoryId).map((p) => p.id),
-        ...standalone.filter((s) => (!s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0) && s.id !== currentStoryId).map((s) => s.id),
-      ]
-    : [];
+  const dealIds = isFacilitator ? queueDealIds(stories, allStories, currentStoryId) : [];
   const next = nextDeal(stories, allStories, currentStoryId)?.id;
   const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
   const addLeads = leadAdd && dealIds.length === 0;

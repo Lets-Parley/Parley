@@ -96,6 +96,7 @@ import {
   splitFanOf,
   splitParents,
   undoneSentence,
+  queueDealIds,
 } from "../lib/splitFan";
 import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
 
@@ -202,6 +203,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // The room ended elsewhere: its confirms have nothing left to confirm.
+  if (exiting && (confirmEnd || confirmReset)) {
+    setConfirmEnd(false);
+    setConfirmReset(false);
+  }
   const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
@@ -760,7 +766,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
     verdict: Boolean(current || (status === "live" && (phone || !dealNext) && fan && !questionFan && nextStory)),
   });
-  const verdictLeads = lead === "verdict";
+  // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
+  const verdictLeads = lead === "verdict" && status === "live";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
@@ -1365,7 +1372,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">Nothing left to deal</p>
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(planningStories, st.stories, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
               <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
                 Add a story
               </button>

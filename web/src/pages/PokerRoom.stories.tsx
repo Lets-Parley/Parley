@@ -7,7 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadPainted, probe } from "../test/oneEdge";
+import { edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, pressEscape, focusKeepsEdge, oneEdge, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -547,6 +547,10 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
     await oneLeadPainted(await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open }))), action);
     await within(document.body).findByRole("dialog");
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
+    // The dialog still enters with motion, not a pop-in.
+    await pressEscape();
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await entersWithMotion(() => userEvent.click(within(canvasElement).getByRole("button", { name: open })), "dialog[data-modal][open]");
   },
 });
 /** Escape returns the page's lead at full strength on the first frame. */
@@ -754,7 +758,9 @@ export const LeadKeepSplitDeal: Story = {
 function EndsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
-    (window as unknown as { endRoom?: () => void }).endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
+    const w = window as unknown as { endRoom?: () => void; reopenRoom?: () => void };
+    w.endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
+    w.reopenRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null }));
   }, []);
   return <PokerRoom {...props} env={e} />;
 }
@@ -910,7 +916,10 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
     const c = within(canvasElement);
     const split = await c.findByRole("button", { name: "Split this story" });
     // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
-    await oneLeadPainted(await firstFrame(canvasElement, () => userEvent.click(split)), /^Add$/);
+    const painted = firstFrame(canvasElement, async () => {});
+    // It still rises in: a pop-in fails.
+    await entersWithMotion(() => userEvent.click(split), "[data-split-composer]");
+    await oneLeadPainted(await painted, /^Add$/);
     await oneEdge(canvasElement, /^Add$/, false);
     // The composer rises in; axe reads contrast once it rests.
     await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
@@ -1027,3 +1036,81 @@ const pendingSave = (theme: "light" | "dark"): Story => ({
 });
 export const LeadSavePending = pendingSave("light");
 export const LeadSavePendingDark = pendingSave("dark");
+
+/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
+async function framesAfter(act: () => void, ms: number) {
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null }[] = [];
+  await new Promise<void>((done) => {
+    const t0 = performance.now();
+    const tick = () => {
+      const ghost = document.querySelector("[data-queue-ghost]");
+      const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog) });
+      if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+      else done();
+    };
+    act();
+    requestAnimationFrame(tick);
+  });
+  return frames;
+}
+/** Reopening an ended room: the queue enters at full strength, so Deal's edge is painted from its first frame, and the outgoing summary copy moves as it leaves (#1325). */
+export const LeadReopenDeal: Story = {
+  ...LeadQueuedDealUndo,
+  args: { ...LeadQueuedDealUndo.args, env: { ...LeadQueuedDealUndo.args!.env!, endedAt: now } },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    const frames = await framesAfter(() => (window as unknown as { reopenRoom: () => void }).reopenRoom(), 500);
+    const withDeal = frames.filter((f) => f.painted.some((p) => p.name === "Deal"));
+    await expect(withDeal.length).toBeGreaterThan(0);
+    for (const f of withDeal) await expect(f.painted).toEqual([{ name: "Deal", lead: true, opacity: 1 }]);
+    const ghosts = [...new Set(frames.map((f) => f.ghost).filter(Boolean))];
+    await expect(ghosts.length).toBeGreaterThan(1);
+  },
+};
+/** Ending from another tab while End session's confirm is open: the open dialog keeps its action's edge, or closes (#1325). */
+export const LeadEndElsewhereDialogOpen: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false } },
+  args: { env: tableEnv("last") },
+  render: (args) => <EndsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End session$/ }));
+    await within(document.body).findByRole("dialog");
+    const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 400);
+    for (const f of frames) if (f.dialog) await expect(f.dialog.map((p) => p.name)).toEqual(["End session"]);
+    await expect(document.querySelector("dialog[open]")).toBeNull();
+    await oneEdge(canvasElement, /Download CSV$/, false);
+    // The summary rises in; the focus check reads it once it rests.
+    await waitFor(() => expect(canvasElement.querySelector("[data-room-leaving]")).toBeNull(), { timeout: 4000 });
+    await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
+  },
+};
+/** Reconnecting mid-round: Reveal cannot act, so it wears no edge (#1325). */
+export const LeadRevealReconnecting: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false } },
+  args: { env: tableEnv("voting"), status: "reconnecting" },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: /^Reveal/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(canvasElement)).toHaveLength(0);
+  },
+};
+/** A finished split beside an estimated standalone story that was split again: the queue still deals it, so the panel does not say nothing is left (#1325). */
+export const LeadSplitDoneQueueDealsPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: splitA11y,
+  args: {
+    env: (() => {
+      const e = LeadSplitLeftUnestimatedPhone.args!.env!;
+      const copy = structuredClone(e);
+      (copy.state as unknown as { stories: Record<string, unknown>[] }).stories.push({ ...doneBase, id: "s", ref: "", title: "Search", position: 9, estimate: "3", status: "estimated", splitRevision: 1 });
+      return copy;
+    })(),
+    me: { id: "carrie", name: "Carrie Lawson", avatarHue: 40 },
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Queue" });
+    await expect(canvasElement).not.toHaveTextContent(/Nothing left to deal/);
+  },
+};

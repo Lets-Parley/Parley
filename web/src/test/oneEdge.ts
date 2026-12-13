@@ -85,7 +85,9 @@ async function leadsKeepEdge(scope: HTMLElement, root: HTMLElement) {
 /** A radio group is one Tab stop: its checked radio, else its first. */
 function radioStop(el: HTMLElement) {
   if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name) return true;
-  const group = [...(el.form ?? document).querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+  const group = [...(el.form ?? document).querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)].filter(
+    (r) => r.checkVisibility() && !r.closest("[inert]") && !r.disabled,
+  );
   return el === (group.find((r) => r.checked) ?? group[0]);
 }
 
@@ -123,6 +125,17 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await leadsKeepEdge(scope, root);
     if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
   }
+  // One more Tab from the last stop: a control that swallows it, keeping focus, fails here. (user-event cannot step past
+  // every last stop, a summary say, so an unmoved focus alone is not the failure; a swallowed key that held it is.)
+  const last = document.activeElement;
+  if (stops.length > 0) {
+    let swallowed = false;
+    const read = (e: KeyboardEvent) => void (swallowed = e.key === "Tab" && e.defaultPrevented);
+    window.addEventListener("keydown", read);
+    await userEvent.tab();
+    window.removeEventListener("keydown", read);
+    await expect(swallowed && document.activeElement === last, "the last stop swallowed Tab").toBe(false);
+  }
   dialog?.removeAttribute("tabindex");
   if (order) {
     await expect(visited).toHaveLength(order.length);
@@ -149,12 +162,16 @@ const seenOpacity = (el: Element) => {
   return o;
 };
 
+/** The edges painted right now. */
+export const paintedNow = (root: HTMLElement): Painted[] =>
+  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b) }));
+
 /** The edges the first frame after the next click paints, so a handoff that fades, or paints two or none for a frame, is caught. */
 export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {
   const frame = new Promise<Painted[]>((resolve) =>
     document.addEventListener(
       "click",
-      () => requestAnimationFrame(() => resolve(edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b) })))),
+      () => requestAnimationFrame(() => resolve(paintedNow(root))),
       { capture: true, once: true },
     ),
   );
@@ -167,6 +184,24 @@ export async function oneLeadPainted(frame: Painted[], label: RegExp) {
   await expect(frame.map((p) => p.name)).toHaveLength(1);
   await expect(frame[0].name).toMatch(label);
   await expect(frame[0]).toMatchObject({ lead: true, opacity: 1 });
+}
+
+/** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */
+export async function entersWithMotion(act: () => Promise<void>, selector: string) {
+  const at = (el: Element) => `${getComputedStyle(el).transform} ${el.getBoundingClientRect().top}`;
+  await act();
+  const before = await new Promise<string>((resolve, reject) => {
+    const t0 = performance.now();
+    const tick = () => {
+      const el = document.querySelector(selector);
+      if (el) resolve(at(el));
+      else if (performance.now() - t0 > 1000) reject(new Error(`${selector} never drawn`));
+      else requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  await expect(at(document.querySelector(selector)!)).not.toBe(before);
 }
 
 /** The edges painted on the very frame the open dialog leaves the page, so a lead that fades back in is caught. */

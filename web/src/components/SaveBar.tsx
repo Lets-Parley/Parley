@@ -65,7 +65,18 @@ export function SaveBar({
         <TtIcon name="replay" size={16} />
         Discard
       </button>
-      <button type="button" className="tt-btn tt-btn-piece" data-lead={dirty || saving || undefined} disabled={saving || !dirty} onClick={onSave}>
+      {/* Saving, it stays the lead and keeps its edge, pending (#1317): the page never drops to no edge. */}
+      <button
+        type="button"
+        className="tt-btn tt-btn-piece"
+        data-lead={dirty || saving || undefined}
+        data-pending={saving || undefined}
+        aria-disabled={saving || undefined}
+        disabled={!dirty && !saving}
+        onClick={() => {
+          if (!saving) onSave();
+        }}
+      >
         {saving ? "Saving…" : state === "error" ? "Try again" : "Save"}
       </button>
     </div>
