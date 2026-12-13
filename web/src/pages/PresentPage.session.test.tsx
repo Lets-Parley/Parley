@@ -7,7 +7,7 @@ import { PresentPage } from "./PresentPage";
 
 // PresentPage through the real useSession: only the socket and the network are
 // faked, so the hook's catch-up marker is what the page actually reads.
-const hub = { onState: (_: unknown) => {}, onStatus: (_: ConnectionStatus) => {} };
+const hub: { onState: (s: unknown) => void; onStatus: (s: ConnectionStatus) => void } = { onState: () => {}, onStatus: () => {} };
 vi.mock("../lib/socket", () => ({
   connectSession: (h: { onState: (s: unknown) => void; onStatus: (s: ConnectionStatus) => void }) => {
     hub.onState = h.onState;
