@@ -605,7 +605,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canCollapseSplit = Boolean(
     fan &&
       fan.isAdopted &&
-      fan.drafted.length === 0 &&
       draftingParentId !== fan.parent.id &&
       !ended &&
       current?.parentId === fan.parent.id &&
@@ -789,7 +788,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           disabled={!current}
           aria-disabled={isAnswerPending || undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
-          onClick={(e) => { if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
+          onClick={(e) => { if (isAnswerPending) return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
@@ -998,7 +997,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       data-neutral-control=""
       onClick={() => showSplit(isSplitCollapsed)}
     >
-      {isSplitCollapsed ? "Show the split" : "Hide the split"}
+      {isSplitCollapsed ? `Show the split${fan.drafted.length ? ` · ${draftStoriesText(fan.drafted.length)}` : ""}` : "Hide the split"}
     </button>
   );
   const splitExtras = fan && (

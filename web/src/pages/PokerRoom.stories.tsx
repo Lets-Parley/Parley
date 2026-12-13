@@ -145,25 +145,32 @@ const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Pierc
   "Rafael Ortiz", "Ingrid Vasquez-Holloway", "Levi Hartmann", "Christopher Nakamura", "Jun Park", "Alexandria Whitfield"];
 const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
 // Split rooms are built as the server leaves them: an adopted parent ("context") whose
-// children were promoted to "planning" with it, one of them dealt. "proposed" adds a child
-// typed since, not yet committed; "fresh" deals the child before anyone has voted.
-type Split = false | "adopted" | "proposed" | "fresh";
-// The local seat in a split room carries an unbroken long first name (#1266).
+// children were promoted to "planning" with it, one of them dealt ("voting"). The parent's
+// splitRevision counts the adoption and every child added. "proposed" adds a child typed
+// since, not yet committed; "fresh" deals the child before anyone has voted; "longword"
+// gives the local seat a 64-character first name with no hyphen, the longest a name can be.
+type Split = false | "adopted" | "proposed" | "fresh" | "longword";
+type WireStory = Envelope["state"]["stories"][number];
 const LONG_ME = "Maximiliana-Anastasia Okonjo";
+const LONG_WORD = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft".slice(0, 64);
+const localName = (split: Split) => (split === "longword" ? LONG_WORD : split ? LONG_ME : TWELVE[0]);
 function roomEnv(split: Split): Envelope {
   const e = env();
-  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: !i && split ? LONG_ME : name, avatarHue: (i * 37) % 360, spectator: false }));
+  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: i ? name : localName(split), avatarHue: (i * 37) % 360, spectator: false }));
   e.presence = e.participants.map((p) => p.userId);
-  const st = e.state as unknown as { currentStoryId: string; stories: Record<string, unknown>[] };
+  const st = e.state;
   if (split) {
     const child = { parentId: "p", planningRole: "planning" };
-    st.stories = [
-      { ...story("p", "Checkout redesign", 1), planningRole: "context", splitRevision: 1, coverage: "full" },
-      { ...story("c1", "Cart API", 2), ...child, status: "current", votedUserIds: split === "fresh" ? [] : VOTED },
+    const stories = [
+      { ...story("p", "Checkout redesign", 1), planningRole: "context", coverage: "full" },
+      { ...story("c1", "Cart API", 2), ...child, status: "voting", votedUserIds: split === "fresh" ? [] : VOTED },
       { ...story("c2", "Payment form", 3), ...child },
       { ...story("c3", "Receipt email", 4), ...child },
     ];
-    if (split === "proposed") st.stories.push({ ...story("c4", "Refund flow", 5), parentId: "p", planningRole: "proposed" });
+    if (split === "proposed") stories.push({ ...story("c4", "Refund flow", 5), parentId: "p", planningRole: "proposed" });
+    Object.assign(stories[0], { splitRevision: stories.length });
+    st.stories = stories as WireStory[];
+    st.roundVersion = 3;
     st.currentStoryId = "c1";
   } else {
     st.stories[0].votedUserIds = VOTED;
@@ -255,7 +262,7 @@ const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split: Split =
   // The addon takes rules by id only, so the exemption covers these two stories.
   parameters: split ? { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } } : {},
   globals: { viewport: { value: w, isRotated: false } },
-  args: { env: roomEnv(split), ...(split && { me: { id: "marcus", name: LONG_ME, avatarHue: 0 } }) },
+  args: { env: roomEnv(split), ...(split && { me: { id: "marcus", name: localName(split), avatarHue: 0 } }) },
   play: async ({ canvasElement }) => {
     window.scrollTo(0, 0);
     await roomFits(canvasElement, w === "phone");
@@ -297,20 +304,21 @@ const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", pl
 const splitAt1440 = (theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>, split: Split = "adopted") => splitAt("w1440", split, theme, play);
 
 /** A split round of twelve at 1440×900 (#1266): the facilitator's cards show without scrolling. */
-export const SplitHandInViewAt1440 = splitAt1440("light", (c) => waitFor(() => handInView(c)));
-export const SplitHandInViewAt1440Dark = splitAt1440("dark", (c) => waitFor(() => handInView(c)));
-/**
- * With a child typed since the split and not yet committed, the split stays open: the rail
- * cannot show a draft, and committing it is the facilitator's decision. Past the dense ranks
- * the hand then follows the felt, reachable by scrolling and never over a seat.
- */
-const draftStaysOpen = async (c: HTMLElement) => {
-  await waitFor(() => expect(c.querySelector("[data-split-composer]")).not.toBeNull());
-  await expect(c.querySelector("[data-fan-rail]")).toBeNull();
-  await roomFits(c, false);
+const folds = async (c: HTMLElement) => {
+  await waitFor(() => expect(c.querySelector("[data-fan-rail]")).not.toBeNull());
+  await waitFor(() => handInView(c));
 };
-export const SplitProposedStaysOpenAt1440 = splitAt1440("light", draftStaysOpen, "proposed");
-export const SplitProposedStaysOpenAt1440Dark = splitAt1440("dark", draftStaysOpen, "proposed");
+export const SplitHandInViewAt1440 = splitAt1440("light", folds);
+export const SplitHandInViewAt1440Dark = splitAt1440("dark", folds);
+/** With a child typed since and not yet committed, the split still folds; its toggle names the draft. */
+const draftFolds = async (c: HTMLElement) => {
+  await waitFor(() => expect(c.querySelector("[data-fan-rail]")).not.toBeNull());
+  await expect(c.querySelector("[data-split-composer]")).toBeNull();
+  await expect(within(c).getByRole("button", { name: "Show the split · 1 draft story" })).toBeTruthy();
+  await waitFor(() => handInView(c));
+};
+export const SplitProposedHandInViewAt1440 = splitAt1440("light", draftFolds, "proposed");
+export const SplitProposedHandInViewAt1440Dark = splitAt1440("dark", draftFolds, "proposed");
 
 /** A child freshly dealt, nobody voted yet: Reveal still wears the one edge. */
 const freshEdge = (c: HTMLElement) => oneEdge(c, /^Reveal$/, false).then(() => undefined);
@@ -347,6 +355,8 @@ async function denseReads(c: HTMLElement) {
 }
 export const DenseSeatsReadAt1440 = splitAt1440("light", denseReads);
 export const DenseSeatsReadAt1440Dark = splitAt1440("dark", denseReads);
+export const DenseSeatsReadLongWordAt1440 = splitAt1440("light", denseReads, "longword");
+export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", denseReads, "longword");
 
 /**
  * Resizing across the density breakpoint refits at once (#1266). In the layout pass the

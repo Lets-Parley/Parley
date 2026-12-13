@@ -265,7 +265,8 @@ function SplitFanStage({
     Boolean(leftoverTitle?.trim());
   const hasRetainedDraft = hasUnsentText || editingIds.length > 0;
   const isComposerWanted = isComposerRequested || !fan.isAdopted || fan.drafted.length > 0;
-  const isComposerShown = canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null);
+  // Folded to the rail (never with unsent text), the composer waits behind the toggle with its drafts.
+  const isComposerShown = !isCollapsed && (canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null));
   const isGhostCardShown = canWrite && isComposerShown;
   const ghostTitle = sendingTitle ?? title;
   const storyOnTable = fan.children.find((story) => story.id === round.currentStoryId);
