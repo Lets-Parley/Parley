@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
+import { MAX_PUSH, addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
 
 function mulberry(a: number) {
   return () => {
@@ -450,7 +450,8 @@ describe("throw engine", () => {
    * falls behind the seats through everything):
    * - leave a pair under 21px that the same tick, before re-resolution and with each bouncer on
    *   its rail line, left 21px or more apart (created), or closer than that (deepened);
-   * - move any disc more than 2px in one tick;
+   * - move any disc more than MAX_PUSH (4px) in one tick;
+   * - leave a pair touching a bouncer under 21px for more than 6 ticks (unless it stops touching);
    * - leave a moved disc closer to any disc than before re-resolution, where that was under 21px
    *   (or under 21px, where it was clear): a primary pair, or a third disc after it;
    * - let a pushed pair, until it is 21px apart or stops touching, close below the farthest it has
@@ -471,12 +472,17 @@ describe("throw engine", () => {
       for (const r of now) {
         if (r.gain > 1e-9) return `${r.id}@${f} adds energy ${r.gain}`;
         const moved = Math.hypot(r.x - r.ax, r.y - r.ay);
-        if (moved > 2 + 1e-9) return `${r.id}@${f} moved ${moved.toFixed(3)}px in one tick`;
+        if (moved > MAX_PUSH + 1e-9) return `${r.id}@${f} moved ${moved.toFixed(3)}px in one tick`;
         for (const o of now) {
           if (o === r || !meet(r, o)) continue;
           const d = gap(r, o);
           if (moved > 1e-9 && d < Math.min(21, was(r, o)) - 1e-6) return `${r.id}@${f} pushed into ${o.id} ${was(r, o).toFixed(3)} to ${d.toFixed(3)}px`;
           if (r.rail === undefined || d >= 21 - 1e-9) continue;
+          for (let g = f + 1; ; g++) {
+            const r1 = find(g, r.id), o1 = find(g, o.id);
+            if (!r1 || !o1 || !meet(r1, o1) || gap(r1, o1) >= 21 - 1e-9) break;
+            if (g > f + 6) return `${r.id}@${f} still ${gap(r1, o1).toFixed(3)}px from ${o.id} at ${g}`;
+          }
           const line = Math.hypot(r.rail - (o.rail ?? o.ax), r.ay - o.ay);
           if (line >= 21) return `${r.id}@${f} created ${d.toFixed(3)}px from ${o.id}`;
           if (d < line - 1e-6) return `${r.id}@${f} deepened ${line.toFixed(3)} to ${d.toFixed(3)}px from ${o.id}`;
@@ -498,9 +504,15 @@ describe("throw engine", () => {
     expect(railCheck(burst(3846, "carrie", ["meghan", "meghan", "derek", "kyle"], [1, 4, 6, 8], ["fly", "place", "fly", "fly"]))).toBeNull();
   });
 
-  it.each([false, true])("seed 23 at derek (staggered: %s): a pushed pair is followed through to 21px", (staggered) => {
-    const [, , from, ticks, how] = arrivals(23, "derek", staggered);
-    expect(railCheck(burst(23, "derek", [...from], [...ticks], [...how]))).toBeNull();
+  it.each([
+    // A push off a roller drove a pair a rail bounce had just parted back under 21px.
+    [7043, "derek", ["yolanda", "yolanda", "meghan", "meghan"], [0, 3, 3, 3], ["fly", "fly", "place", "fly"]],
+    // A rail bounce met a landed pair 6.6px apart; it took 8 ticks to part.
+    [11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86], ["fly", "fly", "fly", "fly"]],
+    // Parted by a bounce, then closed again on later ticks unless the pair is held.
+    arrivals(128, "derek", false),
+  ] as const)("seed %i at %s: a rail bounce's contacts part, and stay parted", (seed, to, from, ticks, how) => {
+    expect(railCheck(burst(seed, to, [...from], [...ticks], [...how]))).toBeNull();
   });
 
   it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s): no rail bounce closes a pair under 21px", (staggered) => {
@@ -538,7 +550,7 @@ describe("throw engine", () => {
     expect(ke.after).toBeLessThanOrEqual(ke.before + 1e-12);
   });
 
-  it("one sat exactly on a still roller is pushed straight up, at most 2px a tick, until 21px apart", () => {
+  it("one sat exactly on a still roller is pushed straight up, at most MAX_PUSH a tick, until 21px apart", () => {
     const { world, a, b } = pair("ab");
     // a balanced on top of its head, b at its very center.
     Object.assign(a, { mode: "roll", th: 0, w: 0 });
@@ -548,11 +560,34 @@ describe("throw engine", () => {
     for (let f = 0; f < 40 && Math.hypot(a.x - b.x, a.y - b.y) < 21; f++) {
       const { at } = stepWorld(world), d = Math.hypot(a.x - b.x, a.y - b.y);
       expect(b.x).toBe(323.3);
-      expect(Math.hypot(b.x - (at.get(b)?.x ?? b.x), b.y - (at.get(b)?.y ?? b.y))).toBeLessThanOrEqual(2 + 1e-9);
+      expect(Math.hypot(b.x - (at.get(b)?.x ?? b.x), b.y - (at.get(b)?.y ?? b.y))).toBeLessThanOrEqual(MAX_PUSH + 1e-9);
       expect(d).toBeGreaterThan(last);
       last = d;
     }
     expect(last).toBeGreaterThanOrEqual(21 - 1e-9);
+  });
+
+  it("a disc dropping onto a still roller bounces off it at E2", () => {
+    const { world, a, b } = pair("ab");
+    Object.assign(a, { mode: "roll", th: 0, w: 0, x: 323.3, y: 79 });
+    // Falling at 2px a tick (after this tick's gravity) onto the top of the roller, 13px under it.
+    Object.assign(b, { x: 323.3, y: 64, vy: 1.55 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    stepWorld(world);
+    expect(a.w).toBe(0);
+    expect(b.vx).toBe(0);
+    expect(b.vy).toBeCloseTo(-0.3 * 2, 12);
+  });
+
+  it("a push a side rail clips to one axis is paid for by the distance moved", () => {
+    const { world, a, b } = pair("ba");
+    // a holds still on its curve at x 338.9; b sits 10px right of it and 10px up, against the right rail.
+    const th = Math.asin((338.9 - 323.3) / 44), x = 323.3 + 44 * Math.sin(th), y = 123 - 44 * Math.cos(th);
+    Object.assign(a, { mode: "roll", th, w: -(0.45 / 44) * Math.sin(th), x, y });
+    Object.assign(b, { x: x + 10, y: y - 10 });
+    world.held = new Map([["a b", [a, b, 21]]]);
+    const { at } = stepWorld(world);
+    expect(Math.hypot(b.x - at.get(b)!.x, b.y - at.get(b)!.y)).toBeLessThanOrEqual(MAX_PUSH + 1e-9);
   });
 
   it("a push the top rail stops is taken by the other disc: 20.1px opens to 21, not 20.55", () => {
