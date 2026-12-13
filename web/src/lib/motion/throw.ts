@@ -210,11 +210,14 @@ const ceiling = (h: Head) => (h.top ?? -Infinity) + DISC / 2;
 /** A disc held less than 1px under the ceiling has no room to bounce: it is squeezed out, not pinned there. */
 const room = (h: Head) => ceiling(h) + 1;
 
+/** Discs that bounced off a side rail this step, with the rail line each met. */
+export const railed: [Disc, number][] = [];
+
 /** The side rails and the top: met in flight or at rest, it stops at the rail and bounces back off it. */
 function rail(b: Disc) {
   const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2, top = ceiling(b.head);
   // It bounces within the step: the overshoot past the rail comes back at E2, so it never stops on the line (nor, at any speed, past the other rail).
-  if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, r + (r - b.x) * E2)); b.contact = true; }
+  if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, r + (r - b.x) * E2)); b.contact = true; railed.push([b, r]); }
   if (b.y < top) { b.vy = Math.abs(b.vy) * E2; b.y = top + (top - b.y) * E2; b.contact = true; }
 }
 
@@ -236,6 +239,7 @@ export function advance(world: World, clock: { last: number; acc: number }, now:
 export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y: d.py + (d.y - d.py) * a, ang: d.pa + (d.ang - d.pa) * a });
 
 export function stepWorld(world: World) {
+  railed.length = 0;
   for (const b of world.discs) stepDisc(world, b);
   // Two that came down side by side on one seat: the newer is pushed up, a
   // little a frame, until it rides the older; never more than 2px a frame.
@@ -252,6 +256,17 @@ export function stepWorld(world: World) {
       }
       // Position only: an inelastic contact stops it moving into the older one and adds no lift.
       b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
+    }
+  }
+  // A side-rail bounce never takes a disc beside it under 21px: once every disc has moved (and been pushed), the pair
+  // is re-resolved in the same step, the bouncer held off along x, never past the line.
+  for (const [b, r] of railed) {
+    const out = b.x > r ? 1 : -1;
+    for (const o of world.discs) {
+      if (o === b || o.to !== b.to || o.dead || o.mode === "free" || o.mode === "still" || !o.landed || (o.x - r) * out <= 0) continue;
+      const dy = b.y - o.y, want = COLUMN_GAP - 1;
+      // A pair already closer than that with the bouncer on the line was not brought there by the bounce.
+      if (Math.hypot(b.x - o.x, dy) < want && Math.hypot(r - o.x, dy) >= want) b.x = Math.max(r * out, (o.x - out * Math.sqrt(want * want - dy * dy)) * out) * out;
     }
   }
   world.discs = world.discs.filter((b) => !b.dead);

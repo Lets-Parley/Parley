@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
+import { addDisc, advance, columnOf, createWorld, paintAt, railed, stepWorld, type Disc, type Head, type World } from "./throw";
 
 function mulberry(a: number) {
   return () => {
@@ -16,7 +16,7 @@ const meghan: Head = { cx: 300, cy: 200, r: 24, w: 800, fall: 330 };
 const kyle: Head = { cx: 120, cy: 210, r: 24, w: 800, fall: 330 };
 const ev = (id: string, from: string, to: string) => ({ id, from, to, emote: "heart" });
 
-type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; landed: boolean };
+type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; rail?: number };
 
 /** Steps the world, logging every disc each frame, plus the minimum center distance between landed discs on one head. */
 function run(world: World, frames: number, at: Record<number, () => void> = {}) {
@@ -29,7 +29,7 @@ function run(world: World, frames: number, at: Record<number, () => void> = {}) 
     for (let i = 0; i < landed.length; i++) for (let j = i + 1; j < landed.length; j++) {
       if (landed[i].to === landed[j].to) minPair = Math.min(minPair, Math.hypot(landed[i].x - landed[j].x, landed[i].y - landed[j].y));
     }
-    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide, landed: d.landed });
+    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide, rail: railed.find(([b]) => b === d)?.[1] });
   }
   return { rows, minPair };
 }
@@ -438,6 +438,44 @@ describe("throw engine", () => {
         const [, , from, ticks, how] = arrivals(seed, to, staggered);
         const err = clipped(burst(seed, to, [...from], [...ticks], [...how]), 1, 0.3);
         if (err) bad.push(`${seed} ${to} ${from} ${ticks} ${how} ${err}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  /**
+   * A side-rail bounce that leaves a pair (both touched down, neither falling away) under 21px apart that the
+   * same tick with the bouncing disc on the rail line leaves 21px or more apart: the bounce, not the pair, closed it.
+   */
+  function railOverlap(rows: Row[]) {
+    const by: Record<number, Row[]> = {}, touched = new Set<string>();
+    for (const r of rows) (by[r.f] ??= []).push(r);
+    for (const f in by) {
+      for (const r of by[f]) {
+        const was = touched.has(r.id);
+        if (r.contact) touched.add(r.id);
+        if (!was || r.rail === undefined || r.mode !== "air") continue;
+        for (const o of by[f]) {
+          if (o === r || o.mode !== "air" || !touched.has(o.id)) continue;
+          const d = Math.hypot(r.x - o.x, r.y - o.y);
+          if (d < 21 - 1e-9 && Math.hypot(r.rail - o.x, r.y - o.y) >= 21) return `${r.id}@${r.f} ${d.toFixed(3)}px from ${o.id}`;
+        }
+      }
+    }
+    return null;
+  }
+
+  it("seed 3846 at carrie: a rail bounce never closes a pair under 21px", () => {
+    expect(railOverlap(burst(3846, "carrie", ["meghan", "meghan", "derek", "kyle"], [1, 4, 6, 8], ["fly", "place", "fly", "fly"]))).toBeNull();
+  });
+
+  it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s): no rail bounce closes a pair under 21px", (staggered) => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 1000; seed++) {
+      for (const to of Object.keys(SEATS)) {
+        const [, , from, ticks, how] = arrivals(seed, to, staggered);
+        const err = railOverlap(burst(seed, to, [...from], [...ticks], [...how]));
+        if (err) bad.push(`${seed} ${to} ${err}`);
       }
     }
     expect(bad).toEqual([]);
