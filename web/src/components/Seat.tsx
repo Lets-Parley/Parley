@@ -84,7 +84,8 @@ export function Seat({
           {face}
         </span>
       )}
-      <span data-seat-name>
+      {/* A word too long for the dense name column (#1266) earns a wider one, so it wraps in fewer lines. */}
+      <span data-seat-name data-long-word={name.split(/\s+/).some((w) => w.length > 14) || undefined}>
         <span data-seat-name-text title={name}>{name}</span>
         {me && <span data-seat-dot aria-hidden="true" />}
         {facilitator && <span className="sr-only">, facilitator</span>}

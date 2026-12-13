@@ -1324,3 +1324,34 @@ it("shows no resting summary while one of the split's stories is on the table", 
   expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
   expect(screen.queryByText("2 stories. 0 estimated, 2 not estimated.")).toBeNull();
 });
+
+it.each([
+  ["a title on its way", "Refunds{Enter}", "Adding “Refunds”"],
+  ["typed text", "Half a tit", null],
+])("keeps the composer and %s when another tab commits the last draft (#1266)", async (_, typed, status) => {
+  const user = userEvent.setup();
+  vi.mocked(action).mockImplementation(() => new Promise(() => {}));
+  const stories = [...adoptedSplit([childStory("API"), childStory("UI")]), childStory("Draft")];
+  const room = splitRoom(stories, { currentStoryId: null });
+  const view = renderApp(<FanHarness room={room} />);
+  await user.type(composer(), typed);
+  const committed = splitRoom(stories.map((s) => (s.id === "Draft" ? { ...s, planningRole: "planning" as const } : s)), { currentStoryId: null });
+  view.rerender(<FanHarness room={{ ...committed, version: 2 }} />);
+  await waitFor(() => expect(screen.getAllByText("Draft").length).toBeGreaterThan(0));
+  expect(composer().value).toBe(status ? "" : "Half a tit");
+  if (status) expect(screen.getByText(status)).toBeTruthy();
+});
+
+it("keeps the composer and its Adding status while a refresh briefly takes write access away (#1266)", async () => {
+  const user = userEvent.setup();
+  vi.mocked(action).mockImplementation(() => new Promise(() => {}));
+  const room = splitRoom([...adoptedSplit([childStory("API"), childStory("UI")]), childStory("Draft")], { currentStoryId: null });
+  const view = renderApp(<FanHarness room={room} />);
+  await user.type(composer(), "Refunds{Enter}");
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} canEdit={false} />);
+  expect(composer()).toBeTruthy();
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} />);
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+});

@@ -6,8 +6,8 @@ import { PokerRoom } from "./PokerRoom";
 import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
-import type { ComponentProps } from "react";
-import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge } from "../test/oneEdge";
+import { useEffect, useState, type ComponentProps } from "react";
+import { edgedControls, edgesAfterDismiss, pressEscape, focusKeepsEdge, oneEdge, probe } from "../test/oneEdge";
 
 const now = new Date().toISOString();
 const story = (id: string, title: string, position: number) => ({ id, ref: "", title, notes: "", position, estimate: null, status: "pending", votedUserIds: [] });
@@ -141,21 +141,36 @@ export const PhoneDealReviewFails: Story = {
 
 // A full room of twelve: the shell, the queue, the table and the hand, as SessionPage composes them.
 // Six peers have voted, so six face-down cards sit on the felt.
-const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Price", "Derek Shaw", "Priya Raman",
-  "Tomás Ortega", "Ingrid Vasquez-Holloway", "Femi Adebayo", "Hannah Lindqvist", "Jun Park", "Sofia Marchetti"];
+const TWELVE = ["Marcus Okonjo", "Carrie Lawson", "Kyle Brennan", "Yolanda Pierce", "Derek Holt", "Meghan Fischer",
+  "Rafael Ortiz", "Ingrid Vasquez-Holloway", "Levi Hartmann", "Christopher Nakamura", "Jun Park", "Alexandria Whitfield"];
 const VOTED = ["p1", "p3", "p5", "p7", "p9", "p11"];
-function roomEnv(split: boolean): Envelope {
+// Split rooms are built as the server leaves them: an adopted parent ("context") whose
+// children were promoted to "planning" with it, one of them dealt ("voting"). The parent's
+// splitRevision counts the adoption and every child added. "proposed" adds a child typed
+// since, not yet committed; "fresh" deals the child before anyone has voted; "longword"
+// gives the local seat a 64-character first name with no hyphen, the longest a name can be.
+type Split = false | "adopted" | "proposed" | "fresh" | "longword";
+type WireStory = Envelope["state"]["stories"][number];
+const LONG_ME = "Maximiliana-Anastasia Okonjo";
+const LONG_WORD = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft".slice(0, 64);
+const localName = (split: Split) => (split === "longword" ? LONG_WORD : split ? LONG_ME : TWELVE[0]);
+function roomEnv(split: Split): Envelope {
   const e = env();
-  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name, avatarHue: (i * 37) % 360, spectator: false }));
+  e.participants = TWELVE.map((name, i) => ({ userId: i ? `p${i}` : "marcus", name: i ? name : localName(split), avatarHue: (i * 37) % 360, spectator: false }));
   e.presence = e.participants.map((p) => p.userId);
-  const st = e.state as unknown as { currentStoryId: string; stories: Record<string, unknown>[] };
+  const st = e.state;
   if (split) {
-    st.stories = [
-      { ...story("p", "Checkout redesign", 1), planningRole: "planning" },
-      { ...story("c1", "Cart API", 2), parentId: "p", planningRole: "planning", votedUserIds: VOTED },
-      { ...story("c2", "Payment form", 3), parentId: "p", planningRole: "planning" },
-      { ...story("c3", "Receipt email", 4), parentId: "p", planningRole: "planning" },
+    const base = { ref: "", notes: "", estimate: null, status: "pending", votedUserIds: [] as string[], parentId: "p", planningRole: "planning" } as const;
+    const stories: WireStory[] = [
+      { ...base, id: "p", title: "Checkout redesign", position: 1, parentId: undefined, planningRole: "context", coverage: "full" },
+      { ...base, id: "c1", title: "Cart API", position: 2, status: "voting", votedUserIds: split === "fresh" ? [] : VOTED },
+      { ...base, id: "c2", title: "Payment form", position: 3 },
+      { ...base, id: "c3", title: "Receipt email", position: 4 },
+      ...(split === "proposed" ? [{ ...base, id: "c4", title: "Refund flow", position: 5, planningRole: "proposed" as const }] : []),
     ];
+    stories[0].splitRevision = stories.length;
+    st.stories = stories;
+    st.roundVersion = 3;
     st.currentStoryId = "c1";
   } else {
     st.stories[0].votedUserIds = VOTED;
@@ -241,13 +256,13 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
   }
 }
 
-const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split = false): Story => ({
+const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split: Split = false): Story => ({
   decorators: [room],
   // The split queue's "Show the split of …" row: an axe finding in StoryQueue that predates this table.
   // The addon takes rules by id only, so the exemption covers these two stories.
   parameters: split ? { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } } : {},
   globals: { viewport: { value: w, isRotated: false } },
-  args: { env: roomEnv(split) },
+  args: { env: roomEnv(split), ...(split && { me: { id: "marcus", name: localName(split), avatarHue: 0 } }) },
   play: async ({ canvasElement }) => {
     window.scrollTo(0, 0);
     await roomFits(canvasElement, w === "phone");
@@ -259,7 +274,187 @@ export const RoomTwelveAt1024 = full("w1024");
 export const RoomTwelveAt1440 = full("w1440");
 export const RoomTwelveAt1920 = full("w1920");
 export const RoomTwelveAt2560 = full("w2560");
-export const RoomTwelveSplitAt1440 = full("w1440", true);
+export const RoomTwelveSplitAt1440 = full("w1440", "adopted");
+
+/** The page scrolls in the shell's <main>: both it and the window sit at the top, and every card shows in that scrollport. */
+const handInView = async (c: HTMLElement) => {
+  const main = c.querySelector<HTMLElement>("main")!;
+  main.scrollTop = 0;
+  window.scrollTo(0, 0);
+  await expect(main.scrollTop).toBe(0);
+  await expect(window.scrollY).toBe(0);
+  const m = main.getBoundingClientRect();
+  const port = { top: Math.max(0, m.top), bottom: Math.min(window.innerHeight, m.bottom), left: Math.max(0, m.left), right: Math.min(document.documentElement.clientWidth, m.right) };
+  const cards = [...c.querySelectorAll<HTMLElement>("[data-hand-fan] button")];
+  await expect(cards.length).toBeGreaterThan(0);
+  for (const card of cards) {
+    const r = card.getBoundingClientRect();
+    const inPort = r.top >= port.top - 0.5 && r.bottom <= port.bottom + 0.5 && r.left >= port.left - 0.5 && r.right <= port.right + 0.5;
+    await expect(inPort, `hand card ${box(r)} in the scrollport without scrolling`).toBe(true);
+  }
+};
+const splitAt = (w: "phone" | "w1440", split: Split, theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>): Story => ({
+  ...full(w, split),
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  play: async ({ canvasElement }) => {
+    window.scrollTo(0, 0);
+    await play(canvasElement);
+  },
+});
+const splitAt1440 = (theme: "light" | "dark", play: (c: HTMLElement) => Promise<void>, split: Split = "adopted") => splitAt("w1440", split, theme, play);
+
+/** A split round of twelve at 1440×900 (#1266): the facilitator's cards show without scrolling. */
+const folds = async (c: HTMLElement) => {
+  await waitFor(() => expect(c.querySelector("[data-fan-rail]")).not.toBeNull());
+  await waitFor(() => handInView(c));
+};
+export const SplitHandInViewAt1440 = splitAt1440("light", folds);
+export const SplitHandInViewAt1440Dark = splitAt1440("dark", folds);
+/** With a child typed since and not yet committed, the split still folds; its toggle names the draft. */
+const draftFolds = async (c: HTMLElement) => {
+  await waitFor(() => expect(c.querySelector("[data-fan-rail]")).not.toBeNull());
+  await expect(c.querySelector("[data-split-composer]")).toBeNull();
+  await expect(within(c).getByRole("button", { name: "Show the split · 1 draft story" })).toBeTruthy();
+  await waitFor(() => handInView(c));
+};
+export const SplitProposedHandInViewAt1440 = splitAt1440("light", draftFolds, "proposed");
+export const SplitProposedHandInViewAt1440Dark = splitAt1440("dark", draftFolds, "proposed");
+
+/** A child freshly dealt, nobody voted yet: Reveal still wears the one edge. */
+const freshEdge = (c: HTMLElement) => oneEdge(c, /^Reveal$/, false).then(() => undefined);
+export const SplitFreshDealOneEdgeAt1440 = splitAt("w1440", "fresh", "light", freshEdge);
+export const SplitFreshDealOneEdgeAt1440Dark = splitAt("w1440", "fresh", "dark", freshEdge);
+export const SplitFreshDealOneEdgePhone = splitAt("phone", "fresh", "light", freshEdge);
+export const SplitFreshDealOneEdgePhoneDark = splitAt("phone", "fresh", "dark", freshEdge);
+
+/** Dense seats (#1266): every first name shows whole and unclipped inside its seat, and the D puck clears the initials. */
+async function denseReads(c: HTMLElement) {
+  await waitFor(() => expect(c.querySelector("[data-testid='table-field']")?.getAttribute("data-density")).toBe("dense"));
+  for (const t of c.querySelectorAll<HTMLElement>("[data-seat-name-text]")) {
+    const text = t.firstChild!;
+    const name = text.textContent ?? "";
+    const first = name.split(" ")[0];
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, first.length);
+    const word = [...range.getClientRects()];
+    const clip = t.getBoundingClientRect();
+    const seat = t.closest<HTMLElement>("[data-seat-user]")!.getBoundingClientRect();
+    for (const r of word) await expect(r.left >= clip.left - 0.5 && r.right <= clip.right + 0.5 && r.bottom <= clip.bottom + 0.5, `"${first}" ${box(r)} whole in ${box(clip)}`).toBe(true);
+    await expect(t.scrollWidth <= t.clientWidth, `"${name}" not clipped across`).toBe(true);
+    await expect(clip.left >= seat.left - 0.5 && clip.right <= seat.right + 0.5 && clip.bottom <= seat.bottom + 0.5, `"${name}" ${box(clip)} inside its seat ${box(seat)}`).toBe(true);
+    await expect(t.getAttribute("title")).toBe(name);
+    await expect(parseFloat(getComputedStyle(t).fontSize), `"${name}" at the 12px floor`).toBeGreaterThanOrEqual(12);
+  }
+  const puck = c.querySelector<HTMLElement>("[data-facilitator-dot]")!;
+  await expect(parseFloat(getComputedStyle(puck, "::after").fontSize), "D at the 12px floor").toBeGreaterThanOrEqual(12);
+  const dot = puck.getBoundingClientRect();
+  const av = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-av]')!;
+  const walker = document.createTreeWalker(av, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/^[A-Z]{1,3}$/.test(n.textContent?.trim() ?? "") ? 1 : 3) });
+  const range = document.createRange();
+  range.selectNodeContents(walker.nextNode()!);
+  const glyphs = range.getBoundingClientRect();
+  await expect(overlaps(glyphs, dot), `D puck ${box(dot)} clear of the initials ${box(glyphs)}`).toBe(false);
+}
+export const DenseSeatsReadAt1440 = splitAt1440("light", denseReads);
+export const DenseSeatsReadAt1440Dark = splitAt1440("dark", denseReads);
+/** The 64-character name still lets the room fit at 1440: no overflow, the hand in view, no seat on another. */
+async function longWordFits(c: HTMLElement) {
+  await denseReads(c);
+  const f = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
+  const nm = c.querySelector<HTMLElement>('[data-seat-user="marcus"] [data-seat-name]')!;
+  await expect(f.hasAttribute("data-overflow"), `no overflow: field ${box(f.getBoundingClientRect())} name ${box(nm.getBoundingClientRect())} hand ${box(c.querySelector("[data-poker-hand]")!.getBoundingClientRect())}`).toBe(false);
+  await waitFor(() => handInView(c));
+  await roomFits(c, false);
+}
+export const DenseSeatsReadLongWordAt1440 = splitAt1440("light", longWordFits, "longword");
+export const DenseSeatsReadLongWordAt1440Dark = splitAt1440("dark", longWordFits, "longword");
+/** And at 390: nothing clipped across, every seat clear of the hand once scrolled to. */
+export const LongWordAt390 = splitAt("phone", "longword", "light", (c) => roomFits(c, true));
+export const LongWordAt390Dark = splitAt("phone", "longword", "dark", (c) => roomFits(c, true));
+
+/** Folded on a phone, the split's menu trigger names the waiting draft, seen and heard, and nothing clips. */
+async function phoneDraftCue(c: HTMLElement) {
+  const trigger = await within(c).findByRole("button", { name: /1 draft story/ });
+  const shown = trigger.textContent!.trim();
+  await expect(shown).toBe("Split · 1 draft story");
+  // Label in name: the accessible name carries the visible text verbatim, in order.
+  await expect(trigger.getAttribute("aria-label") ?? shown).toContain(shown);
+  const r = trigger.getBoundingClientRect();
+  await expect(r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, `trigger ${box(r)} across`).toBe(true);
+  for (const e of [trigger, ...trigger.querySelectorAll<HTMLElement>("*")]) await expect(e.scrollWidth <= e.clientWidth + 0.5, "trigger text unclipped").toBe(true);
+  await roomFits(c, true);
+}
+export const SplitProposedPhone = splitAt("phone", "proposed", "light", phoneDraftCue);
+export const SplitProposedPhoneDark = splitAt("phone", "proposed", "dark", phoneDraftCue);
+
+/**
+ * Reveal pressed and its answer pending (aria-disabled) keeps the one edge, also when the
+ * only vote is taken back while it waits (#1266).
+ */
+function LiveRoom(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { retract?: () => void }).retract = () =>
+      setEnv((was) => ({ ...was, version: was.version + 1, state: { ...was.state, stories: was.state.stories.map((x) => (x.id === "c1" ? { ...x, votedUserIds: [] } : x)) } }));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+const pendingEdge = (theme: "light" | "dark"): Story => ({
+  ...splitAt1440(theme, async () => {}),
+  render: (args) => <LiveRoom {...args} />,
+  play: async ({ canvasElement: c }) => {
+    const real = window.fetch;
+    window.fetch = (input, init) => (init?.method === "POST" ? new Promise<Response>(() => {}) : real(input, init));
+    try {
+      const reveal = await within(c).findByRole("button", { name: /^Reveal/ });
+      await userEvent.click(reveal);
+      await waitFor(() => expect(reveal.getAttribute("aria-disabled")).toBe("true"));
+      await oneEdge(c, /^Reveal$/, false);
+      (window as unknown as { retract: () => void }).retract();
+      await new Promise((r) => setTimeout(r, 200));
+      await expect(reveal.getAttribute("aria-disabled")).toBe("true");
+      await oneEdge(c, /^Reveal$/, false);
+    } finally {
+      window.fetch = real;
+    }
+  },
+});
+export const SplitRevealPendingOneEdge = pendingEdge("light");
+export const SplitRevealPendingOneEdgeDark = pendingEdge("dark");
+
+/**
+ * Resizing across the density breakpoint refits at once (#1266). In the layout pass the
+ * resize lands in, the density must have moved to the one asked for, nothing overflows,
+ * and no seat sits under the hand.
+ */
+async function refitsOnResize(c: HTMLElement) {
+  await waitFor(() => handInView(c));
+  const field = c.querySelector<HTMLElement>("[data-testid='table-field']")!;
+  try {
+    for (const [w, want] of RESIZES) {
+      document.body.style.width = w;
+      await new Promise<void>((r) => {
+        const ro = new ResizeObserver(() => (ro.disconnect(), r()));
+        ro.observe(field);
+      });
+      const at = `at ${w || "full"}`;
+      await expect(field.dataset.density ?? "full", `${at}: density`).toBe(want);
+      await expect(field.hasAttribute("data-overflow"), `${at}: overflow`).toBe(false);
+      const dock = c.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
+      for (const s of c.querySelectorAll<HTMLElement>("[data-seat-user]")) {
+        const r = s.getBoundingClientRect();
+        await expect(overlaps(r, dock), `${at} (${want}) ${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
+      }
+    }
+  } finally {
+    document.body.style.width = "";
+  }
+}
+// Wider than the 1440 viewport the ranks wrap to fewer rows and fit at full size; dense to dense
+// is the step a cached height used to get wrong.
+const RESIZES: [string, string][] = [["1600px", "dense"], ["1900px", "full"], ["1700px", "dense"], ["2100px", "full"], ["", "dense"]];
+export const DensityRefitsOnResize = splitAt1440("light", refitsOnResize);
 // A story on the table: exactly one control wears the piece edge (#1225).
 type Round = "voting" | "revealed" | "saved" | "again" | "undo" | "question" | "questionQueued" | "questionUndo" | "undoRefused" | "draft" | "last";
 const ROUND = 7;
@@ -734,3 +929,38 @@ export const LeadRemoveChild = removeChild("wide1440", "light");
 export const LeadRemoveChildDark = removeChild("wide1440", "dark");
 export const LeadRemoveChildPhone = removeChild("phone", "light");
 export const LeadRemoveChildPhoneDark = removeChild("phone", "dark");
+
+/** Reconnecting after a save, Next story cannot deal: not pending, so it keeps the unavailable look and no edge (#1266). */
+export const LeadNextReconnecting: Story = {
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme: "light" },
+  args: { env: tableEnv("saved"), status: "reconnecting" },
+  play: async ({ canvasElement: c }) => {
+    const next = await within(c).findByRole("button", { name: /^Next story/ });
+    await expect(next.getAttribute("aria-disabled")).toBe("true");
+    await expect(next.hasAttribute("data-pending")).toBe(false);
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(edgedControls(c), "no edge on an unavailable control").toHaveLength(0);
+    await expect(getComputedStyle(next).backgroundColor).not.toBe(probe(c, "backgroundColor", "var(--tt-action)"));
+  },
+};
+
+/** A pressed Save, its answer pending, keeps the one edge (#1266). */
+const pendingSave = (theme: "light" | "dark"): Story => ({
+  globals: { viewport: { value: "wide1440", isRotated: false }, theme },
+  args: { env: tableEnv("revealed") },
+  play: async ({ canvasElement: c }) => {
+    const real = window.fetch;
+    window.fetch = (input, init) => (init?.method === "POST" ? new Promise<Response>(() => {}) : real(input, init));
+    try {
+      // Settled first, so the press lands on the resting lead.
+      const save = await oneEdge(c, /^Save 5 to story$/, false);
+      await userEvent.click(save);
+      await waitFor(() => expect(save.getAttribute("data-pending")).toBe("true"));
+      await oneEdge(c, /^Save 5 to story$/, false);
+    } finally {
+      window.fetch = real;
+    }
+  },
+});
+export const LeadSavePending = pendingSave("light");
+export const LeadSavePendingDark = pendingSave("dark");
