@@ -2135,6 +2135,38 @@ describe("StandupRoom turn controls per role", () => {
     }
   });
 
+  // Hiding inside the 400ms beat clears the beat's timer; the lock it set must
+  // not outlive it, or the room never takes another Done.
+  it("releases the beat lock when the room is hidden inside the beat", async () => {
+    vi.useFakeTimers();
+    const settles: Array<() => void> = [];
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).includes("/plugins/panels")
+        ? Promise.resolve(new Response("[]", { status: 200 }))
+        : new Promise<Response>((res) => { settles.push(() => res(new Response(null, { status: 204 }))); }),
+    );
+    const room = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <StandupRoom env={envelope({ state: midState() })} me={me} />
+      </Activity>
+    );
+    try {
+      const { rerender } = renderApp(room("visible"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await act(async () => {});
+      expect(settles).toHaveLength(1);
+      rerender(room("hidden"));
+      rerender(room("visible"));
+      await act(async () => settles[0]());
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(settles).toHaveLength(2);
+    } finally {
+      send.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("refetches on a 409 even when the turn restarted under the request", async () => {
     let refuse!: () => void;
     const send = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>

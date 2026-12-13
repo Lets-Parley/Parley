@@ -391,7 +391,15 @@ export function StandupRoom({
       setLocked(false);
     }, 400);
   }, []);
-  useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // Hiding the room (Activity, StrictMode replay) clears the beat's timer, so the lock goes with it.
+  useEffect(
+    () => () => {
+      clearTimeout(lockTimer.current);
+      lockedRef.current = false;
+      setLocked(false);
+    },
+    [],
+  );
   // The turn lock holds until the request has settled as well as the beat has
   // passed, so a slow retry cannot race a second Done.
   const busyRef = useRef(false);
