@@ -1245,7 +1245,7 @@ function SplitFanStage({
               <p role="alert" data-split-alert="">
                 {undoRefusalText}
               </p>
-              <button key="close" ref={undoClose} type="button" {...leadIf(true, "piece")} onClick={closeUndo}>
+              <button key="close" ref={undoClose} type="button" {...leadIf(mayLead, "piece")} onClick={closeUndo}>
                 Close
               </button>
             </>
@@ -1254,7 +1254,7 @@ function SplitFanStage({
               <p>{undoSplitSentence(fan)}</p>
               {storyOnTable && <p>The round on {briefNameOf(storyName(storyOnTable))} ends. Its votes are kept.</p>}
               <div data-btns="">
-                <button type="button" {...leadIf(true, "danger")} disabled={isPending} onClick={() => void undoSplit()}>
+                <button type="button" {...leadIf(mayLead, "danger")} disabled={isPending} onClick={() => void undoSplit()}>
                   <TtIcon name="replay" size={16} />
                   Undo split
                 </button>

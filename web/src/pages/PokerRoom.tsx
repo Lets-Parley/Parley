@@ -204,13 +204,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
-  // The room ended elsewhere: its confirms have nothing left to confirm.
-  if (exiting && (confirmEnd || confirmReset)) {
+  // One close point for the room's dialogs: once the room ends, none can act, so none stays to hold the view's only
+  // edge from the summary (#1325). A dropped connection closes the confirms too; the editors keep what was typed.
+  const roomEnded = exiting || env.endedAt !== null;
+  if ((roomEnded || status !== "live") && (confirmEnd || confirmReset || dealReview)) {
     setConfirmEnd(false);
     setConfirmReset(false);
+    setDealReview(null);
   }
-  // The fresh-round review cannot act once the room ends or drops: it closes rather than leave the view with no edge.
-  if ((exiting || env.endedAt !== null || status !== "live") && dealReview) setDealReview(null);
+  if (roomEnded && (estimateEditor || scopeEditor || isComposingStory)) {
+    setEstimateEditor(null);
+    setScopeEditor(null);
+    setComposingStory(false);
+  }
   const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
@@ -229,11 +235,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const revealedOnLoad = useRef(env.revealed);
   // At the reveal the hand sinks out of the dock before the strip takes its
   // place, rather than cutting to it in one frame.
+  const verdictFocus = useRef(false);
   const [handGone, setHandGone] = useState(env.revealed);
   if (!env.revealed && handGone) setHandGone(false);
   useEffect(() => {
     if (!env.revealed || handGone) return;
-    const id = setTimeout(() => setHandGone(true), motionReduced() ? 0 : HAND_LEAVE_MS);
+    const id = setTimeout(() => {
+      // Focus on the temporary row's Save follows it to the docked Save, which replaces it (#1325).
+      if (document.activeElement?.closest("[data-dock-act]")) verdictFocus.current = true;
+      setHandGone(true);
+    }, motionReduced() ? 0 : HAND_LEAVE_MS);
     return () => clearTimeout(id);
   }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
@@ -274,7 +285,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Reveal pressed from the keyboard: its button is swapped out, so focus
   // moves to what replaces it (Save, or Vote again) rather than to the body.
   const revealByKey = useRef(false);
-  const verdictFocus = useRef(false);
   const wasRevealed = useRef(env.revealed);
   if (env.revealed !== wasRevealed.current) {
     wasRevealed.current = env.revealed;

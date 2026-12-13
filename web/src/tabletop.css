@@ -2587,11 +2587,12 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-tuck] { transition: opacity 180ms var(--tt-ease-out); }
 [data-world="tabletop"] [data-tuck][data-tucked] { height: 0; overflow: hidden; visibility: hidden; opacity: 0; }
 [data-world="tabletop"] [data-poker-hand] {
-  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 260ms cubic-bezier(0.16, 1, 0.3, 1), display 260ms allow-discrete;
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), display 260ms allow-discrete;
 }
-[data-world="tabletop"] [data-poker-hand][data-tucked] { display: none; opacity: 0; transform: translateY(28px); }
+/* No opacity ramp: the hand carries the lead (Reveal), so it slides in at full strength. */
+[data-world="tabletop"] [data-poker-hand][data-tucked] { display: none; transform: translateY(28px); }
 @starting-style {
-  [data-world="tabletop"] [data-poker-hand]:not([data-tucked]) { opacity: 0; transform: translateY(28px); }
+  [data-world="tabletop"] [data-poker-hand]:not([data-tucked]) { transform: translateY(28px); }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"] :is([data-poker-hand], [data-tuck]) { transition: none; }

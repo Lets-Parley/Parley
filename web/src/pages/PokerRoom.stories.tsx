@@ -1034,7 +1034,7 @@ export const LeadSavePendingDark = pendingSave("dark");
 
 /** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
 async function framesAfter(act: () => void, ms: number) {
-  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean }[] = [];
+  const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean }[] = [];
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1042,7 +1042,7 @@ async function framesAfter(act: () => void, ms: number) {
       const dialog = document.querySelector<HTMLElement>("dialog[data-modal][open]");
       const queue = document.querySelector("aside[aria-labelledby]:not([data-queue-ghost])");
       const docked = !!document.querySelector("[data-poker-hand].static");
-      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked });
+      frames.push({ painted: paintedNow(document.body), ghost: ghost && getComputedStyle(ghost).transform, dialog: dialog && paintedNow(dialog), queue: queue && getComputedStyle(queue).transform, docked, leaving: !!document.querySelector("[data-room-leaving]") });
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
@@ -1148,6 +1148,53 @@ export const LeadRevealDockPhone: Story = {
   },
 };
 
+/** At 390 a keyboard Reveal keeps focus on Save through the dock: the temporary row's Save hands focus to the docked one (#1325). */
+export const RevealByKeyDockPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: { env: tableEnv("voting") },
+  render: (args) => <RevealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    const reveal = await within(canvasElement).findByRole("button", { name: /^Reveal$/ });
+    const real = window.fetch;
+    window.fetch = (async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    try {
+      reveal.focus();
+      await userEvent.keyboard("{Enter}");
+      (window as unknown as { revealRoom: () => void }).revealRoom();
+      await waitFor(() => expect(canvasElement.querySelector("[data-dock-act]:not(.relative)")).not.toBeNull(), { timeout: 3000 });
+      await waitFor(() => expect(document.activeElement).toBe(canvasElement.querySelector("[data-dock-act]:not(.relative) [data-after-reveal]")));
+    } finally {
+      window.fetch = real;
+    }
+  },
+};
+
+/** At 390 the first round dealt onto an empty table brings its hand up by translate alone: Reveal is never faded (#1325). */
+function DealsLater(props: ComponentProps<typeof PokerRoom>) {
+  const [e, setEnv] = useState(props.env);
+  useEffect(() => {
+    (window as unknown as { dealRoom?: () => void }).dealRoom = () => setEnv(tableEnv("voting"));
+  }, []);
+  return <PokerRoom {...props} env={e} />;
+}
+export const LeadFirstDealPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  args: {
+    env: (() => {
+      const e = tableEnv("voting");
+      (e.state as unknown as { currentStoryId: string | null }).currentStoryId = null;
+      return e;
+    })(),
+  },
+  render: (args) => <DealsLater {...args} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Queue" });
+    const frames = await framesAfter(() => (window as unknown as { dealRoom: () => void }).dealRoom(), 600);
+    await oneLeadEveryFrame(frames.map((f) => f.painted).filter((p) => p.length));
+    await expect(frames.some((f) => f.painted.some((x) => /^Reveal$/.test(x.name)))).toBe(true);
+  },
+};
+
 /** Dealing a split child that was voted on asks first: the dialog's Start fresh round is its one lead (#1325). */
 export const LeadFreshRoundReview: Story = {
   ...lone(() => {
@@ -1172,7 +1219,12 @@ const exitFrames = (viewport: string, makeEnv: () => Envelope, before: (c: HTMLE
     await before(canvasElement);
     if (reduced) document.documentElement.classList.add("reduce");
     try {
-      await oneLeadEveryFrame((await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500)).map((f) => f.painted));
+      const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 1500);
+      await oneLeadEveryFrame(frames.map((f) => f.painted));
+      // From the first frame the room is leaving, the one lead is the summary's Download CSV.
+      const from = frames.findIndex((f) => f.leaving);
+      await expect(from).toBeGreaterThanOrEqual(0);
+      for (const f of frames.slice(from)) await expect(f.painted[0]?.name).toMatch(/Download CSV$/);
     } finally {
       document.documentElement.classList.remove("reduce");
     }
@@ -1214,3 +1266,16 @@ export const LeadFreshRoundReviewEnded: Story = {
     await Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})));
   },
 };
+export const ExitWithUndoOpen = exitFrames("wide1440", () => tableEnv("undo"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Undo split" }));
+  await within(c).findByRole("group", { name: "Undo this split?" });
+});
+export const ExitWithSetEstimateOpen = exitFrames("wide1440", () => tableEnv("undo"), async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: "Round actions" }));
+  await userEvent.click(await within(document.body).findByRole("button", { name: "Set estimate" }));
+  await within(document.body).findByRole("dialog");
+});
+export const ExitWithAddStoryOpen = exitFrames("wide1440", queuedDealEnv, async (c) => {
+  await userEvent.click(await within(c).findByRole("button", { name: /Add story$/ }));
+  await within(document.body).findByRole("dialog", { name: "Add a story" });
+}, false, true);
