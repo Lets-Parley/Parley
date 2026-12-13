@@ -60,8 +60,8 @@ export type Disc = ThrowEvent & {
   px: number; py: number; pa: number;
 };
 
-/** `held`: pairs a rail bounce's contacts pushed apart, by pair, with the separation each may not close below. */
-export type World = { discs: Disc[]; seq: number; held?: Map<string, [Disc, Disc, number]> };
+/** `held`: pairs a rail bounce's contacts pushed apart, by pair, with the separation each may not close below and how many steps it has been 21px apart. */
+export type World = { discs: Disc[]; seq: number; held?: Map<string, [Disc, Disc, number, number?]> };
 
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 
@@ -239,10 +239,11 @@ export function advance(world: World, clock: { last: number; acc: number }, now:
 /** Where to paint a disc `a` of the way from its last step to the next. */
 export const paintAt = (d: Disc, a: number) => ({ x: d.px + (d.x - d.px) * a, y: d.py + (d.y - d.py) * a, ang: d.pa + (d.ang - d.pa) * a });
 
-/** One 60Hz step for every disc. Returns the side-rail bounces it made, where each disc stood before their contacts were re-resolved, and the kinetic energy of the discs those contacts moved, before and after. */
+/** One 60Hz step for every disc. Returns the side-rail bounces it made, where each disc stood before their contacts were re-resolved and (`from`) before the side-by-side push, and the kinetic energy of the discs those contacts moved, before and after. */
 export function stepWorld(world: World) {
   const rails: Bounce[] = [];
   for (const b of world.discs) stepDisc(world, b, rails);
+  const pre = new Map(world.discs.map((d) => [d, { x: d.x, y: d.y }]));
   // Two that came down side by side on one seat: the newer is pushed up, a
   // little a frame, until it rides the older; never more than 2px a frame.
   for (const b of world.discs) {
@@ -260,31 +261,37 @@ export function stepWorld(world: World) {
       b.y -= push; b.vy = Math.min(b.vy, 0); b.contact = true; b.asleep = false; b.slide = false;
     }
   }
-  const ke = { before: 0, after: 0 }, at = rails.length || world.held?.size ? resolve(world, rails, ke) : new Map<Disc, { x: number; y: number }>();
+  const ke = { before: 0, after: 0 }, at = rails.length || world.held?.size ? resolve(world, rails, ke, pre) : new Map<Disc, { x: number; y: number }>();
   world.discs = world.discs.filter((b) => !b.dead);
-  return { rails, at, ke };
+  return { rails, at, ke, from: pre };
 }
 
 /** Kinetic energy as the next step integrates it: a rolling disc moves from its spin round the head, every other from its velocity. */
 const energy = (d: Disc) => (d.mode === "roll" ? (rollR(d.head) * d.w) ** 2 : d.vx * d.vx + d.vy * d.vy) / 2;
-/** The most a contact correction moves a disc in one step, about half a flight's speed: a deep overlap opens in a few steps, never in one jump. */
+/** The most a disc's contacts move it in one step, the side-by-side push included, about half a flight's speed: a deep overlap opens over a few steps, never in one jump. At 2px a pair re-pushed every step can hold a flight's painted x. */
 export const MAX_PUSH = 4;
 
 /**
  * Moves `d` up to `len` along (nx, ny), within what is left of its step's budget, and returns
- * how far it went. An axis that would take it onto or past a side clip, or up onto the top
- * one, stays put.
+ * how far it went along the push. An axis that would take it onto or past a side clip, or up
+ * onto the top one, stays put; it stops short of bringing any of `near` closer than it was
+ * (or under 21px, where it was clear), so a push never makes a new overlap; and short of taking
+ * it more than MAX_PUSH from `from`, where its own step left it.
  */
-function shove(d: Disc, nx: number, ny: number, len: number, budget: Map<Disc, number>) {
-  const go = Math.max(0, Math.min(len, budget.get(d) ?? MAX_PUSH));
-  const x = d.x + nx * go, y = d.y + ny * go, h = d.head;
-  const ox = x > (h.xmin ?? -Infinity) + DISC / 2 && x < (h.xmax ?? Infinity) - DISC / 2, oy = y > room(h);
-  if (ox) d.x = x;
-  if (oy) d.y = y;
-  // It went this far along the push, and moved this far in all: the budget pays for the move.
-  const along = go * ((ox ? nx * nx : 0) + (oy ? ny * ny : 0)), moved = go * Math.hypot(ox ? nx : 0, oy ? ny : 0);
-  budget.set(d, (budget.get(d) ?? MAX_PUSH) - moved);
-  return along;
+function shove(d: Disc, nx: number, ny: number, len: number, budget: Map<Disc, number>, near: Disc[], from = { x: d.x, y: d.y }) {
+  const go = Math.max(0, Math.min(len, budget.get(d) ?? MAX_PUSH)), h = d.head;
+  const x = d.x + nx * go, y = d.y + ny * go;
+  const dx = x > (h.xmin ?? -Infinity) + DISC / 2 && x < (h.xmax ?? Infinity) - DISC / 2 ? nx * go : 0, dy = y > room(h) ? ny * go : 0;
+  // Nor, with the side-by-side push before it, more than MAX_PUSH from where its own step left it.
+  // and never lifted more than 5px over the whole step (a 2px push plus a bounce): no lift from nowhere.
+  const ok = (t: number) => Math.hypot(d.x + dx * t - from.x, d.y + dy * t - from.y) <= Math.max(MAX_PUSH, Math.hypot(d.x - from.x, d.y - from.y)) + 1e-9
+    && d.py - (d.y + dy * t) <= Math.max(5, d.py - d.y) + 1e-9 && near.every((c) => Math.hypot(d.x + dx * t - c.x, d.y + dy * t - c.y) >= Math.min(COLUMN_GAP - 1, Math.hypot(d.x - c.x, d.y - c.y)) - 1e-9);
+  let t = 1;
+  if (!ok(1)) { let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; } t = lo; }
+  d.x += dx * t; d.y += dy * t;
+  // The budget pays for the move; the return is how far it went along the push.
+  budget.set(d, (budget.get(d) ?? MAX_PUSH) - Math.hypot(dx, dy) * t);
+  return (dx * nx + dy * ny) * t;
 }
 
 /**
@@ -299,10 +306,10 @@ function shove(d: Disc, nx: number, ny: number, len: number, budget: Map<Disc, n
  * not pushed and its spin is untouched, and the other reflects off it as off a wall, at E2. A
  * pushed disc's other contacts may not close below where they stood before the step.
  *
- * Follow-through: every pair this has pushed is held, by pair, until it is 21px apart or no
- * longer touching; each step it may not close below the farthest it has been since, up to 21px.
+ * Follow-through: every pair this has pushed is held, by pair, until it has been 21px apart
+ * for 3 steps, or no longer touches; each step it may not close below the farthest it has been since, up to 21px.
  */
-function resolve(world: World, rails: Bounce[], ke: { before: number; after: number }) {
+function resolve(world: World, rails: Bounce[], ke: { before: number; after: number }, pre: Map<Disc, { x: number; y: number }>) {
   const hit = (d: Disc) => !d.dead && (d.mode === "air" || d.mode === "roll");
   const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= b.py - 2;
   const meet = (b: Disc, o: Disc) => b !== o && b.to === o.to && hit(b) && hit(o) && ((b.landed && o.landed) || under(b, o) || under(o, b));
@@ -326,9 +333,10 @@ function resolve(world: World, rails: Bounce[], ke: { before: number; after: num
       for (const q of [b, o]) if (!touched.has(q)) { touched.add(q); ke.before += energy(q); }
       const nx = d > 1e-9 ? dx / d : 0, ny = d > 1e-9 ? dy / d : b.seq > o.seq ? -1 : 1, pen = want - d;
       const rb = b.mode === "roll", ro = o.mode === "roll";
-      let mb = rb ? 0 : shove(b, nx, ny, ro ? pen : pen / 2, budget);
-      const mo = ro ? 0 : shove(o, -nx, -ny, pen - mb, budget);
-      if (!rb) mb += shove(b, nx, ny, pen - mb - mo, budget);
+      const near = (q: Disc) => world.discs.filter((c) => c !== b && c !== o && meet(q, c));
+      let mb = rb ? 0 : shove(b, nx, ny, ro ? pen : pen / 2, budget, near(b), pre.get(b));
+      const mo = ro ? 0 : shove(o, -nx, -ny, pen - mb, budget, near(o), pre.get(o));
+      if (!rb) mb += shove(b, nx, ny, pen - mb - mo, budget, near(b), pre.get(b));
       const vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny, bn = b.vx * nx + b.vy * ny, on = o.vx * nx + o.vy * ny;
       if (!rb && !ro && vn < 0) { const j = (-(1 + E2) * vn) / 2; b.vx += j * nx; b.vy += j * ny; o.vx -= j * nx; o.vy -= j * ny; }
       else if (ro && !rb && bn < 0) { b.vx -= (1 + E2) * bn * nx; b.vy -= (1 + E2) * bn * ny; }
@@ -338,10 +346,11 @@ function resolve(world: World, rails: Bounce[], ke: { before: number; after: num
       for (const q of [b, o]) for (const c of world.discs) if (c !== b && c !== o && meet(q, c) && !pairs.has(key(q, c))) pairs.set(key(q, c), [q, c, gap(q, c)]);
     }
   }
-  for (const [k, [b, o, want]] of held) {
-    const d = Math.hypot(b.x - o.x, b.y - o.y);
-    if (!meet(b, o) || d >= COLUMN_GAP - 1) held.delete(k);
-    else held.set(k, [b, o, Math.max(want, d)]);
+  for (const [k, [b, o, want, calm = 0]] of held) {
+    const d = Math.hypot(b.x - o.x, b.y - o.y), apart = d >= COLUMN_GAP - 1 - 1e-9;
+    // Let go only after 3 steps apart: a pair that just reached 21px can still be closing.
+    if (!meet(b, o) || (apart && calm >= 2)) held.delete(k);
+    else held.set(k, [b, o, Math.max(want, Math.min(COLUMN_GAP - 1, d)), apart ? calm + 1 : 0]);
   }
   for (const q of touched) ke.after += energy(q);
   return at;

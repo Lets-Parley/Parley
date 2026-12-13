@@ -16,7 +16,7 @@ const meghan: Head = { cx: 300, cy: 200, r: 24, w: 800, fall: 330 };
 const kyle: Head = { cx: 120, cy: 210, r: 24, w: 800, fall: 330 };
 const ev = (id: string, from: string, to: string) => ({ id, from, to, emote: "heart" });
 
-type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; landed: boolean; seq: number; rail?: number; ax: number; ay: number; gain: number };
+type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; landed: boolean; seq: number; rail?: number; ax: number; ay: number; fx: number; fy: number; gain: number };
 
 /** Steps the world, logging every disc each frame, plus the minimum center distance between landed discs on one head. */
 function run(world: World, frames: number, at: Record<number, () => void> = {}) {
@@ -24,12 +24,12 @@ function run(world: World, frames: number, at: Record<number, () => void> = {}) 
   let minPair = Infinity;
   for (let f = 0; f < frames; f++) {
     at[f]?.();
-    const { rails, at: was, ke } = stepWorld(world);
+    const { rails, at: was, ke, from } = stepWorld(world);
     const landed = world.discs.filter((d) => (d.landed || d.mode === "still") && d.mode !== "free");
     for (let i = 0; i < landed.length; i++) for (let j = i + 1; j < landed.length; j++) {
       if (landed[i].to === landed[j].to) minPair = Math.min(minPair, Math.hypot(landed[i].x - landed[j].x, landed[i].y - landed[j].y));
     }
-    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide, landed: d.landed, seq: d.seq, rail: rails.find(([b]) => b === d)?.[1], ax: was.get(d)?.x ?? d.x, ay: was.get(d)?.y ?? d.y, gain: ke.after - ke.before });
+    for (const d of world.discs) rows.push({ f, id: d.id, x: d.x, y: d.y, ang: d.ang, contact: d.contact, op: d.op, mode: d.mode, px: d.px, py: d.py, vx: d.vx, vy: d.vy, rest: d.asleep || d.slide, landed: d.landed, seq: d.seq, rail: rails.find(([b]) => b === d)?.[1], ax: was.get(d)?.x ?? d.x, ay: was.get(d)?.y ?? d.y, fx: from.get(d)?.x ?? d.x, fy: from.get(d)?.y ?? d.y, gain: ke.after - ke.before });
   }
   return { rows, minPair };
 }
@@ -450,12 +450,13 @@ describe("throw engine", () => {
    * falls behind the seats through everything):
    * - leave a pair under 21px that the same tick, before re-resolution and with each bouncer on
    *   its rail line, left 21px or more apart (created), or closer than that (deepened);
-   * - move any disc more than MAX_PUSH (4px) in one tick;
+   * - move any disc more than MAX_PUSH (4px) in one tick, side-by-side push and re-resolution together;
    * - leave a pair touching a bouncer under 21px for more than 6 ticks (unless it stops touching);
    * - leave a moved disc closer to any disc than before re-resolution, where that was under 21px
    *   (or under 21px, where it was clear): a primary pair, or a third disc after it;
    * - let a pushed pair, until it is 21px apart or stops touching, close below the farthest it has
-   *   been since (up to 21px);
+   *   been since (up to 21px), unless one of them has moved its most that tick; or, once 21px
+   *   apart, close under 21px again within 3 ticks;
    * - add kinetic energy, as the next tick integrates it.
    */
   function railCheck(rows: Row[]) {
@@ -471,8 +472,8 @@ describe("throw engine", () => {
       if (!now) continue;
       for (const r of now) {
         if (r.gain > 1e-9) return `${r.id}@${f} adds energy ${r.gain}`;
-        const moved = Math.hypot(r.x - r.ax, r.y - r.ay);
-        if (moved > MAX_PUSH + 1e-9) return `${r.id}@${f} moved ${moved.toFixed(3)}px in one tick`;
+        const moved = Math.hypot(r.x - r.ax, r.y - r.ay), total = Math.hypot(r.x - r.fx, r.y - r.fy);
+        if (total > MAX_PUSH + 1e-9) return `${r.id}@${f} moved ${total.toFixed(3)}px in one tick`;
         for (const o of now) {
           if (o === r || !meet(r, o)) continue;
           const d = gap(r, o);
@@ -490,8 +491,17 @@ describe("throw engine", () => {
           if (was(r, o) >= Math.min(21, line) - 1e-6) continue;
           for (let g = f + 1, far = d; ; g++) {
             const r1 = find(g, r.id), o1 = find(g, o.id);
-            if (!r1 || !o1 || !meet(r1, o1) || gap(r1, o1) >= 21 - 1e-9) break;
-            if (gap(r1, o1) < Math.min(21, far) - 1e-6) return `${r.id}@${g} closes ${far.toFixed(3)} to ${gap(r1, o1).toFixed(3)}px on ${o.id}`;
+            if (!r1 || !o1 || !meet(r1, o1)) break;
+            if (gap(r1, o1) >= 21 - 1e-9) {
+              for (let h = g + 1; h <= g + 3; h++) {
+                const r2 = find(h, r.id), o2 = find(h, o.id);
+                if (r2 && o2 && meet(r2, o2) && gap(r2, o2) < 21 - 1e-6) return `${r.id}@${h} recloses to ${gap(r2, o2).toFixed(3)}px on ${o.id}`;
+              }
+              break;
+            }
+            // Unless one of them already moved its most for the tick (MAX_PUSH from where its own step left it): the cap wins over the hold.
+            const spent = [r1, o1].some((q) => Math.hypot(q.x - q.fx, q.y - q.fy) >= MAX_PUSH - 1e-6);
+            if (!spent && gap(r1, o1) < Math.min(21, far) - 1e-6) return `${r.id}@${g} closes ${far.toFixed(3)} to ${gap(r1, o1).toFixed(3)}px on ${o.id}`;
             far = Math.max(far, gap(r1, o1));
           }
         }
@@ -511,8 +521,21 @@ describe("throw engine", () => {
     [11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86], ["fly", "fly", "fly", "fly"]],
     // Parted by a bounce, then closed again on later ticks unless the pair is held.
     arrivals(128, "derek", false),
+    // A push off the bouncer drove a third disc toward a roller, from 21.703 to 19.999px.
+    [5719, "derek", ["yolanda", "meghan", "kyle", "carrie"], [1, 3, 4, 5], ["fly", "fly", "place", "fly"]],
+    arrivals(6643, "derek", false),
   ] as const)("seed %i at %s: a rail bounce's contacts part, and stay parted", (seed, to, from, ticks, how) => {
     expect(railCheck(burst(seed, to, [...from], [...ticks], [...how]))).toBeNull();
+  });
+
+  it("seed 9556 at derek: a correction adds to the side-by-side push no more than a bounce's rise", () => {
+    const [, , from, ticks, how] = arrivals(9556, "derek", false);
+    inBounds(burst(9556, "derek", [...from], [...ticks], [...how]), "seed 9556");
+  });
+
+  it("seed 128 at derek: a pair re-pushed every tick never holds a flight's painted x (2px a tick would)", () => {
+    const [, , from, ticks, how] = arrivals(128, "derek", false);
+    expect(clipped(burst(128, "derek", [...from], [...ticks], [...how]), 1, 0.3)).toBeNull();
   });
 
   it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s): no rail bounce closes a pair under 21px", (staggered) => {
