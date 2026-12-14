@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { MemoryRouter } from "react-router-dom";
 import { expect, within } from "storybook/test";
 import { DeadEnd } from "./DeadEnd";
-import { edgedControls } from "../test/oneEdge";
+import { oneEdge } from "../test/oneEdge";
 
 // DeadEnd paints its own Tabletop world and takes focus on its heading.
 const meta = {
@@ -15,10 +15,9 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const phone = { viewport: { value: "phone", isRotated: false } };
-// Finding: the link wears the piece edge through its class but carries no data-lead, so oneEdge() would refuse it.
 const leadsHome: Story["play"] = async ({ canvasElement }) => {
   await expect(within(canvasElement).getByRole("heading", { level: 1 })).toHaveFocus();
-  await expect(edgedControls(canvasElement).map((b) => b.textContent)).toEqual(["Go to your spaces"]);
+  await oneEdge(canvasElement, /Go to your spaces/);
 };
 
 export const Default: Story = { play: leadsHome };

@@ -6,8 +6,8 @@ import { ToastProvider } from "../lib/ui";
 import { oneEdge } from "../test/oneEdge";
 
 const people: Person[] = [
-  // A portrait, not initials: the dimmed initials chip is 3.61:1 in light (a finding, see the PR).
-  { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, avatarIcon: "bo", spectator: false },
+  // Initials, not a portrait: the claim card's avatar must hold 4.5:1 (axe color-contrast) with the initials drawn.
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false },
   { userId: "kyle", name: "Kyle Brennan", avatarHue: 30, spectator: false },
   { userId: "guest", name: "Levi", avatarHue: 120, spectator: false, guest: true },
 ];
