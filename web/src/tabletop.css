@@ -316,6 +316,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-menu] :is(a, button):is(:hover, :focus-visible) { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-menu] :is(a, button).text-stop { color: var(--tt-stop); }
+/* A piece button inside a menu (Invite's copy) keeps its own ink and fill; the row rules above would paint it --tt-ink on --tt-action, 1:1. */
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:not(:disabled, [aria-disabled="true"]) { color: var(--tt-action-ink); }
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:focus-visible { background: var(--tt-action); }
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
 [data-world="tabletop"] [data-menu] hr { border-color: var(--tt-line); margin: 6px 4px; }
 
 /* Toast */
