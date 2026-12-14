@@ -152,3 +152,12 @@ const imported = dialogLeads(/^Done$/, async (body) => {
 });
 export const LeadDonePhone: Story = imported[0];
 export const LeadDoneWide: Story = imported[1];
+
+/** Words typed with no Search press: results appear after the pause. */
+export const LiveResults: Story = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.type(page.getByLabelText("Find issues"), "rate limit");
+    await expect(await page.findByText("2 issues found", {}, { timeout: 3000 })).toBeVisible();
+  },
+};
