@@ -182,7 +182,7 @@ cleared. When every story has a current estimate the facilitator is asked once,
 in the page, **All N stories are estimated. What about PAR-150?**:
 
 - **Use the total: 15** records the sum of the stories as the ticket's
-  estimate, shown everywhere as **Story total**. It is offered only when every
+  estimate, shown everywhere as **Sum of parts**. It is offered only when every
   story has a current numeric estimate, so not with T-shirt sizes.
 - **Estimate PAR-150 with the team** deals the ticket itself for an ordinary
   round; the stories and their estimates are untouched.
@@ -327,9 +327,10 @@ See the [API contract](/reference/api/#planning-poker) and
 An adopted child has its own estimate and one active voting round. **Reveal**
 opens the votes; it does not accept points. **Save** records a Poker estimate for
 the named active child and the reviewed round. **Set estimate** starts with no
-selected card and accepts a value from the room's copied deck as
-**Facilitator-set**, without claiming consensus. Specials and numbers between
-cards cannot be accepted. Historical estimates keep their historical provenance.
+selected card and accepts a value from the room's copied deck, shown as
+**Set by the facilitator**, without claiming consensus. Specials and numbers between
+cards cannot be accepted. Earlier estimates keep their provenance and show as
+**Earlier estimate**. A team vote is the ordinary case and carries no label.
 
 Dealing a child with earlier votes offers **Start fresh round**. **Keep working
 on this round** cancels without changing anything. Switching away from a live or
@@ -374,7 +375,7 @@ is enabled again. Signed-link guests do not have this account setting.
 Work goes in as either a **ticket** — with a reference like `PLAT-412` — or an
 **ad-hoc** line item, which is what you want when someone says "and what about
 the migration script?" mid-session. Both take optional notes, and both can be
-reordered with the arrows. One **+ Add story** control opens the dialog for
+reordered with the arrows. One **Add story** control opens the dialog for
 both, with the ticket ID optional; **Point something now** inside it deals an
 ad-hoc round straight to the table. The queue header counts how far the room
 has come ("1 of 4 estimated · 8 pts", with points left out when a deck is

@@ -5099,7 +5099,7 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     renderApp(<StandupRoom env={envelope({ state: st })} me={me} />);
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.className).not.toContain("tt-btn-signal");
-    expect(screen.getByTestId("next-speaker").textContent).toBe("");
+    expect(screen.queryByTestId("next-speaker") === null).toBe(true);
   });
 
   it("says End turn, not Next, to a facilitator ending a turn whose outcome is absent", () => {
@@ -5115,7 +5115,7 @@ describe("StandupRoom Done edge cases (#1125)", () => {
     const st = { ...standupState("marcus"), turnEndsRound: false } as Envelope["state"];
     renderApp(<StandupRoom env={envelope({ state: st })} me={me} guest />);
     expect(screen.getByRole("button", { name: "Done" }).className).toContain("tt-btn-signal");
-    expect(screen.getByTestId("next-speaker").textContent).toBe("");
+    expect(screen.queryByTestId("next-speaker") === null).toBe(true);
   });
 
   it("keeps the last Done mounted through its exit into the recap", () => {
@@ -5207,5 +5207,20 @@ describe("StandupRoom Done edge cases (#1125)", () => {
       delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
       rect.mockRestore();
     }
+  });
+});
+
+describe("StandupRoom Next pill without the server's word (#1371)", () => {
+  it("falls back to the next unskipped entry when the server does not say who follows", () => {
+    const state = { ...standupState(), turnEndsRound: undefined, nextSpeakerId: undefined } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state })} me={me} />);
+    expect(screen.getByTestId("next-speaker").textContent).toBe("Next: Marcus Okonjo");
+  });
+
+  it("draws no empty pill when nobody is known to follow", () => {
+    const state = { ...standupState("marcus"), turnEndsRound: undefined } as Envelope["state"];
+    renderApp(<StandupRoom env={envelope({ state })} me={me} />);
+    expect(screen.queryByTestId("next-speaker") === null).toBe(true);
+    expect(document.querySelector(".tt-su-next-stack") === null).toBe(true);
   });
 });

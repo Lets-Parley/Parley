@@ -91,11 +91,15 @@ describe("ConsentDialog", () => {
     focusManager.setFocused(undefined);
   });
 
-  it("offers only Close when the preview fails", async () => {
+  it("says why a failed preview failed and leads with Try again beside a quiet Close", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ error: "that bundle is not in the catalog" }), { status: 404 })));
     renderApp(dialog("acme"));
-    expect((await screen.findByRole("alert")).textContent).toContain("that bundle is not in the catalog");
-    expect(screen.getAllByRole("button", { name: "Close" }).some((b) => b.textContent === "Close")).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't check what this plugin may do. This bundle is no longer in the catalog. Nothing was installed.");
+    expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("data-lead")).toBe(true);
+    const close = screen.getAllByRole("button", { name: "Close" }).find((b) => b.textContent === "Close")!;
+    expect(close.hasAttribute("data-lead")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(previewPosts()).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });

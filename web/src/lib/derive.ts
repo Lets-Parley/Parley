@@ -92,7 +92,7 @@ export function sessionTally(stories: Story[]) {
 export function estimateLabel(story: Story): string {
   if (story.estimate == null) return "Unestimated";
   if (story.estimateNeedsReview) return `Needs review · previous ${story.estimate}`;
-  return `${story.estimate} · ${provenanceText(story.estimateProvenance)}`;
+  return [story.estimate, provenanceText(story.estimateProvenance)].filter(Boolean).join(" · ");
 }
 
 /**

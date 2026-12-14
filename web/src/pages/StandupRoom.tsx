@@ -1266,7 +1266,9 @@ export function StandupRoom({
   // matters, and it says only what the server does: who follows, or that
   // this is the last turn. The hidden lines are width placeholders.
   const nextLines = st.entries.map((_, i) => {
-    const after = i === caughtIndex ? caughtNext : st.entries.slice(i + 1).find((n) => !n.skipped);
+    const later = st.entries.slice(i + 1).find((n) => !n.skipped);
+    // An older server, or a guest, is not told who follows: the next unskipped entry stands in.
+    const after = i === caughtIndex ? caughtNext ?? (caughtEnds === undefined ? later : undefined) : later;
     const rest = after ? [after] : [];
     const ends = i === caughtIndex ? caughtEnds : !after;
     return { rest, text: after ? `Next: ${nameOf(after.userId)}` : ends ? "Last turn" : "" };
@@ -1581,7 +1583,7 @@ export function StandupRoom({
             seats={circleSeats}
             holder={speaking ? st.currentSpeakerId : null}
             footer={
-              speaking && (
+              speaking && nextLines[caughtIndex]?.text && (
                 <span className="tt-su-next-stack">
                   {nextLines.map((l, i) => (
                     <span key={i} data-on={i === caughtIndex || undefined} aria-hidden={i !== caughtIndex || undefined}>

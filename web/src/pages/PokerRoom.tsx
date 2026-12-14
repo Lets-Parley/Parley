@@ -555,7 +555,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   async function run(
     fn: () => Promise<unknown>,
-    opts: { where?: "room" | "queue" | "deal" | "review"; retry?: boolean; refreshOnConflict?: boolean } = {},
+    opts: { where?: "room" | "queue" | "deal" | "review"; retry?: boolean; refreshOnConflict?: boolean; what?: string } = {},
   ) {
     try {
       setFail(null);
@@ -565,7 +565,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       if (opts.refreshOnConflict && e instanceof ApiError && e.status === 409) void room.refresh().catch(() => undefined);
       setFail({
         where: opts.where ?? "room",
-        msg: plainErrorText(e),
+        // Name the action, so nobody wonders whether it went through.
+        msg: opts.what ? `Couldn't ${opts.what}. ${plainErrorText(e)}` : plainErrorText(e),
         // Only offer a retry where re-running the call is harmless.
         retry: opts.retry ? fn : undefined,
       });
@@ -733,7 +734,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {current.title || current.ref || "ad hoc round"}
       </h2>
       {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
-      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Accepted {faceOf(current.estimate)} · {provenanceText(current.estimateProvenance)}</p>}
+      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{[`Accepted ${faceOf(current.estimate)}`, provenanceText(current.estimateProvenance)].filter(Boolean).join(" · ")}</p>}
       {current.notes && (
         <p className="mt-0.5 text-xs text-(color:--tt-ink-mute)">{current.notes}</p>
       )}
@@ -815,13 +816,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current}
           data-pending={(isAnswerPending && status === "live") || undefined}
-          aria-disabled={isAnswerPending || undefined}
+          aria-disabled={isAnswerPending || status !== "live" || undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
           onClick={(e) => { if (isAnswerPending || status !== "live") return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
-      ) : (
+      ) : null}
+      {!env.revealed && status !== "live" && <span className="text-[13px] font-semibold text-(color:--tt-ink-mute)">Reconnecting…</span>}
+      {!env.revealed ? null : (
         (acceptedThisRound && current?.estimate ? (
           // The round is written down. The button used to stay put and
           // still say "Save", so the only evidence of the save expired
@@ -853,7 +856,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               onClick={() => {
                 const value = hero.save!;
                 void answerOnce(async () => {
-                  if (await run(() => action(env.id, "story", { storyId: current!.id, estimate: value, expectedRevision: current!.contentRevision, acceptanceMode: "poker", expectedScopeRevision: current!.scopeRevision ?? 0, expectedRoundVersion: st.roundVersion }))) {
+                  if (await run(() => action(env.id, "story", { storyId: current!.id, estimate: value, expectedRevision: current!.contentRevision, acceptanceMode: "poker", expectedScopeRevision: current!.scopeRevision ?? 0, expectedRoundVersion: st.roundVersion }), { retry: true, what: `save ${hero.value} to ${current!.ref || storyName(current!)}` })) {
                     // The "Saved" chip is the visible confirmation, so this one is
                     // spoken only: a toast on top of it made two.
                     setAnnounceKey((k) => k + 1);
@@ -1254,7 +1257,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
       {phone && fail?.where === "deal" && (
         <div className="w-full">
-          <ErrorRow fail={fail} onDismiss={() => setFail(null)} />
+          <ErrorRow fail={fail} onDismiss={() => setFail(null)} onRetry={fail.retry && (() => void run(fail.retry!, { where: "deal", retry: true }))} />
         </div>
       )}
       <div ref={stage} hidden={phone && !ended && !overlap && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
@@ -1789,7 +1792,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     await answerOnce(async () => {
       // A reviewed deal answers in its dialog; any other deal above both phone
       // panes, so switching panes never hides it (#1183).
-      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal"});
+      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal",retry:true,what:`deal ${storyName(story)}`});
     });
     if (isDealt && !story.parentId && !hasRetainedDraft) {
       setDraftingParentId(null);
@@ -1806,7 +1809,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       const isSaved = await run(() => action(env.id, "parent-estimate", parentTotalRequest(target, total)), { refreshOnConflict: true });
       if (!isSaved && !(await isParentAnswerRecorded(target.parent.id, true))) return;
       setReopenedQuestionParentId(null);
-      say(`${target.parent.ref || storyName(target.parent)} estimated at ${total} · Story total`);
+      say(`${target.parent.ref || storyName(target.parent)} estimated at ${total} · Sum of parts`);
     });
   }
 

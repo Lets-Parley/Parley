@@ -397,7 +397,7 @@ export function StoryCard({
           <p id={estimateQuestionId} data-q="">
             Set {faceOf(estimateToConfirm)} while this round is live?
           </p>
-          <p>It is recorded as Facilitator-set. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
+          <p>It is recorded as set by the facilitator. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
           <div data-btns="">
             <button
               type="button"

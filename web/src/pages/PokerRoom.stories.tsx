@@ -1082,7 +1082,7 @@ const addDropReady = (viewport: string): Story => ({
     const c = within(canvasElement);
     if (viewport === "phone") await userEvent.click(await c.findByRole("button", { name: "Queue" }));
     await oneEdge(canvasElement, /^Deal/, false);
-    const add = c.getByRole("button", { name: "+ Add story" });
+    const add = c.getByRole("button", { name: "Add story" });
     await expect(getComputedStyle(add).transitionProperty).not.toMatch(/box-shadow/);
   },
 });
@@ -1489,3 +1489,39 @@ export const SummaryCaptionsPhone: Story = {
     await expect(right).toBeLessThanOrEqual(window.innerWidth);
   },
 };
+
+/** Both stories estimated, the second still on the table, Jira connected: the bar agrees with its count, and Add story and Import share one row (#1371). */
+function queueEnv(): Envelope {
+  const e = env();
+  e.state.stories = [{ ...story("a", "Set up CI", 1), estimate: "3" }, { ...story("b", "Ship the deck", 2), estimate: "5", status: "voting" }] as Envelope["state"]["stories"];
+  e.state.currentStoryId = "b";
+  return e;
+}
+const jiraConnected = () => {
+  const real = window.fetch;
+  window.fetch = ((input: RequestInfo | URL) =>
+    Promise.resolve(
+      String(input).includes("/jira/connection")
+        ? new Response(JSON.stringify({ connected: true, sites: [], needsReconnect: false }), { status: 200 })
+        : new Response("[]", { status: 200 }),
+    )) as typeof fetch;
+  return () => void (window.fetch = real);
+};
+const queueAt = (value: "phone" | "w1024" | "w1440"): Story => ({
+  args: { env: queueEnv() },
+  globals: { viewport: { value, isRotated: false } },
+  beforeEach: jiraConnected,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    if (value === "phone") await userEvent.click(c.getByRole("button", { name: "Queue" }));
+    const imp = await c.findByRole("button", { name: "Import from Jira" });
+    const add = c.getByRole("button", { name: "Add story" });
+    await expect(imp.parentElement === add.parentElement).toBe(true);
+    await expect(Math.round(imp.getBoundingClientRect().top)).toBe(Math.round(add.getBoundingClientRect().top));
+    await expect(canvasElement.querySelector("[data-segbar]")!.getAttribute("aria-label")).toBe("2 estimated, 0 to go");
+    await expect(canvasElement.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedTo go");
+  },
+});
+export const QueueEstimatedOnTableAt1440 = queueAt("w1440");
+export const QueueEstimatedOnTableAt1024 = queueAt("w1024");
+export const QueueEstimatedOnTableAt390 = queueAt("phone");

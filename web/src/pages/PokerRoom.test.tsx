@@ -613,7 +613,7 @@ describe("PokerRoom errors", () => {
     const env = envelope({ facilitatorConnected: true });
     renderApp(<PokerRoom env={env} me={dana} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.click(screen.getByRole("button", { name: "Point something now" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not add the round.");
@@ -2570,7 +2570,7 @@ describe("estimating a committed split one story after another", () => {
     settle(env, "b", "c");
     Object.assign(story(env, "parent"), { estimate: "13", estimateProvenance: "story-total", parentEstimateAnsweredRevision: 3 });
     const fresh = renderApp(<PokerRoom env={{ ...env, facilitatorId: "dana" }} me={me} />);
-    expect(screen.getByText((_, node) => node?.textContent === "13 · Story total")).toBeTruthy();
+    expect(screen.getByText((_, node) => node?.textContent === "13 · Sum of parts")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Refresh the total/ })).toBeNull();
     fresh.unmount();
 
@@ -3398,7 +3398,7 @@ describe("estimating a committed split one story after another", () => {
       await userEvent.click(within(question()!).getByRole("button", { name: "Use the total: 13" }));
       await waitFor(() => expect(question()).toBeNull());
       await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-      expect(screen.getAllByText(/Story total/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Sum of parts/).length).toBeGreaterThan(0);
     });
 
     it("takes the open split out of the page after the handover, and brings it back clean on reopen", async () => {
@@ -3418,14 +3418,14 @@ describe("estimating a committed split one story after another", () => {
       const { env } = committed({ current: "a", revealed: false });
       const view = renderApp(<PokerRoom env={env} me={me} />);
       const queue = screen.getByRole("complementary", { name: /Story queue/ });
-      expect(within(queue).getByRole("button", { name: "+ Add story" })).toBeTruthy();
+      expect(within(queue).getByRole("button", { name: "Add story" })).toBeTruthy();
       view.rerender(<PokerRoom env={{ ...structuredClone(env), endedAt: "2026-10-12T10:00:00Z", version: env.version + 1 }} me={me} />);
       // The summary lays over the stage while the room still leaves.
       await waitFor(() => expect(document.querySelector("[data-summary][data-enter]")).toBeTruthy());
       expect(document.querySelector("[data-room-leaving]")).toBeTruthy();
       expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("Not dealt");
       expect(queue.querySelector('[aria-current="true"]')).toBeNull();
-      expect(within(queue).queryByRole("button", { name: "+ Add story" })).toBeNull();
+      expect(within(queue).queryByRole("button", { name: "Add story" })).toBeNull();
     });
 
     it("marks no queue row as current once the session has ended", () => {
@@ -4867,4 +4867,103 @@ it("retries a failed Jira status check instead of hiding Import for the session"
   });
   renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={{ id: "dana", name: "Dana Whitfield", avatarHue: 10 }} />);
   expect(await screen.findByRole("button", { name: "Import from Jira" }, { timeout: 4000 })).toBeTruthy();
+});
+
+describe("PokerRoom live state tells the truth (#1371)", () => {
+  const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+  const jira = (connected: boolean) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      if (url.includes("/jira/connection"))
+        return Promise.resolve(connected ? new Response(JSON.stringify({ connected: true, sites: [], needsReconnect: false }), { status: 200 }) : new Response(JSON.stringify({ error: "not found" }), { status: 404 }));
+      return Promise.resolve(new Response(JSON.stringify({ error: "unexpected" }), { status: 500 }));
+    });
+
+  it("draws an estimated story on the table as estimated, matching the count", () => {
+    const env = envelope({ facilitatorConnected: true });
+    const base = env.state.stories[0];
+    env.state.stories = [
+      { ...base, id: "a", title: "First", estimate: "3", status: "pending" },
+      { ...base, id: "b", title: "Second", estimate: "5", status: "voting" },
+    ];
+    env.state.currentStoryId = "b";
+    renderApp(<PokerRoom env={env} me={dana} />);
+    const bar = document.querySelector("[data-segbar]")!;
+    expect(bar.getAttribute("aria-label")).toBe("2 estimated, 0 to go");
+    expect(Array.from(bar.querySelectorAll("[data-seg]")).map((s) => s.getAttribute("data-seg")).join(" ")).toBe("done done");
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedTo go");
+  });
+
+  it("groups Add story and Import in one cluster and names Jira in the empty queue when connected", async () => {
+    jira(true);
+    const env = envelope({ facilitatorConnected: true });
+    env.state.stories = [];
+    env.state.currentStoryId = null;
+    renderApp(<PokerRoom env={env} me={dana} />);
+    const queue = screen.getByRole("complementary", { name: "Story queue" });
+    const imp = await within(queue).findByRole("button", { name: "Import from Jira" });
+    expect(imp.textContent).toBe("Import");
+    const add = within(queue).getByRole("button", { name: "Add story" });
+    expect(add.parentElement === imp.parentElement).toBe(true);
+    expect(imp.compareDocumentPosition(add) === Node.DOCUMENT_POSITION_PRECEDING).toBe(true);
+    expect(imp.hasAttribute("data-lead")).toBe(false);
+    expect(within(queue).getByText("Nothing queued yet. Add a story or import one from Jira.")).toBeTruthy();
+  });
+
+  it("has no Import and no Jira in the empty queue when Jira is not connected", async () => {
+    const spy = jira(false);
+    const env = envelope({ facilitatorConnected: true });
+    env.state.stories = [];
+    env.state.currentStoryId = null;
+    renderApp(<PokerRoom env={env} me={dana} />);
+    await waitFor(() => expect(spy.mock.calls.some((c) => String(c[0]).includes("/jira/connection"))).toBe(true));
+    const queue = screen.getByRole("complementary", { name: "Story queue" });
+    expect(within(queue).queryByRole("button", { name: "Import from Jira" })).toBeNull();
+    expect(/Jira/.test(queue.textContent ?? "")).toBe(false);
+    expect(within(queue).getByText("Nothing queued yet. Add a story.")).toBeTruthy();
+  });
+
+  it("shows Reveal as disabled with a reason while reconnecting", () => {
+    const env = envelope({ facilitatorConnected: true });
+    env.state.stories[0].votedUserIds = ["marcus"];
+    renderApp(<PokerRoom env={env} me={dana} status="reconnecting" />);
+    expect(screen.getByRole("button", { name: "Reveal" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Reconnecting…")).toBeTruthy();
+  });
+
+  it("names a failed save, keeps the Save, and offers Try again", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response("{}", { status: 500 })));
+    const env = envelope({ facilitatorConnected: true, revealed: true });
+    env.state.stories[0].results = { histogram: [{ value: "3", count: 2 }], median: 3, average: 3, consensus: true };
+    renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save 3 to story" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent!.startsWith("Couldn't save 3 to PLAT-412.")).toBe(true);
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save 3 to story" })).toBeTruthy();
+  });
+
+  it("names a refused deal and offers Try again on a phone", async () => {
+    phoneView(true);
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ error: "deal refused" }), { status: 500 })));
+    renderApp(<PokerRoom env={emptyTable([{ id: "a", title: "Set up CI" }])} me={me} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deal Set up CI" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent!.startsWith("Couldn't deal Set up CI.")).toBe(true);
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("hides provenance for a team vote and says who set it otherwise", () => {
+    const env = envelope({ facilitatorConnected: true });
+    env.state.stories[0].estimate = "5";
+    env.state.stories[0].estimateProvenance = "poker";
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText("Accepted 5")).toBeTruthy();
+    const set = envelope({ facilitatorConnected: true, version: 2 });
+    set.state.stories[0].estimate = "5";
+    set.state.stories[0].estimateProvenance = "facilitator-set";
+    rerender(<PokerRoom env={set} me={dana} />);
+    expect(screen.getByText("Accepted 5 · Set by the facilitator")).toBeTruthy();
+  });
 });

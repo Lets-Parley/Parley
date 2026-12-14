@@ -198,6 +198,7 @@ export function StoryQueue({
     enabled: isFacilitator && !!orgSlug,
     retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status < 500),
   });
+  const jiraConnected = isFacilitator && Boolean(jira.data?.connected);
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
@@ -219,7 +220,8 @@ export function StoryQueue({
   const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
   // One segment per story, in queue order (prototype .segbar).
   const segs = stories.map((s) =>
-    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
+    // Estimated before current: the bar counts what the count beside it counts.
+    s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.id === currentStoryId ? "current" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
   const todo = ended ? "Not dealt" : "To go";
@@ -268,18 +270,21 @@ export function StoryQueue({
           Story queue
         </h2>
         {isFacilitator && (
-          <button
-            onClick={() => setComposing(true)}
-            data-lead={addLeads || undefined}
-            className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
-          >
-            + Add story
-          </button>
-        )}
-        {isFacilitator && jira.data?.connected && (
-          <button onClick={() => setImporting(true)} className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
-            Import from Jira
-          </button>
+          // One cluster: if the row is too narrow the two actions wrap together, never Import alone.
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              onClick={() => setComposing(true)}
+              data-lead={addLeads || undefined}
+              className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
+            >
+              Add story
+            </button>
+            {jiraConnected && (
+              <button onClick={() => setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
+                Import
+              </button>
+            )}
+          </div>
         )}
       </div>
       {stories.length > 0 && (
@@ -314,7 +319,7 @@ export function StoryQueue({
         // for them — name who fills it instead.
         <p className="tt-sub px-2 py-3.5 text-center text-pretty">
           {isFacilitator
-            ? "Nothing queued. Add a story to get started."
+            ? jiraConnected ? "Nothing queued yet. Add a story or import one from Jira." : "Nothing queued yet. Add a story."
             : "Nothing queued yet — the facilitator deals the next story."}
         </p>
       )}

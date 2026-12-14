@@ -510,7 +510,7 @@ it("keeps active child and parent labels in Meet without exposing unrevealed val
   );
   wsInstances.at(-1)?.onmessage?.({data:JSON.stringify(split)});
   expect(await screen.findByText("Parent context: Original ticket")).toBeTruthy();
-  expect(screen.getByText("API slice · 3 · Facilitator-set")).toBeTruthy();
+  expect(screen.getByText("API slice · 3 · Set by the facilitator")).toBeTruthy();
   expect(screen.getByText("Remaining scope · Unestimated")).toBeTruthy();
   expect(screen.queryByText("13")).toBeNull();
   expect(screen.getByRole("group",{name:"Your vote"})).toBeTruthy();

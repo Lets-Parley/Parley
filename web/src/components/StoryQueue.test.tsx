@@ -31,7 +31,7 @@ describe("StoryQueue add flow", () => {
   it("retains the story draft and explains a failed submission inside the composer", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "network unavailable" }), { status: 500 }));
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Story title"), "Keep this story");
     await userEvent.type(screen.getByLabelText("Notes or link"), "Keep these notes");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
@@ -42,14 +42,14 @@ describe("StoryQueue add flow", () => {
   });
   it("offers one way in, not an ad-hoc button and a ticket button", () => {
     renderQueue();
-    expect(screen.getByRole("button", { name: "+ Add story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add story" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "+ Ad hoc" })).toBeNull();
     expect(screen.queryByRole("button", { name: "+ Ticket" })).toBeNull();
   });
 
   it("labels every field in the dialog, not only by placeholder", async () => {
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     const ticket = screen.getByLabelText("Ticket ID (optional)") as HTMLInputElement;
     expect(ticket.placeholder.length).toBeLessThanOrEqual(12);
     expect(screen.getByLabelText("Story title")).toBeTruthy();
@@ -62,7 +62,7 @@ describe("StoryQueue add flow", () => {
       <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator
         onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.click(screen.getByRole("button", { name: "Point something now" }));
     expect(onQuickRound).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -238,7 +238,7 @@ describe("StoryQueue", () => {
 
   it("enables the composer submit when only the ticket ref is filled in", async () => {
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     const submit = screen.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
@@ -253,7 +253,7 @@ describe("StoryQueue", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 204 }));
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
@@ -337,7 +337,7 @@ describe("StoryQueue", () => {
         onDismiss={vi.fn()}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
@@ -518,7 +518,7 @@ describe("a committed ticket in the queue", () => {
     return screen.getByRole("complementary", { name: /Story queue/ });
   }
   it("shows the ticket's own estimate with where it came from", () => {
-    expect(within(renderCommitted(null)).getByText((_, node) => node?.textContent === "Ticket: 13 · Story total")).toBeTruthy();
+    expect(within(renderCommitted(null)).getByText((_, node) => node?.textContent === "Ticket: 13 · Sum of parts")).toBeTruthy();
   });
   it("says so when the total is out of date", () => {
     expect(within(renderCommitted(null, { estimateNeedsReview: true })).getByText((_, node) => node?.textContent === "Ticket: Needs review · previous 13")).toBeTruthy();

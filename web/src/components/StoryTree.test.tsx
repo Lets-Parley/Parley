@@ -571,7 +571,7 @@ it("asks before setting an estimate on the story whose round is live, and says t
   await user.click(screen.getByRole("button", { name: "Estimate API at 8" }));
   expect(onSetEstimate).not.toHaveBeenCalled();
   const question = screen.getByRole("group", { name: "Set 8 while this round is live?" });
-  expect(within(question).getByText("It is recorded as Facilitator-set. The round on API ends and its votes are discarded.")).toBeTruthy();
+  expect(within(question).getByText("It is recorded as set by the facilitator. The round on API ends and its votes are discarded.")).toBeTruthy();
   expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Keep voting" }));
   await expectNoViolations(view.container);
   await user.click(within(question).getByRole("button", { name: "Keep voting" }));
@@ -1278,7 +1278,7 @@ it("brings the undo question, the discard question and a card's question into vi
 it("shows a ticket's estimate with the number set apart from the words around it", () => {
   renderApp(<SplitStrip fan={splitFanOf(splitRoom(adoptedSplit([childStory("API"), childStory("UI")], { estimate: "3.5", estimateProvenance: "story-total" })).state, "parent")!} />);
   expect(screen.getByText("3.5").className).toContain("font-mono");
-  expect(screen.getByText(/Story total/)).toBeTruthy();
+  expect(screen.getByText(/Sum of parts/)).toBeTruthy();
 });
 
 it("keeps a very long story name short inside the remove and estimate questions", async () => {

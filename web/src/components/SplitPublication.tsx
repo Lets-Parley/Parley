@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, errorText, type Envelope } from "../lib/api";
-import { Modal } from "./Modal";
+import { ErrorRow, Modal } from "./Modal";
 
 type Binding = { Destination: string; IssueType: string; ParentID: string; ParentDisposition: string; ProjectID: string; FieldID: string; Mapping: Record<string,string> };
 type Step = { key: string; kind: string; childId?: string; blockerId?: string; dependentId?: string; title?: string; body?: string; value?: string; waiting?: boolean };
@@ -52,12 +52,13 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
  const [previous,setPrevious]=useState<Previous[]>([]);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ const [again,setAgain]=useState<(()=>Promise<void>)|undefined>();
  const [notice,setNotice]=useState("");
  const [config,setConfig]=useState({owner:"",repository:"",parentId:"",projectId:"",fieldId:"",token:"",readConsent:false,writeConsent:false});
  const name=(id?:string)=>{const s=env.state.stories.find(s=>s.id===id);return s?`${s.title} · ID ${s.id}`:`Unavailable sibling · ID ${id??"unknown"}`;};
  const snapshot=JSON.stringify([env.state.stories.map(s=>[s.id,s.title,s.notes,s.contentRevision,s.scopeRevision,s.planningRole,s.estimate,s.estimateNeedsReview,s.removedAt]),env.state.dependencies,env.state.deck]);
- function reportError(e:unknown){
-  setError(errorText(e));setReview(null);setConsent(false);
+ function reportError(e:unknown,retry?:()=>Promise<void>){
+  setError(errorText(e));setAgain(()=>retry);setReview(null);setConsent(false);
   if(e instanceof ApiError&&[401,403,404].includes(e.status)){
    setConnection(null);setReviewId("");setReceipts([]);setPrevious([]);setSettings(false);setConfig(c=>({...c,token:""}));
   }
@@ -66,16 +67,18 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
  useEffect(()=>{
   if(previousSnapshot.current!==snapshot){previousSnapshot.current=snapshot;setReview(null);setConsent(false);setNotice("Split changed; review the latest payload before publishing.");}
  },[snapshot]);
+ // Try again on a failed connection check asks the server once more.
+ const [attempt,setAttempt]=useState(0);
  useEffect(()=>{
   let live=true;
-  void api<Connection>("GET",root+"/connection").then(value=>{if(live){setConnection(value);setSettings(!value.binding);}}).catch(e=>{if(live)reportError(e);});
+  void api<Connection>("GET",root+"/connection").then(value=>{if(live){setConnection(value);setSettings(!value.binding);}}).catch(e=>{if(live)reportError(e,async()=>{setError("");setAttempt(n=>n+1);});});
   void api<Previous[]>("GET",root+"/reviews").then(value=>{if(live)setPrevious(value);}).catch(()=>{});
   return ()=>{live=false;};
- },[root]);
+ },[root,attempt]);
  const invalidate=()=>{setReview(null);setConsent(false);setReviewId("");setReceipts([]);};
  async function perform(task:()=>Promise<void>) {
   setBusy(true);setError("");setNotice("");
-  try{await task();}catch(e){reportError(e);}finally{setBusy(false);}
+  try{await task();}catch(e){reportError(e,()=>perform(task));}finally{setBusy(false);}
  }
  async function loadReceipts(id:string){setReceipts(await api<Receipt[]>("GET",`${root}/reviews/${id}/receipts`));}
  async function publish(){
@@ -143,11 +146,11 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
     <button type="button" disabled={busy} className={`tt-btn tt-btn-quiet ${target}`} onClick={()=>void perform(async()=>{try{await api("POST",`${root}/reviews/${reviewId}/verify`,{});}finally{await loadReceipts(reviewId);}setNotice("Unknown receipts checked against current GitHub access. No writes were authorized.");})}>Refresh unknown receipts</button>
     <p>To retry failed or pending steps, review the current split again. The same issued identities are retained. If a link needs cleanup, change the local graph, review the explicit removal, then publish.</p>
    </section>}
-   {/* The dialog's lead is shown from the start: waiting while the connection loads, and Close if it never does. */}
+   {/* The dialog's lead is shown from the start: waiting while the connection loads; a failed load offers Try again. */}
    {connection===null&&!error&&<button type="button" disabled data-lead="" className={`tt-btn tt-btn-piece ${target}`}>Checking the connection…</button>}
-   {error&&<p role="alert">{error}</p>}
+   {error&&<ErrorRow fail={{msg:error,retry:again}} onDismiss={()=>setError("")} onRetry={again&&(()=>void again())} retryLocked={busy} />}
    <p role="status" aria-live="polite">{busy?'Checking publication…':notice}</p>
-   <button type="button" data-lead={connection===null&&error?"":undefined} className={`tt-btn ${connection===null&&error?'tt-btn-piece':'tt-btn-quiet'} ${target}`} onClick={onClose}>Close publication review</button>
+   <button type="button" className={`tt-btn tt-btn-quiet ${target}`} onClick={onClose}>Close publication review</button>
   </div>
  </Modal>;
 }

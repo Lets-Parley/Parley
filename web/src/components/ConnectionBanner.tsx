@@ -33,7 +33,8 @@ export function ConnectionBanner({
           : "var(--tt-sunken)",
       }}
     >
-      <span className={"h-2 w-2 shrink-0 rounded-full " + (stale ? "bg-(--tt-stop)" : "bg-(--tt-go)")} />
+      {/* Never the go dot: the socket is down until it is back. */}
+      <span className={"h-2 w-2 shrink-0 rounded-full " + (stale ? "bg-(--tt-stop)" : "bg-(--tt-ink-mute)")} />
       {removed
         ? "You no longer have access to this space — an owner removed you. Ask them for an invite to rejoin."
         : stale
