@@ -548,7 +548,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* The tally stays pinned at the top of the page's scrollport while the felt is in view,
      so a member holding the docked hand still sees how many have voted. */
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; position: sticky; top: 0; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 8px var(--tt-felt); border-radius: 4px; }
-  [data-world="tabletop"] [data-felt] [data-waiting-line] { position: sticky; top: 36px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
+  /* Who the round waits on wraps to two lines rather than cutting a name. */
+  [data-world="tabletop"] [data-felt] [data-waiting-line] { position: sticky; top: 36px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt);; white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
   /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
   [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
