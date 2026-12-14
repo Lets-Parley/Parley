@@ -95,11 +95,11 @@ function takePending(): string | null {
  */
 const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
 const DEMO_SEATS = [
-  { id: "kyle", name: "Kyle", last: "Brennan", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
-  { id: "yolanda", name: "Yolanda", last: "Pierce", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
-  { id: "derek", name: "Derek", last: "Holt", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
-  { id: "meghan", name: "Meghan", last: "Fischer", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
-  { id: "carrie", name: "Carrie", last: "Lawson", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+  { id: "kyle", name: "Kyle", last: "Brennan", icon: "a-4113030", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", last: "Pierce", icon: "a-7060352", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", last: "Holt", icon: "a-4053021", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", last: "Fischer", icon: "a-8200342", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", last: "Lawson", icon: "a-5220052", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
 ] as const;
 const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
 /** The honest result of that hand, in the room's own words. */
@@ -301,7 +301,7 @@ function LinkToSeat() {
         {arrow}
         <li data-step>
           <span className="flex items-center gap-2.5">
-            <Avatar name="Levi" hue={170} icon="wren" size="lg" decorative />
+            <Avatar name="Levi" hue={170} icon="a-2601050" size="lg" decorative />
             <span data-mini-name>Levi</span>
           </span>
           <p>You pick a face and type a name.</p>
@@ -310,10 +310,10 @@ function LinkToSeat() {
         <li data-step>
           <Felt variant="flat" className="flex items-center gap-2.5 px-3 py-2">
             <span className="flex">
-              <Avatar name="Yolanda" hue={120} icon="kit" size="sm" decorative />
-              <Avatar name="Kyle" hue={200} icon="bo" size="sm" decorative />
+              <Avatar name="Yolanda" hue={120} icon="a-7060352" size="sm" decorative />
+              <Avatar name="Kyle" hue={200} icon="a-4113030" size="sm" decorative />
               <span data-you-ring>
-                <Avatar name="Levi" hue={170} icon="wren" size="sm" decorative />
+                <Avatar name="Levi" hue={170} icon="a-2601050" size="sm" decorative />
               </span>
             </span>
             <span data-mini-in>You’re in</span>

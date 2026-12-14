@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -39,19 +40,21 @@ func newUser(t *testing.T, a *app, name string) string {
 
 const chiPkgPath = "github.com/go-chi/chi/v5"
 
-// typeCheckAPIPackage type-checks this package's non-test sources so the
-// static assertions below can resolve a call to the package that declares it
-// rather than to a string that happens to look like one.
-//
-// It uses go/types with the source importer rather than go/packages, because
-// that is the same guarantee out of the standard library and this repository
-// does not otherwise depend on golang.org/x/tools.
-func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info) {
-	t.Helper()
+type apiPackageAnalysis struct {
+	fset            *token.FileSet
+	files           []*ast.File
+	chiNames        map[*ast.Ident]string
+	spaceSelections map[*ast.SelectorExpr]struct{}
+}
+
+// loadAPIPackage caches the non-test package analysis for the static route
+// guards. Keep the syntax and the facts the guards read so the imported
+// package and type graph can be collected after the source check.
+var loadAPIPackage = sync.OnceValues(func() (apiPackageAnalysis, error) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatal(err)
+		return apiPackageAnalysis{}, err
 	}
 	var files []*ast.File
 	for _, e := range entries {
@@ -61,7 +64,7 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
-			t.Fatal(err)
+			return apiPackageAnalysis{}, err
 		}
 		files = append(files, f)
 	}
@@ -69,11 +72,40 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		Uses:       map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
+	// Use the standard-library source importer to resolve which package
+	// declares each call, without adding a dependency on golang.org/x/tools.
 	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
 	if _, err := conf.Check("github.com/lets-parley/parley/internal/api", fset, files, info); err != nil {
-		t.Fatalf("type-checking internal/api: %v", err)
+		return apiPackageAnalysis{}, fmt.Errorf("type-checking internal/api: %w", err)
 	}
-	return fset, files, info
+	analysis := apiPackageAnalysis{
+		fset:            fset,
+		files:           files,
+		chiNames:        make(map[*ast.Ident]string),
+		spaceSelections: make(map[*ast.SelectorExpr]struct{}),
+	}
+	for ident, obj := range info.Uses {
+		if obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == chiPkgPath {
+			analysis.chiNames[ident] = obj.Name()
+		}
+	}
+	for selector, selection := range info.Selections {
+		method := selector.Sel.Name
+		if ast.IsExported(method) && strings.Contains(method, "Slug") &&
+			strings.HasSuffix(selection.Recv().String(), "store.Spaces") {
+			analysis.spaceSelections[selector] = struct{}{}
+		}
+	}
+	return analysis, nil
+})
+
+func typeCheckAPIPackage(t *testing.T) apiPackageAnalysis {
+	t.Helper()
+	analysis, err := loadAPIPackage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return analysis
 }
 
 // enclosingFunc names the top-level function a position falls inside.
@@ -99,7 +131,7 @@ func enclosingFunc(f *ast.File, pos token.Pos) string {
 // this: a handler that re-derived the org would still answer correctly for the
 // happy path.
 func TestOrgParamHasOneReader(t *testing.T) {
-	fset, files, info := typeCheckAPIPackage(t)
+	analysis := typeCheckAPIPackage(t)
 
 	// orgSlugFromRoute is the one reader. requireOrgMember calls it and puts
 	// the resolved org in the request context; handleGetSpace calls it
@@ -108,7 +140,7 @@ func TestOrgParamHasOneReader(t *testing.T) {
 	const permitted = "orgSlugFromRoute"
 
 	found := false
-	for _, f := range files {
+	for _, f := range analysis.files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -127,14 +159,14 @@ func TestOrgParamHasOneReader(t *testing.T) {
 			if !ok {
 				return true
 			}
-			obj := info.Uses[sel.Sel]
-			if obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != chiPkgPath {
+			name, ok := analysis.chiNames[sel.Sel]
+			if !ok {
 				return true
 			}
 			found = true
 			if fn := enclosingFunc(f, call.Pos()); fn != permitted {
 				t.Errorf("%s: %s reads the \"org\" route parameter through chi.%s — read it from the request context with orgFrom instead, so one middleware stays the single source of truth",
-					fset.Position(call.Pos()), fn, obj.Name())
+					analysis.fset.Position(call.Pos()), fn, name)
 			}
 			return true
 		})
@@ -179,9 +211,9 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 		"legacySpaceRedirect": "OrgSlugsForMemberSpaceSlug",
 	}
 
-	fset, files, info := typeCheckAPIPackage(t)
+	analysis := typeCheckAPIPackage(t)
 	seen := map[string]bool{}
-	for _, f := range files {
+	for _, f := range analysis.files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -192,24 +224,14 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 				return true
 			}
 			method := sel.Sel.Name
-			// Any exported store.Spaces method naming a slug resolves a space
-			// by slug as far as this check is concerned.
-			if !ast.IsExported(method) || !strings.Contains(method, "Slug") {
-				return true
-			}
-			// Resolve the receiver to *store.Spaces, so an unrelated BySlug
-			// (store.Orgs has one) is not counted.
-			selection := info.Selections[sel]
-			if selection == nil {
-				return true
-			}
-			recv := selection.Recv().String()
-			if !strings.HasSuffix(recv, "store.Spaces") {
+			// The source checker recorded exported store.Spaces methods
+			// naming a slug, excluding unrelated receivers such as store.Orgs.
+			if _, ok := analysis.spaceSelections[sel]; !ok {
 				return true
 			}
 			fn := enclosingFunc(f, call.Pos())
 			seen[fn] = true
-			pos := fset.Position(call.Pos())
+			pos := analysis.fset.Position(call.Pos())
 			switch {
 			case anonymous[fn]:
 				if method != "BySlugInOrg" {
