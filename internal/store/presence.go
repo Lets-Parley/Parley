@@ -168,12 +168,18 @@ func (p *Presence) InSession(ctx context.Context, sessionID string) ([]string, e
 // in a session and whether targetID can be thrown at: connected on any
 // replica, seated, and not a spectator. accepts is the target's own opt-out,
 // meaningful only when targetPresent is true. Ids are compared as uuid; a
-// malformed target id is sent as null, so it costs the same query and answers
+// malformed or noncanonical target id is sent as null, so it costs the same query and answers
 // "not present" like any other.
 func (p *Presence) ThrowTarget(ctx context.Context, sessionID, throwerID, targetID string) (throwerSeated, targetPresent, accepts bool, err error) {
 	var thrower, target pgtype.UUID
 	_ = thrower.Scan(throwerID)
-	_ = target.Scan(targetID)
+	// Only the canonical spelling names a person: Scan also accepts uppercase,
+	// braces and urn: forms, which main's text compare never matched.
+	if target.Scan(targetID) == nil {
+		if v, _ := target.Value(); v != targetID {
+			target.Valid = false
+		}
+	}
 	err = p.Pool.QueryRow(ctx, `
 		select coalesce(bool_or(pr.user_id = $2), false),
 		       coalesce(bool_or(pr.user_id = $3), false),
