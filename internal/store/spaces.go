@@ -19,6 +19,7 @@ var (
 	ErrNoSpace       = errors.New("no such space")
 	ErrQuotaExceeded = errors.New("resource quota exceeded")
 	ErrNotMember     = errors.New("not a member of this space")
+	ErrNotOwner      = errors.New("not an owner of this space")
 	ErrBadRole       = errors.New("unknown role")
 	ErrLastOwner     = errors.New("the last owner cannot be demoted or removed")
 	ErrBadVisibility = errors.New("unknown visibility")
@@ -214,14 +215,31 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 	return err
 }
 
-// SetPasscodeAudited is SetPasscode with also run in the same transaction, so
-// the change and its audit record commit or roll back together.
-func (s *Spaces) SetPasscodeAudited(ctx context.Context, spaceID, passcode string, also func(pgx.Tx) error) error {
+// SetPasscodeAsOwner replaces the passcode on behalf of actorID. Inside one
+// transaction it locks the space and re-checks that the actor is still an
+// owner of it and an unrevoked member of its org, so a demotion or revocation
+// that lands after the route's middleware cannot slip a change through; it
+// reports ErrNotOwner then and writes nothing. audit runs in the same
+// transaction and is told whether the space had a code before.
+func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var prev string
+		err := tx.QueryRow(ctx, `
+			select s.passcode from spaces s
+			join members m on m.space_id = s.id and m.user_id = $2 and m.role = 'owner'
+			join org_members o on o.org_id = s.org_id and o.user_id = $2 and o.revoked_at is null
+			where s.id = $1
+			for update of s for share of m, o`, spaceID, actorID).Scan(&prev)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotOwner
+		}
+		if err != nil {
+			return fmt.Errorf("locking the space: %w", err)
+		}
 		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
 			return err
 		}
-		return also(tx)
+		return audit(tx, prev != "")
 	})
 	if isPasscodeTaken(err) {
 		return ErrPasscodeTaken

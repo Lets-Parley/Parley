@@ -11,7 +11,7 @@ import spaceDark from "../../../assets/space-room-code-dark.png";
 import settingsLight from "../../../assets/space-settings-light.png";
 import settingsDark from "../../../assets/space-settings-dark.png";
 
-<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go"]} />
+<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
 
 A space is a team's room. It has a memorable URL — `/o/acme/s/platform-team` — a roster,
 and a history of every session run in it.
@@ -119,8 +119,10 @@ protected space at once, the box has its own budget of 20 lookups per hour per
 client. Every lookup is charged before anything is read, and the charge is
 refunded when a code matches.
 
-The space page itself shows no code. The code and the invite controls live under
-**Access** on [the settings page](#space-settings).
+Any member can share the way in: **Invite** in the space page's header copies
+the link with the code built in, and shows the code too. Owners also find the
+code and the invite controls under **Access** on
+[the settings page](#space-settings).
 Send the link or share the passcode with someone who already has the address.
 Minting a new passcode immediately retires the old one and drops everyone still holding
 it back to the gate. To mint a new passcode or open the space, use **Access**
@@ -309,6 +311,6 @@ has the whole of that argument, and what guests can and cannot do with one.
 <Capability rows={[
   { name: "Per-user or per-team access", status: "not-built", detail: "Put an SSO proxy in front, or turn on <a href='/security/authentication/'>OIDC</a> and keep spaces open only on a trusted network. Owners manage membership, but a passcode is still the only door." },
   { name: "Filtering history by date", status: "not-built", detail: "The list is newest first; scroll, and search matches titles." },
-  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself — renaming and deleting the space and its sessions, and the settings page that holds those controls. It does not govern the door at the server: any member, owner or not, can still rotate the passcode or open the space through the API. Treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
+  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself: renaming and deleting the space and its sessions, and changing its passcode. Members can read and share the passcode but cannot change it. There is no finer role between owner and member, so treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
   { name: "Knock-to-join", status: "not-built", detail: "Share the passcode. Requesting entry from the door is on the roadmap." },
 ]} />

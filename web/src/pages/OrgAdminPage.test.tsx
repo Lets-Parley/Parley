@@ -290,7 +290,7 @@ describe("org admin hub", () => {
         "plugin.disable", "plugin.enable", "plugin.install", "plugin.rollback", "plugin.rollback_requested",
         "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
         "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
-        "space.rename", "space.visibility", "space.passcode.rotate", "space.passcode.remove", "space.archive", "space.unarchive",
+        "space.rename", "space.visibility", "space.passcode.rotate", "space.passcode.remove", "space.passcode.protect", "space.archive", "space.unarchive",
         "member.role", "member.revoke", "member.restore",
       ].concat("audit.retention_changed").sort());
       expect(familyOf("member.revoke")).toBe("members");

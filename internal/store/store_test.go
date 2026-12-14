@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lets-parley/parley/internal/dbtest"
@@ -514,4 +515,61 @@ func newSpaceInOrg(t *testing.T, pool *pgxpool.Pool, orgID string) Space {
 		t.Fatal(err)
 	}
 	return sp
+}
+
+// TestSetPasscodeAsOwnerRechecksInTheTransaction pins #1343: the role is read
+// again under lock, so a member, a revoked owner, or a demoted owner writes
+// nothing and runs no audit.
+func TestSetPasscodeAsOwnerRechecksInTheTransaction(t *testing.T) {
+	pool := testPool(t)
+	spaces := &Spaces{Pool: pool}
+	ctx := context.Background()
+	sp, owner := newSpaceWithCreator(t, pool)
+	org := defaultOrgID(t, pool)
+	member, _ := newUser(t, pool, "Member "+randSuffix(t))
+	orgs := &Orgs{Pool: pool}
+	for _, id := range []string{owner.ID, member.ID} {
+		if err := orgs.AddMember(ctx, org, id, "member"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := spaces.Join(ctx, sp.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	audited := 0
+	audit := func(pgx.Tx, bool) error { audited++; return nil }
+	refused := func(why, actor string) {
+		t.Helper()
+		if err := spaces.SetPasscodeAsOwner(ctx, sp.ID, actor, "TEAM49", audit); !errors.Is(err, ErrNotOwner) {
+			t.Fatalf("%s: err = %v, want ErrNotOwner", why, err)
+		}
+		got, _ := spaces.BySlug(ctx, org, sp.Slug)
+		if got.Passcode != "" || audited != 0 {
+			t.Fatalf("%s: passcode = %q, audits = %d; want nothing written", why, got.Passcode, audited)
+		}
+	}
+
+	refused("member", member.ID)
+	if _, err := pool.Exec(ctx, "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", org, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused("revoked owner", owner.ID)
+	if _, err := pool.Exec(ctx, "update org_members set revoked_at = null where org_id = $1 and user_id = $2", org, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "update members set role = 'member' where space_id = $1 and user_id = $2", sp.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused("demoted owner", owner.ID)
+	if _, err := pool.Exec(ctx, "update members set role = 'owner' where space_id = $1 and user_id = $2", sp.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var wasProtected = true
+	if err := spaces.SetPasscodeAsOwner(ctx, sp.ID, owner.ID, "TEAM49", func(_ pgx.Tx, w bool) error { wasProtected = w; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if wasProtected {
+		t.Fatal("an open space reported a previous code")
+	}
 }

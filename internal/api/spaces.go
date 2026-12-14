@@ -509,13 +509,18 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Protecting an open space mints a code, so it is a rotate like any other.
-	action := "space.passcode.rotate"
-	if body.Open {
-		action = "space.passcode.remove"
-	}
+	p, _ := PrincipalFrom(r.Context())
+	var action string
 	set := func(code string) error {
-		return a.spaces.SetPasscodeAudited(r.Context(), sp.ID, code, func(tx pgx.Tx) error {
+		return a.spaces.SetPasscodeAsOwner(r.Context(), sp.ID, p.UserID, code, func(tx pgx.Tx, wasProtected bool) error {
+			switch {
+			case code == "":
+				action = "space.passcode.remove"
+			case wasProtected:
+				action = "space.passcode.rotate"
+			default:
+				action = "space.passcode.protect"
+			}
 			return a.auditSpaceTx(tx, r, sp, action)
 		})
 	}
@@ -524,6 +529,10 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		err = set("")
 	} else {
 		next, err = freshPasscode(set)
+	}
+	if errors.Is(err, store.ErrNotOwner) {
+		http.Error(w, `{"error":"only a space owner can do that"}`, http.StatusForbidden)
+		return
 	}
 	if err != nil {
 		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)

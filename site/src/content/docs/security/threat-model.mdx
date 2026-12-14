@@ -6,7 +6,7 @@ description: Assets, trust boundaries, who is in scope, and the risks accepted o
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/security.go", "internal/api/me.go", "internal/hub/hub.go", "internal/poker/routes.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/security.go", "internal/api/me.go", "internal/hub/hub.go", "internal/poker/routes.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/spaces.go", "internal/store/spaces.go"]} />
 
 Parley is a self-hosted tool a team joins by following a link. This page states
 what it protects, from whom, and what it deliberately does not.
@@ -87,12 +87,12 @@ beginning `=`, `+`, `-`, `@`, tab or carriage return is quote-prefixed.
 ## Who is out of scope
 
 **A member of the space.** Any member can read the space, vote, write their own
-standup entry, set their own standup readiness, rotate the room code, or open
-the space entirely — none of which the owner role narrows. Managing membership
-is the one thing it does narrow: promoting, demoting, and removing a member are
-owner-only. Story creation, editing, reordering, selection, and deletion are
+standup entry, set their own standup readiness, and read and share the room
+code — none of which the owner role narrows. The owner role narrows managing
+membership and the door: promoting, demoting, and removing a member, and
+rotating, removing, or adding the room code, are owner-only. Story creation, editing, reordering, selection, and deletion are
 facilitator-only. **Membership is still the space trust boundary**, so treat
-handing out a room code as handing out participation and room-code control.
+handing out a room code as handing out participation.
 
 **An operator, or anyone with database access.** Both can read everything,
 including every space's room code.

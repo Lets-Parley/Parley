@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -216,12 +216,17 @@ member, or remove a member from the space.
 An owner also owns the space itself: renaming it, deleting it, changing who can
 find it, changing its join code (rotating it, removing it to open the space,
 or adding one to protect an open space), and renaming or deleting any session
-in it. Members can still read the code and share it. Each join-code change
-writes one `org_audit_log` row (`space.passcode.rotate`, or
-`space.passcode.remove` for opening) in the same transaction as the change. Every one of those routes
+in it. Members can still read the code and share it. Every one of those routes
 goes through the same `requireSpaceOwner` middleware, which resolves the slug,
 reads the caller's role, and answers `403` to a member and `404` to anyone
 outside the space.
+
+A join-code change also re-checks the caller inside its write transaction: it
+locks the space and the caller's space and org membership rows, and answers
+`403` unless the caller is still an owner and an unrevoked org member. The
+same transaction writes one `org_audit_log` row: `space.passcode.protect`
+(open to protected), `space.passcode.rotate` (a new code for a protected
+space), or `space.passcode.remove` (opening it).
 
 The room-level split is deliberate. **Closing** a session ends a meeting and is
 the facilitator's, because it is part of running one; the record survives and
