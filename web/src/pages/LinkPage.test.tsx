@@ -94,7 +94,7 @@ describe("LinkPage", () => {
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
     // The door starts on Hana; Next moves to Jai, "a-2024071".
     await userEvent.click(screen.getByRole("button", { name: "Next face" }));
-    expect(screen.getByRole("radio", { name: "Jai" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Face 11 of 30: caesar, no glasses" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
@@ -145,7 +145,7 @@ describe("LinkPage", () => {
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
     // The door starts on Hana; Next moves to Jai, "a-2024071".
     await userEvent.click(screen.getByRole("button", { name: "Next face" }));
-    expect(screen.getByRole("radio", { name: "Jai" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Face 11 of 30: caesar, no glasses" }).getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));

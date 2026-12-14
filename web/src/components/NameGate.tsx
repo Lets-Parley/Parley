@@ -8,6 +8,9 @@ import {
   rememberOpenSession,
 } from "../lib/sessionMemory";
 import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
+import { FaceStrip } from "./FacePicker";
+import { presets } from "../lib/face";
+import { useToast } from "../lib/ui";
 import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
@@ -81,14 +84,18 @@ export function useMe(enabled = true) {
 // resolves, the copy changes: continuing mints a *new* anonymous identity,
 // and the previous memberships stay with the orphaned one. Pretending that is
 // a first visit is how someone ends up a stranger at their own space.
+/** Said when the seat stands but the face did not save. */
+export const FACE_NOT_SAVED = "Your face did not save. You are seated with your initials.";
+
 export function NameGate({
   beforePublish,
   onDone,
   onCancel,
   because,
+  opaque = true,
 }: {
   beforePublish?: () => Promise<void>;
-  onDone?: (me: Me) => void;
+  onDone?: (me: Me, faceSaved: boolean) => void;
   // Without a way out, Escape closes the dialog and leaves the caller believing
   // the gate is still up: the button that opened it goes dead and only a reload
   // recovers. A caller that can be returned to passes this, and Escape and the
@@ -97,6 +104,9 @@ export function NameGate({
   // What the visitor was in the middle of. The gate interrupts something, and
   // saying what makes it read as a step rather than an ambush.
   because?: string;
+  // The solid cover hides what sits behind the gate. A caller with nothing
+  // secret behind it (a space's own door) passes false.
+  opaque?: boolean;
 }) {
   const qc = useQueryClient();
   const mode = useAuthMode();
@@ -107,6 +117,9 @@ export function NameGate({
   const lapsed = remembered.lapsed && !fresh;
   const [name, setName] = useState(lapsed ? remembered.lastName : "");
   const [error, setError] = useState("");
+  // The same preset the signed-link door starts from: a face, not a blank disc.
+  const [icon, setIcon] = useState(presets[9].id);
+  const toast = useToast();
   const fieldId = useId();
   const errorId = useId();
 
@@ -115,11 +128,21 @@ export function NameGate({
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      const me = await api<Me>("POST", "/api/me", { name });
+      let me = await api<Me>("POST", "/api/me", { name });
+      // The seat is taken first; a face that fails to save leaves initials,
+      // changeable later from the profile. The join body never carries it.
+      let faceSaved = true;
+      if (icon) {
+        me = await api<Me>("PATCH", "/api/me/avatar", { icon }).catch(() => {
+          faceSaved = false;
+          toast(FACE_NOT_SAVED);
+          return me;
+        });
+      }
       if (beforePublish) await beforePublish();
       rememberOpenSession(me.name);
       qc.setQueryData(["me"], keepPendingSettings(me));
-      onDone?.(me);
+      onDone?.(me, faceSaved);
     } catch (err) {
       setError(errorText(err));
     }
@@ -130,7 +153,7 @@ export function NameGate({
 
   return (
     <div data-world="tabletop" className="contents">
-    <Modal title={title} onClose={onCancel} opaque>
+    <Modal title={title} onClose={onCancel} opaque={opaque}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-(color:--tt-ink) text-pretty">{because}</p>}
         <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
@@ -165,12 +188,13 @@ export function NameGate({
             data-autofocus
           />
         </div>
+        <FaceStrip name={name.trim() || "You"} value={icon} onChange={setIcon} />
         {error && (
           <p id={errorId} role="alert" className="tt-alert">
             {error}
           </p>
         )}
-        <button type="submit" data-lead="" className={buttonLead} disabled={!name.trim()}>
+        <button type="submit" data-lead="" className="tt-btn tt-btn-signal touch-hit" disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (

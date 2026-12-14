@@ -448,7 +448,7 @@ describe("SpaceSettingsPage", () => {
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBe(null);
   });
 
@@ -1014,7 +1014,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     vi.mocked(api).mockClear();
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Standup schedule" })).toBe(null);
     expect(vi.mocked(api).mock.calls.some(([, path]) => path === scheduleUrl)).toBe(false);
   });

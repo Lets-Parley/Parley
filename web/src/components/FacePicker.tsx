@@ -6,6 +6,7 @@ import { radioKeys } from "../lib/radioKeys";
 import {
   axisNames,
   discLightness,
+  faceId,
   faceSrc,
   hairColors,
   hairRows,
@@ -118,7 +119,11 @@ export function FaceCustomizer({ face, onChange }: { face: Face; onChange: (t: F
   );
   return (
     <>
-      <p data-hint="">Skin, hair, facial hair, glasses, shirt and expression. Your face stays as you set it.</p>
+      {/* The face being built stays in view while the options scroll under it. */}
+      <div data-cust-head="">
+        <Avatar name="You" icon={faceId(face)} px={56} decorative />
+        <p data-hint="">Skin, hair, facial hair, glasses, shirt and expression. Your face stays as you set it.</p>
+      </div>
       <div data-cust="">
         <fieldset data-hairset="">
           <legend id={`${base}-top`}>Hair</legend>
@@ -154,6 +159,15 @@ export function FaceCustomizer({ face, onChange }: { face: Face; onChange: (t: F
 }
 
 const JOIN_FACES = ["", ...presets.map((p) => p.id)];
+
+/** A strip cell's spoken name: a place in the row and what the face looks like, never a person's name. */
+function stripLabel(id: string): string {
+  const t = parseFace(id);
+  if (!t) return faceLabel(id);
+  const hair = t.top === 0 ? "no hair" : axisNames.top[t.top].toLowerCase();
+  const glasses = t.gl ? axisNames.gl[t.gl].toLowerCase() : "no glasses";
+  return `Face ${JOIN_FACES.indexOf(id)} of ${presets.length}: ${hair}, ${glasses}`;
+}
 
 /**
  * The join screen's face choice: an 80px preview with arrows, a five-face
@@ -207,7 +221,7 @@ export function FaceStrip({
                 type="button"
                 role="radio"
                 aria-checked={checked}
-                aria-label={faceLabel(id)}
+                aria-label={stripLabel(id)}
                 tabIndex={checked ? 0 : -1}
                 data-edge={Math.abs(d) === 2 ? "" : undefined}
                 onClick={() => onChange(id)}

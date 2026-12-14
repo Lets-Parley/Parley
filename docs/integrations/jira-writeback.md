@@ -100,7 +100,8 @@ compare-and-set (#769), editmeta pre-checks, display-name receipts, Data Center.
 ## Pending manual check (maintainer)
 
 Add `write:issue:jira` to the Atlassian app; consent once with
-`read:jira-work write:issue:jira offline_access`; record the redacted token
+`read:jira-work write:issue:jira offline_access` (Profile → Jira → **Allow
+writing estimates**); record the redacted token
 response's `scope` string; write and read back one number on a scratch issue;
 try a bulk delete
 (`POST /rest/api/3/bulk/issues/delete`) against a scratch issue and record

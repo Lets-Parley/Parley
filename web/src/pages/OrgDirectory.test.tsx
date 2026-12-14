@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { api, ApiError, type Me, type OrgSpace, type OrgSpacePage } from "../lib/api";
+import { Route, Routes } from "react-router-dom";
 import { OrgDirectory } from "./OrgDirectory";
 
 let directory: OrgSpace[] = [];
@@ -134,12 +135,12 @@ describe("OrgDirectory", () => {
     show();
 
     const row = await screen.findByRole("link", { name: /design/i });
-    expect(within(row).getByText("Needs room code")).toBeTruthy();
+    expect(within(row).getByText("Join code")).toBeTruthy();
   });
 
   it("says so when the org has nothing to show, rather than looking broken", async () => {
     show();
-    expect(await screen.findByText(/nothing is listed here yet/i)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "No spaces yet" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Start a space" }).getAttribute("href")).toBe("/?create=acme");
     // Nothing that promises spaces the caller does not have.
     expect(screen.queryByRole("link", { name: "Back to your spaces" })).toBeNull();
@@ -297,7 +298,7 @@ describe("OrgDirectory", () => {
     await userEvent.click(await screen.findByRole("tab", { name: /Browse/ }));
     const row = await screen.findByRole("link", { name: /platform team/i });
     expect(within(row).getByText("Joined")).toBeTruthy();
-    expect(within(row).getByText("Needs room code")).toBeTruthy();
+    expect(within(row).getByText("Join code")).toBeTruthy();
   });
 
   it("filters only once the list is long", async () => {
@@ -343,7 +344,7 @@ describe("OrgDirectory", () => {
 
   it("hides the top Start a space link when the empty state offers a way back", async () => {
     show();
-    await screen.findByText(/nothing is listed here yet/i);
+    await screen.findByRole("heading", { name: "No spaces yet" });
     expect(screen.getAllByRole("link", { name: "Start a space" })).toHaveLength(1);
   });
 });
@@ -399,7 +400,7 @@ describe("OrgDirectory tabs", () => {
     directory = [space({ slug: "e", name: "Echo", protected: true }), space({ slug: "c", name: "Charlie" })];
     show();
     const echo = await screen.findByRole("link", { name: /Echo/ });
-    expect(echo.querySelector("[data-home-now]")!.textContent).toBe("Asks for the room code");
+    expect(echo.querySelector("[data-home-now]")!.textContent).toBe("Asks for the join code");
     expect(echo.querySelector("[data-home-tile] [data-icon]")!.getAttribute("data-icon")).toBe("lock");
     const charlie = screen.getByRole("link", { name: /Charlie/ });
     expect(charlie.querySelector("[data-home-now]")!.textContent).toBe("Open to the org");
@@ -497,7 +498,7 @@ describe("OrgDirectory Live now and member rows", () => {
     const r = await screen.findByRole("link", { name: /Security Guild/ });
     expect(r.querySelector("[data-home-stack]")!.children).toHaveLength(0);
     expect(within(r).queryByText(/members?$/)).toBeNull();
-    expect(r.querySelector("[data-home-now]")!.textContent).toBe("Asks for the room code");
+    expect(r.querySelector("[data-home-now]")!.textContent).toBe("Asks for the join code");
   });
 });
 
@@ -592,5 +593,30 @@ describe("OrgDirectory tabs", () => {
     const css = readFileSync(resolve(__dirname, "../tabletop.css"), "utf-8");
     const rule = css.match(/\.tt-tabs \[role="tab"\] \{([^}]*)\}/);
     expect(rule?.[1]).toMatch(/gap:\s*6px/);
+  });
+});
+
+describe("OrgDirectory, an empty org and a join code", () => {
+  it("puts the join-code box in the empty state and lands through the org-scoped entry", async () => {
+    me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path === "/api/join-codes/lookup" ? { org: "acme", space: "platform-team", handle: "h-7" } : original(method, path, body)) as typeof api);
+    try {
+      renderApp(
+        <Routes>
+          <Route path="/o/:org" element={<OrgDirectory />} />
+          <Route path="/o/:org/s/:slug" element={<p>space entry</p>} />
+        </Routes>,
+        { route: "/o/acme" },
+      );
+      await screen.findByRole("heading", { name: "Have a join code?" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      expect(await screen.findByText("space entry")).toBeTruthy();
+      const parked = JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}");
+      expect([parked.handle, parked.org, parked.slug]).toEqual(["h-7", "acme", "platform-team"]);
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
   });
 });
