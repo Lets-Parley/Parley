@@ -105,7 +105,9 @@ const LongName = (width: number): Story => ({
     const group = await within(canvasElement).findByRole("group", { name: "How others see you" });
     const root = canvasElement.ownerDocument.documentElement;
     // Zero geometry satisfies any containment check, so every box is shown and has a size first.
-    for (const el of group.querySelectorAll<HTMLElement>("[data-slab], [data-slab] [data-nm], [data-you-tag]")) {
+    // The tag is found by its words: its padding alone gives an empty badge a size.
+    const tag = within(group.querySelector<HTMLElement>('[data-slab="row"]')!).getByText("You", { exact: true });
+    for (const el of [...group.querySelectorAll<HTMLElement>("[data-slab], [data-slab] [data-nm]"), tag]) {
       await expect(el).toBeVisible();
       await expect(el.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(el.getBoundingClientRect().height).toBeGreaterThan(0);
@@ -121,7 +123,7 @@ const LongName = (width: number): Story => ({
     // The row's name is cut with an ellipsis rather than pushed past its edge.
     const row = group.querySelector<HTMLElement>('[data-slab="row"]')!;
     await expect(row.querySelector<HTMLElement>("[data-nm]")!.textContent).toBe("Bartholomew Featherstonehaugh-Cholmondeley");
-    await expect(row.querySelector("[data-you-tag]")!.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
+    await expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
   },
 });
 export const ProfileLongNamePhone: Story = { ...LongName(390), globals: phone };
