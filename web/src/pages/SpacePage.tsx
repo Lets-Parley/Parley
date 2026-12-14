@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ApiError,
   api,
   errorText,
   type Deck,
@@ -34,7 +35,7 @@ import {
 import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
+import { invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -236,6 +237,14 @@ export function SpacePage() {
   // One attempt only. A refused passcode must land on the gate with the error
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
+  // A signed-in person outside the org, holding an invite: asked before they
+  // are added to it, never enrolled on load. "refused" is the dead end.
+  const [enrollOffer, setEnrollOffer] = useState<Invite | "refused" | null>(null);
+  const [enrollError, setEnrollError] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const navigate = useNavigate();
+  // A room invite names its room; once in, that is where they land.
+  const room = invitedRoom(`?${params.toString()}`);
 
   const space = useQuery({
     queryKey: ["space", org, slug],
@@ -298,6 +307,9 @@ export function SpacePage() {
     if (!isMember) return;
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
   }, [org, slug, isMember]);
+  useEffect(() => {
+    if (isMember && room) navigate(`/session/${room}`, { replace: true });
+  }, [isMember, room, navigate]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
   // the viewer is not already typing somewhere, and never out from under an
@@ -367,6 +379,16 @@ export function SpacePage() {
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
+      // Outside the org: the join door says "no such org" before it looks at
+      // the code. Under a provider an invite may add them, so ask first.
+      if (
+        e instanceof ApiError && e.status === 404 && authMode.data?.mode === "oidc" &&
+        (invite.handle || invite.passcode)
+      ) {
+        setEnrollOffer(invite);
+        setPending({});
+        return;
+      }
       setError(joinRefusal(e, !!invite.handle));
       // The Gate empties its cells and focuses the first, unless they already hold a newer code.
       setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
@@ -390,6 +412,47 @@ export function SpacePage() {
   }
 
   const sp = space.data;
+
+  async function enroll(invite: Invite) {
+    if (enrolling) return;
+    setEnrolling(true);
+    try {
+      const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+      await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
+      setEnrollOffer(null);
+      qc.invalidateQueries({ queryKey: ["space", org, slug] });
+      say(`You're in ${org}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) setEnrollError(errorText(e));
+      else setEnrollOffer("refused");
+    } finally {
+      setEnrolling(false);
+    }
+  }
+
+  if (enrollOffer === "refused") {
+    return (
+      <DeadEnd
+        title={`This invite can't add you to ${org}`}
+        why="Ask an admin of that org to add you, then open the link again."
+      />
+    );
+  }
+  if (enrollOffer && !isMember) {
+    const offer = enrollOffer;
+    return (
+      <DeadEnd
+        title={`Join ${org}?`}
+        why={`This invite to ${sp.name} also makes you a member of ${org}, so you can see its spaces.`}
+        home={false}
+      >
+        {enrollError && <p role="alert" className="text-sm text-(color:--tt-stop)">{enrollError}</p>}
+        <button type="button" data-lead="" className={buttonLead + " mt-2"} disabled={enrolling} onClick={() => void enroll(offer)}>
+          Join {org}
+        </button>
+      </DeadEnd>
+    );
+  }
 
   // Members-only spaces don't leak their contents — the gate says so plainly
   // and points at the one way in.

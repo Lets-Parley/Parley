@@ -1,0 +1,406 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lets-parley/parley/internal/store"
+)
+
+// enrollEnv is one org B with a protected space in it, an admin of B, and two
+// servers over one database: open mode to make people, OIDC mode to enroll.
+type enrollEnv struct {
+	pool                   *pgxpool.Pool
+	open, fed              *httptest.Server
+	org, orgID, slug, code string
+	admin                  *http.Cookie
+	adminID                string
+}
+
+func newEnrollEnv(t *testing.T, selfService bool) *enrollEnv {
+	t.Helper()
+	e := &enrollEnv{pool: testPool(t)}
+	e.open = testServerWith(t, e.pool, Options{AllowedOrigin: testOrigin})
+	e.fed = testServerWith(t, e.pool, Options{AllowedOrigin: testOrigin, AuthMode: ModeOIDC})
+	e.admin, e.adminID = e.person(t, "B Admin")
+	_, e.org = otherOrgAdmin(t, e.pool, e.adminID, !selfService)
+	if err := e.pool.QueryRow(context.Background(), "select id from orgs where slug = $1", e.org).Scan(&e.orgID); err != nil {
+		t.Fatal(err)
+	}
+	resp, sp := doJSON(t, e.open, "POST", "/api/spaces", `{"name":"Kickoff `+randomSlugSuffix(t)+`","org":"`+e.org+`"}`, e.admin)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create space in org B = %d %v", resp.StatusCode, sp)
+	}
+	e.slug, e.code = sp["slug"].(string), sp["passcode"].(string)
+	if len(e.code) != 8 {
+		t.Fatalf("new space code %q, want 8 characters", e.code)
+	}
+	return e
+}
+
+// person makes an account and gives it a provider identity, because an OIDC
+// instance refuses a session that has none.
+func (e *enrollEnv) person(t *testing.T, name string) (*http.Cookie, string) {
+	t.Helper()
+	c, id := signupWithID(t, e.open, name)
+	if _, err := e.pool.Exec(context.Background(),
+		"update users set issuer = 'https://idp.example.test', subject = id::text where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	return c, id
+}
+
+func (e *enrollEnv) enroll(t *testing.T, body string, c *http.Cookie) (int, string) {
+	t.Helper()
+	return rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/enroll", body, c)
+}
+
+func (e *enrollEnv) handle(t *testing.T, code string) string {
+	t.Helper()
+	resp, body := mintHandle(t, e.fed, e.org, e.slug, code)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("mint = %d %v", resp.StatusCode, body)
+	}
+	return body["handle"].(string)
+}
+
+// rows reports the person's org_members row: present, revoked, enrolled_via.
+func (e *enrollEnv) row(t *testing.T, userID string) (present, revoked bool, via string) {
+	t.Helper()
+	var v *string
+	err := e.pool.QueryRow(context.Background(),
+		"select revoked_at is not null, enrolled_via from org_members where org_id = $1 and user_id = $2",
+		e.orgID, userID).Scan(&revoked, &v)
+	if err != nil {
+		return false, false, ""
+	}
+	if v != nil {
+		via = *v
+	}
+	return true, revoked, via
+}
+
+func (e *enrollEnv) seated(t *testing.T, userID string) bool {
+	t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `
+		select count(*) from members m join spaces sp on sp.id = m.space_id
+		where sp.org_id = $1 and sp.slug = $2 and m.user_id = $3`, e.orgID, e.slug, userID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+func (e *enrollEnv) currentCode(t *testing.T) string {
+	t.Helper()
+	var code string
+	if err := e.pool.QueryRow(context.Background(),
+		"select passcode from spaces where org_id = $1 and slug = $2", e.orgID, e.slug).Scan(&code); err != nil {
+		t.Fatal(err)
+	}
+	return code
+}
+
+// A signed-in non-member with a valid code joins the org and the space, and
+// the audit row names the space but never the code.
+func TestInviteEnrollsANonMember(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+
+	// Before: the join door answers as for any outsider.
+	if got, _ := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/join", `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("join as an outsider = %d, want 404", got)
+	}
+	if got, body := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("enroll with the code = %d %s, want 204", got, body)
+	}
+	if present, revoked, via := e.row(t, adaID); !present || revoked || via != "invite" {
+		t.Fatalf("org row = %v revoked %v via %q, want an active invite row", present, revoked, via)
+	}
+	if !e.seated(t, adaID) {
+		t.Fatal("not seated in the space")
+	}
+	var detail string
+	if err := e.pool.QueryRow(context.Background(),
+		"select detail from org_audit_log where org_id = $1 and action = 'member.enroll' and actor_id = $2",
+		e.orgID, adaID).Scan(&detail); err != nil {
+		t.Fatalf("no member.enroll audit row: %v", err)
+	}
+	if detail != "via space "+e.slug || strings.Contains(detail, e.code) {
+		t.Fatalf("audit detail = %q", detail)
+	}
+
+	// A handle minted from the same code enrolls the next person.
+	bo, boID := e.person(t, "Bo")
+	if got, body := e.enroll(t, `{"handle":"`+e.handle(t, e.code)+`","room":true}`, bo); got != http.StatusNoContent {
+		t.Fatalf("enroll with a handle = %d %s", got, body)
+	}
+	if _, _, via := e.row(t, boID); via != "invite" || !e.seated(t, boID) {
+		t.Fatalf("handle enroll: via %q seated %v", via, e.seated(t, boID))
+	}
+}
+
+// A revoked person is refused with code or handle, stays revoked, and the
+// handle is spent anyway.
+func TestInviteDoesNotUndoARevocation(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("first enroll = %d", got)
+	}
+	if got, _ := requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+adaID, "", e.admin); got != http.StatusNoContent {
+		t.Fatalf("revoke = %d", got)
+	}
+	code := e.currentCode(t)
+	if got, body := e.enroll(t, `{"passcode":"`+code+`"}`, ada); got != http.StatusNotFound || !strings.Contains(body, "no such org") {
+		t.Fatalf("revoked enroll with the code = %d %s, want 404 no such org", got, body)
+	}
+	h := e.handle(t, code)
+	if got, _ := e.enroll(t, `{"handle":"`+h+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("revoked enroll with a handle = %d, want 404", got)
+	}
+	if _, revoked, _ := e.row(t, adaID); !revoked || e.seated(t, adaID) {
+		t.Fatalf("revoked %v seated %v, want revoked and not seated", revoked, e.seated(t, adaID))
+	}
+	var left int
+	if err := e.pool.QueryRow(context.Background(), "select count(*) from space_invite_handles where token_hash = $1", mustHash(t, h)).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("refused handle rows left = %d (%v), want 0", left, err)
+	}
+}
+
+func mustHash(t *testing.T, h string) []byte {
+	t.Helper()
+	b, err := store.HashToken(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// Revoking rotates the code of every protected space the person was in and
+// kills that space's handles, so a second account with the old code gets the
+// wrong-code answer.
+func TestRevokeRotatesTheCodeAgainstASecondAccount(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("enroll = %d", got)
+	}
+	stale := e.handle(t, e.code)
+	if got, _ := requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+adaID, "", e.admin); got != http.StatusNoContent {
+		t.Fatalf("revoke = %d", got)
+	}
+	if now := e.currentCode(t); now == e.code || len(now) != 8 {
+		t.Fatalf("code after revoke = %q, was %q: want a new 8-character code", now, e.code)
+	}
+	var handles int
+	if err := e.pool.QueryRow(context.Background(), `
+		select count(*) from space_invite_handles h join spaces sp on sp.id = h.space_id
+		where sp.org_id = $1 and sp.slug = $2`, e.orgID, e.slug).Scan(&handles); err != nil || handles != 0 {
+		t.Fatalf("handles after revoke = %d (%v), want 0", handles, err)
+	}
+	alt, altID := e.person(t, "Ada Again")
+	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, alt); got != http.StatusForbidden {
+		t.Fatalf("second account with the old code = %d, want 403", got)
+	}
+	if got, _ := e.enroll(t, `{"handle":"`+stale+`"}`, alt); got != http.StatusForbidden {
+		t.Fatalf("second account with an old handle = %d, want 403", got)
+	}
+	if present, _, _ := e.row(t, altID); present {
+		t.Fatal("second account was enrolled")
+	}
+}
+
+// A handle from the join-code lookup, a six-character code and an open space
+// seat nobody new: each answers like an org that does not enroll.
+func TestWeakInvitesDoNotEnroll(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+
+	resp, found := doJSON(t, e.fed, "POST", "/api/join-codes/lookup", `{"code":"`+e.code+`"}`, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("lookup = %d %v", resp.StatusCode, found)
+	}
+	if got, _ := e.enroll(t, `{"handle":"`+found["handle"].(string)+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("enroll with a lookup handle = %d, want 404", got)
+	}
+
+	legacy := "K7M2QX"
+	if _, err := e.pool.Exec(context.Background(), "update spaces set passcode = $3 where org_id = $1 and slug = $2", e.orgID, e.slug, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.enroll(t, `{"passcode":"`+legacy+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("enroll with a six-character code = %d, want 404", got)
+	}
+	if got, _ := e.enroll(t, `{"handle":"`+e.handle(t, legacy)+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("enroll with a six-character handle = %d, want 404", got)
+	}
+
+	if _, err := e.pool.Exec(context.Background(), "update spaces set passcode = '' where org_id = $1 and slug = $2", e.orgID, e.slug); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.enroll(t, `{}`, ada); got != http.StatusNotFound {
+		t.Fatalf("enroll into an open space = %d, want 404", got)
+	}
+	if got, _ := e.enroll(t, `{"handle":"`+e.handle(t, "")+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("enroll with an open-space handle = %d, want 404", got)
+	}
+	if present, _, _ := e.row(t, adaID); present || e.seated(t, adaID) {
+		t.Fatal("a weak invite enrolled someone")
+	}
+}
+
+// A claimed org with the switch off answers exactly as the join door answers
+// an outsider; the admin switch turns enrollment on.
+func TestClaimedOrgEnrollsOnlyWithTheSwitch(t *testing.T) {
+	e := newEnrollEnv(t, false)
+	ada, adaID := e.person(t, "Ada")
+	joinStatus, joinBody := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/join", `{"passcode":"`+e.code+`"}`, ada)
+	gotStatus, gotBody := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada)
+	if gotStatus != joinStatus || gotBody != joinBody {
+		t.Fatalf("switch off: enroll %d %q, join %d %q: want identical", gotStatus, gotBody, joinStatus, joinBody)
+	}
+	resp, set := doJSON(t, e.fed, "PATCH", "/api/orgs/"+e.org+"/admin/invites/settings", `{"invitesEnroll":true}`, e.admin)
+	if resp.StatusCode != http.StatusOK || set["invitesEnroll"] != true {
+		t.Fatalf("turn on = %d %v", resp.StatusCode, set)
+	}
+	if got, body := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("switch on = %d %s", got, body)
+	}
+	if _, _, via := e.row(t, adaID); via != "invite" {
+		t.Fatalf("via = %q", via)
+	}
+}
+
+// Open mode never enrolls, and a same-slug space in a foreign org is 404.
+func TestEnrollRefusesOpenModeAndForeignSlugs(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	if got, _ := rawPost(t, e.open, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/enroll", `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("open mode enroll = %d, want 404", got)
+	}
+	if got, body := rawPost(t, e.fed, "/api/orgs/default/spaces/"+e.slug+"/enroll", `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNotFound || !strings.Contains(body, "no such space") {
+		t.Fatalf("foreign org slug = %d %s, want 404 no such space", got, body)
+	}
+	if present, _, _ := e.row(t, adaID); present {
+		t.Fatal("enrolled through a refused door")
+	}
+}
+
+// A link guest is refused at the door, and the SQL lock refuses it even when
+// the store is called directly.
+func TestEnrollRefusesALinkGuest(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	_, _, guest := mintAndRedeem(t, e.open, "Guest Room "+randomSlugSuffix(t))
+	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, guest); got != http.StatusForbidden {
+		t.Fatalf("link guest enroll = %d, want 403", got)
+	}
+	var guestID string
+	if err := e.pool.QueryRow(context.Background(),
+		"select id from users where link_id is not null order by created_at desc limit 1").Scan(&guestID); err != nil {
+		t.Fatal(err)
+	}
+	spaces := &store.Spaces{Pool: e.pool}
+	target, err := spaces.EnrollTargetBySlugs(context.Background(), e.org, e.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := spaces.Enroll(context.Background(), store.EnrollInput{
+		Target: target, UserID: guestID, CodeEnrolls: true, OrgEnrolls: true,
+		CapLimit: enrollCapLimit, CapWindow: enrollCapWindow,
+	})
+	if err != nil || out != store.EnrollRefused {
+		t.Fatalf("direct store enroll of a link guest = %v (%v), want refused", out, err)
+	}
+	if present, _, _ := e.row(t, guestID); present {
+		t.Fatal("the SQL lock let a link guest into the org")
+	}
+}
+
+// The org cap refuses with 429 before the handle is spent, and the throttle
+// still guards wrong codes.
+func TestEnrollCapAndThrottle(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	if _, err := e.pool.Exec(context.Background(), `
+		insert into passcode_attempts (client_digest, attempts, window_start) values ($1, $2, now())
+		on conflict (client_digest) do update set attempts = $2, window_start = now()`,
+		store.EnrollCapDigest(e.orgID), enrollCapLimit); err != nil {
+		t.Fatal(err)
+	}
+	h := e.handle(t, e.code)
+	if got, _ := e.enroll(t, `{"handle":"`+h+`"}`, ada); got != http.StatusTooManyRequests {
+		t.Fatalf("enroll with the cap spent = %d, want 429", got)
+	}
+	if present, _, _ := e.row(t, adaID); present {
+		t.Fatal("enrolled past the cap")
+	}
+	// The handle survived the 429: freeing the cap lets the same one in.
+	if _, err := e.pool.Exec(context.Background(), "delete from passcode_attempts where client_digest = $1", store.EnrollCapDigest(e.orgID)); err != nil {
+		t.Fatal(err)
+	}
+	if got, body := e.enroll(t, `{"handle":"`+h+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("enroll after the cap frees = %d %s", got, body)
+	}
+	var charged int
+	if err := e.pool.QueryRow(context.Background(), "select attempts from passcode_attempts where client_digest = $1", store.EnrollCapDigest(e.orgID)).Scan(&charged); err != nil || charged != 1 {
+		t.Fatalf("cap charged %d (%v), want 1", charged, err)
+	}
+
+	bo, _ := e.person(t, "Bo")
+	last := 0
+	for range passcodeAttemptLimit + 1 {
+		last, _ = e.enroll(t, `{"passcode":"WRONGCOD"}`, bo)
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("wrong-code loop ended %d, want 429", last)
+	}
+}
+
+// A revoke that lands while an enrollment is in flight wins: the enrollment
+// is refused and nothing is seated.
+func TestEnrollLosesARaceWithRevoke(t *testing.T) {
+	e := newEnrollEnv(t, false)
+	if _, err := e.pool.Exec(context.Background(), "update orgs set invites_enroll = true where id = $1", e.orgID); err != nil {
+		t.Fatal(err)
+	}
+	_, adaID := e.person(t, "Ada")
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "insert into org_members (org_id, user_id, role, revoked_at) values ($1, $2, 'member', now())", e.orgID, adaID); err != nil {
+		t.Fatal(err)
+	}
+	spaces := &store.Spaces{Pool: e.pool}
+	target, err := spaces.EnrollTargetBySlugs(ctx, e.org, e.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan store.EnrollOutcome, 1)
+	go func() {
+		out, _ := spaces.Enroll(ctx, store.EnrollInput{
+			Target: target, UserID: adaID, CodeEnrolls: true, OrgEnrolls: true,
+			CapLimit: enrollCapLimit, CapWindow: enrollCapWindow,
+		})
+		done <- out
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got != store.EnrollRefused {
+		t.Fatalf("enroll racing a revoke = %v, want refused", got)
+	}
+	if _, revoked, _ := e.row(t, adaID); !revoked || e.seated(t, adaID) {
+		t.Fatalf("revoked %v seated %v", revoked, e.seated(t, adaID))
+	}
+}

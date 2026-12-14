@@ -109,6 +109,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 
 	"POST /api/orgs/{org}/spaces/{slug}/join":        embedAllowed,
 	"POST /api/orgs/{org}/spaces/{slug}/invite":      embedRefused,
+	"POST /api/orgs/{org}/spaces/{slug}/enroll":      embedRefused,
 	"POST /api/join-codes/lookup":                    embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/seen":        embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/passcode":    embedRefused,
@@ -164,6 +165,8 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"GET /api/orgs/{org}/admin/audit":                     embedRefused,
 	"GET /api/orgs/{org}/admin/audit/settings":            embedRefused,
 	"PATCH /api/orgs/{org}/admin/audit/settings":          embedRefused,
+	"GET /api/orgs/{org}/admin/invites/settings":          embedRefused,
+	"PATCH /api/orgs/{org}/admin/invites/settings":        embedRefused,
 
 	// The room: reading it and taking part in it, the same participate set a
 	// link guest is given. The dispatcher is allowed on every method, because

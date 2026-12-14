@@ -207,6 +207,98 @@ describe("SpacePage join guidance", () => {
   });
 });
 
+describe("SpacePage invites that enroll", () => {
+  const ROOM = "0b6f2a5e-8c1d-4e7a-9f3b-2d4c6e8a0b1c";
+  const stranger = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+  // Signed in under a provider, outside the org: join answers 404 "no such org".
+  function outsider(enrollAnswer: () => unknown) {
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw new ApiError(404, "no such org");
+      if (path.endsWith("/enroll")) return enrollAnswer();
+      return original(method, path, body);
+    }) as typeof api);
+    return original;
+  }
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("asks before adding them to the org, and joins only on the button", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      const join = await screen.findByRole("button", { name: "Join acme" });
+      expect(screen.getByRole("heading", { name: "Join acme?" })).toBeTruthy();
+      expect(vi.mocked(api).mock.calls.some(([, p]) => String(p).endsWith("/enroll"))).toBe(false);
+      await userEvent.click(join);
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: false }),
+      );
+      expect(await findSessionsHeading()).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("lands a room invite on the room once they are in", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", `/o/acme/s/platform-team?room=${ROOM}#c=K7M2QXPA`);
+    try {
+      renderApp(
+        <Routes>
+          <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+          <Route path="/session/:id" element={<p>room page</p>} />
+        </Routes>,
+        { route: `/o/acme/s/platform-team?room=${ROOM}` },
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Join acme" }));
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: true }),
+      );
+      expect(await screen.findByText("room page")).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("sends an existing member of a room link straight to the room", async () => {
+    renderApp(
+      <Routes>
+        <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+        <Route path="/session/:id" element={<p>room page</p>} />
+      </Routes>,
+      { route: `/o/acme/s/platform-team?room=${ROOM}` },
+    );
+    expect(await screen.findByText("room page")).toBeTruthy();
+  });
+
+  it("dead-ends a refused enrollment without a join code prompt", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      throw new ApiError(404, "no such org");
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.click(await screen.findByRole("button", { name: "Join acme" }));
+      expect(await screen.findByRole("heading", { name: "This invite can't add you to acme" })).toBeTruthy();
+      expect(screen.getByText(/Ask an admin of that org/)).toBeTruthy();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+});
+
 /**
  * The main list in three groups: whatever has people in it right now, the
  * rooms still open, and a folded logbook of the ones that ended. The base

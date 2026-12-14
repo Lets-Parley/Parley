@@ -346,6 +346,7 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/spaces/{slug}":                        "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}/visibility":           "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/invite":                "org-scoped",
+	"POST /api/orgs/{org}/spaces/{slug}/enroll":                "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}":                      "org-scoped",
 	"DELETE /api/orgs/{org}/spaces/{slug}":                     "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/join":                  "org-scoped",
@@ -407,6 +408,8 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/admin/audit":                     "org-scoped",
 	"GET /api/orgs/{org}/admin/audit/settings":            "org-scoped",
 	"PATCH /api/orgs/{org}/admin/audit/settings":          "org-scoped",
+	"GET /api/orgs/{org}/admin/invites/settings":          "org-scoped",
+	"PATCH /api/orgs/{org}/admin/invites/settings":        "org-scoped",
 
 	// The legacy space link. It carries a slug and no org — that is the whole
 	// point of it — so it is neither org-scoped nor a route with nothing to

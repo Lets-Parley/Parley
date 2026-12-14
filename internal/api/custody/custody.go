@@ -131,15 +131,15 @@ type CustodySpace struct {
 // SpaceCount and LastSeenAt cover this org's spaces only; LastSeenAt is null
 // for somebody in none of them.
 type OrgMember struct {
-	UserID     string     `json:"userId"`
-	Name       string     `json:"name"`
-	Role       string     `json:"role"`
-	RevokedAt  *time.Time `json:"revokedAt"`
+	UserID    string     `json:"userId"`
+	Name      string     `json:"name"`
+	Role      string     `json:"role"`
+	RevokedAt *time.Time `json:"revokedAt"`
 	// EnrolledVia is "invite" for somebody an invite enrolled, null for a
 	// claim, the legacy backfill or an admin.
-	EnrolledVia *string `json:"enrolledVia"`
-	SpaceCount int        `json:"spaceCount"`
-	LastSeenAt *time.Time `json:"lastSeenAt"`
+	EnrolledVia *string    `json:"enrolledVia"`
+	SpaceCount  int        `json:"spaceCount"`
+	LastSeenAt  *time.Time `json:"lastSeenAt"`
 }
 
 // AuditEntry is one org_audit_log row as an admin reads it, and like
