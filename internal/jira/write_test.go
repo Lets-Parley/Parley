@@ -336,3 +336,29 @@ func TestNumberFields(t *testing.T) {
 		t.Fatalf("404 on /field: %v", err)
 	}
 }
+
+// A malformed cloud id is refused before the token is touched: with an
+// expired access token, any token use would POST a refresh.
+func TestMalformedCloudIDSendsNothing(t *testing.T) {
+	s, fake, orgID, userID := fixture(t)
+	ctx := context.Background()
+	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+		t.Fatal(err)
+	}
+	expire(t, s, orgID, userID)
+	n := len(fake.Requests)
+	for _, bad := range []string{"../x", "a/b", ""} {
+		if err := s.WriteNumber(ctx, orgID, userID, bad, "AB-1", "customfield_1", 1); !errors.Is(err, ErrBadWrite) {
+			t.Errorf("write %q: %v", bad, err)
+		}
+		if _, err := s.ReadNumber(ctx, orgID, userID, bad, "AB-1", "customfield_1"); !errors.Is(err, ErrBadWrite) {
+			t.Errorf("read %q: %v", bad, err)
+		}
+		if _, err := s.NumberFields(ctx, orgID, userID, bad); !errors.Is(err, ErrUnknownSite) {
+			t.Errorf("fields %q: %v", bad, err)
+		}
+	}
+	if got := len(fake.Requests) - n; got != 0 {
+		t.Fatalf("%d requests sent", got)
+	}
+}
