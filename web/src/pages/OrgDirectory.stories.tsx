@@ -64,6 +64,10 @@ const meta = {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
         wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+        w320: { name: "320", styles: { width: "320px", height: "900px" }, type: "mobile" },
+        w768: { name: "768", styles: { width: "768px", height: "1000px" }, type: "tablet" },
+        w1280: { name: "1280", styles: { width: "1280px", height: "1000px" }, type: "desktop" },
+        w1970: { name: "1970", styles: { width: "1970px", height: "1100px" }, type: "desktop" },
       },
     },
   },
@@ -92,6 +96,32 @@ export const Wide: Story = {
   },
 };
 export const WideEmpty: Story = { globals: Wide.globals, parameters: { spaces: [] } };
+/** The empty directory's chairs and heading sit inside the felt with padding, at every width and theme (#1358). */
+const feltHolds = (width: number, theme: "light" | "dark"): Story => ({
+  parameters: { spaces: [] },
+  globals: { theme, viewport: { value: `w${width}`, isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await expect(window.innerWidth).toBe(width);
+    const felt = (await within(canvasElement).findByRole("heading", { name: "No spaces yet" })).closest<HTMLElement>("[data-home-empty-felt]")!;
+    const box = felt.getBoundingClientRect();
+    for (const el of [felt.querySelector<HTMLElement>("[data-home-chairs]")!, felt.querySelector<HTMLElement>("h2")!]) {
+      const r = el.getBoundingClientRect();
+      await expect(r.height).toBeGreaterThan(0);
+      await expect(r.top - box.top).toBeGreaterThanOrEqual(8);
+      await expect(box.bottom - r.bottom).toBeGreaterThanOrEqual(8);
+      await expect(r.left).toBeGreaterThanOrEqual(box.left);
+      await expect(r.right).toBeLessThanOrEqual(box.right);
+    }
+  },
+});
+export const EmptyFelt320: Story = feltHolds(320, "light");
+export const EmptyFelt320Dark: Story = feltHolds(320, "dark");
+export const EmptyFelt768: Story = feltHolds(768, "light");
+export const EmptyFelt768Dark: Story = feltHolds(768, "dark");
+export const EmptyFelt1280: Story = feltHolds(1280, "light");
+export const EmptyFelt1280Dark: Story = feltHolds(1280, "dark");
+export const EmptyFelt1970: Story = feltHolds(1970, "light");
+export const EmptyFelt1970Dark: Story = feltHolds(1970, "dark");
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
 /** At 390 a long name wraps in full, the status wraps under it, and nothing scrolls sideways. */
