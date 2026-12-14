@@ -23,7 +23,7 @@ const meta = {
         <button type="button" className={menuItem} onClick={close}>Hand off the room…</button>
         <button type="button" className={menuItem} onClick={close}>Full celebrations</button>
         <MenuDivider />
-        <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={close}>End room</button>
+        <button type="button" className={menuItem + " text-(color:--tt-stop) hover:text-(color:--tt-stop)"} onClick={close}>End room</button>
       </>
     ),
   },

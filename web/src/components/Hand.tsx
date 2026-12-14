@@ -82,7 +82,7 @@ export function Hand({
     <section
       aria-labelledby={headingId}
       data-hand
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 pt-4 shadow-well sm:px-6"
+      className="mx-auto w-full max-w-[780px] rounded-panel bg-(--tt-sunken) px-4 pt-4 shadow-well sm:px-6"
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -221,7 +221,7 @@ export function HandStrip({
       ref={ref}
       role="status"
       tabIndex={-1}
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
+      className="mx-auto w-full max-w-[780px] rounded-panel bg-(--tt-sunken) px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
     >
       {spectating
         ? "Watching this round"
