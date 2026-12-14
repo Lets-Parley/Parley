@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText, sendEmote, setThrowPref, setThrowsEnabled, type Person } from "../lib/api";
 import type { SeatEmote } from "../lib/socket";
-import type { ReactionFeed, ReceivedReaction } from "../lib/useSession";
+import { REACTION_TTL_MS, type ReactionFeed, type ReceivedReaction } from "../lib/useSession";
 import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
 import { motionReduced } from "../lib/motion";
@@ -190,6 +190,26 @@ function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null;
   return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, rail, felt };
 }
 
+/** One frame's layout reads: each anchor and head measured once, however many discs or events ask. */
+function frameReader() {
+  const anchors = new Map<string, ReturnType<typeof anchorOf>>();
+  const heads = new Map<string, ReturnType<typeof measure>>();
+  const anchor = (id: string) => {
+    if (!anchors.has(id)) anchors.set(id, anchorOf(id));
+    return anchors.get(id)!;
+  };
+  return {
+    anchor,
+    measure: (id: string) => {
+      if (!heads.has(id)) heads.set(id, measure(id, anchor(id)));
+      return heads.get(id)!;
+    },
+  };
+}
+type Reader = ReturnType<typeof frameReader>;
+/** How long an event waits for its thrower's seat to commit before it lands placed. */
+const SEAT_WAIT_MS = 250;
+
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
 const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
 const clamp = (v: number, a: number, z: number) => Math.max(a, Math.min(z, v));
@@ -294,6 +314,34 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     if (others.length) say(sentence(others), "others");
   }, [say]);
 
+  // New reactions wait here until their seats are on screen: a roster that has
+  // not committed yet (a catch-up after a reconnect) never drops or places one.
+  const pending = useRef<{ r: ReceivedReaction; t: number }[]>([]);
+  const spawnRef = useRef<(frame: Reader) => Shown[]>(() => []);
+  spawnRef.current = (frame) => {
+    const cur = live.current;
+    const added: Shown[] = [];
+    if (!cur) return added;
+    const now = performance.now();
+    pending.current = pending.current.filter(({ r, t: since }) => {
+      const head = frame.measure(r.to), sender = frame.measure(r.from), from = sender ?? head;
+      if (!head || !from) return now - since < REACTION_TTL_MS;
+      if (!sender && r.from !== r.to && now - since < SEAT_WAIT_MS) return true;
+      const mine = r.from === cur.meId;
+      const involvesMe = mine || r.to === cur.meId;
+      const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
+      // Reduced motion is shown whole in its slot, held, then gone; Calm (not you), overflow and a thrower with no seat on
+      // screen land asleep and roll off like the rest.
+      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
+      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
+      heads.current.set(disc, { cx: head.cx, cy: head.cy });
+      if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
+      added.push({ disc, emote: r.emote, chip: (reduced || motionReduced()) && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
+      return false;
+    });
+    return added;
+  };
+
   const reducedNow = useRef(reduced);
   useEffect(() => {
     reducedNow.current = reduced;
@@ -303,17 +351,14 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     const w = world.current;
     const now = performance.now();
     // Every layout read of the frame happens here, once per head, before any write.
-    const anchors = new Map<string, ReturnType<typeof anchorOf>>();
-    const anchor = (id: string) => {
-      if (!anchors.has(id)) anchors.set(id, anchorOf(id));
-      return anchors.get(id)!;
-    };
-    const measured = new Map<string, ReturnType<typeof measure>>();
+    const reader = frameReader();
+    const anchor = reader.anchor;
+    // Events still waiting for a seat to commit start here, from the same reads.
+    const spawned = pending.current.length ? spawnRef.current(reader) : [];
     let felt: { f: DOMRect; k: number; fall: number } | null = null;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
-      if (!measured.has(d.to)) measured.set(d.to, measure(d.to, anchor(d.to)));
-      const m = measured.get(d.to);
+      const m = reader.measure(d.to);
       const was = heads.current.get(d);
       if (!m) continue;
       if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
@@ -366,7 +411,8 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     }
     fxTouched.current = new Set(per.keys());
     if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
-    if (w.discs.length || fx.current.length) raf.current = requestAnimationFrame(loop);
+    if (spawned.length) setShown((s) => [...s, ...spawned]);
+    if (w.discs.length || fx.current.length || pending.current.length) raf.current = requestAnimationFrame(loop);
     else clock.current.last = 0;
   }, []);
 
@@ -376,7 +422,6 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   useLayoutEffect(() => {
     const cur = live.current;
     if (!cur) return;
-    const added: Shown[] = [];
     for (const r of reactions) {
       if (seen.current!.has(r.id)) continue;
       seen.current!.add(r.id);
@@ -391,21 +436,11 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
         queue.current.push(r);
         if (!sayTimer.current) sayTimer.current = window.setTimeout(flush, Math.max(1200, nextSay.current - Date.now()));
       }
-      const head = measure(r.to), sender = measure(r.from), from = sender ?? head;
-      if (!head || !from) continue;
-      const involvesMe = mine || r.to === cur.meId;
-      const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
-      // Reduced motion is shown whole in its slot, held, then gone; Calm (not you), overflow and a thrower with no seat on
-      // screen land asleep and roll off like the rest.
-      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
-      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
-      heads.current.set(disc, { cx: head.cx, cy: head.cy });
-      if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
-      added.push({ disc, emote: r.emote, chip: (reduced || motionReduced()) && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
+      pending.current.push({ r, t: performance.now() });
     }
-    if (!added.length) return;
-    setShown((s) => [...s, ...added]);
-    if (!raf.current) raf.current = requestAnimationFrame(loop);
+    const added = spawnRef.current(frameReader());
+    if (added.length) setShown((s) => [...s, ...added]);
+    if ((added.length || pending.current.length) && !raf.current) raf.current = requestAnimationFrame(loop);
   }, [reactions, reduced, calm, present, flush, loop]);
 
   useEffect(() => () => clearTimeout(sayTimer.current), []);

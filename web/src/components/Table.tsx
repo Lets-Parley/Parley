@@ -746,7 +746,7 @@ export function Table({
   // One observer for the table's life. A notice that only the field's height
   // changed is the fit's own write, not a reason to fit again. The fit runs
   // when its inputs change (roster, names, the round's mode) and on resize of
-  // the field, a seat, the center or the hand; never on a commit that changes none.
+  // the field, a seat, the center, the hand or the page; never on a commit that changes none.
   const observer = useRef<ResizeObserver | null>(null);
   const fieldW = useRef(-1);
   const fitInputs = `${onTable.map((p) => `${p.userId}:${p.name}`).join(",")}|${!!center}|${revealed}|${hasRound}`;
@@ -764,6 +764,9 @@ export function Table({
     field.querySelectorAll("[data-table-center], [data-seat-user]").forEach((s) => observer.current!.observe(s));
     const hand = document.querySelector("[data-poker-hand]");
     if (hand) observer.current.observe(hand);
+    // The budget hangs on where the field sits: content above it (the claim)
+    // that appears or goes moves it without resizing it, but resizes the page.
+    observer.current.observe(document.documentElement);
   }, [fitInputs]);
   useEffect(() => {
     const refit = () => fitRef.current();

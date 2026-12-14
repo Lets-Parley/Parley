@@ -58,27 +58,74 @@ describe("throws on the stage", () => {
     discs.forEach((d, i) => expect(d.style.transform, d.dataset.reaction).not.toBe(before[i]));
   });
 
-  it("reads each head once a frame, and every read before any write", () => {
-    const { rerender } = render(<Room reactions={[]} />);
-    rerender(<Room reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
-    tick();
+  it("reads each head once a frame, and every read before any write, spawn and felt included", () => {
     const log: string[] = [];
-    const rect = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+    const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-felt")) {
+        log.push("read felt");
+        return { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400, x: 0, y: 0 } as DOMRect;
+      }
       log.push(`read ${this.dataset.throwAnchor}`);
-      return rect.call(this);
+      return base.call(this);
     });
+    const css = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => { log.push("read style"); return css(el, pseudo); });
     const proto = Object.getPrototypeOf(document.body.style);
-    const style = Object.getOwnPropertyDescriptor(proto, "transform")!;
-    Object.defineProperty(proto, "transform", { ...style, set(v: string) { log.push("write"); style.set!.call(this, v); } });
+    const saved = ["transform", "clipPath"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)!] as const);
+    for (const [k, d] of saved) Object.defineProperty(proto, k, { ...d, set(v: string) { log.push(`write ${k}`); d.set!.call(this, v); } });
+    const Felt = ({ reactions }: { reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        <div data-felt="" style={{ ["--tt-rail" as string]: "8px" }}>
+          {PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}
+        </div>
+      </ThrowsProvider>
+    );
+    const check = () => {
+      const reads = log.filter((l) => l.startsWith("read"));
+      expect(reads.filter((l) => l === "read derek")).toHaveLength(1);
+      expect(reads.filter((l) => l === "read kyle")).toHaveLength(1);
+      const lastRead = log.findLastIndex((l) => l.startsWith("read"));
+      const firstWrite = log.findIndex((l) => l.startsWith("write"));
+      expect(firstWrite).toBeGreaterThan(-1);
+      expect(lastRead).toBeLessThan(firstWrite);
+    };
     try {
+      const { rerender } = render(<Felt reactions={[]} />);
+      // The spawn: four events at Derek share one measure of each head.
+      log.length = 0;
+      rerender(<Felt reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
+      check();
+      // A frame: felt read, clip written, and every disc painted after the reads.
+      log.length = 0;
       tick();
+      check();
+      expect(log).toContain("read felt");
+      expect(log).toContain("read style");
+      expect(log).toContain("write clipPath");
     } finally {
-      Object.defineProperty(proto, "transform", style);
+      for (const [k, d] of saved) Object.defineProperty(proto, k, d);
     }
-    const reads = log.filter((l) => l.startsWith("read"));
-    expect(reads.filter((l) => l === "read derek")).toHaveLength(1);
-    expect(log.lastIndexOf(reads.at(-1)!)).toBeLessThan(log.indexOf("write"));
+  });
+
+  it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
+    const Some = ({ ids, reactions }: { ids: string[]; reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        {ids.map((id) => <span key={id} data-throw-anchor={id}><span data-face="" /></span>)}
+      </ThrowsProvider>
+    );
+    const { rerender, container } = render(<Some ids={["carrie"]} reactions={[]} />);
+    // The emote lands before the roster that seats both people commits.
+    rerender(<Some ids={["carrie"]} reactions={[ev("a", "kyle")]} />);
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
+    rerender(<Some ids={["carrie", "kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const disc = container.querySelector<HTMLElement>("[data-reaction=a]");
+    expect(disc).not.toBeNull();
+    expect(disc!.hasAttribute("data-placed")).toBe(false);
+    const at = disc!.style.transform;
+    tick();
+    expect(disc!.style.transform).not.toBe(at);
   });
 
   it("takes reactions from a feed without re-rendering the seats", () => {
