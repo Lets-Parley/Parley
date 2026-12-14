@@ -639,7 +639,7 @@ func castVote(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, stor
 		connected = nil
 	}
 
-	err = (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
+	err = (&store.Sessions{Pool: ac.Pool, ObserveCommit: ac.ObserveVoteCommit}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
 		func(tx pgx.Tx, sess store.Session) error {
 			var version *int64
 			if len(expected) > 0 {

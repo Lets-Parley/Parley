@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 )
 
 // notifyChannel carries session ids between replicas. The payload is only an id
-// and the sender's instance: every replica rebuilds the envelope from the
-// database itself, so no session state ever crosses the wire and the 8KB
+// and the sender's instance with an optional timestamp. Each replica rebuilds
+// the envelope from the database, so no session state ever crosses the wire and the 8KB
 // payload cap is never in play.
 const notifyChannel = "parley_session"
 
@@ -94,7 +95,12 @@ func newInstanceID() string {
 //
 // A failed send can be retried because peers rebuild the current snapshot.
 func (a *app) notify(ctx context.Context, sessionID string) bool {
-	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, a.instanceID+" "+sessionID)
+	sender := a.instanceID
+	if a.metrics != nil {
+		// Keep the room id in the second field for listeners from older versions.
+		sender += "@" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, sender+" "+sessionID)
 	if err != nil {
 		slog.Error("could not notify other replicas of a session change",
 			"session", sessionID, "error", err)
@@ -288,11 +294,16 @@ func (a *app) listenOnce(ctx context.Context) error {
 		}
 		// The originating replica delivers through its own local path.
 		// Acting on the echo would double its updates and disconnects.
+		var sent string
+		if n.Channel == notifyChannel {
+			from, sent, _ = strings.Cut(from, "@")
+		}
 		if from == a.instanceID {
 			continue
 		}
 		switch n.Channel {
 		case notifyChannel:
+			a.metrics.observeNotificationArrival(sent)
 			a.deliverRoom(ctx, rest, roomSnapshot)
 		case pluginChannel:
 			a.requestPluginReconcile()
