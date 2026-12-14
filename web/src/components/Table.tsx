@@ -744,9 +744,12 @@ export function Table({
     put("--ring-h", `${Math.max(apart, ringHeight(W, seats, { w, h: boxH }, ix))}px`);
   };
   // One observer for the table's life. A notice that only the field's height
-  // changed is the fit's own write, not a reason to fit again.
+  // changed is the fit's own write, not a reason to fit again. The fit runs
+  // when its inputs change (roster, names, the round's mode) and on resize of
+  // the field, a seat, the center or the hand; never on a commit that changes none.
   const observer = useRef<ResizeObserver | null>(null);
   const fieldW = useRef(-1);
+  const fitInputs = `${onTable.map((p) => `${p.userId}:${p.name}`).join(",")}|${!!center}|${revealed}|${hasRound}`;
   useLayoutEffect(() => {
     fitRef.current();
     const field = fieldRef.current;
@@ -759,7 +762,9 @@ export function Table({
     });
     observer.current.observe(field);
     field.querySelectorAll("[data-table-center], [data-seat-user]").forEach((s) => observer.current!.observe(s));
-  });
+    const hand = document.querySelector("[data-poker-hand]");
+    if (hand) observer.current.observe(hand);
+  }, [fitInputs]);
   useEffect(() => {
     const refit = () => fitRef.current();
     window.addEventListener("resize", refit);

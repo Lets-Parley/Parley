@@ -147,6 +147,7 @@ vi.mock("../lib/useSession", () => ({
     isError: mockSessionError,
     status: mockStatus,
     refetch: () => {},
+    reactions: [],
   })),
 }));
 

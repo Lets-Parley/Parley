@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText, sendEmote, setThrowPref, setThrowsEnabled, type Person } from "../lib/api";
 import type { SeatEmote } from "../lib/socket";
-import type { ReceivedReaction } from "../lib/useSession";
+import type { ReactionFeed, ReceivedReaction } from "../lib/useSession";
 import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
 import { motionReduced } from "../lib/motion";
@@ -42,13 +42,14 @@ const write = (key: string, value: string) => {
 
 /**
  * Throws for one room: who is muted on this device, your own opt-out, sending,
- * and the reactions the stage draws. `reactions` comes from useSession.
+ * and the reactions the stage draws. `reactions` comes from useSession: a feed
+ * only the stage subscribes to, so an emote re-renders the stage and nothing else.
  */
 export function ThrowsProvider({ sessionId, meId, people, reactions, live, present = false, throwsOn = true, canSwitch = false, announceOthers = false, setAnnounceOthers, children }: {
   sessionId: string;
   meId: string;
   people: Person[];
-  reactions: ReceivedReaction[];
+  reactions: ReactionFeed | ReceivedReaction[];
   live: boolean;
   present?: boolean;
   throwsOn?: boolean;
@@ -138,13 +139,14 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   }, [sessionId, meId, byId, confirm]);
 
   const value = useMemo<Throws>(() => ({
-    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, listen,
-  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, reactions, listen]);
+    meId, people: byId, interactive: live && !present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, listen,
+  }), [meId, byId, live, present, muted, toggleMute, optedOut, setOptedOut, throwsOn, canSwitch, setThrowsOn, announceOthers, setAnnounceOthers, lastEmote, send, listen]);
+  const feed = useMemo<ReactionFeed>(() => (Array.isArray(reactions) ? { get: () => reactions, subscribe: () => () => {} } : reactions), [reactions]);
 
   return (
     <ThrowsContext.Provider value={value}>
       {children}
-      <ReactionStage present={present} />
+      <ReactionStage present={present} feed={feed} />
     </ThrowsContext.Provider>
   );
 }
@@ -164,7 +166,8 @@ export function TouchHint() {
 
 const anchorOf = (id: string) => {
   for (const el of document.querySelectorAll<HTMLElement>(`[data-throw-anchor=${JSON.stringify(id)}]`)) {
-    if (el.getBoundingClientRect().width > 0) return el;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0) return { el, r };
   }
   return null;
 };
@@ -173,10 +176,9 @@ const anchorOf = (id: string) => {
  * A head in viewport space. Flight and rest are clipped at the felt's rail
  * on every side, the fall at the rail's top; a felt may cap its columns.
  */
-function measure(id: string): (Head & { felt: DOMRect | null; rail: number }) | null {
-  const el = anchorOf(id);
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
+function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null; rail: number }) | null {
+  if (!at) return null;
+  const { el, r } = at;
   const feltEl = el.closest<HTMLElement>("[data-felt]");
   const felt = feltEl ? feltEl.getBoundingClientRect() : null;
   // The rail's depth is the felt's --tt-rail (the inset band its box-shadow draws).
@@ -192,8 +194,6 @@ type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: numbe
 const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
 const clamp = (v: number, a: number, z: number) => Math.max(a, Math.min(z, v));
 
-const NONE: ReceivedReaction[] = [];
-
 const paint = (el: HTMLElement, d: Disc, a: number) => {
   const at = paintAt(d, a);
   el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
@@ -207,10 +207,10 @@ type Shown = { disc: Disc; emote: SeatEmote; chip: Person | null; back: boolean 
  * by seat: a seat remounting cannot cut a disc off or replay it. Reactions
  * already received when it mounts are not run again.
  */
-export function ReactionStage({ present = false }: { present?: boolean }) {
+export function ReactionStage({ present = false, feed }: { present?: boolean; feed: ReactionFeed }) {
   const t = useThrows();
   const { reduced, calm } = useMotionPreference();
-  const reactions = t?.reactions ?? NONE;
+  const reactions = useSyncExternalStore(feed.subscribe, feed.get);
   const seen = useRef<Set<string> | null>(null);
   if (!seen.current) seen.current = new Set(reactions.map((r) => r.id));
   const world = useRef(createWorld());
@@ -302,19 +302,30 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
     raf.current = 0;
     const w = world.current;
     const now = performance.now();
+    // Every layout read of the frame happens here, once per head, before any write.
+    const anchors = new Map<string, ReturnType<typeof anchorOf>>();
+    const anchor = (id: string) => {
+      if (!anchors.has(id)) anchors.set(id, anchorOf(id));
+      return anchors.get(id)!;
+    };
+    const measured = new Map<string, ReturnType<typeof measure>>();
+    let felt: { f: DOMRect; k: number; fall: number } | null = null;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
-      const m = measure(d.to);
+      if (!measured.has(d.to)) measured.set(d.to, measure(d.to, anchor(d.to)));
+      const m = measured.get(d.to);
       const was = heads.current.get(d);
       if (!m) continue;
       if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
       Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax });
-      if (m.felt) {
-        const f = m.felt, k = m.rail;
-        if (front.current) front.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
-        if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - m.fall)}px ${f.left + k}px)`;
-      }
+      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall };
+    }
+    for (const id of fx.current.map((f) => f.id).concat([...fxTouched.current])) anchor(id);
+    if (felt) {
+      const { f, k, fall } = felt;
+      if (front.current) front.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
+      if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - fall)}px ${f.left + k}px)`;
     }
     // Fixed 60Hz steps whatever the display rate, painted between the last two.
     const a = (blend.current = advance(w, clock.current, now));
@@ -324,7 +335,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       const el = els.current.get(d.id);
       if (d.hit && el && !landed.current.has(d.id)) {
         landed.current.add(d.id);
-        const speaking = anchorOf(d.to)?.closest('[data-st="speaking"]');
+        const speaking = anchor(d.to)?.el.closest('[data-st="speaking"]');
         if (!speaking) fx.current.push({ id: d.to, kind: "squash", t0: now, amt: squashFor(d.hit.speed), dir: Math.sign(d.hit.vx) });
         if (d.to === live.current?.meId && d.from !== d.to) {
           fx.current.push({ id: d.to, kind: "ring", t0: now, amt: 0, dir: 0 });
@@ -347,7 +358,7 @@ export function ReactionStage({ present = false }: { present?: boolean }) {
       return true;
     });
     for (const id of new Set([...per.keys(), ...fxTouched.current])) {
-      const face = anchorOf(id)?.firstElementChild as HTMLElement | null;
+      const face = anchor(id)?.el.firstElementChild as HTMLElement | null;
       const o = per.get(id);
       if (!face) continue;
       face.style.transform = o ? `translateX(${clamp(o.tx, -7, 7)}px) scale(${1 + clamp(o.sx, -0.1, 0.1)}, ${1 + clamp(o.sy, -0.14, 0.14)})` : "";

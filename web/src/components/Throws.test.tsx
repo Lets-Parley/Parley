@@ -57,6 +57,47 @@ describe("throws on the stage", () => {
     tick();
     discs.forEach((d, i) => expect(d.style.transform, d.dataset.reaction).not.toBe(before[i]));
   });
+
+  it("reads each head once a frame, and every read before any write", () => {
+    const { rerender } = render(<Room reactions={[]} />);
+    rerender(<Room reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
+    tick();
+    const log: string[] = [];
+    const rect = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      log.push(`read ${this.dataset.throwAnchor}`);
+      return rect.call(this);
+    });
+    const proto = Object.getPrototypeOf(document.body.style);
+    const style = Object.getOwnPropertyDescriptor(proto, "transform")!;
+    Object.defineProperty(proto, "transform", { ...style, set(v: string) { log.push("write"); style.set!.call(this, v); } });
+    try {
+      tick();
+    } finally {
+      Object.defineProperty(proto, "transform", style);
+    }
+    const reads = log.filter((l) => l.startsWith("read"));
+    expect(reads.filter((l) => l === "read derek")).toHaveLength(1);
+    expect(log.lastIndexOf(reads.at(-1)!)).toBeLessThan(log.indexOf("write"));
+  });
+
+  it("takes reactions from a feed without re-rendering the seats", () => {
+    let list: ReceivedReaction[] = [];
+    const subs = new Set<() => void>();
+    const feed = { get: () => list, subscribe: (on: () => void) => (subs.add(on), () => void subs.delete(on)) };
+    const rendered = vi.fn();
+    function Seats() {
+      rendered();
+      useThrows();
+      return <>{PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}</>;
+    }
+    const seats = <Seats />;
+    const { container } = render(<ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={feed} live>{seats}</ThrowsProvider>);
+    const before = rendered.mock.calls.length;
+    act(() => { list = [ev("a", "kyle")]; subs.forEach((on) => on()); });
+    expect(container.querySelector("[data-reaction=a]")).not.toBeNull();
+    expect(rendered).toHaveBeenCalledTimes(before);
+  });
 });
 
 describe("announcing other people's throws", () => {

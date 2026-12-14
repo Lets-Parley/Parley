@@ -202,6 +202,22 @@ function seat(firstName: string, userId?: string) {
 }
 
 describe("Table", () => {
+  it("fits the ring when its seats change, not on every frame that changes nothing", () => {
+    const style = vi.spyOn(window, "getComputedStyle");
+    const { repaint, rerender } = renderTable();
+    const fits = () => style.mock.calls.filter(([el]) => (el as HTMLElement).dataset?.testid === "table-field").length;
+    const first = fits();
+    expect(first).toBeGreaterThan(0);
+    repaint();
+    repaint();
+    expect(fits()).toBe(first);
+    rerender(
+      <Table seated={[dana, marcus]} spectators={[]} online={new Set(["dana", "marcus"])} votedUserIds={[]} votes={new Map()} revealed={false} consensus={false} facilitatorId="dana" meId="dana" />,
+    );
+    expect(fits()).toBeGreaterThan(first);
+    style.mockRestore();
+  });
+
   // A guest can redeem a link under any name, a member's included, so the seat
   // has to say which one it is. The mark comes from the server.
   it("marks a link guest's seat, even one wearing a member's name", () => {
