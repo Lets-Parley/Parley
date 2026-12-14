@@ -1062,6 +1062,8 @@ export function Landing() {
                     )}
                     <button
                       type="submit"
+                      // The stranger page's one lead, once a name makes it pressable; the join box auto-submits and has no button.
+                      data-lead={stranger && !arrivedFrom && name.trim() && !busy ? "" : undefined}
                       className={buttonPrimary + " shrink-0"}
                       disabled={!name.trim() || busy || (createUncertain !== null && !ownPath)}
                     >
@@ -1115,7 +1117,11 @@ export function Landing() {
                 )}
 
                 {/* A code from a teammate works for someone with spaces too. */}
-                {!settling && wide && !arrivedFrom && <JoinCodeBox />}
+                {!settling && wide && !arrivedFrom && (
+                  <div className="tt-card w-full p-5">
+                    <JoinCodeBox bare />
+                  </div>
+                )}
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>

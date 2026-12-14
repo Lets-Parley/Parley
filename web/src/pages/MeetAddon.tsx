@@ -291,7 +291,7 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
     return (
       <form className="flex flex-col gap-2" onSubmit={join}>
         <h1 className={title}>{view.data.name}</h1>
-        <label htmlFor="meet-passcode">Room code</label>
+        <label htmlFor="meet-passcode">Join code</label>
         <input
           id="meet-passcode"
           className={inputClass}

@@ -124,7 +124,7 @@ export function CreateOrgDialog({ onClose, withClaim = false }: { onClose: () =>
         {errors.form && <p role="alert" className="tt-alert">{errors.form}</p>}
         {/* A dead button says why, beside it. */}
         {needsClaim && (
-          <p id={`${id}-why`} className="tt-hint">Add a claim value to create the organization.</p>
+          <p id={`${id}-why`} className="text-[13px] text-(color:--tt-ink-soft)">Add a claim value to create the organization.</p>
         )}
         <div data-dialog-foot="">
           <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>

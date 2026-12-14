@@ -34,15 +34,14 @@ export function DeadEnd({
     };
   }, [title]);
   return (
-    <div data-world="tabletop" className="flex min-h-dvh flex-col">
+    <main data-world="tabletop" data-dead-end className="relative flex min-h-dvh flex-col items-center justify-center gap-4 px-6 py-16 text-center">
     {/* The brand row the link door uses: a stranger on a dead link still knows whose page this is. */}
-    <header data-lp-top className="flex min-h-14 items-center gap-2 px-4">
+    <header data-lp-top className="absolute inset-x-0 top-0 flex min-h-14 items-center gap-2 px-4">
       <span data-brand className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
         <Logo size={26} />
         Parley
       </span>
     </header>
-    <main data-dead-end className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center">
       {/* An empty place at the table. */}
       <div aria-hidden data-dead-art className="mb-2 grid h-[132px] place-items-center">
         <Felt variant="slim" className="grid h-[120px] w-[196px] place-items-center">
@@ -59,6 +58,5 @@ export function DeadEnd({
         </Link>
       )}
     </main>
-    </div>
   );
 }

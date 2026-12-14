@@ -84,6 +84,9 @@ export function useMe(enabled = true) {
 // resolves, the copy changes: continuing mints a *new* anonymous identity,
 // and the previous memberships stay with the orphaned one. Pretending that is
 // a first visit is how someone ends up a stranger at their own space.
+/** Said when the seat stands but the face did not save. */
+export const FACE_NOT_SAVED = "Your face did not save. You are seated with your initials.";
+
 export function NameGate({
   beforePublish,
   onDone,
@@ -92,7 +95,7 @@ export function NameGate({
   opaque = true,
 }: {
   beforePublish?: () => Promise<void>;
-  onDone?: (me: Me) => void;
+  onDone?: (me: Me, faceSaved: boolean) => void;
   // Without a way out, Escape closes the dialog and leaves the caller believing
   // the gate is still up: the button that opened it goes dead and only a reload
   // recovers. A caller that can be returned to passes this, and Escape and the
@@ -128,16 +131,18 @@ export function NameGate({
       let me = await api<Me>("POST", "/api/me", { name });
       // The seat is taken first; a face that fails to save leaves initials,
       // changeable later from the profile. The join body never carries it.
+      let faceSaved = true;
       if (icon) {
         me = await api<Me>("PATCH", "/api/me/avatar", { icon }).catch(() => {
-          toast("Your face did not save. You are seated with your initials.");
+          faceSaved = false;
+          toast(FACE_NOT_SAVED);
           return me;
         });
       }
       if (beforePublish) await beforePublish();
       rememberOpenSession(me.name);
       qc.setQueryData(["me"], keepPendingSettings(me));
-      onDone?.(me);
+      onDone?.(me, faceSaved);
     } catch (err) {
       setError(errorText(err));
     }
@@ -189,7 +194,7 @@ export function NameGate({
             {error}
           </p>
         )}
-        <button type="submit" data-lead="" className="tt-btn tt-btn-signal" disabled={!name.trim()}>
+        <button type="submit" data-lead="" className="tt-btn tt-btn-signal touch-hit" disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (

@@ -2023,6 +2023,9 @@ describe("Landing, signed in with no spaces yet", () => {
     expect(screen.getByRole("link", { name: "Back to Acme spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("heading", { level: 1, name: "Start a space in Acme" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Have a join code?" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Character 1 of 8" })).toBeNull();
+    // The only join-code words on the page are the create form's promise.
+    expect(screen.getAllByText(/join code/i).map((e) => e.textContent)).toEqual(["You’ll get a link and a join code to share."]);
     expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(container.querySelector("[data-steps]")).toBeNull();
     expect(container.querySelector("[data-demo], [data-felt-demo]")).toBeNull();
@@ -2056,11 +2059,6 @@ describe("Landing, a returning member with a join code", () => {
     expect([parked.handle, parked.org, parked.slug]).toEqual(["h-9", "globex", "platform-team"]);
   });
 
-  it("promises a join code, not a passcode, from the create form", async () => {
-    renderApp(<Landing />);
-    await screen.findByRole("heading", { name: "Have a join code?" });
-    expect(screen.queryByText(/passcode/i)).toBeNull();
-  });
 });
 
 describe("Landing, a stranger deciding", () => {
@@ -2073,5 +2071,14 @@ describe("Landing, a stranger deciding", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Name a space. Share the link. Start the round." })).toBeTruthy();
     expect(screen.getByLabelText("Name your space")).toBeTruthy();
     expect(screen.getByText("You’ll get a link and a join code to share.")).toBeTruthy();
+    expect(screen.queryByText(/passcode/i)).toBeNull();
+  });
+
+  it("makes Create the one lead once a name is typed, and none before", async () => {
+    const { container } = renderApp(<Landing />);
+    const field = await screen.findByLabelText("Name your space");
+    expect(container.querySelectorAll("[data-lead]")).toHaveLength(0);
+    await userEvent.type(field, "Platform Team");
+    expect([...container.querySelectorAll("[data-lead]")].map((e) => e.textContent)).toEqual(["Create a space"]);
   });
 });

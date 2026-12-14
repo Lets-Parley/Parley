@@ -93,7 +93,7 @@ export const Passcode: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(await c.findByRole("button", { name: "Security Guild" }));
-    await expect(await c.findByLabelText("Room code")).toBeTruthy();
+    await expect(await c.findByLabelText("Join code")).toBeTruthy();
   },
 };
 export const PasscodeDark: Story = { ...Passcode, ...dark };

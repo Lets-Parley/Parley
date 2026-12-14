@@ -5,13 +5,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
   errorText,
   type Deck,
   type Person,
   type SessionSummary,
   type SpaceView,
 } from "../lib/api";
-import { useAuthMode, useMe, NameGate } from "../components/NameGate";
+import { useAuthMode, useMe, NameGate, FACE_NOT_SAVED } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
@@ -349,17 +350,19 @@ export function SpacePage() {
     attemptJoin(invited);
   }, [invited, autoJoined, isMember, me.isLoading]);
 
-  async function doJoin(invite: Invite = {}) {
+  async function doJoin(invite: Invite = {}, note?: string) {
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
       setError("");
+      setPending({});
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say("You're seated — pull up a chair");
+      say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join.");
+      setError(joinError(e, !invite.handle && !!invite.passcode));
+      setPending({});
     }
   }
 
@@ -391,6 +394,9 @@ export function SpacePage() {
           authMode={authMode.data?.mode}
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          // A code found on Home or carried by a link is held, never shown: after the
+          // name dialog is cancelled, this is the way back in.
+          onResume={(pending.handle || pending.passcode) && !needName ? () => attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
@@ -399,10 +405,17 @@ export function SpacePage() {
             <NameGate
               because={`Pick a name to join ${sp.name}`}
               opaque={false}
-              onCancel={() => setNeedName(false)}
-              onDone={() => {
+              onCancel={() => {
                 setNeedName(false);
-                doJoin(pending);
+                // Back to where the visitor was: the resume button, else the code they typed.
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>("[data-gate-resume], [data-code-cells] input[data-filled]:last-of-type, [data-code-cells] input")?.focus(),
+                );
+              }}
+              onDone={(_me, faceSaved) => {
+                setNeedName(false);
+                // The seat toast would replace the face warning, so the warning rides on it.
+                doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
               }}
             />
           )
@@ -876,6 +889,17 @@ function History({
   );
 }
 
+/**
+ * The door's refusal in this app's words. The server's text for a wrong or
+ * throttled code says "room code" in lowercase; the status says enough.
+ */
+function joinError(e: unknown, typed: boolean): string {
+  if (typed && e instanceof ApiError && e.status === 403)
+    return "That join code doesn’t match this space. Check for a typo, or ask whoever invited you.";
+  if (typed && e instanceof ApiError && e.status === 429) return "Too many tries. Wait a minute, then enter the join code again.";
+  return e instanceof Error ? e.message : "Could not join.";
+}
+
 function Gate({
   name,
   org,
@@ -884,6 +908,7 @@ function Gate({
   authMode,
   error,
   onJoin,
+  onResume,
 }: {
   name: string;
   org: string;
@@ -892,6 +917,7 @@ function Gate({
   authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
+  onResume?: () => void;
 }) {
   const joinErrorId = useId();
 
@@ -904,7 +930,7 @@ function Gate({
         <Logo />
         <span className="font-display text-base font-bold">Parley</span>
       </div>
-      <div className="tt-card w-full max-w-[420px] px-10 py-9 text-center">
+      <div className="tt-card w-full max-w-[420px] px-5 py-9 text-center sm:px-10">
         <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
         <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
@@ -919,9 +945,14 @@ function Gate({
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <div className="mt-4 flex justify-center text-left">
+            {onResume && (
+              <button data-gate-resume="" data-lead="" className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
+                Take a seat
+              </button>
+            )}
+            <div className="mt-4 text-left">
               {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
-              <CodeInput label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} />
+              <CodeInput label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} autoFocus={!onResume} />
             </div>
           </>
         ) : (
@@ -932,7 +963,7 @@ function Gate({
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button data-lead="" className="tt-btn tt-btn-signal mt-5" onClick={() => onJoin()}>
+            <button data-lead="" className="tt-btn tt-btn-signal touch-hit mt-5" onClick={() => onJoin()}>
               Take a seat
             </button>
             {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}

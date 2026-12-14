@@ -2837,4 +2837,45 @@ describe("SpacePage, a stranger joining in open mode", () => {
       { passcode: "ACDEFGHJ" },
     ]);
   });
+
+  it("still seats the joiner when the face fails to save, and says so", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me/avatar") throw new ApiError(500, "boom");
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await waitFor(() => expect(calls.map((c) => c[1])).toEqual(["/api/me", "/api/orgs/acme/spaces/platform-team/join"]));
+    expect(await screen.findByText("Your face did not save. You are seated with your initials.")).toBeTruthy();
+  });
+
+  it("says a wrong join code in its own words, and keeps the code and focus after Cancel", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) throw new ApiError(403, "that room code doesn't match this space. room codes are 8 characters");
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const first = await screen.findByRole("textbox", { name: "Character 1 of 8" });
+    expect(document.activeElement).toBe(first);
+    await userEvent.type(first, "ACDEFGHJ");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    const resume = await screen.findByRole("button", { name: "Take a seat" });
+    await waitFor(() => expect(document.activeElement).toBe(resume));
+    expect((screen.getByRole("textbox", { name: "Character 8 of 8" }) as HTMLInputElement).value).toBe("J");
+    await userEvent.click(resume);
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
 });

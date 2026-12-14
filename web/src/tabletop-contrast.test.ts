@@ -244,7 +244,7 @@ it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx", "pages/
   expect(srcFile(f).replace(/\nfunction Gate\([\s\S]*?\n}\n/, "\n")).not.toMatch(/tt-signal|tt-btn-signal/);
 });
 it("the join gate's Take a seat is the signal, like every other door", () => {
-  expect(srcFile("pages/SpacePage.tsx")).toContain('className="tt-btn tt-btn-signal mt-5"');
+  expect(srcFile("pages/SpacePage.tsx")).toContain('className="tt-btn tt-btn-signal touch-hit mt-5"');
 });
 it("Landing's room Join is ink, not marigold: several can show at once", () => {
   expect(srcFile("pages/Landing.tsx")).not.toContain('"text-(color:--tt-signal-text)"');

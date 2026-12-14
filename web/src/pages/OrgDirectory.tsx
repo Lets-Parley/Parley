@@ -234,7 +234,9 @@ export function OrgDirectory() {
                   Start a space
                 </Link>
               </div>
-              <JoinCodeBox />
+              <div data-home-card="">
+                <JoinCodeBox as="h3" bare />
+              </div>
             </div>
           </section>
         )}

@@ -54,6 +54,7 @@ export function CodeInput({
   error,
   found = false,
   disabled = false,
+  autoFocus = false,
   ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
@@ -65,6 +66,7 @@ export function CodeInput({
   error?: string;
   found?: boolean;
   disabled?: boolean;
+  autoFocus?: boolean;
   ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
@@ -179,6 +181,7 @@ export function CodeInput({
               autoCapitalize="characters"
               spellCheck={false}
               disabled={disabled}
+              autoFocus={autoFocus && i === 0}
               data-filled={c ? "" : undefined}
               className="h-12 w-10 min-w-0 rounded-(--tt-r-control) border border-(color:--tt-line-strong) bg-(--tt-raised) p-0 text-center font-mono text-xl font-semibold uppercase text-(color:--tt-ink) "
             />
