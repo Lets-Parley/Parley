@@ -132,3 +132,30 @@ func TestJiraReimportKeepsOtherSiteProvenance(t *testing.T) {
 		t.Fatalf("provenance replaced: %q", got)
 	}
 }
+
+// A failed Jira read still answers the saved field, so it can be cleared.
+func TestJiraEstimateFieldSurvivesJiraFailure(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	var slug string
+	if err := e.pool.QueryRow(context.Background(), "update spaces set jira_cloud_id = $2, jira_estimate_field = 'customfield_10026' where id = (select space_id from sessions where id = $1) returning slug", id, jiraSite).Scan(&slug); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/orgs/" + store.DefaultOrgSlug + "/spaces/" + slug + "/jira-estimate-field"
+	check := func(name, want string) {
+		t.Helper()
+		resp, body := doJSON(t, e.srv, "GET", path, "", ada)
+		if resp.StatusCode != http.StatusOK || body["fieldId"] != "customfield_10026" || body["jiraError"] != want || len(body["fields"].([]any)) != 0 {
+			t.Errorf("%s: %d %v", name, resp.StatusCode, body)
+		}
+	}
+	fieldListStatus.Store(500)
+	t.Cleanup(func() { fieldListStatus.Store(0) })
+	check("failing fetch", "unavailable")
+	fieldListStatus.Store(0)
+	_, me := doJSON(t, e.srv, "GET", "/api/me", "", ada)
+	if _, err := e.pool.Exec(context.Background(), "update jira_user_connections set needs_reconnect = true where user_id = $1", me["id"]); err != nil {
+		t.Fatal(err)
+	}
+	check("needs reconnect", "reconnect")
+}

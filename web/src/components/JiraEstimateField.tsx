@@ -9,8 +9,17 @@ export type JiraEstimateFieldView = {
   fieldId: string | null;
   siteId: string;
   savedSiteName?: string;
+  /** Set when Jira could not list fields; the saved row still comes back. */
+  jiraError?: "" | "reconnect" | "accessChanged" | "busy" | "unavailable";
   fields: { id: string; name: string }[];
 };
+
+const JIRA_ERROR_COPY = {
+  reconnect: "Reconnect Jira from your profile to change this field. You can still clear it.",
+  accessChanged: "Your Jira access to that site changed. Reconnect from your profile to change this field. You can still clear it.",
+  busy: "Jira is busy, so the field list did not load. Try again shortly. You can still clear the saved field.",
+  unavailable: "Jira did not answer, so the field list did not load. You can still clear the saved field.",
+} as const;
 
 /**
  * The Jira number field this space's estimates map to. Owner-only on the
@@ -35,7 +44,8 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
   const savedName = fields.find((f) => f.id === saved)?.name;
   const site = q.data?.savedSiteName || q.data?.cloudId || "";
   // Saved on a site the owner's connection is not on now, or no connection.
-  const stale = !!saved && (!q.data?.siteId || q.data.siteId !== q.data.cloudId);
+  const jiraError = q.data?.jiraError ?? "";
+  const stale = !!saved && !jiraError && (!q.data?.siteId || q.data.siteId !== q.data.cloudId);
 
   async function put(fieldId: string) {
     setBusy(true);
@@ -80,7 +90,13 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
             <span>{q.data?.siteId ? "This field was saved for another Jira site, not the one your connection uses now." : "This field was saved by a Jira account that is no longer connected here."}</span>
           </p>
         )}
-        {q.isLoading || q.error ? null : fields.length === 0 ? (
+        {jiraError && (
+          <p role="alert" className="tt-note" data-jira-error={jiraError}>
+            <TtIcon name="alert" size={16} />
+            <span>{JIRA_ERROR_COPY[jiraError]}</span>
+          </p>
+        )}
+        {q.isLoading || q.error || jiraError ? null : fields.length === 0 ? (
           <p className="tt-hint" data-jira-empty="">Connect Jira from your profile, and choose a site with number fields, to pick one here.</p>
         ) : (
           <form data-rowline="" onSubmit={save}>

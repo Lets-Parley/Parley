@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 
@@ -31,10 +33,27 @@ func (a *app) handleGetJiraEstimateField(w http.ResponseWriter, r *http.Request)
 		http.Error(w, `{"error":"could not load the space"}`, http.StatusInternalServerError)
 		return
 	}
+	// A failed Jira read still answers the saved row, so the owner can see
+	// and clear it; only the kind of failure is passed on, never Jira's body.
 	st, fields, err := a.ownerNumberFields(r)
-	if err != nil {
-		writeJiraError(w, err)
-		return
+	jiraError := ""
+	var rl *jira.RateLimitedError
+	switch {
+	case err == nil:
+	case errors.Is(err, jira.ErrNotConnected):
+		fields = []jira.Field{}
+	case errors.Is(err, jira.ErrNeedsReconnect):
+		jiraError = "reconnect"
+	case errors.Is(err, jira.ErrAccessChanged):
+		jiraError = "accessChanged"
+	case errors.As(err, &rl):
+		jiraError = "busy"
+	default:
+		slog.Warn("jira field list failed", "reason", err.Error())
+		jiraError = "unavailable"
+	}
+	if jiraError != "" {
+		fields = []jira.Field{}
 	}
 	// The saved site's name, when it is one of the owner's sites.
 	savedSite := ""
@@ -43,7 +62,7 @@ func (a *app) handleGetJiraEstimateField(w http.ResponseWriter, r *http.Request)
 			savedSite = s.Name
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cloudId": cloudID, "fieldId": fieldID, "siteId": st.CloudID, "savedSiteName": savedSite, "fields": fields})
+	writeJSON(w, http.StatusOK, map[string]any{"cloudId": cloudID, "fieldId": fieldID, "siteId": st.CloudID, "savedSiteName": savedSite, "fields": fields, "jiraError": jiraError})
 }
 
 // handlePutJiraEstimateField saves a field from the owner's live list, on the

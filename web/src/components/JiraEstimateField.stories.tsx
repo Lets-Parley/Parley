@@ -71,3 +71,12 @@ export const DisconnectedWithSaved: Story = {
     await expect(within(canvasElement).getByRole("button", { name: "Clear" })).toBeEnabled();
   },
 };
+
+/** Jira asks the owner to reconnect: the saved field and Clear stay. */
+export const NeedsReconnect: Story = {
+  parameters: { view: { cloudId: site, fieldId: "customfield_10016", siteId: site, jiraError: "reconnect", fields: [] } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Reconnect Jira from your profile/)).toBeInTheDocument();
+    await expect(within(canvasElement).getByRole("button", { name: "Clear" })).toBeEnabled();
+  },
+};

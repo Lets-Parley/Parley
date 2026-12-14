@@ -53,7 +53,7 @@ let failHookGets = 0;
 let holdHookGet: Promise<void> | null = null;
 const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
 // The Jira estimate field as GET answers it; null is Jira off (404).
-let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; savedSiteName?: string; fields: { id: string; name: string }[] } | null = null;
+let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; savedSiteName?: string; jiraError?: "" | "reconnect"; fields: { id: string; name: string }[] } | null = null;
 let refuseJiraField = "";
 const jiraFieldUrl = "/api/orgs/acme/spaces/platform-team/jira-estimate-field";
 
@@ -1530,5 +1530,15 @@ describe("SpaceSettingsPage Jira estimate field", () => {
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story point estimate (customfield_10016)");
     await userEvent.click(screen.getByRole("button", { name: "Save field" }));
     expect(await screen.findByText("not a number field on your Jira site")).toBeTruthy();
+  });
+
+  it("keeps the saved field and Clear when Jira asks to reconnect", async () => {
+    jiraField = { cloudId: "site-1", fieldId: "customfield_10016", siteId: "site-1", jiraError: "reconnect", fields: [] };
+    open();
+    expect(await screen.findByText(/Reconnect Jira from your profile/)).toBeTruthy();
+    expect(screen.getByText("customfield_10016", { selector: "b" })).toBeTruthy();
+    expect(screen.queryByText(/Connect Jira from your profile, and choose/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(jiraWrites()).toEqual([["PUT", jiraFieldUrl, { fieldId: "" }]]));
   });
 });
