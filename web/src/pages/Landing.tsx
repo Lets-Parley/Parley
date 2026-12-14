@@ -598,8 +598,6 @@ export function Landing() {
   // is the point of the visit, aimed at the org the person came from.
   // Derived from the URL each render, and only honored for an org the person
   // belongs to: anything else is the ordinary page.
-  const createParam = useSearchParams()[0].get("create");
-  const arrivedFrom = orgs.find((o) => !!createParam && o.slug === createParam) ?? null;
   const [createOrg, setCreateOrg] = useState("");
   const [find, setFind] = useState("");
   const qc = useQueryClient();
@@ -632,6 +630,9 @@ export function Landing() {
 
   // The org a create is sent to. Omitted when the page cannot say — the
   // server then uses the instance's default org, which is what it always did.
+  const [searchParams] = useSearchParams();
+  const createParam = searchParams.get("create");
+  const arrivedFrom = orgs.find((o) => !!createParam && o.slug === createParam) ?? null;
   const soleOrg = orgs.length === 1 ? orgs[0].slug : undefined;
   const targetOrg = createOrg || arrivedFrom?.slug || orgFilter || orgs[0]?.slug;
 
