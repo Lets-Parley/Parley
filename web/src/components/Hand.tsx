@@ -99,10 +99,10 @@ export function Hand({
             className="font-mono text-[13px]"
             style={{
               color: !selected
-                ? "var(--color-ink-faint)"
+                ? "var(--tt-ink-mute)"
                 : live
-                  ? "var(--color-go)"
-                  : "var(--color-accent)",
+                  ? "var(--tt-go)"
+                  : "var(--tt-ink)",
             }}
           >
             {spectating
@@ -168,7 +168,7 @@ export function Hand({
                 aria-label={SPECIAL_NAMES.get(v)}
                 data-played={isPlayed || undefined}
                 className={
-                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card text-ink " +
+                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card " +
                   "sm:h-[90px] sm:w-16 " +
                   // Face, border, and the selected, played, and lifted looks come
                   // from the .hand-card hooks in tabletop.css, keyed on
