@@ -37,9 +37,11 @@ export default defineConfig({
           details:
             "Parley is open source (MIT), one Go binary plus Postgres, run by the team that uses it; there is no hosted service. " +
             "Planning poker, daily standup and kudos are built in. The retrospective is a WebAssembly plugin: it is not in the image " +
-            "or chart. Plugins ship as signed .parley bundles (Ed25519); an operator trusts the signer, uploads the bundle to the " +
-            "instance-wide catalog, and an org admin installs it, and every replica re-verifies a bundle against its own trust set. " +
-            "There is no public plugin registry. A facilitator can import Jira Cloud issues into a poker room (read only, OIDC mode). " +
+            "or chart. Plugins are signed .parley bundles (Ed25519). The operator trusts a signer, an admin of the default org uploads " +
+            "bundles to the instance-wide catalog, and each org's admin installs them; every replica re-verifies a bundle against its " +
+            "own trust set. Unsigned bundles run only with PLUGIN_ALLOW_UNSIGNED=true; legacy unsigned .wasm files in PLUGIN_DIR are " +
+            "read, with a warning, only when no bundle is stored for that version. There is no public plugin registry. In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
+            "person connects their own account, and Parley does not write estimates back to Jira today. " +
             "Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +
             "or parent/child orgs. The Google Meet add-on is deployed by the operator in their own Workspace and needs https.",
