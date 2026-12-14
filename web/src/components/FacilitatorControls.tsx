@@ -160,7 +160,7 @@ export function FacilitatorClaim({
       className="tt-card flex flex-wrap items-center gap-4 px-5 py-4"
       style={{ animation: "modal-drop 300ms var(--ease-settle)" }}
     >
-      <span className="relative opacity-60">
+      <span className="relative">
         <Avatar
           name={facilitator.name}
           hue={facilitator.avatarHue}

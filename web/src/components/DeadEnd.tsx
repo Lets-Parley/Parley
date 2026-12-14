@@ -44,7 +44,7 @@ export function DeadEnd({
       <p role="status" className="max-w-prose text-sm text-(color:--tt-ink-soft) text-pretty">{why}</p>
       {children}
       {home && (
-        <Link to="/" className={buttonLead + " mt-2 inline-flex items-center gap-2"}>
+        <Link to="/" data-lead="" className={buttonLead + " mt-2 inline-flex items-center gap-2"}>
           <TtIcon name="spaces" />
           Go to your spaces
         </Link>

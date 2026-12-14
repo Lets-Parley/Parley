@@ -16,7 +16,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
   sessionStorage.removeItem(JIRA_RETURN_KEY);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "bo" });
+  qc.setQueryData(["me"], { id: "carrie", name: parameters.meName ?? "Carrie Lawson", avatarHue: 30, avatarIcon: "bo" });
   qc.setQueryData(["auth-mode"], { mode: "oidc" });
   qc.setQueryData(["my-orgs"], [{ slug: "acme", name: "Acme", role: "admin" }]);
   qc.setQueryData(["jira", "acme"], parameters.jira);
@@ -43,6 +43,7 @@ const meta = {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
         desktop: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
+        wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
       },
     },
   },
@@ -52,6 +53,7 @@ type Story = StoryObj<typeof meta>;
 
 const phone = { viewport: { value: "phone", isRotated: false } };
 const desktop = { viewport: { value: "desktop", isRotated: false } };
+const wide = { viewport: { value: "wide", isRotated: false } };
 const edged = () => edgedControls(document.body).map((b) => b.textContent);
 const dirty = (canvasElement: HTMLElement) => userEvent.click(within(canvasElement).getByRole("radio", { name: "Wren" }));
 const cancelDisconnect = async (canvasElement: HTMLElement) => {
@@ -94,3 +96,42 @@ export const ProfileReconnectLeadsDesktop: Story = { ...ReconnectLeads, globals:
 export const ProfileSaveLeads = SaveLeads;
 export const ProfileSaveLeadsPhone: Story = { ...SaveLeads, globals: phone };
 export const ProfileSaveLeadsDesktop: Story = { ...SaveLeads, globals: desktop };
+
+/** A name of 8+ characters, far past a row (#1141): both previews keep it inside their own box, the box inside the page, and nothing scrolls sideways. */
+const LongName = (width: number): Story => ({
+  parameters: { jira: healthy, meName: "Bartholomew Featherstonehaugh-Cholmondeley" },
+  play: async ({ canvasElement }) => {
+    await expect(window.innerWidth).toBe(width);
+    const group = await within(canvasElement).findByRole("group", { name: "How others see you" });
+    const root = canvasElement.ownerDocument.documentElement;
+    // Zero geometry satisfies any containment check, so every box is shown and has a size first.
+    // The tag is found by its words: its padding alone gives an empty badge a size.
+    const tag = within(group.querySelector<HTMLElement>('[data-slab="row"]')!).getByText("You", { exact: true });
+    for (const el of [...group.querySelectorAll<HTMLElement>("[data-slab], [data-slab] [data-nm]"), tag]) {
+      await expect(el).toBeVisible();
+      await expect(el.getBoundingClientRect().width).toBeGreaterThan(0);
+      await expect(el.getBoundingClientRect().height).toBeGreaterThan(0);
+    }
+    await expect(group.querySelectorAll("[data-slab]")).toHaveLength(2);
+    await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+    for (const slab of group.querySelectorAll<HTMLElement>("[data-slab]")) {
+      const [box, name] = [slab, slab.querySelector<HTMLElement>("[data-nm]")!].map((el) => el.getBoundingClientRect());
+      await expect(slab.scrollWidth).toBeLessThanOrEqual(slab.clientWidth);
+      await expect(box.right).toBeLessThanOrEqual(root.clientWidth);
+      await expect(name.right).toBeLessThanOrEqual(box.right);
+    }
+    // The row's name is cut with an ellipsis rather than pushed past its edge.
+    const row = group.querySelector<HTMLElement>('[data-slab="row"]')!;
+    const nm = row.querySelector<HTMLElement>("[data-nm]")!;
+    await expect(nm.textContent).toBe("Bartholomew Featherstonehaugh-Cholmondeley");
+    await expect(nm.scrollWidth).toBeGreaterThan(nm.clientWidth);
+    await expect(getComputedStyle(nm).textOverflow).toBe("ellipsis");
+    await expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
+  },
+});
+export const ProfileLongNamePhone: Story = { ...LongName(390), globals: phone };
+export const ProfileLongNamePhoneDark: Story = { ...LongName(390), globals: { ...phone, theme: "dark" } };
+export const ProfileLongNameDesktop: Story = { ...LongName(1440), globals: desktop };
+export const ProfileLongNameDesktopDark: Story = { ...LongName(1440), globals: { ...desktop, theme: "dark" } };
+export const ProfileLongNameWide: Story = { ...LongName(1920), globals: wide };
+export const ProfileLongNameWideDark: Story = { ...LongName(1920), globals: { ...wide, theme: "dark" } };
