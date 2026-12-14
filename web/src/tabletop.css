@@ -546,6 +546,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* The tally stays pinned at the top of the page's scrollport while the felt is in view,
      so a member holding the docked hand still sees how many have voted. */
   [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; position: sticky; top: 0; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 8px var(--tt-felt); border-radius: 4px; }
+  [data-world="tabletop"] [data-felt] [data-waiting-line] { position: sticky; top: 36px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
   /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
   [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
@@ -778,6 +779,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-demo] { padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"] { height: max(clamp(360px, calc(100vh - 525px), 640px), var(--ring-h, 0px)); padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-waiting-line] { position: absolute; left: 50%; top: calc(50% + 24px); translate: -50% 0; margin: 0; max-width: 40%; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] {
     position: absolute; translate: -50% -50%;
@@ -822,6 +824,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { gap: 2px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { height: 70px; margin-top: 4px; }
+/* An empty state takes no room in a dense seat: its card sits 6px under its name, well inside the 20px between ranks. */
+[data-world="tabletop"] [data-density="dense"] [data-seat-state]:empty { display: none; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-slot] [role="img"] { width: 50px; height: 70px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 11px !important; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
@@ -837,20 +841,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
 /* The D puck sits off the 32px disc's corner, clear of the initials. */
 [data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; }
-/* Past even the dense ranks the hand stays docked in the window. With room for two whole
-   ranks above it (data-overflow="field") the ranks scroll inside the felt down to the hand
-   (Table sets --fit-max); else (data-overflow="page") the page scrolls under the hand. A
-   scrolling field says so: a thin scrollbar that stays, the foot fading into the felt, and
-   the tally and your own seat held at its top, so scrolling never hides whether you voted. */
-@media (min-width: 1024px) and (min-height: 880px) {
-  [data-world="tabletop"] [data-testid="table-field"][data-overflow="field"] {
-    max-height: var(--fit-max, none); overflow-y: scroll; overscroll-behavior-y: contain; padding-bottom: 28px;
-    scrollbar-width: thin; scrollbar-color: var(--tt-felt-ink-soft) transparent;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-  }
-  [data-world="tabletop"] [data-overflow="field"] [data-testid="waiting-count"] { position: sticky; top: 0; z-index: 3; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
-  [data-world="tabletop"] [data-overflow="field"] [data-seat-user]:has(> [data-seat][data-me]) { order: -1; position: sticky; top: 44px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
-}
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */

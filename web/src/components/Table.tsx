@@ -370,7 +370,10 @@ export function Table({
   deck = [],
   hasRound = true,
   center,
+  waiting,
 }: {
+  /** Who the round still waits on, one line under the tally and above the seats. */
+  waiting?: ReactNode;
   /** Drawn on the felt in the middle of the seats: the revealed result. */
   center?: ReactNode;
   /** The deck's values, in order. Gravity cards rank revealed votes by it. */
@@ -736,29 +739,10 @@ export function Table({
       if (v === null) field.style.removeProperty(k);
       else if (field.style.getPropertyValue(k) !== v) field.style.setProperty(k, v);
     };
-    // Past the dense ranks: "field" scrolls the ranks inside the felt down to the hand,
-    // "page" lets the page scroll under the docked hand. Written only when the choice
-    // changes: taking tabindex off a focused field, even for a moment, blurs it.
-    const overflow = (mode: "" | "field" | "page", cap: number | null = null) => {
-      put("--fit-max", cap === null ? null : `${cap}px`);
-      if ((field.dataset.overflow ?? "") === mode) return;
-      if (mode) field.dataset.overflow = mode;
-      else delete field.dataset.overflow;
-      if (mode === "field") {
-        field.tabIndex = 0;
-        field.setAttribute("role", "region");
-        field.setAttribute("aria-label", "Seats");
-      } else {
-        field.removeAttribute("tabindex");
-        field.removeAttribute("role");
-        field.removeAttribute("aria-label");
-      }
-    };
     const ring = (on: boolean) => {
       if (on) {
         delete field.dataset.ring;
         delete field.dataset.density;
-        overflow("");
       } else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
     };
     if (getComputedStyle(field).getPropertyValue("--ring-on").trim() !== "1") {
@@ -805,30 +789,15 @@ export function Table({
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
       ring(false);
       // The wrapped ranks at full size, or denser when those measure taller
-      // than the budget. Both are measured in this pass, so a resize never
-      // leaves a density chosen from a height of another width (#1266). The
-      // scrolling state stays on the field while it measures: scrollHeight is
-      // the content's height under the cap too.
+      // than the budget; past the dense ranks the page scrolls under the docked
+      // hand. Both are measured in this pass, so a resize never leaves a
+      // density chosen from a height of another width (#1266).
       delete field.dataset.density;
       // Its laid-out height, not its drawn one: on a reveal the field's grow
       // animation holds the old, shorter height for half a second, and a fit
       // read from it undid the dense ranks and re-wrapped the seats mid-celebration.
-      const tall = () => Math.max(field.offsetHeight, field.scrollHeight);
-      if (tall() <= budget) return overflow("");
-      field.dataset.density = "dense";
-      if (tall() <= budget) return overflow("");
-      // What follows the field above the hand (the felt's foot, the waiting line, the gap) keeps its room too.
-      const before = hand?.previousElementSibling;
-      const fieldBox = field.getBoundingClientRect();
-      const after = before ? before.getBoundingClientRect().bottom - fieldBox.bottom + (parseFloat(getComputedStyle(hand!.parentElement!).rowGap) || 0) : 0;
-      const cap = Math.floor(budget - after);
-      // The field scrolls only when that still shows two whole ranks, the seats
-      // alone do not fit, and no result is on the table (a result is read whole).
-      const origin = fieldBox.top - field.scrollTop;
-      const tops = [...new Set(els.map((s) => Math.round(s.getBoundingClientRect().top)))].sort((x, y) => x - y);
-      const bottom = (rank: number) => Math.max(...els.filter((s) => Math.round(s.getBoundingClientRect().top) <= tops[rank]).map((s) => s.getBoundingClientRect().bottom)) - origin;
-      const scrolls = !box && tops.length > 2 && cap >= bottom(1) + 8 && bottom(tops.length - 1) > cap;
-      return scrolls ? overflow("field", cap) : overflow("page");
+      if (Math.max(field.offsetHeight, field.scrollHeight) > budget) field.dataset.density = "dense";
+      return;
     }
     ring(true);
     put("--ring-ix", `${ix}px`);
@@ -997,6 +966,11 @@ export function Table({
                 · {away} away
               </span>
             )}
+          </p>
+        )}
+        {hasRound && !revealed && waiting && (
+          <p data-waiting-line="" className="-mt-2 mb-3 truncate text-center text-[13px] text-[var(--tt-felt-ink-soft)]">
+            {waiting}
           </p>
         )}
 

@@ -53,7 +53,6 @@ const meta = {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
         w1024: { name: "1024", styles: { width: "1024px", height: "900px" }, type: "desktop" },
         w1440: { name: "1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
-        w1024tall: { name: "1024 tall", styles: { width: "1024px", height: "1100px" }, type: "desktop" },
         w1920: { name: "1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
         wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
         w2560: { name: "2560", styles: { width: "2560px", height: "1440px" }, type: "desktop" },
@@ -230,26 +229,21 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
         // Edge to edge: the card's gap to its own seat's name or state, against its gap to any other seat's part.
         const own = Math.min(...[...s.querySelectorAll("[data-seat-av], [data-seat-name], [data-seat-state]")].map((e) => gap(slot, e.getBoundingClientRect())));
         const other = Math.min(...seats.flatMap((o, j) => (j === i ? [] : [...o.querySelectorAll("[data-seat-av], [data-seat-name], [data-seat-state], [data-seat-slot]")].map((e) => gap(slot, e.getBoundingClientRect())))));
-        await expect(own, `${s.dataset.seatUser}'s card nearer its own seat than any other`).toBeLessThan(other);
+        await expect(own, `${s.dataset.seatUser}'s card at least 8px nearer its own seat than any other`).toBeLessThanOrEqual(other - 8);
       }
     const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-hand-fan] button")];
     await expect(cards.length).toBeGreaterThan(0);
-    // Past the dense ranks the ranks may scroll inside the field: a seat counts only where the field's clip box
-    // shows it, and that box shows the tally and at least two whole ranks.
-    const scroller = canvasElement.querySelector<HTMLElement>("[data-testid='table-field'][data-overflow='field']");
-    const field = scroller?.getBoundingClientRect();
-    if (scroller && field) {
-      await expect(scroller.getAttribute("tabindex"), "a scrolling field is a tab stop").toBe("0");
-      await expect(scroller.getAttribute("aria-label"), "a scrolling field is named").toBe("Seats");
-      const whole = seats.filter((s) => { const r = s.getBoundingClientRect(); return r.top >= field.top - 0.5 && r.bottom <= field.bottom + 0.5; });
-      await expect(new Set(whole.map((s) => Math.round(s.getBoundingClientRect().top))).size, `ranks whole in the field ${box(field)}`).toBeGreaterThanOrEqual(2);
-    } else await expect(f.hasAttribute("tabindex"), "a field that does not scroll is no tab stop").toBe(false);
-    const paged = f.dataset.overflow === "page";
-    const shown = (r: DOMRect) => (field ? new DOMRect(r.left, Math.max(r.top, field.top), r.width, Math.max(0, Math.min(r.bottom, field.bottom) - Math.max(r.top, field.top))) : r);
+    // One mode past the dense ranks: the field never scrolls itself, the page scrolls under the docked hand (#1370).
+    for (const attr of ["data-overflow", "tabindex", "role"]) await expect(f.hasAttribute(attr), `field has no ${attr}`).toBe(false);
+    const dockTop = canvasElement.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect().top;
+    const paged = !phone && f.getBoundingClientRect().bottom > dockTop;
+    // Who the round waits on reads above the seats, never under the dock.
+    const line = canvasElement.querySelector("[data-waiting-line]")?.getBoundingClientRect();
+    if (line && !phone) await expect(line.bottom <= dockTop && line.top >= 0, `waiting line ${box(line)} above the dock at ${dockTop}`).toBe(true);
     for (const c of cards) {
       const r = c.getBoundingClientRect();
       await expect(onScreen(r), `hand card ${box(r)} on screen`).toBe(true);
-      if (!phone && f.dataset.overflow !== "page") for (const s of seats) await expect(overlaps(shown(s.getBoundingClientRect()), r) && shown(s.getBoundingClientRect()).height > 0, `${s.dataset.seatUser} meets hand card ${box(r)}`).toBe(false);
+      if (!phone && !paged) for (const s of seats) await expect(overlaps(s.getBoundingClientRect(), r), `${s.dataset.seatUser} meets hand card ${box(r)}`).toBe(false);
     }
     const reveal = within(canvasElement).getAllByRole("button", { name: /^Reveal/ })[0].getBoundingClientRect();
     await expect(onScreen(reveal), `Reveal ${box(reveal)} on screen`).toBe(true);
@@ -263,7 +257,7 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
     for (const s of seats) {
       // When the page scrolls under the docked hand, a seat clears it once scrolled to.
       if (paged) s.scrollIntoView({ block: "center" });
-      const r = shown(s.getBoundingClientRect());
+      const r = s.getBoundingClientRect();
       const d = canvasElement.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
       if (r.height <= 0) continue;
       await expect(overlaps(r, d), `${s.dataset.seatUser} ${box(r)} under the dock ${box(d)}`).toBe(false);
@@ -271,12 +265,11 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
     if (paged) { canvasElement.querySelector("main")?.scrollTo(0, 0); window.scrollTo(0, 0); }
     for (const id of VOTED) {
       const back = canvasElement.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-slot] [role="img"]`)!;
-      if (field || paged) back.scrollIntoView({ block: paged ? "center" : "nearest" });
+      if (paged) back.scrollIntoView({ block: "center" });
       const r = back.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       await expect(!!hit && back.contains(hit), `${id}'s card ${box(r)} shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
     }
-    canvasElement.querySelector<HTMLElement>("[data-testid='table-field']")!.scrollTop = 0;
     if (paged) { canvasElement.querySelector("main")?.scrollTo(0, 0); window.scrollTo(0, 0); }
     const mine = canvasElement.querySelector<HTMLElement>('[data-seat-user="marcus"]')!.getBoundingClientRect();
     await expect(onScreen(mine), `your seat ${box(mine)} on screen`).toBe(true);
@@ -340,7 +333,7 @@ const revealedAt = (n: number): Story => ({
     });
     await waitFor(async () => {
       await expect(canvasElement.querySelectorAll("[data-seat-user]")).toHaveLength(n);
-      await expect(field.dataset.overflow ?? "", "the field does not scroll under a result").not.toBe("field");
+      await expect(field.hasAttribute("data-overflow"), "the field does not scroll under a result").toBe(false);
       const fb = field.getBoundingClientRect();
       const r = center.getBoundingClientRect();
       await expect(r.top >= fb.top - 0.5 && r.bottom <= fb.bottom + 0.5, `result ${box(r)} whole in the field ${box(fb)}`).toBe(true);
@@ -350,39 +343,6 @@ const revealedAt = (n: number): Story => ({
 export const RevealedTwelveAt1440 = revealedAt(12);
 export const RevealedNineAt1440 = revealedAt(9);
 export const RevealedSevenAt1440 = revealedAt(7);
-
-/**
- * Where the ranks scroll inside the felt (1024×1100: three ranks, room for two), the field is a
- * named tab stop that keeps focus through a resize and a refit, and stops being one once it does
- * not scroll (#1370).
- */
-export const ScrollingFieldKeepsFocus: Story = {
-  ...full("w1024tall"),
-  globals: { viewport: { value: "w1024tall", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const field = canvasElement.querySelector<HTMLElement>("[data-testid='table-field']")!;
-    await waitFor(() => expect(field.dataset.overflow).toBe("field"));
-    await expect(field.getAttribute("role")).toBe("region");
-    await expect(field.getAttribute("aria-label")).toBe("Seats");
-    field.focus();
-    await expect(document.activeElement).toBe(field);
-    document.body.style.width = "1016px";
-    try {
-      await new Promise((r) => setTimeout(r, 120));
-      window.dispatchEvent(new Event("resize"));
-      await new Promise((r) => setTimeout(r, 120));
-      await expect(field.dataset.overflow).toBe("field");
-      await expect(document.activeElement, "focus kept through the refit").toBe(field);
-      // Wide enough for every rank, nothing scrolls inside the felt, so it is no tab stop.
-      document.body.style.width = "2000px";
-      await waitFor(() => expect(field.hasAttribute("data-overflow")).toBe(false));
-      await expect(field.hasAttribute("tabindex")).toBe(false);
-      await expect(field.hasAttribute("role")).toBe(false);
-    } finally {
-      document.body.style.width = "";
-    }
-  },
-};
 
 /** The page scrolls in the shell's <main>: both it and the window sit at the top, and every card shows in that scrollport. */
 const handInView = async (c: HTMLElement) => {
@@ -583,9 +543,9 @@ async function refitsOnResize(c: HTMLElement) {
       const at = `at ${w || "full"}`;
       await expect(field.dataset.density ?? "full", `${at}: density`).toBe(want);
       // Stacked dense seats can outgrow the room above the hand: then the page scrolls under the docked hand.
-      await expect(field.dataset.overflow ?? "", `${at}: overflow`).not.toBe("field");
-      if (field.dataset.overflow === "page") continue;
+      await expect(field.hasAttribute("data-overflow"), `${at}: overflow`).toBe(false);
       const dock = c.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
+      if (field.getBoundingClientRect().bottom > dock.top) continue;
       for (const s of c.querySelectorAll<HTMLElement>("[data-seat-user]")) {
         const r = s.getBoundingClientRect();
         await expect(overlaps(r, dock), `${at} (${want}) ${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
@@ -680,7 +640,7 @@ const at = (round: Round, viewport: string, theme: string): Story => ({
     // A table whose seats fit never scrolls inside the felt, and a result on it is never clipped by the felt (#1370).
     const field = canvasElement.querySelector<HTMLElement>("[data-testid='table-field']");
     if (field) {
-      await expect(field.dataset.overflow ?? "", "the field does not scroll").not.toBe("field");
+      await expect(field.hasAttribute("data-overflow"), "the field does not scroll").toBe(false);
       const center = field.querySelector("[data-table-center]")?.getBoundingClientRect();
       const fb = field.getBoundingClientRect();
       if (center) await expect(center.top >= fb.top - 0.5 && center.bottom <= fb.bottom + 0.5, `result ${box(center)} whole in the field ${box(fb)}`).toBe(true);

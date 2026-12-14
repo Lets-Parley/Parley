@@ -1211,6 +1211,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       deck={st.deck.values}
       hasRound={hasRound}
       center={hasRound && !ended ? resultsPanel : undefined}
+      waiting={
+        !hasRound || ended || env.revealed
+          ? undefined
+          : !isFacilitator
+          ? // A member hears only about themselves: who else is slow is the facilitator's business.
+            waitingOnMe && "Waiting on you"
+          : // Deliberately not a live region: the cue line already announces
+            // "n of m voted" on every change.
+            waitingOn.length > 0 &&
+            `Waiting on ${waitingOn.length > 5 ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more` : waitingOn.join(", ")}${
+              tally.away > 0 ? ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}` : ""
+            }`
+      }
     />
   );
 
@@ -1445,24 +1458,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             />
           </>
         ) : null}
-
-        {!isFacilitator && current && !ended && !env.revealed && waitingOnMe && (
-          // A member hears only about themselves: who else is slow is the facilitator's business.
-          <p className="mt-3 text-center text-[13px] text-(color:--tt-ink-mute)">Waiting on you</p>
-        )}
-        {isFacilitator && current && !ended && !env.revealed && waitingOn.length > 0 && (
-          // Deliberately not a live region: the cue line above already
-          // announces "n of m voted" on every change, and a second live
-          // region reciting the same round twice is noise, not detail.
-          <p className="mt-3 text-center text-[13px] text-(color:--tt-ink-mute)">
-            Waiting on{" "}
-            {waitingOn.length > 5
-              ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more`
-              : waitingOn.join(", ")}
-            {tally.away > 0 &&
-              ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}`}
-          </p>
-        )}
 
         </div>
         )}

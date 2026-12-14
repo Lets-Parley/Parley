@@ -316,7 +316,7 @@ export function VoteDistribution({
   return (
     <div ref={root} data-vote-distribution data-kind={t.kind}>
       <p data-vd-sr role="status" aria-live="polite">{said}</p>
-      {/* Who played each value, for keyboard, touch and screen-reader users; the faces carry it as a title for the mouse. */}
+      {/* Who played each value, for screen readers (it is visually hidden); the faces carry it as a title for the mouse. */}
       <ul data-vd-names className="sr-only">
         {deckFaces.filter((f) => voters(f).length).map((f) => (
           <li key={f}>{`${f}: ${voters(f).map((id) => person(id).name).join(", ")}`}</li>
