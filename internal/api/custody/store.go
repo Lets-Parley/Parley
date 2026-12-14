@@ -37,6 +37,12 @@ var (
 type Store struct {
 	Pool *pgxpool.Pool
 
+	// NewPasscode draws a fresh join code. A revoke rotates the code of every
+	// protected space the person was in (#1395), so the codes they read while
+	// a member stop enrolling a second account. It lives in the api package
+	// with the alphabet; this package does not import it.
+	NewPasscode func() string
+
 	// hooks are interruption points inside a purge, nil everywhere but this
 	// package's own tests. A purge is one transaction with no seam an ordinary
 	// input can reach into, and the states worth pinning — another session
@@ -259,13 +265,13 @@ func (s *Store) ClaimSpace(ctx context.Context, scope Scope, sp SpaceRef) error 
 // cannot un-revoke somebody they cannot see.
 func (s *Store) OrgMembers(ctx context.Context, orgID string) ([]OrgMember, error) {
 	rows, err := s.Pool.Query(ctx, `
-		select m.user_id, u.name, m.role, m.revoked_at,
+		select m.user_id, u.name, m.role, m.revoked_at, m.enrolled_via,
 		       count(sp.id), max(sm.last_seen_at) filter (where sp.id is not null)
 		from org_members m join users u on u.id = m.user_id
 		left join members sm on sm.user_id = m.user_id
 		left join spaces sp on sp.id = sm.space_id and sp.org_id = m.org_id
 		where m.org_id = $1
-		group by m.user_id, u.name, m.role, m.revoked_at
+		group by m.user_id, u.name, m.role, m.revoked_at, m.enrolled_via
 		order by u.name`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("listing org members: %w", err)
@@ -274,7 +280,7 @@ func (s *Store) OrgMembers(ctx context.Context, orgID string) ([]OrgMember, erro
 	members := []OrgMember{}
 	for rows.Next() {
 		var m OrgMember
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.RevokedAt, &m.SpaceCount, &m.LastSeenAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.RevokedAt, &m.EnrolledVia, &m.SpaceCount, &m.LastSeenAt); err != nil {
 			return nil, fmt.Errorf("listing org members: %w", err)
 		}
 		members = append(members, m)
@@ -415,6 +421,16 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 		if alreadyRevoked {
 			return nil
 		}
+		// The person's spaces are locked first, in the order SetPasscodeAsOwner
+		// takes its locks (spaces, then org_members, then members), because
+		// the revoke below rotates their join codes.
+		if _, err := tx.Exec(ctx, `
+			select 1 from spaces sp
+			where sp.org_id = $1 and exists (select 1 from members m where m.space_id = sp.id and m.user_id = $2)
+			order by sp.id
+			for no key update`, scope.OrgID, userID); err != nil {
+			return fmt.Errorf("locking the member's spaces: %w", err)
+		}
 		current, admins, err := lockOrgMembership(ctx, tx, scope.OrgID, userID)
 		// Somebody with no membership row is still revocable: the tombstone is
 		// an upsert precisely so an admin can shut the door before the person
@@ -504,6 +520,29 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			delete from members m using spaces sp
 			where sp.id = m.space_id and sp.org_id = $1 and m.user_id = $2`, scope.OrgID, userID); err != nil {
 			return fmt.Errorf("removing the member's spaces: %w", err)
+		}
+		// Every code the person could read is now a way back in, for them on
+		// a second account or for anyone they handed it to, and an invite can
+		// enroll. So each protected space they were in gets a new code and
+		// loses its outstanding handles, in this transaction. An open space
+		// has no code to rotate and its handles never enroll.
+		for _, sr := range spaces {
+			if s.NewPasscode == nil {
+				return errors.New("custody store has no passcode source")
+			}
+			tag, err := tx.Exec(ctx,
+				"update spaces set passcode = $2 where id = $1 and passcode <> ''", sr.id, s.NewPasscode())
+			if err != nil {
+				return fmt.Errorf("rotating a join code: %w", err)
+			}
+			if _, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", sr.id); err != nil {
+				return fmt.Errorf("dropping invite handles: %w", err)
+			}
+			if tag.RowsAffected() == 1 {
+				if err := audit(ctx, tx, scope, SpaceRef{ID: sr.id, Slug: sr.slug}, "space.passcode.rotate", "member revoked"); err != nil {
+					return err
+				}
+			}
 		}
 		// Same reason a space-level RemoveMember prunes these: the person can
 		// never cast again, and open-voting completion trusts round_voters
@@ -799,6 +838,31 @@ func (s *Store) SetAuditRetention(ctx context.Context, scope Scope, days *int) e
 			return fmt.Errorf("setting audit retention: %w", err)
 		}
 		return audit(ctx, tx, scope, SpaceRef{}, "audit.retention_changed", retentionLabel(old)+" to "+retentionLabel(days))
+	})
+}
+
+// InviteSettings reads the org's invite switch and whether it is self-service.
+func (s *Store) InviteSettings(ctx context.Context, orgID string) (InviteSettings, error) {
+	var set InviteSettings
+	if err := s.Pool.QueryRow(ctx,
+		"select invites_enroll, claim_value is null and slug <> 'default' from orgs where id = $1", orgID,
+	).Scan(&set.InvitesEnroll, &set.SelfService); err != nil {
+		return set, fmt.Errorf("reading invite settings: %w", err)
+	}
+	return set, nil
+}
+
+// SetInvitesEnroll flips the switch and records it in the same transaction.
+func (s *Store) SetInvitesEnroll(ctx context.Context, scope Scope, on bool) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "update orgs set invites_enroll = $2 where id = $1", scope.OrgID, on); err != nil {
+			return fmt.Errorf("setting invites_enroll: %w", err)
+		}
+		detail := "off"
+		if on {
+			detail = "on"
+		}
+		return audit(ctx, tx, scope, SpaceRef{}, "org.invites_enroll", detail)
 	})
 }
 

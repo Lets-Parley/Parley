@@ -343,7 +343,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool},
+		Store: &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }},
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a

@@ -102,6 +102,8 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get("/audit", h.listAudit)
 	r.Get("/audit/settings", h.getAuditSettings)
 	r.Patch("/audit/settings", h.setAuditSettings)
+	r.Get("/invites/settings", h.getInviteSettings)
+	r.Patch("/invites/settings", h.setInviteSettings)
 }
 
 // CustodySpace is everything custody may say about a space, and the allow-list
@@ -133,6 +135,9 @@ type OrgMember struct {
 	Name       string     `json:"name"`
 	Role       string     `json:"role"`
 	RevokedAt  *time.Time `json:"revokedAt"`
+	// EnrolledVia is "invite" for somebody an invite enrolled, null for a
+	// claim, the legacy backfill or an admin.
+	EnrolledVia *string `json:"enrolledVia"`
 	SpaceCount int        `json:"spaceCount"`
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 }
@@ -440,6 +445,43 @@ func (h *Handlers) setAuditSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, AuditSettings{RetentionDays: days})
+}
+
+// InviteSettings is whether a space or room invite may enroll its holder in
+// this org. A self-service org enrolls regardless; the switch is for a claimed
+// org and the default org, and it is off until an admin turns it on.
+type InviteSettings struct {
+	InvitesEnroll bool `json:"invitesEnroll"`
+	SelfService   bool `json:"selfService"`
+}
+
+func (h *Handlers) getInviteSettings(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	set, err := h.Store.InviteSettings(r.Context(), s.OrgID)
+	if err != nil {
+		slog.Error("could not read the org's invite settings", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not read this org's invite settings"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, set)
+}
+
+// setInviteSettings takes exactly {"invitesEnroll": true|false}.
+func (h *Handlers) setInviteSettings(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	var body struct {
+		InvitesEnroll *bool `json:"invitesEnroll"`
+	}
+	if err := decode(r, &body); err != nil || body.InvitesEnroll == nil {
+		http.Error(w, `{"error":"invitesEnroll must be true or false"}`, http.StatusBadRequest)
+		return
+	}
+	if err := h.Store.SetInvitesEnroll(r.Context(), s, *body.InvitesEnroll); err != nil {
+		slog.Error("could not change the org's invite settings", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not change this org's invite settings"}`, http.StatusInternalServerError)
+		return
+	}
+	h.getInviteSettings(w, r)
 }
 
 func (h *Handlers) setMemberRole(w http.ResponseWriter, r *http.Request) {
