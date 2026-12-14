@@ -36,7 +36,7 @@ describe("throws on the stage", () => {
   });
   afterEach(() => vi.restoreAllMocks());
   const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
-  const ev = (id: string, from: string): ReceivedReaction => ({ id, from, to: "derek", emote: "heart", at: 0 });
+  const ev = (id: string, from: string): ReceivedReaction => ({ id, from, to: "derek", emote: "heart", at: Date.now() });
 
   it("paints every throw at once, a fourth at a full column too, and kicks every sender", () => {
     const { container, rerender } = render(<Room reactions={[]} />);
@@ -109,11 +109,6 @@ describe("throws on the stage", () => {
   });
 
   it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
-    const Some = ({ ids, reactions }: { ids: string[]; reactions: ReceivedReaction[] }) => (
-      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
-        {ids.map((id) => <span key={id} data-throw-anchor={id}><span data-face="" /></span>)}
-      </ThrowsProvider>
-    );
     const { rerender, container } = render(<Some ids={["carrie"]} reactions={[]} />);
     // The emote lands before the roster that seats both people commits.
     rerender(<Some ids={["carrie"]} reactions={[ev("a", "kyle")]} />);
@@ -126,6 +121,34 @@ describe("throws on the stage", () => {
     const at = disc!.style.transform;
     tick();
     expect(disc!.style.transform).not.toBe(at);
+  });
+
+  const Some = ({ ids, reactions, room = "s" }: { ids: string[]; reactions: ReceivedReaction[]; room?: string }) => (
+    <ThrowsProvider sessionId={room} meId="carrie" people={PEOPLE} reactions={reactions} live>
+      {ids.map((id) => <span key={id} data-throw-anchor={id}><span data-face="" /></span>)}
+    </ThrowsProvider>
+  );
+
+  it("drops an event whose target appears only after its lifetime", () => {
+    let clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const { rerender, container } = render(<Some ids={["kyle"]} reactions={[]} />);
+    const late = { ...ev("a", "kyle"), at: clock };
+    rerender(<Some ids={["kyle"]} reactions={[late]} />);
+    clock += 3001;
+    rerender(<Some ids={["kyle", "derek"]} reactions={[late]} />);
+    tick();
+    tick();
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
+  });
+
+  it("a room switch discards the old room's waiting events", () => {
+    const { rerender, container } = render(<Some ids={["kyle"]} reactions={[]} />);
+    rerender(<Some ids={["kyle"]} reactions={[ev("a", "kyle")]} />);
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    tick();
+    tick();
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
   });
 
   it("takes reactions from a feed without re-rendering the seats", () => {

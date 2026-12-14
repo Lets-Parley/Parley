@@ -15,6 +15,7 @@ let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
 let mockCatchUp: Envelope | null = null;
 vi.mock("../lib/useSession", () => ({
+  REACTION_TTL_MS: 3000,
   useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
 
@@ -1105,7 +1106,7 @@ describe("PresentPage shared screen", () => {
 });
 
 describe("throws on the shared screen", () => {
-  const heart: ReceivedReaction = { id: "r1", from: "marcus", to: "dana", emote: "heart", at: 0 };
+  const heart: ReceivedReaction = { id: "r1", from: "marcus", to: "dana", emote: "heart", at: Date.now() };
   const showThrow = (throwsEnabled?: boolean) => {
     mockEnv = { ...poker(false), throwsEnabled };
     const view = renderApp(<PresentPage id="sess-1" />);

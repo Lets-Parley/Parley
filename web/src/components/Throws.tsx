@@ -146,7 +146,7 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
   return (
     <ThrowsContext.Provider value={value}>
       {children}
-      <ReactionStage present={present} feed={feed} />
+      <ReactionStage key={sessionId} present={present} feed={feed} />
     </ThrowsContext.Provider>
   );
 }
@@ -207,8 +207,6 @@ function frameReader() {
   };
 }
 type Reader = ReturnType<typeof frameReader>;
-/** How long an event waits for its thrower's seat to commit before it lands placed. */
-const SEAT_WAIT_MS = 250;
 
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
 const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
@@ -316,17 +314,18 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
 
   // New reactions wait here until their seats are on screen: a roster that has
   // not committed yet (a catch-up after a reconnect) never drops or places one.
-  const pending = useRef<{ r: ReceivedReaction; t: number }[]>([]);
+  const pending = useRef<ReceivedReaction[]>([]);
   const spawnRef = useRef<(frame: Reader) => Shown[]>(() => []);
   spawnRef.current = (frame) => {
     const cur = live.current;
     const added: Shown[] = [];
     if (!cur) return added;
-    const now = performance.now();
-    pending.current = pending.current.filter(({ r, t: since }) => {
+    pending.current = pending.current.filter((r) => {
+      // Past its lifetime an event is dropped, however late its seat arrives.
+      if (Date.now() - r.at > REACTION_TTL_MS) return false;
       const head = frame.measure(r.to), sender = frame.measure(r.from), from = sender ?? head;
-      if (!head || !from) return now - since < REACTION_TTL_MS;
-      if (!sender && r.from !== r.to && now - since < SEAT_WAIT_MS) return true;
+      // Only a missing target is waited for; a thrower with no seat is placed now.
+      if (!head || !from) return true;
       const mine = r.from === cur.meId;
       const involvesMe = mine || r.to === cur.meId;
       const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
@@ -436,7 +435,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
         queue.current.push(r);
         if (!sayTimer.current) sayTimer.current = window.setTimeout(flush, Math.max(1200, nextSay.current - Date.now()));
       }
-      pending.current.push({ r, t: performance.now() });
+      pending.current.push(r);
     }
     const added = spawnRef.current(frameReader());
     if (added.length) setShown((s) => [...s, ...added]);

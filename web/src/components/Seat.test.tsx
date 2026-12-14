@@ -255,16 +255,8 @@ describe("reaction stage", () => {
   });
 
   it("a throw from someone with no seat on screen is placed, not flown from the target", () => {
-    const q: FrameRequestCallback[] = [];
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => q.push(cb));
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
-    let t = 1000;
-    vi.spyOn(performance, "now").mockImplementation(() => t);
     const { rerender } = render(<Room reactions={[]} />);
     rerender(<Room reactions={[r("g", "ghost", "kyle")]} />);
-    // The thrower's seat may still be committing: it is waited for briefly, then placed.
-    expect(document.querySelector('[data-reaction="g"]')).toBeNull();
-    for (let i = 0; i < 20; i++) { t += 16; act(() => q.splice(0).forEach((cb) => cb(t))); }
     expect(document.querySelector('[data-reaction="g"]')!.hasAttribute("data-placed")).toBe(true);
   });
 

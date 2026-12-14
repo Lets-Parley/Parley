@@ -132,6 +132,7 @@ let mockSessionHasData = true;
 let mockStatus = "stale";
 
 vi.mock("../lib/useSession", () => ({
+  REACTION_TTL_MS: 3000,
   useSession: vi.fn(() => ({
     data: !mockSessionHasData
       ? undefined
