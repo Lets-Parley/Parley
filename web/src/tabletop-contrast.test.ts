@@ -140,6 +140,12 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
 
   // Marigold is me/now (#1135): a face-down card is anyone's, so its frame
   // and diamond are neutral, the diamond at 0.9 opacity on the card back.
+  // Your seat's empty outline while your card is in the air sits on the felt.
+  it("throwing seat outline on the felt >= 3", () => {
+    const tok = tokenIn(decl('[data-world="tabletop"] [data-seat-slot][data-throwing]::before', "border"));
+    for (const ground of ["felt", "felt-hi"]) expect(ratio(hex(tok), hex(ground))).toBeGreaterThanOrEqual(UI);
+  });
+
   it("diamond mark on the card back >= 3", () => {
     expect(css).toContain("background: var(--tt-felt-ink-soft); opacity: 0.9;");
     expect(ratio(over(hex("felt-ink-soft"), 0.9, hex("card-back")), hex("card-back"))).toBeGreaterThanOrEqual(UI);

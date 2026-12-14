@@ -33,6 +33,11 @@ export function orgPath(org: string): string {
   return `/o/${org}`;
 }
 
+/** The landing page with its create form open, aimed at one org. */
+export function createSpacePath(org: string): string {
+  return `/?create=${encodeURIComponent(org)}`;
+}
+
 /**
  * The API for the spaces in one org the caller may see.
  *

@@ -248,6 +248,9 @@ export function celebrationBeats(seatCount: number, groupCount: number) {
 
 type Celebration = { animation?: string; burst: boolean; beat: number; pair: number };
 
+/** A ring pair's measured lean, and (on the pair's first seat) where they meet. */
+type Reach = { x: number; y: number; burst?: { x: number; y: number } };
+
 /**
  * Pairs seats off for the high-five, one pass per rendered rank.
  *
@@ -294,13 +297,15 @@ export function planCelebration(rows: number[], celebrate: boolean): Celebration
 }
 
 /** The impact flash and its confetti, anchored between a pair's two seats. */
-function Burst({ pair, beat }: { pair: number; beat: number }) {
+function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
   const at = beat + CELEBRATION_MS * IMPACT;
   return (
     <span
       aria-hidden
       data-testid="highfive-burst"
       className="pointer-events-none absolute left-[calc(100%+6px)] top-[23px] z-[3] h-0 w-0"
+      // On the ring the pair meet between their measured discs, not beside the seat.
+      style={meet && { left: meet.x, top: meet.y }}
     >
       {/* Pulled 34ms early so the flash is at its brightest ON the contact
           frame. Peaking after it reads as two separate events. */}
@@ -466,6 +471,7 @@ export function Table({
   if (!revealed) revealedOnLoad.current = false;
   const ranksRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number[]>([]);
+  const [reach, setReach] = useState<Map<number, Reach>>(() => new Map());
   const reduced =
     typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [revealRing, setRevealRing] = useState(false);
@@ -557,28 +563,90 @@ export function Table({
   useEffect(() => {
     const layer = pileOnRef.current;
     if (!layer || !outlier || reduced || revealedOnLoad.current) return;
-    const target = layer.parentElement?.querySelector(
-      `[data-seat-user="${CSS.escape(outlier)}"] [data-avatar]`,
-    );
-    if (!target) return;
-    const throwers = Array.from(
-      layer.parentElement?.querySelectorAll("[data-seat-user] [data-avatar]") ?? [],
-    ).filter((el) => el !== target);
-    const geometry = measurePileOn({ layer, throwers, target, emojiRadius: EMOJI_RADIUS });
-    if (!geometry) return;
-    let seed = 0;
-    for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
-    const plan = planPileOn(geometry, seed);
-    const stopMotion = playPileOn(layer, plan);
-    // Heard only by viewers with sounds on; a seat change mid-reveal replays
-    // the volley, and its sound with it.
-    const stopSound = notificationAudio.hits(
-      plan.throws.map((t) => ({ emoji: t.emoji, atMs: t.delayMs + t.impactMs })),
-      animationStart(layer),
-    );
+    // Measured when the volley leaves, not at the reveal. The reveal re-lays
+    // the table out (the result grows, the ring can give way to the ranks,
+    // the hand folds), so a seat read at the reveal is where the target used
+    // to sit: on a 1440x900 laptop that was 500px above where she ended up.
+    const wait = revealSettledAt(onTable.length);
+    const revealedAt = performance.now();
+    let stop = () => {};
+    let canceled = false;
+    let watch: ResizeObserver | null = null;
+    const aim = () => {
+      const target = layer.parentElement?.querySelector(
+        `[data-seat-user="${CSS.escape(outlier)}"] [data-avatar]`,
+      );
+      if (!target) return;
+      const throwers = Array.from(
+        layer.parentElement?.querySelectorAll("[data-seat-user] [data-avatar]") ?? [],
+      ).filter((el) => el !== target);
+      const geometry = measurePileOn({ layer, throwers, target, emojiRadius: EMOJI_RADIUS });
+      if (!geometry) return;
+      let seed = 0;
+      for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+      const plan = planPileOn(geometry, seed, performance.now() - revealedAt);
+      const stopMotion = playPileOn(layer, plan);
+      // Heard only by viewers with sounds on; a seat change mid-reveal replays
+      // the volley, and its sound with it.
+      const stopSound = notificationAudio.hits(
+        plan.throws.map((t) => ({ emoji: t.emoji, atMs: t.delayMs + t.impactMs })),
+        animationStart(layer),
+      );
+      const done = window.setTimeout(() => watch?.disconnect(), Math.round(plan.endMs));
+      stop = () => {
+        window.clearTimeout(done);
+        stopMotion();
+        stopSound();
+      };
+    };
+    const fire = () => {
+      stop();
+      stop = () => {};
+      // A seat mid-FLIP is drawn where it was, not where it now sits, and the
+      // volley is aimed at what is drawn. Wait the slide out first.
+      const sliding = Array.from(
+        layer.parentElement?.querySelectorAll<HTMLElement>("[data-seat-user]") ?? [],
+        (seat) => seat.getAnimations?.() ?? [],
+      )
+        .flat()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+      if (sliding.length === 0) return aim();
+      void Promise.all(sliding.map((a) => a.finished.catch(() => undefined))).then(() => {
+        if (!canceled) aim();
+      });
+    };
+    const timer = window.setTimeout(() => {
+      fire();
+      // The result keeps growing after the reveal and can tip the ranks into
+      // their dense size, which re-wraps the seats mid-volley. A change of the
+      // ranks' or the felt's size re-aims the volley from where the seats are
+      // now. The baseline is read here, not from the observer's first notice:
+      // that arrives a frame later and can already carry the re-wrap.
+      const field = fieldRef.current;
+      const ranks = ranksRef.current;
+      if (!field || !ranks || typeof ResizeObserver === "undefined") return;
+      const size = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
+      const sizes = new Map<Element, string>([
+        [field, size(field)],
+        [ranks, size(ranks)],
+      ]);
+      watch = new ResizeObserver((entries) => {
+        let moved = false;
+        for (const e of entries) {
+          const now = size(e.target as HTMLElement);
+          if (sizes.get(e.target) !== now) moved = true;
+          sizes.set(e.target, now);
+        }
+        if (moved) fire();
+      });
+      watch.observe(field);
+      watch.observe(ranks);
+    }, wait);
     return () => {
-      stopMotion();
-      stopSound();
+      canceled = true;
+      window.clearTimeout(timer);
+      watch?.disconnect();
+      stop();
     };
   }, [outlier, reduced, onTable.length]);
 
@@ -631,15 +699,6 @@ export function Table({
     // Keyed on the sequence number: the same person removed twice is two kicks.
   }, [kickSeq, victim, reduced]);
 
-  useLayoutEffect(() => {
-    const el = ranksRef.current;
-    if (!el) return;
-    // A single measurement, before paint: the celebration is a one-shot, so a
-    // resize mid-jump is not worth a ResizeObserver that outlives it.
-    const tops = Array.from(el.children, (c) => (c as HTMLElement).offsetTop);
-    const order = [...new Set(tops)].sort((x, y) => x - y);
-    setRows(tops.map((t) => order.indexOf(t)));
-  }, [onTable.length, revealed]);
 
   const plan = planCelebration(rows, celebrate);
 
@@ -662,8 +721,8 @@ export function Table({
 
   // On the ring (tabletop.css, lg and tall) the result sits in the middle of
   // the ellipse: the field takes the height at which the result's measured box
-  // clears every seat's measured box, at any seat count. When the seats alone
-  // need more height than the room has above the hand, the table leaves the
+  // clears every seat's measured box, at any seat count. When that height
+  // is more than the room has above the hand, the table leaves the
   // ring for the wrapped ranks (data-ring="compact"). Off the ring the result
   // flows under the ranks and the field keeps its own height.
   const ringSizes = useRef(new Map<string, { w: number; h: number }>());
@@ -718,7 +777,13 @@ export function Table({
     // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
     const ix = ringInsetX(seats);
     const apart = ringSeatsHeight(W, seats, ix);
-    if (apart > budget) {
+    // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
+    const w = box ? ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix) : 0;
+    // The whole ring, the result included. Checking the seats alone let a
+    // revealed result (a column of faces per value) stretch a 316px ring to
+    // 1047px on a 1440x900 laptop and push half the table out of the window.
+    const height = box ? Math.max(apart, ringHeight(W, seats, { w, h: boxH }, ix)) : apart;
+    if (height > budget) {
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
       ring(false);
       // The wrapped ranks at full size, or denser when those measure taller
@@ -727,21 +792,19 @@ export function Table({
       // never leaves a density chosen from a height of another width (#1266).
       delete field.dataset.overflow;
       delete field.dataset.density;
-      if (field.offsetHeight <= budget) return;
+      // Its laid-out height, not its drawn one: on a reveal the field's grow
+      // animation holds the old, shorter height for half a second, and a fit
+      // read from it undid the dense ranks and re-wrapped the seats mid-celebration.
+      const tall = () => Math.max(field.offsetHeight, field.scrollHeight);
+      if (tall() <= budget) return;
       field.dataset.density = "dense";
-      if (field.offsetHeight > budget) field.dataset.overflow = "";
+      if (tall() > budget) field.dataset.overflow = "";
       return;
     }
     ring(true);
     put("--ring-ix", `${ix}px`);
-    if (!box) {
-      put("--ring-cw", null);
-      return put("--ring-h", `${apart}px`);
-    }
-    // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
-    const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix);
-    put("--ring-cw", `${w}px`);
-    put("--ring-h", `${Math.max(apart, ringHeight(W, seats, { w, h: boxH }, ix))}px`);
+    put("--ring-cw", box ? `${w}px` : null);
+    put("--ring-h", `${height}px`);
   };
   // One observer for the table's life. A notice that only the field's height
   // changed is the fit's own write, not a reason to fit again.
@@ -768,6 +831,54 @@ export function Table({
       observer.current?.disconnect();
     };
   }, []);
+
+  // After the fit's layout effect, not before: the reveal can take the table
+  // off the ring, and ranks read from the ring's seat positions would pair
+  // people across the table.
+  useLayoutEffect(() => {
+    const el = ranksRef.current;
+    const field = fieldRef.current;
+    if (!el || !field) return;
+    // A single measurement, before paint: the celebration is a one-shot, so a
+    // resize mid-jump is not worth a ResizeObserver that outlives it.
+    const seats = Array.from(el.children) as HTMLElement[];
+    const onRing =
+      field.dataset.ring !== "compact" && getComputedStyle(field).getPropertyValue("--ring-on").trim() === "1";
+    if (!onRing) {
+      const tops = seats.map((c) => c.offsetTop);
+      const order = [...new Set(tops)].sort((x, y) => x - y);
+      setRows(tops.map((t) => order.indexOf(t)));
+      setReach(new Map());
+      return;
+    }
+    // On the ring the seats are in ring order, so one rank pairs each seat
+    // with the neighbor beside it on the ellipse. Neighbors there sit a few
+    // hundred pixels apart, not the 17px lean the ranks were tuned for, so
+    // each partner is sent half the measured gap toward the other and the
+    // burst goes where they meet.
+    setRows(seats.map(() => 0));
+    const centers = seats.map((seat) => {
+      const r = seat.querySelector("[data-avatar]")?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, radius: r.width / 2 } : null;
+    });
+    const next = new Map<number, Reach>();
+    for (let i = 0; i + 1 < seats.length; i += 2) {
+      const a = centers[i];
+      const b = centers[i + 1];
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const half = Math.max(0, len - a.radius - b.radius) / 2;
+      const ux = (dx / len) * half;
+      const uy = (dy / len) * half;
+      const box = seats[i].getBoundingClientRect();
+      const burst = { x: (a.x + b.x) / 2 - box.left, y: (a.y + b.y) / 2 - box.top };
+      next.set(i, { x: ux, y: uy, burst });
+      next.set(i + 1, { x: -ux, y: -uy });
+    }
+    setReach(next);
+  }, [onTable.length, revealed]);
 
   // The field grows to hold the center once the hand has gone. Measured in px
   // and animated here, so every engine eases it (CSS cannot transition to auto
@@ -891,6 +1002,15 @@ export function Table({
             const isAway = !online.has(p.userId);
             const dim = isAway && !voted.has(p.userId);
             const five = plan[i] ?? { burst: false, beat: 0, pair: 0 };
+            const lean = five.animation && !five.animation.startsWith("highfive-solo") ? reach.get(i) : undefined;
+            // The keyframe name only picks which way the body tilts, so it follows the measured direction.
+            const fiveStyle = lean
+              ? ({
+                  animation: five.animation!.replace(/highfive-(right|left)/, lean.x >= 0 ? "highfive-right" : "highfive-left"),
+                  "--hf-x": `${Math.round(lean.x)}px`,
+                  "--hf-y": `${Math.round(lean.y)}px`,
+                } as CSSProperties)
+              : { animation: five.animation };
             const seatA = 90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length;
             return (
               <div
@@ -930,7 +1050,7 @@ export function Table({
                     </span>
                   </button>
                 )}
-                {five.burst && <Burst pair={five.pair} beat={five.beat} />}
+                {five.burst && <Burst pair={five.pair} beat={five.beat} at={lean?.burst} />}
                 {/* The seat's state line is reserved on every seat, so cards line
                     up. The guest tell stays whole: any name is available to a
                     link guest, so the seat says where it came from. */}
@@ -943,7 +1063,7 @@ export function Table({
                   facilitator={p.userId === facilitatorId}
                   offline={Boolean(dim)}
                   state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
-                  avatarStyle={{ animation: five.animation }}
+                  avatarStyle={fiveStyle}
                 >
                 {/* Sinks by `top`, never a transform: this is the flip's
                     perspective container. Absent before a story is dealt:

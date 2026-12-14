@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,10 +36,14 @@ type Fake struct {
 	n         int
 	Resources string
 	Delay     time.Duration
+	// Scope is the token response's scope string.
+	Scope string
+	// Jira answers /ex/jira/ requests; nil is a 404.
+	Jira func(r plugin.FetchRequest, w *httptest.ResponseRecorder)
 }
 
 func NewFake() *Fake {
-	return &Fake{live: map[string]bool{}, Resources: `[
+	return &Fake{live: map[string]bool{}, Scope: "read:jira-work offline_access", Resources: `[
 		{"id":"` + site1 + `","name":"Acme","url":"https://acme.atlassian.net","scopes":["read:jira-work"]},
 		{"id":"22222222-2222-4222-8222-222222222222","name":"Wiki","url":"https://acme.atlassian.net/wiki","scopes":["read:confluence-content.all"]}]`}
 }
@@ -69,15 +74,19 @@ func (f *Fake) Fetch(_ context.Context, r plugin.FetchRequest) (*plugin.FetchRes
 		refresh := fmt.Sprintf("refresh-%d", f.n)
 		f.live[refresh] = true
 		rec.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(rec).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", f.n), "refresh_token": refresh, "expires_in": 3600, "token_type": "Bearer", "scope": "read:jira-work offline_access"})
+		_ = json.NewEncoder(rec).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", f.n), "refresh_token": refresh, "expires_in": 3600, "token_type": "Bearer", "scope": f.Scope})
 	case "api.atlassian.com/oauth/token/accessible-resources":
 		_, _ = rec.WriteString(f.Resources)
 	default:
+		if f.Jira != nil && u.Host == "api.atlassian.com" && strings.HasPrefix(u.Path, "/ex/jira/") {
+			f.Jira(r, rec)
+			break
+		}
 		rec.WriteHeader(http.StatusNotFound)
 	}
 	h := map[string]string{}
 	for k := range rec.Header() {
-		h[k] = rec.Header().Get(k)
+		h[strings.ToLower(k)] = rec.Header().Get(k) // as the fetch guard answers
 	}
 	return &plugin.FetchResponse{Status: rec.Code, Headers: h, Body: rec.Body.Bytes()}, nil
 }
@@ -122,7 +131,7 @@ func fixture(t *testing.T) (*Store, *Fake, string, string) {
 // form-encoded code exchange with the client credentials in the body only.
 func TestExchangeWireFormat(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
-	u, _ := url.Parse(s.AuthCodeURL("st"))
+	u, _ := url.Parse(s.AuthCodeURL("st", TierRead))
 	q := u.Query()
 	if u.Host != "auth.atlassian.com" || u.Path != "/authorize" || q.Get("audience") != "api.atlassian.com" ||
 		q.Get("prompt") != "consent" || q.Get("scope") != "read:jira-work offline_access" ||

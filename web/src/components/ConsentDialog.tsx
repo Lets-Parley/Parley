@@ -148,7 +148,7 @@ export function ConsentDialog({
               <p className="tt-sub mt-4">This version is already running.</p>
             ) : (
               <label htmlFor={ackId} className="tt-field mt-4 flex-row! items-start gap-2 text-pretty">
-                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAckFor(e.target.checked ? seen : null)} />
+                <input id={ackId} type="checkbox" className="tt-check" checked={ack} onChange={(e) => setAckFor(e.target.checked ? seen : null)} />
                 <span>I have read what this plugin will be able to do, and I grant it.</span>
               </label>
             )}

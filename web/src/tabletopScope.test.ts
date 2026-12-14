@@ -53,3 +53,44 @@ describe("tabletop.css component rules", () => {
     expect(ringDrops).toEqual([]);
   });
 });
+
+// Rules that share an attribute must not reach each other's elements (#1369).
+describe("tabletop.css rule scoping", () => {
+  const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const read = (f: string) => readFileSync(path.resolve(__dirname, f), "utf-8");
+  const tabletop = strip(read("./tabletop.css"));
+  const tokens = strip(read("./tokens.css"));
+  // Selectors of the rules whose body matches.
+  const selectorsOf = (css: string, body: (b: string) => boolean) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , b]) => body(b)).map(([, s]) => s.trim());
+  const one = (css: string, body: (b: string) => boolean) => {
+    const hits = selectorsOf(css, body);
+    expect(hits).toHaveLength(1);
+    return hits[0];
+  };
+  const ring = selectorsOf(tabletop, (b) => b.trim() === "padding: 0;").filter((s) => s.includes("[data-felt]")).join(" | ");
+
+  it("E01/S14: the ring's padding reset reaches only the felt holding the room table", () => {
+    expect(ring).toBe('[data-world="tabletop"] [data-felt]:has([data-testid="table-field"]):not(:has([data-ring="compact"]))');
+  });
+  it("A28: the estimate-menu deck rule does not reach the settings deck rows", () => {
+    expect(one(tabletop, (b) => b.includes("padding: 6px 8px 8px"))).toBe('[data-world="tabletop"] [data-slip-menu] [data-deck]');
+  });
+  it("A28: on a phone the settings deck rows share the card's inline padding", () => {
+    expect(one(tabletop, (b) => b.trim() === "padding-inline: var(--tt-s4);")).toContain('[data-world="tabletop"] li[data-deck]');
+  });
+  it("L17: the global reduced-motion cancel leaves the Tabletop clamp in charge", () => {
+    expect(one(tokens, (b) => b.includes("animation: none !important"))).toContain(':not([data-world="tabletop"] *)');
+  });
+  it("L17: the clamp drops delays, so a delayed `both` animation does not hold its first frame", () => {
+    const clamps = selectorsOf(tabletop, (b) => b.includes("animation-duration: 1ms !important"));
+    expect(clamps).toHaveLength(2);
+    for (const b of [...tabletop.matchAll(/\{([^{}]*animation-duration: 1ms !important[^{}]*)\}/g)].map((m) => m[1])) {
+      expect(b).toContain("animation-delay: 0s !important");
+      expect(b).toContain("transition-delay: 0s !important");
+    }
+  });
+  it("L20: library-variant specimens keep their own height", () => {
+    expect(read("./components/LibraryVariants.stories.tsx")).toContain('alignContent: "start"');
+  });
+});
