@@ -47,6 +47,7 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { CodeInput } from "../components/CodeInput";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
@@ -396,6 +397,9 @@ export function SpacePage() {
         ) : (
           needName && (
             <NameGate
+              because={`Pick a name to join ${sp.name}`}
+              opaque={false}
+              onCancel={() => setNeedName(false)}
               onDone={() => {
                 setNeedName(false);
                 doJoin(pending);
@@ -437,7 +441,7 @@ export function SpacePage() {
   return (
     <>
     <AppShell
-      // The one invite, in the header: the link with the room code built in.
+      // The one invite, in the header: the link with the join code built in.
       actions={
         <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>
           {() => <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />}
@@ -504,12 +508,9 @@ export function SpacePage() {
           {all.length === 0 ? (
             <EmptyTable
               heading="Nothing on the table yet"
-              body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              body={`Share the link from Invite above, then start a round. Everyone in ${sp.name} can pull up a chair.`}
               actions={
                 <>
-                  <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyInvite()}>
-                    {copiedInvite ? "Copied" : "Copy invite link"}
-                  </button>
                   {offered.some((k) => k.id === "poker") && (
                     <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
                       Start a poker round
@@ -892,9 +893,7 @@ function Gate({
   error: string;
   onJoin: (passcode?: string) => void;
 }) {
-  const [code, setCode] = useState("");
   const joinErrorId = useId();
-  const codeFieldId = useId();
 
   // A standalone page: no shell mounts the theme, so apply the saved one.
   useTheme();
@@ -915,38 +914,15 @@ function Gate({
         {locked ? (
           <>
             <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
-              Enter the room code from your teammate.
+              Enter the join code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={labelClass + " mb-1.5 text-left"}>
-              Room code
-            </label>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.trim()) onJoin(code.trim());
-              }}
-            >
-              <input
-                id={codeFieldId}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Room code"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? joinErrorId : undefined}
-                maxLength={12}
-                autoFocus
-                className={inputClass + " tt-mono flex-1 text-center tracking-(--tt-track-code) uppercase"}
-                style={error ? { borderColor: "var(--tt-stop)" } : undefined}
-              />
-              <button type="submit" disabled={!code.trim()} className={buttonLead + " shrink-0"}>
-                Join
-              </button>
-            </form>
-            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-2 text-left text-pretty">{error}</p>}
+            <div className="mt-4 flex justify-center text-left">
+              {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
+              <CodeInput label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} />
+            </div>
           </>
         ) : (
           <>
@@ -956,7 +932,7 @@ function Gate({
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button className={buttonLead + " mt-5"} onClick={() => onJoin()}>
+            <button data-lead="" className="tt-btn tt-btn-signal mt-5" onClick={() => onJoin()}>
               Take a seat
             </button>
             {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}
@@ -984,7 +960,7 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
     <div data-testid="invite-strip" data-invite="">
       <label htmlFor={linkId}>
         Invite link
-        <span>{passcode ? "The room code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
+        <span>{passcode ? "The join code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
       </label>
       <div data-invite-row="">
         <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
@@ -992,7 +968,7 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
           type="button"
           data-lead=""
           className="tt-btn tt-btn-piece"
-          title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
+          title={passcode ? "Copies the link with the join code inside, so one click seats them" : "Copies the link to this space"}
           onClick={onCopyInvite}
         >
           {copied ? "Copied" : "Copy invite link"}
@@ -1000,9 +976,9 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
       </div>
       {passcode && (
         <div data-invite-code="">
-          <span id={codeId}>Room code</span>
+          <span id={codeId}>Join code</span>
           {/* Never break the code itself — it is read out loud. */}
-          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy room code ${passcode}`} onClick={() => void copyText(passcode, "Room code copied")}>
+          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy join code ${passcode}`} onClick={() => void copyText(passcode, "Join code copied")}>
             {passcode}
           </button>
         </div>

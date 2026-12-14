@@ -10,6 +10,7 @@ import { Avatar } from "../components/Avatar";
 import { progressText } from "../lib/derive";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
+import { JoinCodeBox } from "../components/JoinCodeBox";
 import { buttonLead, buttonQuiet, inputClass } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
 import { TtIcon } from "../components/TtIcon";
@@ -27,8 +28,8 @@ import { isFullAccount } from "../lib/links";
  *
  * Each row is a link to the space rather than a join button. Being listed is
  * discovery, not entry: an open space admits an org member on arrival, and a
- * passcode-protected one puts them in front of its gate — both of which the
- * space page already knows how to do. The "Passcode" badge is the honest
+ * join-code one puts them in front of its gate — both of which the
+ * space page already knows how to do. The "Join code" badge is the honest
  * warning that the second is what will happen.
  *
  * It arrives a page at a time, and the rest is asked for by a button rather
@@ -233,13 +234,7 @@ export function OrgDirectory() {
                   Start a space
                 </Link>
               </div>
-              <div data-home-card="">
-                <h3>Have a link?</h3>
-                <p data-home-quiet="">
-                  Nothing is listed here yet. If a teammate sent you a space link, open it and
-                  it brings you straight to their table.
-                </p>
-              </div>
+              <JoinCodeBox />
             </div>
           </section>
         )}
@@ -267,7 +262,7 @@ export function OrgDirectory() {
                 <>
                   <p data-home-lede="">
                     A space listed here is one the org can find. Finding it is not the same
-                    as getting in: a space with a passcode still asks for it, whoever you
+                    as getting in: a space with a join code still asks for it, whoever you
                     are.
                   </p>
                   {filterable && (
@@ -405,7 +400,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
   const kind = tileFor(sp.liveSessions?.[0]?.kind);
   const preview = sp.memberPreview ?? [];
   const more = (sp.memberCount ?? 0) - preview.length;
-  const now = sp.member ? spaceNow(sp) : sp.protected ? "Asks for the room code" : "Open to the org";
+  const now = sp.member ? spaceNow(sp) : sp.protected ? "Asks for the join code" : "Open to the org";
   return (
     <Link to={spacePath(org, sp.slug)} data-home-row="">
       <span aria-hidden data-home-tile={kind ? (sp.liveSessions![0].kind === "poker" ? "ink" : "") : sp.protected ? "locked" : ""}>
@@ -423,7 +418,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
             {sp.protected && (
               <span data-home-badge="outline">
                 <TtIcon name="lock" size={16} />
-                Needs room code
+                Join code
               </span>
             )}
             {sp.memberCount !== undefined && (

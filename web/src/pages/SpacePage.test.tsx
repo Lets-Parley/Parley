@@ -846,7 +846,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     expect(await within(await screen.findByRole("main")).findByRole("heading", { level: 1, name: "Platform Team" })).toBeTruthy();
   });
 
-  it("shows the one invite link, room code built in, in the header popover", async () => {
+  it("shows the one invite link, join code built in, in the header popover", async () => {
     view = { ...withRooms(), protected: true, passcode: "TEAM49" } as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     expect(screen.queryByTestId("invite-strip")).toBeNull();
@@ -925,8 +925,8 @@ describe("SpacePage invite strip", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
-    expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/room code/i);
-    await userEvent.click(strip.getByRole("button", { name: /^Copy room code/ }));
+    expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/join code/i);
+    await userEvent.click(strip.getByRole("button", { name: /^Copy join code/ }));
     expect(writeText).toHaveBeenCalledWith("TEAM49");
   });
 
@@ -937,7 +937,7 @@ describe("SpacePage invite strip", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
     expect(strip.queryByText(/Send the link/)).toBe(null);
-    expect(strip.queryByRole("button", { name: "Copy room code" })).toBe(null);
+    expect(strip.queryByRole("button", { name: /^Copy join code/ })).toBe(null);
   });
 });
 
@@ -1286,9 +1286,9 @@ describe("SpacePage invite links", () => {
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
-    const input = (await screen.findByLabelText("Room code")) as HTMLInputElement;
-    expect(input.hasAttribute("aria-label")).toBe(false);
-    expect(input.labels?.[0]?.textContent).toBe("Room code");
+    const group = await screen.findByRole("group", { name: "Join code" });
+    expect(group.hasAttribute("aria-label")).toBe(false);
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("Join code");
   });
 
   // tabletop.css only styles inside the scope; outside it the gate drew bare.
@@ -1296,9 +1296,8 @@ describe("SpacePage invite links", () => {
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
-    const input = await screen.findByLabelText("Room code");
+    const input = await screen.findByRole("textbox", { name: "Character 1 of 8" });
     expect(input.closest('[data-world="tabletop"]')).not.toBeNull();
-    expect(input.classList.contains("tt-input")).toBe(true);
   });
 
   it("tells a visitor to an open space that the name comes next", async () => {
@@ -1317,9 +1316,9 @@ describe("SpacePage invite links", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     // Passcode first, name second: the gate must not ask for a name up front.
-    expect(screen.getByText(/Enter the room code from your teammate\./)).toBeTruthy();
+    expect(screen.getByText(/Enter the join code from your teammate\./)).toBeTruthy();
     expect(await screen.findByText(/You'll pick a display name next/)).toBeTruthy();
     const joins = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
       .slice(before)
@@ -1476,7 +1475,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1494,7 +1493,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1516,7 +1515,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1537,7 +1536,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
   });
 });
 
@@ -2669,28 +2668,16 @@ describe("SpacePage first run", () => {
     renderApp(<SpacePage />, route);
 
     await screen.findByText("Nothing on the table yet");
-    expect(screen.getByText(/Share the invite, then start a round/)).toBeTruthy();
+    expect(screen.getByText(/Share the link from Invite above, then start a round/)).toBeTruthy();
     const heading = screen.getByText("Nothing on the table yet");
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Copy invite link", "Start a poker round", "Start a standup"]);
+    expect(names).toEqual(["Start a poker round", "Start a standup"]);
     expect(empty.getByRole("button", { name: "Start a poker round" }).className).toContain("tt-btn-piece");
     expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });
 
-  it("copies the invite from the empty state", async () => {
-    view = emptySpace;
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
-    renderApp(<SpacePage />, route);
-
-    const heading = await screen.findByText("Nothing on the table yet");
-    await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Copy invite link" }));
-
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
-  });
-
-  it("shares invite copy feedback and ignores a completion from before passcode rotation", async () => {
+  it("ignores a copy completion from before passcode rotation", async () => {
     view = emptySpace;
     let finish!: () => void;
     const writeText = vi.fn()
@@ -2700,21 +2687,14 @@ describe("SpacePage first run", () => {
     const { queryClient } = renderApp(<SpacePage />, route);
     await screen.findByText("Nothing on the table yet");
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
-    const [strip, empty] = screen.getAllByRole("button", { name: "Copy invite link" });
-    fireEvent.click(strip);
-    fireEvent.click(empty);
+    fireEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
     expect(writeText).toHaveBeenCalledTimes(1);
     queryClient.setQueryData(["space", "acme", "platform-team"], { ...emptySpace, passcode: "NEW123" });
     await screen.findByText("NEW123");
     await act(async () => finish());
     expect(screen.queryByText("Invite link copied — it seats them in one click")).toBeNull();
-    await userEvent.click(empty);
+    await userEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
     expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=NEW123`);
-    // Focus left the popover for the empty state's button, so it closed;
-    // reopened, it shares the feedback.
-    expect(screen.queryByTestId("invite-strip")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    expect(screen.getAllByRole("button", { name: "Copied" })).toHaveLength(2);
   });
 
   it("opens the create dialog already on the kind the button names", async () => {
@@ -2783,5 +2763,78 @@ describe("SpacePage first run", () => {
     await userEvent.click(dialog.getByRole("radio", { name: "Standup" }));
     expect(title.placeholder).toBe("Daily sync");
     expect(dialog.getByText(/Left blank, it's called/)).toBeTruthy();
+  });
+});
+
+describe("SpacePage, a stranger joining in open mode", () => {
+  const strangerApi = (calls: unknown[][]) => (async (method: string, path: string, body?: unknown) => {
+    if (path === "/api/auth") return { mode: "open" };
+    if (path === "/api/me" && method === "GET") throw new ApiError(401, "unauthorized");
+    if (path === "/api/me" && method === "POST") {
+      calls.push([method, path, body]);
+      return { id: "u-new", name: "Ada", avatarHue: 40 };
+    }
+    if (path === "/api/me/avatar") {
+      calls.push([method, path, body]);
+      return { id: "u-new", name: "Ada", avatarHue: 40, avatarIcon: (body as { icon: string }).icon };
+    }
+    if (path.endsWith("/join")) {
+      calls.push([method, path, body]);
+      return undefined;
+    }
+    if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+    if (path.includes("/plugins/panels")) return [];
+    if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+    throw new Error(`unexpected api call: ${method} ${path}`);
+  }) as typeof api;
+
+  beforeEach(() => localStorage.clear());
+
+  it("offers the face strip, names the space, can be cancelled, and saves the face after the seat", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Pick a name to join Platform Team")).toBeTruthy();
+    expect(dialog.getByRole("radiogroup", { name: "Choose your face" })).toBeTruthy();
+    expect(dialog.getByRole("radio", { checked: true }).getAttribute("aria-label")).toBe("Face 10 of 30: curls, wayfarers");
+
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    const again = within(await screen.findByRole("dialog"));
+    await userEvent.type(again.getByLabelText("Your name"), "Ada");
+    await userEvent.click(again.getByRole("button", { name: "Take a seat" }));
+
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls).toEqual([
+      ["POST", "/api/me", { name: "Ada" }],
+      ["PATCH", "/api/me/avatar", { icon: "a-7220542" }],
+      ["POST", "/api/orgs/acme/spaces/platform-team/join", {}],
+    ]);
+  });
+
+  it("takes the join code in the same eight cells as the join-code box, and joins on the last one", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
+    expect(screen.queryByText(/room code/i)).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await waitFor(() => expect(calls.map((c) => c[1])).toContain("/api/orgs/acme/spaces/platform-team/join"));
+    expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")).toEqual([
+      "POST",
+      "/api/orgs/acme/spaces/platform-team/join",
+      { passcode: "ACDEFGHJ" },
+    ]);
   });
 });

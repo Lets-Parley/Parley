@@ -606,8 +606,6 @@ export function Landing() {
   // Raspberry Pi. A control that stays live and silent through it reads as
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
-  // A stranger's create is a quiet second path behind "Start a space".
-  const [createOpen, setCreateOpen] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
   const [createUncertain, setCreateUncertain] = useState<PendingCreate | null>(null);
   const [checkedSpaces, setCheckedSpaces] = useState(false);
@@ -847,7 +845,7 @@ export function Landing() {
           )}
           {!settling && stranger && !guestRoomId && !arrivedFrom && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
-              Name a table. Share the link. Start the round.
+              Name a space. Share the link. Start the round.
             </h1>
           )}
         </div>
@@ -1010,21 +1008,7 @@ export function Landing() {
                   </p>
                 )}
 
-                {!settling && stranger && !createOpen && !arrivedFrom && !name && !error && (
-                  <p data-second className="flex flex-wrap items-center gap-3">
-                    <span className="text-sm font-semibold text-(color:--tt-ink-soft)">Setting one up?</span>
-                    <button
-                      type="button"
-                      aria-expanded={false}
-                      onClick={() => setCreateOpen(true)}
-                      className={buttonQuiet + " inline-flex items-center gap-2"}
-                    >
-                      <TtIcon name="plus" size={16} />
-                      Start a space
-                    </button>
-                  </p>
-                )}
-                {!settling && (!stranger || createOpen || !!arrivedFrom || !!name || !!error) && (
+                {!settling && (
                   <form
                     onSubmit={submit}
                     data-create={stranger && !arrivedFrom ? "inline" : "panel"}
@@ -1039,7 +1023,7 @@ export function Landing() {
                       </label>
                       <input
                         id={fieldId}
-                        autoFocus={createOpen || !!arrivedFrom}
+                        autoFocus={!!arrivedFrom}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -1085,7 +1069,7 @@ export function Landing() {
                     </button>
                     {stranger && !ownPath && (
                       <p id={inviteHelpId} className="text-sm text-(color:--tt-ink-soft) sm:basis-full">
-                        You’ll get a link and a passcode to share.
+                        You’ll get a link and a join code to share.
                       </p>
                     )}
                   </form>
@@ -1130,6 +1114,8 @@ export function Landing() {
                   </p>
                 )}
 
+                {/* A code from a teammate works for someone with spaces too. */}
+                {!settling && wide && !arrivedFrom && <JoinCodeBox />}
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>

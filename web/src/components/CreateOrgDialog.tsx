@@ -78,6 +78,7 @@ export function CreateOrgDialog({ onClose, withClaim = false }: { onClose: () =>
     }
   }
 
+  const needsClaim = !busy && !!name.trim() && !!shownSlug && withClaim && !claim;
   const field = (key: Field, label: string, value: string, set: (v: string) => void, hint: string, extra = {}) => {
     const err = errors[key];
     return (
@@ -114,15 +115,20 @@ export function CreateOrgDialog({ onClose, withClaim = false }: { onClose: () =>
             : "Lowercase letters, digits and hyphens. It goes in the org's web address.", {
           maxLength: 64,
         })}
-        {withClaim && field("claimValue", "Claim value", claim, setClaim, "Everyone whose sign-in carries this exact value joins this org at their next sign-in. It comes from your identity provider's org claim (groups unless OIDC_ORG_CLAIM says otherwise). Case-sensitive.", {
+        {withClaim && field("claimValue", "Claim value", claim, setClaim, "Required. Everyone whose sign-in carries this exact value joins this org at their next sign-in. It is a group or org name your identity provider sends at sign-in. Case-sensitive.", {
           maxLength: 256,
+          required: true,
           spellCheck: false,
           autoCapitalize: "off",
         })}
         {errors.form && <p role="alert" className="tt-alert">{errors.form}</p>}
+        {/* A dead button says why, beside it. */}
+        {needsClaim && (
+          <p id={`${id}-why`} className="tt-hint">Add a claim value to create the organization.</p>
+        )}
         <div data-dialog-foot="">
           <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" data-lead="" className={buttonLead} disabled={busy || !name.trim() || !shownSlug || (withClaim && !claim)}>
+          <button type="submit" data-lead="" className={buttonLead} aria-describedby={needsClaim ? `${id}-why` : undefined} disabled={busy || !name.trim() || !shownSlug || (withClaim && !claim)}>
             Create organization
           </button>
         </div>

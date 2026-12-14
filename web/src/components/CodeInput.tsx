@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { labelClass } from "./Modal";
+import { TtIcon } from "./TtIcon";
 
 /** The join-code alphabet; mirrors passcodeAlphabet in internal/api/passcode.go. */
 const CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679";
@@ -184,8 +185,13 @@ export function CodeInput({
           </Fragment>
         ))}
       </div>
-      <p id={errorId} role="alert" className="mt-2 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
-        {message}
+      <p id={errorId} role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
+        {message && (
+          <>
+            <TtIcon name="alert" size={16} />
+            <span>{message}</span>
+          </>
+        )}
       </p>
     </div>
   );

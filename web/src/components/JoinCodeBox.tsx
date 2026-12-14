@@ -63,7 +63,7 @@ export function JoinCodeBox() {
         Have a join code?
       </h2>
       <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} />
-      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link.</p>}
+      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link into the boxes.</p>}
     </section>
   );
 }
