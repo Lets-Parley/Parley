@@ -534,6 +534,10 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"only a space owner can do that"}`, http.StatusForbidden)
 		return
 	}
+	if errors.Is(err, store.ErrNoSpace) {
+		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
 		return

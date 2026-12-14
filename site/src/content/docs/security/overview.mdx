@@ -6,8 +6,9 @@ description: What a room code protects, what it does not, and what a database du
 ## No accounts, by default
 
 In `open` mode a space is guarded by a shared room code, not by identity.
-Anyone holding the code can join, see the roster, vote, write their own standup
-entry, and change the room code. Story mutations and meeting controls are
+Anyone holding the code can join, see the roster, vote, and write their own
+standup entry. Members can read and share the code; only owners can rotate,
+remove, or add it. Story mutations and meeting controls are
 facilitator-only. Joins are broadcast to the room, so lurking is visible.
 
 Open mode is trusted-network-only. For public reachability, keep spaces

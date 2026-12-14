@@ -219,27 +219,32 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 // transaction it re-checks that the actor is still an unrevoked member of the
 // space's org and an owner of the space, so a demotion or revocation that
 // lands after the route's middleware cannot slip a change through; it reports
-// ErrNotOwner then and writes nothing. audit runs in the same transaction and
-// is told whether the space had a code before.
+// ErrNotOwner then, or ErrNoSpace if the space was deleted, and writes
+// nothing. audit runs in the same transaction and is told whether the space
+// had a code before.
 //
-// Lock order: org_members, then members, then spaces. That extends
-// custody.RevokeOrgMember (org_members, then members) and agrees with
-// mutateMembership (SetRole, RemoveMember: members only), custody AddOwner
-// (members only), custody UpdateSpace and ClaimSpace (spaces, then a new
-// members row this lock never holds), and Join/leave (members rows only).
-// custody purge is the one writer that runs the other way: it deletes spaces
-// first and reaches members and org_members by cascade. A collision with a
-// purge is left to Postgres's deadlock detector, which aborts one side with
-// nothing written.
+// Lock order: spaces (for update), then org_members (for share), then members
+// (for share). Writers checked against it:
+//   - Space deletion (Spaces.Delete, custody DeleteSpace, custody purge)
+//     deletes the spaces row first and reaches members and org_members by
+//     cascade: the same order.
+//   - custody.RevokeOrgMember and its promoteSuccessors path lock org_members,
+//     then members, and never lock a spaces row: spaces appears there only in
+//     joins and USING clauses, which take no row locks. With no spaces lock on
+//     that side, no cycle is possible.
+//   - mutateMembership (SetRole, RemoveMember) and custody AddOwner lock only
+//     members rows.
+//   - custody UpdateSpace and ClaimSpace lock spaces first, then insert a new
+//     members row: the same order.
 func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		var orgID string
-		err := tx.QueryRow(ctx, "select org_id from spaces where id = $1", spaceID).Scan(&orgID)
+		var orgID, prev string
+		err := tx.QueryRow(ctx, "select org_id, passcode from spaces where id = $1 for update", spaceID).Scan(&orgID, &prev)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotOwner
+			return ErrNoSpace
 		}
 		if err != nil {
-			return fmt.Errorf("reading the space: %w", err)
+			return fmt.Errorf("locking the space: %w", err)
 		}
 		err = tx.QueryRow(ctx,
 			"select 1 from org_members where org_id = $1 and user_id = $2 and revoked_at is null for share",
@@ -259,10 +264,6 @@ func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passc
 		}
 		if err != nil {
 			return fmt.Errorf("locking the space membership: %w", err)
-		}
-		var prev string
-		if err := tx.QueryRow(ctx, "select passcode from spaces where id = $1 for update", spaceID).Scan(&prev); err != nil {
-			return fmt.Errorf("locking the space: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
 			return err

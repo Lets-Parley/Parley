@@ -32,8 +32,8 @@ in the browser. See [Integrations and outbound data](/security/integrations/).
 
 Parley is designed for a team that trusts each other and an operator who does
 not want an account system. Its space boundary is a shared room code, not
-identity — anyone holding a code has participation in that space, and any
-member can change or remove that code. Inside a session, story mutations and
+identity — anyone holding a code has participation in that space. Members
+can read and share that code; only owners can rotate, remove, or add it. Inside a session, story mutations and
 meeting controls are facilitator-only; ordinary members retain voting, their own
 standup entries, and their own standup readiness signal. The interesting
 protections are around *vote secrecy* (strong, and structural) and *not
@@ -119,8 +119,9 @@ The consequence is that a database dump discloses every space's code — which i
 why a code is treated as a door, not as an identity.
 
 **Membership is the space trust boundary.** Facilitator checks narrow story and
-session control, and owner checks narrow membership management, but any member
-may still change or remove the space's room code.
+session control, and owner checks narrow membership management and the room code:
+members can read and share the code, and only owners can rotate, remove, or
+add it.
 
 **Anonymous participation is the default.** It is the product on a trusted
 network; public deployments need an additional access and abuse-control layer.
