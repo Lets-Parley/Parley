@@ -214,6 +214,21 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 	return err
 }
 
+// SetPasscodeAudited is SetPasscode with also run in the same transaction, so
+// the change and its audit record commit or roll back together.
+func (s *Spaces) SetPasscodeAudited(ctx context.Context, spaceID, passcode string, also func(pgx.Tx) error) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
+			return err
+		}
+		return also(tx)
+	})
+	if isPasscodeTaken(err) {
+		return ErrPasscodeTaken
+	}
+	return err
+}
+
 func isPasscodeTaken(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "spaces_passcode_unique"

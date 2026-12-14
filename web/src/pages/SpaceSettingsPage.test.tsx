@@ -398,6 +398,22 @@ describe("SpaceSettingsPage", () => {
     expect(calls).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team", undefined]);
   });
 
+  // Changing the join code is an owner's (#1343); the server answers a member 403.
+  it("offers a member of an open space no way to add a join code", async () => {
+    view = {
+      ...base,
+      passcode: "",
+      members: [
+        { userId: "ada", name: "Ada", avatarHue: 1, spectator: false, role: "member" },
+        { userId: "bob", name: "Bob", avatarHue: 2, spectator: false, role: "owner" },
+      ],
+    } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a join code" })).toBe(null);
+  });
+
   it("shows a non-owner nothing it could act on", async () => {
     view = {
       ...base,

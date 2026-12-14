@@ -124,8 +124,9 @@ The space page itself shows no code. The code and the invite controls live under
 Send the link or share the passcode with someone who already has the address.
 Minting a new passcode immediately retires the old one and drops everyone still holding
 it back to the gate. To mint a new passcode or open the space, use **Access**
-on [the settings page](#space-settings), which is owner-only. The server itself
-still accepts either request from any member.
+on [the settings page](#space-settings), which is owner-only. The server refuses
+a member with `403`, and records every change an owner makes in the org's audit
+log.
 
 **Copy invite link** puts one link on the clipboard, built from the address you are
 already on, with the passcode carried in the URL fragment:

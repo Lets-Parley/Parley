@@ -5,6 +5,8 @@ export const actionText: Record<string, string> = {
   "space.add_owner": "Added an owner to a space",
   "space.rename": "Renamed a space",
   "space.visibility": "Changed a space's visibility",
+  "space.passcode.rotate": "Issued a new join code",
+  "space.passcode.remove": "Removed a space's join code",
   "space.archive": "Archived a space",
   "space.unarchive": "Unarchived a space",
   "member.role": "Changed a member's role",

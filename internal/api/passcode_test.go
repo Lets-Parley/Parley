@@ -281,3 +281,48 @@ func TestAttemptLimiterRefillWithoutSweep(t *testing.T) {
 		t.Fatal("a refilled window should run out like any other")
 	}
 }
+
+// TestJoinCodeChangesAreOwnerOnlyAndAudited pins #1343: a member reads the
+// code but cannot rotate, open or protect the space, and every change an
+// owner makes lands one org_audit_log row.
+func TestJoinCodeChangesAreOwnerOnlyAndAudited(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{})
+	owner := signup(t, srv, "Owner")
+	_, created := doJSON(t, srv, "POST", "/api/spaces", `{"name":"Audit Room"}`, owner)
+	code, _ := created["passcode"].(string)
+	member := signup(t, srv, "Member")
+	if resp, _ := doJSON(t, srv, "POST", "/api/orgs/default/spaces/audit-room/join", `{"passcode":"`+code+`"}`, member); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("member join: %d", resp.StatusCode)
+	}
+
+	path := "/api/orgs/default/spaces/audit-room/passcode"
+	for _, body := range []string{"{}", `{"open":true}`} {
+		if resp, _ := doJSON(t, srv, "POST", path, body, member); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("member %s = %d, want 403", body, resp.StatusCode)
+		}
+	}
+
+	// rotate (protected → new code), open, protect (open → code)
+	for _, step := range []struct {
+		body, action string
+		want         int
+	}{
+		{"{}", "space.passcode.rotate", 1},
+		{`{"open":true}`, "space.passcode.remove", 1},
+		{"{}", "space.passcode.rotate", 2}, // protect
+	} {
+		if resp, _ := doJSON(t, srv, "POST", path, step.body, owner); resp.StatusCode != http.StatusOK {
+			t.Fatalf("owner %s = %d, want 200", step.body, resp.StatusCode)
+		}
+		var n int
+		if err := pool.QueryRow(context.Background(),
+			"select count(*) from org_audit_log where action = $1 and space_slug = 'audit-room' and actor_id is not null and space_id is not null",
+			step.action).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != step.want {
+			t.Fatalf("%s audit rows = %d, want %d", step.action, n, step.want)
+		}
+	}
+}
