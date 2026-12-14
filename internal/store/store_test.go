@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -571,5 +572,59 @@ func TestSetPasscodeAsOwnerRechecksInTheTransaction(t *testing.T) {
 	}
 	if wasProtected {
 		t.Fatal("an open space reported a previous code")
+	}
+}
+
+// TestSetPasscodeAsOwnerWaitsForAnOpenRevocation pins the locks, not just the
+// re-check: a revocation that holds the owner's rows but has not committed
+// must make the setter wait, and its commit must turn the setter away.
+func TestSetPasscodeAsOwnerWaitsForAnOpenRevocation(t *testing.T) {
+	pool := testPool(t)
+	spaces := &Spaces{Pool: pool}
+	ctx := context.Background()
+	sp, owner := newSpaceWithCreator(t, pool)
+	org := defaultOrgID(t, pool)
+	if err := (&Orgs{Pool: pool}).AddMember(ctx, org, owner.ID, "member"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Custody-style revocation, in its order: org_members, then members.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "select 1 from org_members where org_id = $1 and user_id = $2 for update", org, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "select 1 from members where space_id = $1 and user_id = $2 for update", sp.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", org, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "delete from members where space_id = $1 and user_id = $2", sp.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	audited := false
+	done := make(chan error, 1)
+	go func() {
+		done <- spaces.SetPasscodeAsOwner(ctx, sp.ID, owner.ID, "TEAM49", func(pgx.Tx, bool) error { audited = true; return nil })
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the setter did not wait for the open revocation: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("after the revocation committed: err = %v, want ErrNotOwner", err)
+	}
+	got, _ := spaces.BySlug(ctx, org, sp.Slug)
+	if got.Passcode != "" || audited {
+		t.Fatalf("passcode = %q, audited = %v; want nothing written", got.Passcode, audited)
 	}
 }

@@ -71,8 +71,8 @@ it answers even when the instance is otherwise unhealthy. Details:
 
 ## Security model, in one paragraph
 
-Parley's access boundary is a shared passcode per space. Any member can rotate
-or remove that code; inside a session, the facilitator alone creates, edits,
+Parley's access boundary is a shared passcode per space. Members can read and
+share that code; only an owner can rotate, remove, or add it. Inside a session, the facilitator alone creates, edits,
 reorders, selects, and deletes stories and controls the meeting, while ordinary
 members may vote or write their own standup entry. Passcodes are stored
 readable on purpose, so a database dump discloses them. Vote secrecy before a

@@ -55,8 +55,8 @@ Treat a database dump as disclosing the room codes of every space — but not an
 member's identity. Session cookies are opaque random tokens stored hashed, so a
 backup contains no credentials that impersonate a person.
 
-Any member can mint a new code, retiring the old one, or open the space
-entirely.
+Members can read and share the code. Only an owner can mint a new one,
+retiring the old one, add one to an open space, or open the space entirely.
 
 :::note[The throttle depends on getting one setting right]
 Wrong-guess throttling keys on the client address, which means
