@@ -308,7 +308,7 @@ export function SpacePage() {
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
   }, [org, slug, isMember]);
   useEffect(() => {
-    if (isMember && room) navigate(`/session/${room}`, { replace: true });
+    if (isMember && room) void navigate(`/session/${room}`, { replace: true });
   }, [isMember, room, navigate]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
@@ -420,7 +420,7 @@ export function SpacePage() {
       const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
       await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
       setEnrollOffer(null);
-      qc.invalidateQueries({ queryKey: ["space", org, slug] });
+      void qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(`You're in ${org}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 429) setEnrollError(errorText(e));
