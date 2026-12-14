@@ -393,7 +393,7 @@ func TestEnrollLosesARaceWithRevoke(t *testing.T) {
 		})
 		done <- out
 	}()
-	time.Sleep(300 * time.Millisecond)
+	waitForLockWaiters(t, e.pool, 1)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -438,34 +438,140 @@ func TestHandleMintRefusesAStaleCode(t *testing.T) {
 	}
 }
 
-// Enroll locks a handle then org_members; revoke must take the same order, or
-// the two deadlock and one answers 500.
+// waitForLockWaiters returns once n backends in this database are waiting on
+// a lock, so a test can stage an interleaving without sleeping.
+func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var got int
+		if err := pool.QueryRow(context.Background(), `
+			select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d backends waiting on a lock, want %d", got, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A revoke that holds the person's org_members row while an enrollment holds
+// their invite handle must not deadlock: revoke drops the space's handles
+// before it locks org_members, and enroll locks the space before the handle.
+// A held members row parks the revoke mid-transaction, then the enrollment
+// queues behind it.
 func TestEnrollAndRevokeDoNotDeadlock(t *testing.T) {
 	e := newEnrollEnv(t, true)
 	ada, adaID := e.person(t, "Ada")
 	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
 		t.Fatalf("enroll = %d", got)
 	}
+	h := e.handle(t, e.code)
+	spaces := &store.Spaces{Pool: e.pool}
+	target, err := spaces.EnrollTargetBySlugs(context.Background(), e.org, e.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
-	for i := range 12 {
-		if _, err := e.pool.Exec(ctx, "update org_members set revoked_at = null where org_id = $1 and user_id = $2", e.orgID, adaID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.pool.Exec(ctx, `insert into members (space_id, user_id)
-			select id, $3 from spaces where org_id = $1 and slug = $2 on conflict do nothing`, e.orgID, e.slug, adaID); err != nil {
-			t.Fatal(err)
-		}
-		h := e.handle(t, e.currentCode(t))
-		statuses := concurrentStatuses(t, 2, func(j int) (int, error) {
-			if j == 0 {
-				return requestStatus(e.fed, "POST", "/api/orgs/"+e.org+"/spaces/"+e.slug+"/enroll", `{"handle":"`+h+`"}`, ada)
-			}
-			return requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+adaID, "", e.admin)
+	hold, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(ctx)
+	if _, err := hold.Exec(ctx, "select 1 from members where user_id = $1 for share", adaID); err != nil {
+		t.Fatal(err)
+	}
+
+	revoked := make(chan int, 1)
+	go func() {
+		got, _ := requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+adaID, "", e.admin)
+		revoked <- got
+	}()
+	waitForLockWaiters(t, e.pool, 1)
+	type result struct {
+		out store.EnrollOutcome
+		err error
+	}
+	enrolled := make(chan result, 1)
+	go func() {
+		out, err := spaces.Enroll(ctx, store.EnrollInput{
+			Target: target, UserID: adaID, HandleHash: mustHash(t, h), OrgEnrolls: true,
+			CapLimit: enrollCapLimit, CapWindow: enrollCapWindow,
 		})
-		for _, s := range statuses {
-			if s >= 500 {
-				t.Fatalf("iteration %d: enroll and revoke = %v, want no 5xx", i, statuses)
-			}
-		}
+		enrolled <- result{out, err}
+	}()
+	waitForLockWaiters(t, e.pool, 2)
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-revoked; got >= 500 {
+		t.Fatalf("revoke = %d, want no 5xx", got)
+	}
+	if r := <-enrolled; r.err != nil || r.out == store.EnrollJoined || r.out == store.EnrollAlreadyMember {
+		t.Fatalf("enroll after revoke = %v (%v), want refused without an error", r.out, r.err)
+	}
+	if _, rev, _ := e.row(t, adaID); !rev || e.seated(t, adaID) {
+		t.Fatalf("revoked %v seated %v", rev, e.seated(t, adaID))
+	}
+}
+
+// Deleting a space while an enrollment into it is in flight must not
+// deadlock. Delete locks the space and cascades to its handles and members;
+// enroll must therefore hold the space before its handle. A held cap row parks
+// the enrollment after its handle lock, then the delete queues behind it.
+func TestEnrollAndSpaceDeleteDoNotDeadlock(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	_, adaID := e.person(t, "Ada")
+	h := e.handle(t, e.code)
+	spaces := &store.Spaces{Pool: e.pool}
+	target, err := spaces.EnrollTargetBySlugs(context.Background(), e.org, e.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	digest := store.EnrollCapDigest(e.orgID)
+	if _, err := e.pool.Exec(ctx, `
+		insert into passcode_attempts (client_digest, attempts, window_start) values ($1, 0, now())
+		on conflict (client_digest) do update set attempts = 0, window_start = now()`, digest); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(ctx)
+	if _, err := hold.Exec(ctx, "select 1 from passcode_attempts where client_digest = $1 for update", digest); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		out store.EnrollOutcome
+		err error
+	}
+	enrolled := make(chan result, 1)
+	go func() {
+		out, err := spaces.Enroll(ctx, store.EnrollInput{
+			Target: target, UserID: adaID, HandleHash: mustHash(t, h), OrgEnrolls: true,
+			CapLimit: enrollCapLimit, CapWindow: enrollCapWindow,
+		})
+		enrolled <- result{out, err}
+	}()
+	waitForLockWaiters(t, e.pool, 1)
+	deleted := make(chan error, 1)
+	go func() { deleted <- spaces.Delete(ctx, target.Space.ID) }()
+	waitForLockWaiters(t, e.pool, 2)
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-enrolled; r.err != nil {
+		t.Fatalf("enroll racing a space delete: %v", r.err)
+	}
+	if err := <-deleted; err != nil {
+		t.Fatalf("space delete racing an enroll: %v", err)
 	}
 }

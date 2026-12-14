@@ -242,12 +242,15 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //   - custody.RevokeOrgMember locks the person's spaces (no key update), then
 //     deletes their invite handles, then locks org_members, then members: the
 //     same order, with the handles between spaces and org_members.
-//   - Spaces.Enroll locks an invite handle, then org_members, then members,
-//     and never locks a spaces row (its members insert takes only key share).
+//   - Spaces.Enroll locks the space (no key update), then an invite handle,
+//     then org_members, then members. Its org_members and members inserts take
+//     key share on orgs, users and spaces; the space is already held and a
+//     purge reaches orgs only after the spaces it must first lock.
+//   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
 //
-// Every writer therefore goes spaces, then invite handles, then org_members,
-// then members. This function deletes the space's handles right after its
+// Each of these goes spaces, then invite handles, then org_members, then
+// members, skipping the ones it does not touch. This function deletes the space's handles right after its
 // space lock: a new code, or none, retires every handle minted from the old
 // one, including the ones that would enroll.
 //   - mutateMembership (SetRole, RemoveMember) lock only members rows. custody

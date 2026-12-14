@@ -97,6 +97,17 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		t := in.Target
 		credentialEnrolls := in.CodeEnrolls
+		// The space row comes first, as in Join, revoke and every passcode
+		// writer: without it the members insert's key share on the space
+		// is taken last and a space delete holding that row deadlocks.
+		var locked string
+		if err := tx.QueryRow(ctx, "select id from spaces where id = $1 for no key update", t.Space.ID).Scan(&locked); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				out = EnrollBadHandle
+				return errRollback
+			}
+			return fmt.Errorf("locking the space: %w", err)
+		}
 		if in.HandleHash != nil {
 			err := tx.QueryRow(ctx, `
 				select enrolls from space_invite_handles
