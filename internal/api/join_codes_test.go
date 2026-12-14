@@ -178,3 +178,52 @@ func TestDoorStillAcceptsASixCharacterCode(t *testing.T) {
 		t.Fatalf("6-character code at the door = %d (%s), want 204", s, body)
 	}
 }
+
+func TestThrottleKeySharesAnIPv6SlashSixtyFour(t *testing.T) {
+	key := func(remote string) string {
+		return throttleKey(&http.Request{RemoteAddr: remote})
+	}
+	first, second := key("[2001:db8:1:2::1]:4000"), key("[2001:db8:1:2:ffff:ffff:ffff:fffe]:4001")
+	if first != second {
+		t.Fatalf("two addresses in one /64 keyed apart: %q, %q", first, second)
+	}
+	if other := key("[2001:db8:1:3::1]:4000"); other == first {
+		t.Fatalf("a neighboring /64 shares the key %q", other)
+	}
+	if a, b := key("192.0.2.1:1"), key("192.0.2.2:1"); a == b || a != "192.0.2.1" {
+		t.Fatalf("IPv4 keys = %q, %q, want whole addresses", a, b)
+	}
+
+	// Two addresses in one /64 spend one lookup budget.
+	limiter := &attemptLimiter{pool: testPool(t), limit: lookupAttemptLimit, window: lookupAttemptWindow}
+	for range lookupAttemptLimit {
+		if !limiter.take(context.Background(), "lookup|"+first) {
+			t.Fatal("the budget ran out early")
+		}
+	}
+	if limiter.take(context.Background(), "lookup|"+second) {
+		t.Fatal("a second address in the same /64 got a fresh budget")
+	}
+}
+
+func TestJoinCodeLookupGlobalMissCapFailsClosed(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: "http://example.test"})
+	_, _, code := protectedSpace(t, srv, "Capped Lookup")
+	old := lookupGlobalLimit
+	lookupGlobalLimit = 3
+	t.Cleanup(func() { lookupGlobalLimit = old })
+
+	// Other clients' misses spend the whole instance-wide budget.
+	global := &attemptLimiter{pool: pool, limit: lookupGlobalLimit, window: lookupAttemptWindow}
+	for range lookupGlobalLimit {
+		if !global.take(context.Background(), lookupGlobalKey) {
+			t.Fatal("the global budget ran out early")
+		}
+	}
+	for _, body := range []string{`{"code":"` + code + `"}`, `{"code":"ZZZZZZZZ"}`} {
+		if s, _ := lookupJoinCode(t, srv, body, nil); s != http.StatusTooManyRequests {
+			t.Fatalf("lookup with the global cap spent = %d, want 429", s)
+		}
+	}
+}

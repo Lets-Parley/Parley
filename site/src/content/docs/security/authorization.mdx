@@ -468,9 +468,17 @@ entry then goes through the normal join route.
   404 bytes, so the endpoint does not reveal whether a code exists.
 - The throttle is 20 lookups per client per hour, kept in Postgres so every
   replica spends from one budget, on its own key, separate from the door's 8
-  per minute per space. It is charged before anything is read and refunded on
-  a hit, so a 429 says nothing about the code. Refusals count in
-  `parley_join_code_lookup_throttled_total`.
+  per minute per space. A client is its IPv4 address, or its IPv6 /64: one
+  ordinary IPv6 assignment is a whole /64, so keying on the full address would
+  give one subscriber 2^64 budgets. The door is keyed the same way. A charge
+  is made before anything is read and refunded on a hit, so a 429 says nothing
+  about the code. Refusals count in `parley_join_code_lookup_throttled_total`.
+- Every lookup also spends from one instance-wide budget of 1,000 per hour,
+  refunded on a hit, so misses stop there however many addresses a guesser
+  holds. The cap fails closed: once it is spent, or when Postgres cannot count
+  it, every lookup answers the same 429 until the hour turns. A flood can
+  therefore shut the landing box for everyone; invite links and the door are
+  not affected. The cap is not configurable.
 - Anonymous callers and signed-link guests may call it: holding the code is
   the capability, exactly as with an invite link, so org tenancy does not
   apply. Embedded (meeting-client) sessions are refused.
@@ -489,7 +497,9 @@ probability N divided by the code space.
 | Lookup, 6 characters, N = 1,000, 8 per minute | 244k | about 21 days |
 | Lookup, 8 characters, N = 1,000, 20 per hour | 152M | over 800 years |
 
-A botnet of B addresses divides every time by B. Behind a reverse proxy with
+A botnet of B addresses (IPv6 /64s) divides every time by B, down to the
+instance-wide cap: at 1,000 misses an hour, the 8-character, N = 1,000 row
+still needs about 17 years. Behind a reverse proxy with
 `TRUST_PROXY_HEADERS=false` (the default), every client shares the proxy's
 address, so one abuser can spend the lookup budget for everyone, a denial of
 service on the landing box, though not on the per-space door. Set
