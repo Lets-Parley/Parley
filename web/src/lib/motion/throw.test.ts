@@ -232,63 +232,113 @@ describe("throw engine", () => {
     expect(apex(100)).toBeGreaterThanOrEqual(125);
   });
 
-  // The poker table at 1440x900, six seats round the ellipse, measured in the browser: the
-  // felt's clip at y 236 (rail included), x 26..1414; heads of radius 23; the stage's top at 0.
-  // You sit at the bottom center; Meghan's resting spot (y 240) is over the felt's clip, so a
-  // disc rests on her at the clip's ceiling, 236 + 19 = 255. Yolanda rests at 345 - 44 = 301.
+  // The poker table at 1440x900, six seats round the ellipse: the felt's clip at y 236 (rail
+  // included), x 26..1414; heads of radius 23. Chrome sits over the felt (the room's top bar, the
+  // story strip): its lowest edge, `sky`, is 30px above the felt, at 196. You sit at the bottom
+  // center; Meghan's resting spot (y 240) is over the felt's clip, so a disc rests on her at the
+  // clip's ceiling, 236 + 19 = 255. Yolanda rests at 345 - 44 = 301. No center may go above 196 + 19 = 215.
   const TABLE: Record<string, [number, number]> = { you: [683, 527], meghan: [683, 284], yolanda: [135, 345] };
-  const at1440 = (id: string): Head => ({ cx: TABLE[id][0], cy: TABLE[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 0 });
+  const at1440 = (id: string): Head => ({ cx: TABLE[id][0], cy: TABLE[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 196 });
+  const upTo = (to: string, seed: number) => {
+    const world = createWorld();
+    const d = addDisc(world, ev("a", "you", to), at1440(to), at1440("you"), "fly", mulberry(seed));
+    let apex = d.y, n = 0;
+    for (; !d.landed && n < 400; n++) {
+      stepWorld(world);
+      apex = Math.min(apex, d.y);
+      expect(d.y, `seed ${seed}@${n} under the chrome`).toBeGreaterThanOrEqual(215 - 1e-9);
+    }
+    return { world, d, apex, n };
+  };
 
-  it.each([["meghan", 255], ["yolanda", 301]] as const)("a throw up to %s rises past the seat and drops onto it", (to, rest) => {
+  it("a throw up to yolanda rises over the rail and drops onto her", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const world = createWorld();
-      const d = addDisc(world, ev("a", "you", to), at1440(to), at1440("you"), "fly", mulberry(seed));
-      let apex = d.y, n = 0;
-      while (!d.landed) {
-        stepWorld(world); n++;
-        apex = Math.min(apex, d.y);
-        // Never out of the stage: the center stays a radius under its top.
-        expect(d.y).toBeGreaterThanOrEqual(19);
-      }
-      // A rise of 60px over the resting spot at least: a fall of 60px lands at sqrt(2 * 0.45 * 60) = 7.3px a frame.
-      expect(rest - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(60);
-      // Touchdown in a level throw's range: a 34 to 54 frame level flight lands at g (N + 1) / 2, 7.9 to 12.4px a frame.
-      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(7);
+      const { d, apex, n } = upTo("yolanda", seed);
+      // The solver aims 2px under the chrome: 301 - 215 - 2 = 84px over the rest; at least 80 of it.
+      expect(301 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(80);
+      // A fall of 80px lands at about sqrt(2 * 0.45 * 80) = 8.5px a frame; no faster than a level throw's 14.
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(8);
       expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(14);
-      // Not the 22-frame fallback: a 60px climb and drop alone take 2 * sqrt(2 * 60 / 0.45) = 33 frames.
-      expect(n, `seed ${seed} frames`).toBeGreaterThan(30);
-      // It lands where it rests: on the seat, under the felt's clip.
-      expect(Math.abs(d.y - rest)).toBeLessThan(1);
+      // Not the 22-frame fallback: an 80px climb and drop take 2 * sqrt(2 * 80 / 0.45) = 38 frames.
+      expect(n, `seed ${seed} frames`).toBeGreaterThan(36);
+      expect(Math.abs(d.y - 301)).toBeLessThan(1);
     }
   });
 
-  it("a throw up to meghan rebounds off her seat like any other landing", () => {
+  it("a throw up to meghan uses all the room under the chrome, lands and rebounds", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const world = createWorld();
-      const d = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", mulberry(seed));
-      while (!d.landed) stepWorld(world);
+      const { world, d, apex } = upTo("meghan", seed);
+      // The most there is: 255 - 215 = 40px. The solver aims 38; at least 34 of it.
+      expect(255 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(34);
+      // A fall of 34 to 40px lands at sqrt(0.9 * 34) = 5.5 to sqrt(0.9 * 40) = 6.0px a frame, plus half a step of g.
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(5.5);
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(6.3);
+      expect(Math.abs(d.y - 255)).toBeLessThan(1);
       let top = d.y;
       for (let i = 0; i < 30 && !d.asleep; i++) { stepWorld(world); top = Math.min(top, d.y); }
-      // Touchdown at 7px a frame at least comes back at E2: 2.1, then 1.65 + 1.2 + 0.75 + 0.3 = 3.9px up.
-      expect(255 - top, `seed ${seed} rebound`).toBeGreaterThanOrEqual(3.9 - 1e-9);
+      // Back at E2 of at least 5.5: 1.65, then 1.2 + 0.75 + 0.3 = 2.25px up.
+      expect(255 - top, `seed ${seed} rebound`).toBeGreaterThanOrEqual(2.25 - 1e-9);
     }
   });
 
-  it("a disc resting on meghan under the top rail leaves without rising past the rail", () => {
+  it("a disc resting on meghan under the top rail leaves on a curve, never rising past the rail", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const world = createWorld();
-      const d = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", mulberry(seed));
-      let rested = false, n = 0;
+      const { world, d } = upTo("meghan", seed);
+      let rested = false, x0 = 0, n = 0;
       for (; !d.dead && n < 1200; n++) {
         stepWorld(world);
-        rested ||= d.asleep;
+        if (!rested && d.asleep) { rested = true; x0 = d.x; }
         if (!rested) continue;
         // Its center stays a radius under the clip (236 + 19), and from rest it only ever goes down.
         expect(d.y, `seed ${seed}@${n} y`).toBeGreaterThanOrEqual(255 - 1e-9);
         expect(d.py - d.y, `seed ${seed}@${n} rise`).toBeLessThanOrEqual(1e-9);
+        // It curves from the start: 10px across a 44px roll radius is 44 - sqrt(44^2 - 10^2) = 1.15px down.
+        if (d.mode === "roll" && Math.abs(d.x - x0) >= 10) expect(d.y - 255, `seed ${seed}@${n} curve`).toBeGreaterThanOrEqual(1.1);
       }
       expect(rested && d.dead, `seed ${seed} rested and left`).toBe(true);
     }
+  });
+
+  /** One-frame moves at 1440 with the shipped sky: four discs at `to`, as the 390 sweeps throw them. */
+  const SEATS1440: Record<string, [number, number]> = { you: [683, 527], topC: [683, 284], TL: [400, 292], TR: [966, 292], L: [135, 345], R: [1305, 345], BL: [300, 500], BR: [1066, 500] };
+  const seat1440 = (id: string): Head => ({ cx: SEATS1440[id][0], cy: SEATS1440[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 196 });
+  function jump1440(seed: number, to: string, from: string[], ticks: number[], how: ("fly" | "place")[]) {
+    const world = createWorld(), rnd = mulberry(seed), at: Record<number, () => void> = {};
+    from.forEach((f, i) => { const prev = at[ticks[i]]; at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat1440(to), seat1440(f), how[i], rnd); }; });
+    let worst = 0, over = 0;
+    for (let f = 0; f < 1200; f++) {
+      at[f]?.();
+      stepWorld(world);
+      for (const d of world.discs) {
+        if (d.mode !== "roll" && d.n > 1) worst = Math.max(worst, Math.abs(d.y - d.py));
+        // Over the felt's clip (ceiling 255) only in a flight over the rail, never at rest there.
+        if (d.y < 255 - 1e-9 && (d.asleep || d.slide)) over++;
+      }
+    }
+    return { worst, over };
+  }
+
+  it("seed 16 at top center: a second disc never rests over the rail nor drops onto the seat in one frame", () => {
+    const { worst, over } = jump1440(16, "topC", ["L", "you", "you", "you"], [2, 3, 3, 6], ["place", "fly", "fly", "place"]);
+    // The fastest step in these flights is a launch, under 22px a frame; a squeeze off the stack was 28.
+    expect(worst).toBeLessThan(22);
+    expect(over).toBe(0);
+  });
+
+  it("800 seeded bursts at 1440 with the chrome's sky: no one-frame jump, nothing resting over the rail", () => {
+    const ids = Object.keys(SEATS1440), bad: string[] = [];
+    for (let seed = 1; seed <= 100; seed++) {
+      for (const to of ids) {
+        const pick = mulberry(seed * 7919);
+        const from = Array.from({ length: 4 }, () => ids[Math.floor(pick() * ids.length)]);
+        let t = 0;
+        const ticks = from.map(() => (t += Math.floor(pick() * 4)));
+        const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
+        const { worst, over } = jump1440(seed, to, from, ticks, how);
+        if (worst >= 22 || over) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} over ${over}`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 
   it("the column rides down without slowing when the disc below rolls off", () => {
@@ -333,18 +383,8 @@ describe("throw engine", () => {
   // The 390 standup, measured in the browser: felt 16..374 x 16..324, rail 6,
   // heads of radius 23, a two-disc cap. Clips: x 22..368, top 22.
   const SEATS: Record<string, [number, number]> = { carrie: [66.8, 123], kyle: [152.3, 123], yolanda: [237.8, 123], derek: [323.3, 123], meghan: [66.8, 223] };
-  // The stage gives every head `sky`, the window's top, as it does in the room.
-  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368, sky: 0 });
-
-  it.each(["carrie", "kyle", "yolanda", "derek"])("at 390 a throw up from meghan to %s stays under the top rail", (to) => {
-    for (const seed of [1, 2, 3, 4, 5]) {
-      const world = createWorld();
-      const d = addDisc(world, ev("a", "meghan", to), seat(to), seat("meghan"), "fly", mulberry(seed));
-      // The clip at 22 plus a disc's radius, 19.
-      for (let n = 0; n < 200 && !d.landed; n++) { stepWorld(world); expect(d.y, `seed ${seed}@${n}`).toBeGreaterThanOrEqual(41 - 1e-9); }
-      expect(d.landed).toBe(true);
-    }
-  });
+  // Under 760px the stage gives no head a `sky`: flights stay under the felt's clip.
+  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368 });
 
   /** Every tick, every disc painted inside the rails, and nothing lifted faster than a bounce once it has touched down. */
   function inBounds(rows: Row[], label: string) {
