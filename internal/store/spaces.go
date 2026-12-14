@@ -223,8 +223,13 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 // nothing. audit runs in the same transaction and is told whether the space
 // had a code before.
 //
-// Lock order: spaces (for update), then org_members (for share), then members
-// (for share). Writers checked against it:
+// Lock order: spaces (for no key update), then org_members (for share), then
+// members (for share). The space lock is no key update, not for update: it
+// still serializes against deletion and other setters, but lets foreign-key
+// checks (key share) through, which custody AddOwner needs: it locks a members
+// row and then inserts an audit row referencing the space. The passcode update
+// itself stays at no key update, because spaces_passcode_unique is partial and
+// so is not a key. Writers checked against it:
 //   - Space deletion (Spaces.Delete, custody DeleteSpace, custody purge)
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
@@ -232,14 +237,15 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     then members, and never lock a spaces row: spaces appears there only in
 //     joins and USING clauses, which take no row locks. With no spaces lock on
 //     that side, no cycle is possible.
-//   - mutateMembership (SetRole, RemoveMember) and custody AddOwner lock only
-//     members rows.
+//   - mutateMembership (SetRole, RemoveMember) lock only members rows. custody
+//     AddOwner locks a members row, then takes key share on the space through
+//     its audit insert, which no key update does not block.
 //   - custody UpdateSpace and ClaimSpace lock spaces first, then insert a new
 //     members row: the same order.
 func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var orgID, prev string
-		err := tx.QueryRow(ctx, "select org_id, passcode from spaces where id = $1 for update", spaceID).Scan(&orgID, &prev)
+		err := tx.QueryRow(ctx, "select org_id, passcode from spaces where id = $1 for no key update", spaceID).Scan(&orgID, &prev)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoSpace
 		}
