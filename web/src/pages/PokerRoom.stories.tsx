@@ -210,14 +210,32 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
       for (const b of boxes.slice(i + 1))
         for (const p of a.rs)
           for (const q of b.rs) await expect(overlaps(p, q), `${a.id} ${box(p)} overlaps ${b.id} ${box(q)}`).toBe(false);
+    // Off the ring each card belongs to one seat at a glance (#1370): it lies inside its own seat only, its
+    // name stays in that seat's column, and a dense seat stands on a plinth that holds both.
+    const f = canvasElement.querySelector<HTMLElement>("[data-testid='table-field']")!;
+    const onRing = getComputedStyle(f).getPropertyValue("--ring-on").trim() === "1" && f.dataset.ring !== "compact";
+    const seatBoxes = seats.map((s) => s.getBoundingClientRect());
+    if (!onRing)
+      for (const [i, s] of seats.entries()) {
+        const nm = s.querySelector("[data-seat-name]")!.getBoundingClientRect();
+        const r = seatBoxes[i];
+        await expect(nm.left >= r.left - 0.5 && nm.right <= r.right + 0.5, `${s.dataset.seatUser}'s name ${box(nm)} in its column ${box(r)}`).toBe(true);
+        const slot = s.querySelector("[data-seat-slot]")?.getBoundingClientRect();
+        if (!slot) continue;
+        const holders = seatBoxes.flatMap((b, j) => (overlaps(b, slot) ? [j] : []));
+        await expect(holders, `${s.dataset.seatUser}'s card ${box(slot)} in its own seat only`).toEqual([i]);
+        if (f.dataset.density !== "dense") continue;
+        await expect(getComputedStyle(s).backgroundColor, `${s.dataset.seatUser} stands on a plinth`).not.toBe("rgba(0, 0, 0, 0)");
+      }
     const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-hand-fan] button")];
     await expect(cards.length).toBeGreaterThan(0);
-    // Past the dense ranks the hand follows the felt in the flow: on screen once scrolled to, never over a seat.
-    const flowing = !!canvasElement.querySelector("[data-testid='table-field'][data-overflow]");
+    // Past the dense ranks the ranks scroll inside the field: a seat counts only where the field shows it.
+    const field = canvasElement.querySelector<HTMLElement>("[data-testid='table-field'][data-overflow]")?.getBoundingClientRect();
+    const shown = (r: DOMRect) => (field ? new DOMRect(r.left, Math.max(r.top, field.top), r.width, Math.max(0, Math.min(r.bottom, field.bottom) - Math.max(r.top, field.top))) : r);
     for (const c of cards) {
       const r = c.getBoundingClientRect();
-      if (!flowing) await expect(onScreen(r), `hand card ${box(r)} on screen`).toBe(true);
-      if (!phone) for (const s of seats) await expect(overlaps(s.getBoundingClientRect(), r), `${s.dataset.seatUser} meets hand card ${box(r)}`).toBe(false);
+      await expect(onScreen(r), `hand card ${box(r)} on screen`).toBe(true);
+      if (!phone) for (const s of seats) await expect(overlaps(shown(s.getBoundingClientRect()), r) && shown(s.getBoundingClientRect()).height > 0, `${s.dataset.seatUser} meets hand card ${box(r)}`).toBe(false);
     }
     const reveal = within(canvasElement).getAllByRole("button", { name: /^Reveal/ })[0].getBoundingClientRect();
     await expect(onScreen(reveal), `Reveal ${box(reveal)} on screen`).toBe(true);
@@ -230,22 +248,20 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
     }
     const dock = canvasElement.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect();
     for (const s of seats) {
-      const r = s.getBoundingClientRect();
+      const r = shown(s.getBoundingClientRect());
+      if (r.height <= 0) continue;
       await expect(overlaps(r, dock), `${s.dataset.seatUser} ${box(r)} under the dock ${box(dock)}`).toBe(false);
     }
     for (const id of VOTED) {
       const back = canvasElement.querySelector<HTMLElement>(`[data-seat-user="${id}"] [data-seat-slot] [role="img"]`)!;
+      if (field) back.scrollIntoView({ block: "nearest" });
       const r = back.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       await expect(!!hit && back.contains(hit), `${id}'s card ${box(r)} shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
     }
+    canvasElement.querySelector<HTMLElement>("[data-testid='table-field']")!.scrollTop = 0;
     const mine = canvasElement.querySelector<HTMLElement>('[data-seat-user="marcus"]')!.getBoundingClientRect();
     await expect(onScreen(mine), `your seat ${box(mine)} on screen`).toBe(true);
-    if (flowing) {
-      cards[0].scrollIntoView({ block: "end" });
-      for (const c of cards) await expect(onScreen(c.getBoundingClientRect()), "hand card on screen once scrolled to").toBe(true);
-      window.scrollTo(0, 0);
-    }
   });
   if (phone) {
     const mine = canvasElement.querySelector<HTMLElement>('[data-seat-user="marcus"]')!;
@@ -379,6 +395,7 @@ async function adjacentLongWords(c: HTMLElement) {
   await expect(c.querySelector('[data-seat-user="p1"] [data-seat-name-text]')?.getAttribute("title")).toBe("Konstantinopoulos Lawson");
   await denseReads(c);
   await roomFits(c, false);
+  await waitFor(() => handInView(c));
   const [p1, p2] = ["p1", "p2"].map((id) => c.querySelector<HTMLElement>(`[data-seat-user="${id}"]`)!.getBoundingClientRect());
   await expect(Math.abs(p1.top - p2.top), `p1 ${box(p1)} and p2 ${box(p2)} share a row`).toBeLessThan(1);
   await expect(Math.min(Math.abs(p1.right - p2.left), Math.abs(p2.right - p1.left)), "side by side").toBeLessThan(40);

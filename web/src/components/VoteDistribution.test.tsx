@@ -27,6 +27,13 @@ describe("VoteDistribution", () => {
     expect(ghosts.map((f) => f.textContent)).toEqual(["carrie"]);
   });
 
+  it("names each face on the axis on hover, and rounds the Mean to one decimal", () => {
+    const { root } = strip({ ana: "3", ben: "3", cy: "8" });
+    expect([...root.querySelectorAll("[data-vd-col] [data-vd-dot]")].map((d) => d.getAttribute("title"))).toEqual(["ana", "ben", "cy"]);
+    // 3, 3, 8: mean 14 / 3 = 4.666..., one decimal.
+    expect([...root.querySelectorAll("[data-vd-mk]")].map((m) => m.textContent)).toContain("Mean 4.7");
+  });
+
   it("hides the drawing from a screen reader, which hears the one sentence", () => {
     const { root } = strip({ a: "3", b: "5", c: "5" });
     expect(root.querySelector("[data-vd-body]")?.getAttribute("aria-hidden")).toBe("true");
@@ -67,8 +74,8 @@ describe("VoteDistribution", () => {
 
   it("keeps the Median and Mean values, labeled, when no marker can be drawn", () => {
     const vals = (r: HTMLElement) => [...r.querySelectorAll("[data-vd-vals] > span")].map((e) => e.textContent);
-    // 8, 1, 5: median 5, mean 14 / 3 = 4.67.
-    expect(vals(strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root)).toEqual(["Median 5", "Mean 4.67"]);
+    // 8, 1, 5: median 5, mean 14 / 3 = 4.666..., shown to one decimal.
+    expect(vals(strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root)).toEqual(["Median 5", "Mean 4.7"]);
     // 5 and 0 off a 1..8 deck: median and mean 2.5.
     expect(vals(strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root)).toEqual(["Median 2.5", "Mean 2.5"]);
     // With markers on the axis the values ride the markers instead.

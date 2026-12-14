@@ -138,6 +138,8 @@ export function VoteDistribution({
   const x = (step: number) => `${((step + 0.5) / n) * 100}%`;
   const stat = (label: string) => s.stats.find((q) => q.label === label)?.value;
   const median = numeric && stat("Median") !== undefined ? num(stat("Median")!) : undefined;
+  // Story points read to one decimal; the marker still sits at the exact mean.
+  const meanShown = stat("Mean")?.replace(/^-?\d+\.\d{2,}$/, (v) => String(Math.round(Number(v) * 10) / 10));
   const mean = numeric && stat("Mean") !== undefined ? num(stat("Mean")!) : undefined;
   const dense = isDense(width, rootWidth, faces.length);
   const rows = dense ? 1 : Math.min(CAP, Math.max(1, ...Object.values(t.counts)));
@@ -362,7 +364,7 @@ export function VoteDistribution({
                       {shown.map((id) => {
                         const p = person(id);
                         return (
-                          <span key={id} data-vd-dot data-me={id === me ? "" : undefined}>
+                          <span key={id} data-vd-dot data-me={id === me ? "" : undefined} title={p.name}>
                             <Avatar name={p.name} hue={p.hue} icon={p.icon} size="md" decorative />
                           </span>
                         );
@@ -397,7 +399,7 @@ export function VoteDistribution({
                     {/* Equal values share the Median's tick. */}
                     {meanStep !== medianStep && <span data-vd-dia style={{ left: x(meanStep), top: row ? 2 : 38 }} />}
                     <span data-vd-mk style={row ? { left: x(meanStep), top: 0, translate: beside(row.mean) } : { left: label(meanStep, 1), top: 52 }}>
-                      Mean <b>{stat("Mean")}</b>
+                      Mean <b>{meanShown}</b>
                     </span>
                   </span>
                 </div>
@@ -410,7 +412,7 @@ export function VoteDistribution({
                     Median <b>{stat("Median")}</b>
                   </span>
                   <span>
-                    Mean <b>{stat("Mean")}</b>
+                    Mean <b>{meanShown}</b>
                   </span>
                 </div>
               )}

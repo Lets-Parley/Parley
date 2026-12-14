@@ -301,7 +301,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // that somebody is missing but not whether it is waiting on the one person
   // who has already left for the day. Taken straight from the tally so this
   // line and the count above it cannot disagree about who is in the round.
-  const waitingOn = tally.waiting.map((p) => safeDisplayName(p.name));
+  // You first, as "You": the person reading the line spots that it is them.
+  const waitingOn = [...tally.waiting]
+    .sort((a, b) => Number(b.userId === me.id) - Number(a.userId === me.id))
+    .map((p) => (p.userId === me.id ? "You" : safeDisplayName(p.name)));
   const awayNames = seated.filter((p) => !online.has(p.userId) && !tally.voted.has(p.userId)).map((p) => safeDisplayName(p.name));
 
   // The round boundary, found client-side. NOT env.version — the server bumps

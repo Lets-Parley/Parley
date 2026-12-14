@@ -1116,6 +1116,12 @@ describe("PokerRoom waiting list", () => {
     expect(line.textContent).not.toContain("Dana Whitfield");
   });
 
+  it("leads with You while you have not voted", () => {
+    const env = envelope({ presence: ["dana", "marcus"] });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on You, Marcus Okonjo");
+  });
+
   it("strips bidi overrides from waiting names", () => {
     const spoofed = "Marcus\u202EoknojO";
     const env = envelope({

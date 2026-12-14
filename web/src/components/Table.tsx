@@ -744,7 +744,7 @@ export function Table({
       } else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
     };
     if (getComputedStyle(field).getPropertyValue("--ring-on").trim() !== "1") {
-      for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
+      for (const v of ["--ring-ix", "--ring-cw", "--ring-h", "--fit-max"]) put(v, null);
       return ring(true);
     }
     // Reads first. Seats are sized on the ring; in the compact ranks they keep
@@ -787,21 +787,32 @@ export function Table({
       for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
       ring(false);
       // The wrapped ranks at full size, or denser when those measure taller
-      // than the budget; past the dense ranks (data-overflow) the hand drops
-      // into the flow under them. Both are measured in this pass, so a resize
+      // than the budget; past the dense ranks (data-overflow) they scroll
+      // inside the field, capped at the budget, so the hand stays in view. Both are measured in this pass, so a resize
       // never leaves a density chosen from a height of another width (#1266).
       delete field.dataset.overflow;
       delete field.dataset.density;
+      field.removeAttribute("tabindex");
       // Its laid-out height, not its drawn one: on a reveal the field's grow
       // animation holds the old, shorter height for half a second, and a fit
       // read from it undid the dense ranks and re-wrapped the seats mid-celebration.
       const tall = () => Math.max(field.offsetHeight, field.scrollHeight);
       if (tall() <= budget) return;
       field.dataset.density = "dense";
-      if (tall() > budget) field.dataset.overflow = "";
+      if (tall() > budget) {
+        field.dataset.overflow = "";
+        // What follows the field above the hand (the felt's foot, the waiting line, the gap) keeps its room too.
+        const before = hand?.previousElementSibling;
+        const after = before ? before.getBoundingClientRect().bottom - field.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(hand!.parentElement!).rowGap) || 0) : 0;
+        put("--fit-max", `${Math.max(0, budget - after)}px`);
+        // A scrolling region is reachable from the keyboard.
+        field.tabIndex = 0;
+      } else put("--fit-max", null);
       return;
     }
     ring(true);
+    put("--fit-max", null);
+    field.removeAttribute("tabindex");
     put("--ring-ix", `${ix}px`);
     put("--ring-cw", box ? `${w}px` : null);
     put("--ring-h", `${height}px`);
