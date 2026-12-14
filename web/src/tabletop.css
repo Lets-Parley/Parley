@@ -216,11 +216,11 @@
    fire. `html.reduce` is the hook's mirror of the same OS setting. */
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"], [data-world="tabletop"] *, [data-world="tabletop"] *::before, [data-world="tabletop"] *::after {
-    animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important;
   }
 }
 html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
-  animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+  animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important;
 }
 
 /* Components restyled in place (#1065). Each rule needs a Tabletop ancestor,
@@ -770,7 +770,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
      when the seats need more height than the room has above the hand, and the
      wrapped ranks below take over. */
   [data-world="tabletop"] [data-felt] [data-testid="table-field"] { --ring-on: 1; }
-  [data-world="tabletop"] [data-felt]:not([data-home-empty-felt]):not(:has([data-ring="compact"])) { padding: 0; }
+  [data-world="tabletop"] [data-felt]:has([data-testid="table-field"]):not(:has([data-ring="compact"])) { padding: 0; }
+  /* The Landing demo sizes its seats in container units, so it keeps the edge-to-edge box it had here. */
+  [data-world="tabletop"] [data-demo] { padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"] { height: max(clamp(360px, calc(100vh - 525px), 640px), var(--ring-h, 0px)); padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
@@ -2034,7 +2036,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-sched] > label:nth-of-type(2) { grid-column: 1 / -1; order: 1; }
   [data-world="tabletop"] [data-sched] > [data-closes] { order: 2; }
   [data-world="tabletop"] [data-deck] { align-items: flex-start; }
-  [data-world="tabletop"] [data-built] summary, [data-world="tabletop"] [data-deck-label] { padding-inline: var(--tt-s4); }
+  [data-world="tabletop"] [data-built] summary, [data-world="tabletop"] [data-deck-label], [data-world="tabletop"] li[data-deck] { padding-inline: var(--tt-s4); }
 }
 @media (prefers-reduced-motion: no-preference) { [data-world="tabletop"]:has([data-settings]) { scroll-behavior: smooth; } }
 
@@ -2473,7 +2475,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-m-choice] input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--tt-ink); flex: none; }
 [data-world="tabletop"] [data-m-choice] small { display: block; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-m-choice][data-refused] { color: var(--tt-ink-mute); cursor: not-allowed; }
-[data-world="tabletop"] [data-deck] { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
+[data-world="tabletop"] [data-slip-menu] [data-deck] { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
 [data-world="tabletop"] [data-deck] [data-pcard] { --w: 40px; border: 0; padding: 0; cursor: pointer; transition: transform var(--tt-dur-quick) var(--tt-ease-out); }
 [data-world="tabletop"] [data-deck] [data-pcard]:hover { transform: translateY(-3px); }
 [data-world="tabletop"] [data-deck] [data-pcard][aria-pressed="true"] { outline: 2px solid var(--tt-ink); outline-offset: 2px; }
