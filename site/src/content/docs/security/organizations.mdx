@@ -161,9 +161,20 @@ a member of the space's org as well as the space, through
   admin. The member row shows `enrolledVia: "invite"`, and the audit log
   records `member.enroll` naming the space, never the code.
 - **Revocation sticks.** A revoked person is refused, with the same answer an
-  outsider gets. Revoking someone also rotates the join code of every protected
-  space they were in and drops its outstanding invite handles, so a code they
-  read while a member stops working for a second account.
+  outsider gets. Revoking someone also gives a new join code to every protected
+  space they are a member of at that moment, and drops those spaces' pending
+  invite handles, so a code they read there stops working for a second account.
+  Open spaces have no code to change.
+- **What a revoke does not rotate.** A space they left, or were removed from,
+  before the revoke keeps its code: Parley keeps no record of past space
+  membership to find it by. If that matters, an owner of that space should set
+  a new code by hand. Rotating those too would need a record written when
+  someone leaves a space; there is none today.
+- **Shared links stop working.** Every invite link already sent for a rotated
+  space stops working, and nobody is notified: the change is in the org audit
+  log as `space.passcode.rotate`. Send the space's new link to anyone still
+  waiting to join. Any owner changing or removing a code retires that space's
+  pending invite handles the same way.
 - **Not for link guests or meeting embeds.** Both are refused, and the insert
   itself requires an account that is not a link guest.
 - **Bounded.** Code guesses spend the join door's budget, and an org takes at
