@@ -14,6 +14,14 @@ import (
 // removed one, an open space, a malformed body, a 6-character code and the
 // lookup being switched off all write these exact bytes, so the endpoint is no
 // oracle for whether a code exists.
+// lookupGlobalLimit caps lookups, hits and misses, per hour across the whole instance.
+// A var only so a test can shrink it.
+var lookupGlobalLimit = 1000
+
+// lookupGlobalKey cannot collide with a client key, which always carries an
+// address after the "|".
+const lookupGlobalKey = "lookup-global"
+
 const joinCodeMiss = `{"error":"no space has that join code"}`
 
 // handleJoinCodeLookup resolves a join code alone to its space, for the
@@ -28,19 +36,37 @@ const joinCodeMiss = `{"error":"no space has that join code"}`
 //
 // One guess here is a guess against every protected space at once, so it only
 // resolves 8-character codes and spends from its own budget, 20 per hour per
-// client, charged before anything is read and refunded on a hit: a 429 says
-// nothing about the code.
+// client (an IPv6 client is its /64), charged before anything is read and
+// refunded on a hit: a 429 says nothing about the code. Every lookup also
+// spends from one instance-wide hourly budget, so a botnet stalls at
+// lookupGlobalLimit however many addresses it holds. That cap fails closed:
+// once it is spent, or cannot be counted, every lookup gets the 429.
 func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
-	miss := func() { http.Error(w, joinCodeMiss, http.StatusNotFound) }
 	if a.joinCodeLookupOff {
-		miss()
+		http.Error(w, joinCodeMiss, http.StatusNotFound)
 		return
 	}
-	key := "lookup|" + clientKey(r)
-	if !a.lookupAttempts.take(r.Context(), key) {
+	throttled := func() {
 		http.Error(w, `{"error":"too many join code tries — wait an hour, then try again"}`, http.StatusTooManyRequests)
+	}
+	// One atomic take on the instance-wide budget admits the lookup, hit or
+	// miss, before the body is read. It refuses when the cap is spent or the
+	// database cannot count it, so the cap fails closed and is never overshot,
+	// and a refusal here leaves the client's own budget untouched.
+	global := &attemptLimiter{
+		pool: a.lookupAttempts.pool, limit: lookupGlobalLimit, window: lookupAttemptWindow,
+		onThrottled: a.lookupAttempts.onThrottled,
+	}
+	if !global.take(r.Context(), lookupGlobalKey) {
+		throttled()
 		return
 	}
+	key := "lookup|" + throttleKey(r)
+	if !a.lookupAttempts.take(r.Context(), key) {
+		throttled()
+		return
+	}
+	miss := func() { http.Error(w, joinCodeMiss, http.StatusNotFound) }
 
 	var body struct {
 		Code string `json:"code"`

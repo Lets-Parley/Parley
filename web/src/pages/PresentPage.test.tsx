@@ -15,6 +15,7 @@ let mockStatus: ConnectionStatus = "live";
 let mockReactions: ReceivedReaction[] = [];
 let mockCatchUp: Envelope | null = null;
 vi.mock("../lib/useSession", () => ({
+  REACTION_TTL_MS: 3000,
   useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
 
@@ -1105,12 +1106,13 @@ describe("PresentPage shared screen", () => {
 });
 
 describe("throws on the shared screen", () => {
-  const heart: ReceivedReaction = { id: "r1", from: "marcus", to: "dana", emote: "heart", at: 0 };
+  // Stamped when delivered, as useSession does: never stale on a slow run.
+  const heart = (over: Partial<ReceivedReaction> = {}): ReceivedReaction => ({ id: "r1", from: "marcus", to: "dana", emote: "heart", at: Date.now(), ...over });
   const showThrow = (throwsEnabled?: boolean) => {
     mockEnv = { ...poker(false), throwsEnabled };
     const view = renderApp(<PresentPage id="sess-1" />);
     // As the server stamps the frame: accepted while the room's switch was off.
-    mockReactions = [{ ...heart, throwsOn: throwsEnabled !== false }];
+    mockReactions = [heart({ throwsOn: throwsEnabled !== false })];
     view.rerender(<PresentPage id="sess-1" />);
     return view.container;
   };
@@ -1144,7 +1146,7 @@ describe("throws on the shared screen", () => {
     const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
     mockEnv = { ...poker(false), throwsEnabled: true };
     const view = renderApp(<PresentPage id="sess-1" />);
-    mockReactions = [heart];
+    mockReactions = [heart()];
     view.rerender(<PresentPage id="sess-1" />);
     tick();
     // Off with the heart in the air: it keeps moving on its own physics.
@@ -1158,7 +1160,7 @@ describe("throws on the shared screen", () => {
     expect(disc.style.transform).not.toBe(before);
     // A throw received while off, delivered in the same batch as the frame that turns throws back on: never drawn.
     act(() => {
-      mockReactions = [heart, { ...heart, id: "r2", throwsOn: false }];
+      mockReactions = [heart(), heart({ id: "r2", throwsOn: false })];
       mockEnv = { ...poker(false), throwsEnabled: true };
       view.rerender(<PresentPage id="sess-1" />);
     });
@@ -1173,12 +1175,12 @@ describe("throws on the shared screen", () => {
     // The off frame has not arrived yet: the envelope still says on, the reaction says off.
     mockEnv = { ...poker(false), throwsEnabled: true };
     const view = renderApp(<PresentPage id="sess-1" />);
-    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }];
+    mockReactions = [heart({ id: "late-off", throwsOn: false })];
     view.rerender(<PresentPage id="sess-1" />);
     expect(view.container.querySelector('[data-reaction="late-off"]')).toBeNull();
     // The on frame has not arrived yet: the envelope still says off, the reaction says on.
     mockEnv = { ...poker(false), throwsEnabled: false };
-    mockReactions = [{ ...heart, id: "late-off", throwsOn: false }, { ...heart, id: "late-on", throwsOn: true }];
+    mockReactions = [heart({ id: "late-off", throwsOn: false }), heart({ id: "late-on", throwsOn: true })];
     view.rerender(<PresentPage id="sess-1" />);
     expect(view.container.querySelector('[data-reaction="late-on"]')).not.toBeNull();
   });
