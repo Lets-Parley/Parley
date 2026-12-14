@@ -28,6 +28,9 @@ const (
 type jiraFlow struct {
 	State   string `json:"s"`
 	Expires int64  `json:"e"`
+	// Tier is the consent tier asked for; the cookie is sealed, so it is
+	// the one the server chose. Every flow asks for read today.
+	Tier string `json:"t"`
 }
 
 // jiraStateAAD binds the flow cookie to the user who started it and the org
@@ -64,7 +67,7 @@ func (a *app) setJiraFlowCookie(w http.ResponseWriter, value string, maxAge int)
 func (a *app) handleJiraConnect(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	org := orgFrom(r.Context())
-	flow := jiraFlow{State: randomToken(), Expires: a.now().Add(jiraFlowTTL).Unix()}
+	flow := jiraFlow{State: randomToken(), Expires: a.now().Add(jiraFlowTTL).Unix(), Tier: jira.TierRead}
 	blob, _ := json.Marshal(flow)
 	nonce, sealed, key, err := a.jira.Secrets.Cipher.Seal(jiraStateAAD(p.UserID, org.ID), string(blob))
 	if err != nil {
@@ -73,7 +76,7 @@ func (a *app) handleJiraConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	enc := base64.RawURLEncoding.EncodeToString
 	a.setJiraFlowCookie(w, org.ID+"."+enc(nonce)+"."+enc(sealed)+"."+key, int(jiraFlowTTL.Seconds()))
-	writeJSON(w, http.StatusOK, map[string]string{"url": a.jira.AuthCodeURL(flow.State)})
+	writeJSON(w, http.StatusOK, map[string]string{"url": a.jira.AuthCodeURL(flow.State, flow.Tier)})
 }
 
 // readJiraFlow opens the flow cookie for the signed-in user, returning the

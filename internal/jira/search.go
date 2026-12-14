@@ -27,8 +27,8 @@ var FetchDeadline = 20 * time.Second
 var (
 	// ErrTimeout means Jira was too slow to read the chosen keys in time.
 	ErrTimeout = errors.New("jira took too long")
-	// errIssueNotFound is one issue's 404: absent, or hidden from the caller.
-	errIssueNotFound = errors.New("jira issue not found")
+	// ErrIssueNotFound is one issue's 404: absent, or hidden from the caller.
+	ErrIssueNotFound = errors.New("jira issue not found")
 )
 
 // Issue is all Parley reads from Jira: the key and the summary.
@@ -37,8 +37,12 @@ type Issue struct {
 	Summary string `json:"summary"`
 }
 
-// RateLimitedError is Jira's 429. RetryAfter is its header, passed through.
-type RateLimitedError struct{ RetryAfter string }
+// RateLimitedError is Jira's 429. RetryAfter is its header, passed through;
+// Seconds is that header parsed, 0 when it is absent or not a number.
+type RateLimitedError struct {
+	RetryAfter string
+	Seconds    int
+}
 
 func (e *RateLimitedError) Error() string { return "jira rate limited the request" }
 
@@ -67,7 +71,7 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) 
 	issues = nil
 	for _, k := range keys {
 		resp, err := s.call(ctx, token, http.MethodGet, cloudID, "/rest/api/3/issue/"+k+"?fields=summary", nil)
-		if errors.Is(err, errIssueNotFound) {
+		if errors.Is(err, ErrIssueNotFound) {
 			continue // absent, or hidden from the caller: reported as missing
 		}
 		if ctx.Err() != nil {
@@ -157,13 +161,13 @@ func (s *Store) call(ctx context.Context, token, method, cloudID, path string, b
 		return nil, ErrNeedsReconnect
 	case http.StatusNotFound:
 		if method == http.MethodGet {
-			return nil, errIssueNotFound
+			return nil, ErrIssueNotFound
 		}
 		return nil, ErrAccessChanged
 	case http.StatusForbidden:
 		return nil, ErrAccessChanged
 	case http.StatusTooManyRequests:
-		return nil, &RateLimitedError{RetryAfter: resp.Headers["retry-after"]}
+		return nil, rateLimited(resp)
 	case http.StatusBadRequest:
 		return nil, ErrBadQuery
 	default:

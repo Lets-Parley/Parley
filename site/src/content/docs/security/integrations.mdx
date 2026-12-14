@@ -150,7 +150,9 @@ written back. Evidence against the criteria above:
   (`TestRefreshRotatesOnceAcrossReplicas`); if that commit fails after Atlassian
   rotated, its 10-minute reuse window is the only recovery. A refused refresh
   marks the connection for reconnect without retrying
-  (`TestInvalidGrantNeedsReconnect`). Rotation, corrupt ciphertext, the wrong
+  (`TestInvalidGrantNeedsReconnect`). The granted scopes are stored from each
+  token response; `grant_generation` changes on connect and reconnect, never on
+  a refresh (`TestGrantGenerationOnlyMovesOnConnect`). Rotation, corrupt ciphertext, the wrong
   key and another table's binding are covered by
   `TestJiraConnectionSecretRotation` and `TestEverySealedTableIsCountedAndLocked`.
 - **Revocation (4).** Disconnect deletes the row, and the next request finds
