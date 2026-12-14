@@ -11,7 +11,7 @@ import spaceDark from "../../../assets/space-room-code-dark.png";
 import settingsLight from "../../../assets/space-settings-light.png";
 import settingsDark from "../../../assets/space-settings-dark.png";
 
-<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
+<VerifiedStamp source={["internal/api/spaces.go", "internal/api/enroll.go", "web/src/lib/invite.ts", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
 
 A space is a team's room. It has a memorable URL — `/o/acme/s/platform-team` — a roster,
 and a history of every session run in it.
@@ -142,6 +142,19 @@ proxy history, or the analytics of whatever site someone clicks through to
 next. Parley reads it once on arrival and wipes it from the address bar, so it
 does not survive into a bookmark, the back button, or a screenshot. The link is
 still a secret in transit — treat it exactly as you would the passcode itself.
+
+**Copy invite link** inside a room adds the room to the same link:
+`https://parley.example/o/acme/s/platform-team?room=…#c=V4KW7J`. Whoever opens
+it joins the space as above, then lands in that room.
+
+Under an identity provider, someone who signs in but is not in the space's org
+is asked "Join acme?" before anything happens. Pressing the button adds them to
+the org as well as the space, if the org takes invites: a self-service org
+does, and a claimed org does once an org admin turns it on. Otherwise the page
+says the invite can't add them and to ask an org admin. Only an eight-character
+code enrolls, and removing someone from the org gives every protected space
+they were in a new join code; see
+[organizations](/security/organizations/#invites-that-enroll).
 
 **Copy room code**, on the strip and beside the Access controls in settings, takes just the
 characters, for when you are reading it out or the link is already pinned

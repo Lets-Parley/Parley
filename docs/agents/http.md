@@ -68,7 +68,13 @@ A backfill that says "every user" must exclude `users.link_id is not null`. A re
 
 ## `GrantMember` does not clear a revocation
 
-Claim-derived membership never overrides a revocation tombstone. `Orgs.GrantMember` (`internal/store/orgs.go`) inserts and does nothing on conflict. `Orgs.AddMember` is the admin-driven counterpart that restores a revoked row and re-applies the role. Every sign-in re-grants from the claim, so a grant that cleared `revoked_at` would undo an admin's removal at the revoked person's next login. Sign-in mapping and open-mode enrollment both go through `GrantMember`.
+Claim-derived membership never overrides a revocation tombstone. `Orgs.GrantMember` (`internal/store/orgs.go`) inserts and does nothing on conflict. `Orgs.AddMember` is the admin-driven counterpart that restores a revoked row and re-applies the role. Every sign-in re-grants from the claim, so a grant that cleared `revoked_at` would undo an admin's removal at the revoked person's next login. Sign-in mapping, open-mode enrollment and invite enrollment ([#enroll](#enroll)) all use `GrantMember` semantics.
+
+<a id="enroll"></a>
+
+## An invite enrolls only from a full-strength credential
+
+`POST .../spaces/{slug}/enroll` sits outside `requireOrgMember`, so it never calls `orgFrom`; the org comes from `Spaces.EnrollTargetBySlugs` and is passed to the audit and security log. Only the `/invite` mint from an 8-character code sets `space_invite_handles.enrolls`; never the join-code lookup, an open space or a 6-character code. `Spaces.Enroll` checks the credential first, refuses a revoked row (`GrantMember` semantics) and spends its handle, charges the per-org cap before spending, and inserts only where `users.link_id is null`. Custody revoke rotates the codes and drops the handles of the person's spaces in the same transaction. `TestWeakInvitesDoNotEnroll`, `TestRevokeRotatesTheCodeAgainstASecondAccount`.
 
 <a id="org-param"></a>
 
