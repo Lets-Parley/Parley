@@ -104,6 +104,13 @@ const LongName = (width: number): Story => ({
     await expect(window.innerWidth).toBe(width);
     const group = await within(canvasElement).findByRole("group", { name: "How others see you" });
     const root = canvasElement.ownerDocument.documentElement;
+    // Zero geometry satisfies any containment check, so every box is shown and has a size first.
+    for (const el of group.querySelectorAll<HTMLElement>("[data-slab], [data-slab] [data-nm], [data-you-tag]")) {
+      await expect(el).toBeVisible();
+      await expect(el.getBoundingClientRect().width).toBeGreaterThan(0);
+      await expect(el.getBoundingClientRect().height).toBeGreaterThan(0);
+    }
+    await expect(group.querySelectorAll("[data-slab]")).toHaveLength(2);
     await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
     for (const slab of group.querySelectorAll<HTMLElement>("[data-slab]")) {
       const [box, name] = [slab, slab.querySelector<HTMLElement>("[data-nm]")!].map((el) => el.getBoundingClientRect());

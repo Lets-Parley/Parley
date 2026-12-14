@@ -1,5 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { EmptyTable } from "./EmptyTable";
+import { buttonLead } from "./Modal";
+import { oneEdge } from "../test/oneEdge";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", maxWidth: 760 }}>
@@ -25,3 +27,15 @@ export const WithActions: Story = {
   },
 };
 export const WithActionsDark: Story = { ...WithActions, globals: { theme: "dark" } };
+/** The poker room's empty table: Add a story is the one lead, with its data-lead. */
+export const WithLead: Story = {
+  args: {
+    heading: "Deal the first story",
+    body: "Add a story to the queue and start pointing. Keep the numbers wherever you already track them.",
+    actions: <button type="button" data-lead="" className={buttonLead}>Add a story</button>,
+  },
+  play: async ({ canvasElement }) => {
+    await oneEdge(canvasElement, /^Add a story$/);
+  },
+};
+export const WithLeadDark: Story = { ...WithLead, globals: { theme: "dark" } };
