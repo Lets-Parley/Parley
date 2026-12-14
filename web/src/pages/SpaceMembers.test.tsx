@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import type { Me, SpaceView } from "../lib/api";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
+import { devVersion, noOrgMemberships, noPluginPanels } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "ada", name: "Ada", avatarHue: 40 };
 
@@ -25,6 +29,9 @@ vi.mock("../lib/api", async () => {
     api: vi.fn(async (method: string, path: string, body?: unknown) => {
       if (path === "/api/me") return me;
       if (path === "/api/auth") return { mode: "open" };
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
+      if (method === "GET" && path === "/version") return devVersion;
+      if (method === "GET" && path === "/api/orgs/acme/plugins/panels") return noPluginPanels;
       if (method === "GET" && path.endsWith("/decks")) return [];
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
       calls.push([method, path, body]);
