@@ -51,6 +51,7 @@ function answering(response: Response) {
     const path = String(input);
     if (path.endsWith("/plugins/panels")) return Promise.resolve(Response.json(noPluginPanels));
     if (path.endsWith("/standup-trend")) return Promise.resolve(Response.json({ weeks: [] }));
+    if (path.endsWith("/standup-suggestion")) return Promise.resolve(Response.json({ yesterday: "" }));
     return Promise.resolve(response.clone());
   };
 }

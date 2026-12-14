@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, vi } from "vitest";
 
-/** Records missing query responses while keeping all console reporting on. */
+/**
+ * Records missing query responses while keeping all console reporting on.
+ * A test-local vi.spyOn(console, "error").mockImplementation replaces this
+ * spy, so that test bypasses the guard.
+ */
 export function captureUndefinedQueries(report = console.error) {
   const diagnostics: string[] = [];
   const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
