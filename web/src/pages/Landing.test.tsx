@@ -2038,6 +2038,8 @@ describe("Landing, signed in with no spaces yet", () => {
     expect(container.querySelector("[data-steps]")).toBeNull();
     expect(container.querySelector("[data-demo], [data-felt-demo]")).toBeNull();
     expect(container.querySelector('form[data-create="panel"]')).not.toBeNull();
+    // The directory card would repeat "name one" under the form that does exactly that.
+    expect(screen.queryByText(/name one/)).toBeNull();
   });
 
   it("keeps join-first on plain /", async () => {

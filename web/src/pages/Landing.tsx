@@ -1132,7 +1132,7 @@ export function Landing() {
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>
-                {!settling && (known || orgs.length > 0) && (
+                {!settling && !arrivedFrom && (known || orgs.length > 0) && (
                   <div className="flex w-full flex-col gap-4">
                     {(multiOrg || findable) && (
                       <div className="flex flex-wrap items-center gap-3">
