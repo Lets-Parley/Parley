@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -152,34 +155,47 @@ func testCanceledVoteFanout(t *testing.T, barrierSQL, faultSQL string) {
 	}
 	cancel()
 
-	if !committed {
-		// A phantom frame would be the next frame on either socket. Ping
-		// and presence do not change this baseline room's version.
-		deadline := time.Now().Add(400 * time.Millisecond)
-		for _, ws := range []*websocket.Conn{memberWS, guestWS} {
-			for {
-				env, ok := readEnvelope(t, ws, time.Until(deadline))
-				if !ok {
-					break
-				}
-				if env["version"] != float64(version) || currentStory(env, story)["votes"] != nil {
-					t.Fatalf("rolled-back vote reached a socket: %v", env)
-				}
-			}
-		}
-		assertDB(version, 0)
-		return
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for _, socket := range []struct {
+	sockets := []struct {
 		name  string
 		ws    *websocket.Conn
 		guest bool
 	}{
 		{name: "member on origin", ws: memberWS},
 		{name: "guest on peer", ws: guestWS, guest: true},
-	} {
+	}
+	if !committed {
+		// Ping and presence can arrive without changing the room. Give
+		// each socket the full observation window without serial reads.
+		var checked sync.WaitGroup
+		for _, socket := range sockets {
+			checked.Go(func() {
+				if err := socket.ws.SetReadDeadline(time.Now().Add(400 * time.Millisecond)); err != nil {
+					t.Errorf("%s: setting read deadline: %v", socket.name, err)
+					return
+				}
+				for {
+					var env map[string]any
+					if err := socket.ws.ReadJSON(&env); err != nil {
+						var timeout net.Error
+						if !errors.As(err, &timeout) || !timeout.Timeout() {
+							t.Errorf("%s: reading after pre-commit cancellation: %v", socket.name, err)
+						}
+						return
+					}
+					if env["version"] != float64(version) || currentStory(env, story)["votes"] != nil {
+						t.Errorf("rolled-back vote reached %s: %v", socket.name, env)
+						return
+					}
+				}
+			})
+		}
+		checked.Wait()
+		assertDB(version, 0)
+		return
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for _, socket := range sockets {
 		for {
 			env, ok := readEnvelope(t, socket.ws, time.Until(deadline))
 			if !ok {
