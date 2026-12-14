@@ -164,7 +164,7 @@ export const InviteOpen: Story = {
   },
 };
 
-/** The popover's menu rules once repainted Copy invite link in the page ink, on the action fill: 1:1 at rest, hover and focus, in both themes. */
+/** The popover's menu rules once repainted Copy invite link in the page ink, on the action fill: 1:1 at rest and focus, in both themes. Hover is not asserted: a synthetic hover never matches :hover in this runner. */
 const inviteRender = (copied: boolean) => () => (
   <div data-menu="" style={{ margin: 24, width: "fit-content" }}>
     <InviteStrip url="https://parley.example/s/acme/platform" passcode="" onCopyInvite={() => {}} copied={copied} />
@@ -179,9 +179,6 @@ const inviteReadable = (copied: boolean): Story => ({
       for (const theme of ["light", "dark"]) {
         root.setAttribute("data-theme", theme);
         await expect(contrastOf(copy)).toBeGreaterThanOrEqual(4.5);
-        await userEvent.hover(copy);
-        await expect(contrastOf(copy)).toBeGreaterThanOrEqual(4.5);
-        await userEvent.unhover(copy);
         await userEvent.tab();
         await userEvent.tab();
         await expect(copy).toHaveFocus();
