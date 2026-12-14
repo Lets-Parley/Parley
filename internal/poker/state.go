@@ -95,8 +95,10 @@ func buildState(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (an
 		st.CurrentStoryID = &currentID
 	}
 
+	// Keep the query marker with this statement when reshaping the snapshot read.
+	// The delivery fixture uses it to count this query family in pg_stat_statements.
 	rows, err := pool.Query(ctx, `
-		select s.id, s.ref, s.title, s.notes, s.position, s.estimate, s.status,
+		select /* parley:poker-story-snapshot */ s.id, s.ref, s.title, s.notes, s.position, s.estimate, s.status,
 		       s.scope_revision,s.accepted_scope_revision,s.accepted_round_version,s.estimate_provenance,(s.estimate is not null and (s.parent_id is not null or s.split_revision>0) and s.accepted_scope_revision is distinct from s.scope_revision),
 		       s.parent_id::text,s.planning_role,s.content_revision,s.split_revision,s.dependency_revision,s.creation_operation,s.removed_at,s.is_remainder,s.coverage,s.drafts_parked,s.parent_estimate_answered_revision,
 		       coalesce(array_agg(v.user_id::text) filter (where v.user_id is not null), '{}')
