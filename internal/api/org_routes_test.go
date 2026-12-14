@@ -236,6 +236,12 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 				if method != "BySlugInOrg" {
 					t.Errorf("%s: %s must use BySlugInOrg so a bad org and a bad slug cost the same one query", pos, fn)
 				}
+			// The enroll route is pre-membership like the two above, and its
+			// one query also returns the org it enrolls into.
+			case fn == "handleEnroll":
+				if method != "EnrollTargetBySlugs" {
+					t.Errorf("%s: handleEnroll must resolve org and space together with EnrollTargetBySlugs", pos)
+				}
 			case wantContextOrg[fn]:
 				if method != "BySlug" {
 					t.Errorf("%s: %s must resolve its space with BySlug against the context org", pos, fn)

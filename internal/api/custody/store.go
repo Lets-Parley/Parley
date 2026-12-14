@@ -526,22 +526,32 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 		// enroll. So each protected space they were in gets a new code and
 		// loses its outstanding handles, in this transaction. An open space
 		// has no code to rotate and its handles never enroll.
-		for _, sr := range spaces {
+		// One statement whatever the space count, like the rest of the revoke.
+		if len(spaces) > 0 {
 			if s.NewPasscode == nil {
 				return errors.New("custody store has no passcode source")
 			}
-			tag, err := tx.Exec(ctx,
-				"update spaces set passcode = $2 where id = $1 and passcode <> ''", sr.id, s.NewPasscode())
-			if err != nil {
-				return fmt.Errorf("rotating a join code: %w", err)
+			ids := make([]string, len(spaces))
+			codes := make([]string, len(spaces))
+			for i, sr := range spaces {
+				ids[i], codes[i] = sr.id, s.NewPasscode()
 			}
-			if _, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", sr.id); err != nil {
-				return fmt.Errorf("dropping invite handles: %w", err)
+			var actor *string
+			if scope.ActorID != "" {
+				actor = &scope.ActorID
 			}
-			if tag.RowsAffected() == 1 {
-				if err := audit(ctx, tx, scope, SpaceRef{ID: sr.id, Slug: sr.slug}, "space.passcode.rotate", "member revoked"); err != nil {
-					return err
-				}
+			if _, err := tx.Exec(ctx, `
+				with h as (delete from space_invite_handles where space_id = any($1::uuid[])),
+				r as (
+					update spaces sp set passcode = v.code
+					from unnest($1::uuid[], $2::text[]) as v(id, code)
+					where sp.id = v.id and sp.passcode <> ''
+					returning sp.id, sp.slug
+				)
+				insert into org_audit_log (org_id, org_slug, space_id, space_slug, actor_id, action, detail)
+				select $3, $4, r.id, r.slug, $5, 'space.passcode.rotate', 'member revoked' from r`,
+				ids, codes, scope.OrgID, scope.OrgSlug, actor); err != nil {
+				return fmt.Errorf("rotating join codes: %w", err)
 			}
 		}
 		// Same reason a space-level RemoveMember prunes these: the person can
