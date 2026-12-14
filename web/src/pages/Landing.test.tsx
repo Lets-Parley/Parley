@@ -295,6 +295,7 @@ describe("Landing, signed in with spaces", () => {
     const list = await screen.findByRole("list", { name: /your spaces/i });
     const links = within(list).getAllByRole("link");
     expect(within(links[0]).queryByText(/join code/i)).not.toBeNull();
+    expect(within(links[1]).queryByText(/join code/i)).toBeNull();
   });
 
   it("opts the space-name field out of payment autofill", async () => {
@@ -1670,6 +1671,7 @@ describe("Landing passcode tags", () => {
     ];
     renderApp(<Landing />);
     const list = await screen.findByRole("list", { name: /your spaces/i });
+    expect(within(list).queryByText(/join code/i)).toBeNull();
   });
 });
 });
