@@ -208,7 +208,10 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
-  const [refusals, setRefusals] = useState(0);
+  // Each refusal, with the code it refused (none for a handle).
+  const [refusals, setRefusals] = useState<{ n: number; code?: string }>({ n: 0 });
+  // One join at a time: a full code typed while one is in flight sends nothing.
+  const joining = useRef(false);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
@@ -352,6 +355,8 @@ export function SpacePage() {
   }, [invited, autoJoined, isMember, me.isLoading]);
 
   async function doJoin(invite: Invite = {}, note?: string) {
+    if (joining.current) return;
+    joining.current = true;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
@@ -363,9 +368,11 @@ export function SpacePage() {
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
       setError(joinRefusal(e, !!invite.handle));
-      // The Gate empties its cells and focuses the first on each refusal.
-      setRefusals((n) => n + 1);
+      // The Gate empties its cells and focuses the first, unless they already hold a newer code.
+      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
       setPending({});
+    } finally {
+      joining.current = false;
     }
   }
 
@@ -398,6 +405,7 @@ export function SpacePage() {
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
           refusals={refusals}
+          named={isFullAccount(me.data)}
           // A code found on Home or carried by a link is held, never shown: after the
           // name dialog is canceled, this is the way back in.
           onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
@@ -411,10 +419,15 @@ export function SpacePage() {
               opaque={false}
               onCancel={() => {
                 setNeedName(false);
-                // Back to where the visitor was: the resume button, else the code they typed.
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLElement>("[data-gate-resume], [data-code-cells] input[data-filled]:last-of-type, [data-code-cells] input")?.focus(),
-                );
+                // Back to where the visitor was, once: the resume button (which
+                // autofocuses), else the last cell they filled. Never after they
+                // have started typing in the cells.
+                requestAnimationFrame(() => {
+                  const at = document.activeElement;
+                  if (at?.closest("[data-code-cells], [data-gate-resume]")) return;
+                  const filled = document.querySelectorAll<HTMLElement>("[data-code-cells] input[data-filled]");
+                  (filled[filled.length - 1] ?? document.querySelector<HTMLElement>("[data-code-cells] input"))?.focus();
+                });
               }}
               onDone={(_me, faceSaved) => {
                 setNeedName(false);
@@ -903,6 +916,7 @@ function Gate({
   onJoin,
   onResume,
   refusals,
+  named,
 }: {
   name: string;
   org: string;
@@ -912,7 +926,8 @@ function Gate({
   error: string;
   onJoin: (passcode?: string) => void;
   onResume?: () => void;
-  refusals: number;
+  refusals: { n: number; code?: string };
+  named: boolean;
 }) {
   const joinErrorId = useId();
   // Resume submits the held credential only while the cells still show it.
@@ -920,8 +935,12 @@ function Gate({
   // A refused code is cleared, so retyping cannot fire a join per keystroke.
   const cells = useRef<CodeInputHandle>(null);
   useEffect(() => {
-    if (refusals) cells.current?.reset();
-  }, [refusals]);
+    if (!refusals.n) return;
+    // A late refusal for a code the visitor has already typed over keeps their typing.
+    const shown = cells.current?.value() ?? "";
+    if (!refusals.code || shown === refusals.code) cells.current?.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
+  }, [refusals.n]);
   const resumable = !!onResume;
   useEffect(() => {
     if (resumable) setEdited(false);
@@ -949,7 +968,7 @@ function Gate({
               Enter the join code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
             {onResume && !edited && (
               <button data-gate-resume="" data-lead="" autoFocus className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
@@ -958,7 +977,7 @@ function Gate({
             )}
             <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
               {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
-              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} autoFocus={!onResume} />
+              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
             </div>
           </>
         ) : (
@@ -967,7 +986,7 @@ function Gate({
               This space is open — the link is the invite.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
             <button data-lead="" className="tt-btn tt-btn-signal touch-hit mt-5" onClick={() => onJoin()}>
               Take a seat

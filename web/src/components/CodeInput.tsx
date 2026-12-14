@@ -30,7 +30,7 @@ function pastedCode(text: string): string | null {
 }
 
 /** `reset()` clears the cells, forgets the last code sent and focuses the first cell. */
-export type CodeInputHandle = { reset: () => void };
+export type CodeInputHandle = { reset: () => void; value: () => string };
 
 /**
  * One cell per character of a join code, in two groups. Typing advances to the
@@ -55,6 +55,7 @@ export function CodeInput({
   found = false,
   disabled = false,
   autoFocus = false,
+  errorKey,
   ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
@@ -67,6 +68,8 @@ export function CodeInput({
   found?: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
+  /** A new key re-mounts the alert, so a repeated refusal is announced again. */
+  errorKey?: number;
   ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
@@ -83,7 +86,8 @@ export function CodeInput({
       fired.current = "";
       cells.current[0]?.focus();
     },
-  }), [length]);
+    value: () => chars.join(""),
+  }), [length, chars]);
   // A new verdict on the last code (a wrong code, say) lets it be sent again.
   useEffect(() => {
     fired.current = "";
@@ -188,7 +192,7 @@ export function CodeInput({
           </Fragment>
         ))}
       </div>
-      <p id={errorId} role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
+      <p key={errorKey} id={errorId} role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
         {message && (
           <>
             <TtIcon name="alert" size={16} />

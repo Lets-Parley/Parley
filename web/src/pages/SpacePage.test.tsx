@@ -137,6 +137,12 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+/** The default mock, but with nobody signed in. */
+function strangerish(original: typeof api): typeof api {
+  return (async (method: string, path: string, body?: unknown) =>
+    path === "/api/me" && method === "GET" ? Promise.reject(new ApiError(401, "unauthorized")) : original(method, path, body)) as typeof api;
+}
+
 // The api mock is module-scoped, so its call log outlives a test. Tests that
 // count calls need the log to be about their own render and nothing else.
 beforeEach(() => {
@@ -157,7 +163,7 @@ describe("SpacePage join guidance", () => {
     let resolveAuth!: (mode: { mode: "open" }) => void;
     const pending = new Promise<{ mode: "open" }>((resolve) => { resolveAuth = resolve; });
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
-      path === "/api/auth" ? pending : original(method, path, body)) as typeof api);
+      path === "/api/auth" ? pending : path === "/api/me" ? Promise.reject(new ApiError(401, "unauthorized")) : original(method, path, body)) as typeof api);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       await screen.findByRole("heading", { name: "Platform Team" });
@@ -1301,6 +1307,8 @@ describe("SpacePage invite links", () => {
   });
 
   it("tells a visitor to an open space that the name comes next", async () => {
+    // A visitor with no name yet: only they are told a name comes next.
+    vi.mocked(api).mockImplementation(strangerish(vi.mocked(api).getMockImplementation()! as typeof api));
     view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
@@ -1309,6 +1317,8 @@ describe("SpacePage invite links", () => {
   });
 
   it("leaves the gate up, and joins nothing, for a link with no code", async () => {
+    // A visitor with no name yet: only they are told a name comes next.
+    vi.mocked(api).mockImplementation(strangerish(vi.mocked(api).getMockImplementation()! as typeof api));
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     // The mock accumulates across this file, so only the calls this render
@@ -2951,5 +2961,81 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await waitFor(() => expect(joins()).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 50));
     expect(joins().map((c) => c[2])).toEqual([{ passcode: "ACDEFGHJ" }, { passcode: "MNPQRTUV" }]);
+  });
+
+  it("never moves focus off the cell being edited when the cancel's frame lands late", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    vi.mocked(api).mockImplementation(strangerApi([]));
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+      const last = screen.getByRole("textbox", { name: "Character 8 of 8" });
+      await userEvent.clear(last);
+      act(() => frames.splice(0).forEach((cb) => cb(0)));
+      expect(document.activeElement).toBe(last);
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
+  it("sends no second join while one is in flight, and a late refusal keeps the new code", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    let refuse!: () => void;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) {
+        calls.push([method, path, body]);
+        await new Promise<void>((resolve) => { refuse = resolve; });
+        throw new ApiError(403, "no");
+      }
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    const joins = () => calls.filter((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join");
+    await waitFor(() => expect(joins()).toHaveLength(1));
+    await userEvent.click(screen.getByRole("textbox", { name: "Character 1 of 8" }));
+    await userEvent.keyboard("MNPQRT");
+    expect(joins()).toHaveLength(1);
+    await act(async () => refuse());
+    expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
+    const shown = screen.getAllByRole("textbox", { name: /^Character \d of 8$/ }).map((c) => (c as HTMLInputElement).value).join("");
+    expect(shown).toBe("MNPQRTHJ");
+    expect(joins()).toHaveLength(1);
+  });
+
+  it("announces a repeated refusal again, in a fresh alert", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "no"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const copy = "That join code doesn’t match this space. Check for a typo, or ask whoever invited you.";
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    const first = await screen.findByText(copy);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    await userEvent.keyboard("MNPQRTUV");
+    await waitFor(() => expect(calls.filter((c) => String(c[1]).endsWith("/join"))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText(copy)).not.toBe(first));
+    expect(screen.getByText(copy).closest("[role=alert]")).not.toBeNull();
+  });
+
+  it("does not promise a name step to a visitor who already has one", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const ok = strangerApi([]);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path === "/api/me" && method === "GET" ? me : ok(method, path, body)) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    expect(await screen.findByText(/Enter the join code from your teammate\./)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Enter the join code from your teammate\./).textContent).toBe("Enter the join code from your teammate."));
+    expect(screen.queryByText(/pick a display name next/)).toBeNull();
   });
 });
