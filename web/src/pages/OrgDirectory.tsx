@@ -3,7 +3,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, errorText, type OrgMembership, type OrgSpace, type OrgSpacePage } from "../lib/api";
-import { adminPath, catalogPath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
+import { adminPath, catalogPath, createSpacePath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
 import { AccountMenu } from "../components/AppShell";
 import { KIND_ICON } from "../lib/kindIcon";
 import { Avatar } from "../components/Avatar";
@@ -180,7 +180,7 @@ export function OrgDirectory() {
           {/* The crumb shows the org; the heading still names it for a screen reader. */}
           <h1 aria-label={`Spaces in ${orgName}`}>Spaces</h1>
           {loaded.length > 0 && (
-            <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
+            <Link to={createSpacePath(org)} className={buttonLead + " inline-flex items-center gap-1.5"}>
               <TtIcon name="plus" size={16} />
               Start a space
             </Link>
@@ -228,7 +228,7 @@ export function OrgDirectory() {
               <div data-home-card="">
                 <h3>Start your own</h3>
                 <p data-home-quiet="">Name it, then share the invite link with your team.</p>
-                <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
+                <Link to={createSpacePath(org)} className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="plus" size={16} />
                   Start a space
                 </Link>

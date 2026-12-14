@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { Link, matchPath, useNavigate } from "react-router-dom";
+import { Link, matchPath, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -594,6 +594,10 @@ export function Landing() {
   // Where a new space goes, when somebody picked. Left unpicked, it follows
   // the switcher — a create should land in the org on screen — and the picker
   // shows that, so a filter never silently retargets a create.
+  // "Start a space" from an org's directory arrives as ?create=<org>: the form
+  // is the point of the visit, aimed at the org the person came from.
+  // Derived from the URL each render, and only honored for an org the person
+  // belongs to: anything else is the ordinary page.
   const [createOrg, setCreateOrg] = useState("");
   const [find, setFind] = useState("");
   const qc = useQueryClient();
@@ -626,8 +630,11 @@ export function Landing() {
 
   // The org a create is sent to. Omitted when the page cannot say — the
   // server then uses the instance's default org, which is what it always did.
+  const [searchParams] = useSearchParams();
+  const createParam = searchParams.get("create");
+  const arrivedFrom = orgs.find((o) => !!createParam && o.slug === createParam) ?? null;
   const soleOrg = orgs.length === 1 ? orgs[0].slug : undefined;
-  const targetOrg = createOrg || orgFilter || orgs[0]?.slug;
+  const targetOrg = createOrg || arrivedFrom?.slug || orgFilter || orgs[0]?.slug;
 
   // Both the resume effect and the gate can finish the same pending name, and
   // either can win the race. One shared latch makes the loser a no-op while a
@@ -819,7 +826,7 @@ export function Landing() {
           account's page is a list to act on, so it is top-aligned: a centered
           column re-centered itself on every filter click. */}
       <main
-        data-hero={!settling && stranger && !guestRoomId ? "" : undefined}
+        data-hero={!settling && stranger && !guestRoomId && !arrivedFrom ? "" : undefined}
         className={
           "mx-auto flex w-full flex-1 flex-col items-center gap-7 px-4 py-6 sm:px-6 " +
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
@@ -828,7 +835,17 @@ export function Landing() {
 
         {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
-          {!settling && stranger && !guestRoomId && (
+          {!settling && arrivedFrom && !guestRoomId && (
+            <>
+              <Link to={orgPath(arrivedFrom.slug)} className="tt-link self-center text-sm">
+                Back to {arrivedFrom.name} spaces
+              </Link>
+              <h1 className="text-balance font-display text-[clamp(1.75rem,5vw,2.5rem)] font-bold leading-[1.1] tracking-[-0.02em]">
+                Start a space in {arrivedFrom.name}
+              </h1>
+            </>
+          )}
+          {!settling && stranger && !guestRoomId && !arrivedFrom && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
               Name a table. Share the link. Start the round.
             </h1>
@@ -850,13 +867,13 @@ export function Landing() {
 
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
-        {!settling && stranger && !guestRoomId && (
+        {!settling && stranger && !guestRoomId && !arrivedFrom && (
           <p className="max-w-[68ch] text-pretty text-center text-(color:--tt-ink-soft)">
             Planning poker, daily standups and kudos for your team, at your table.
           </p>
         )}
 
-        {!settling && stranger && !guestRoomId && <JoinCodeBox />}
+        {!settling && stranger && !guestRoomId && !arrivedFrom && <JoinCodeBox />}
 
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
@@ -987,13 +1004,13 @@ export function Landing() {
                 {/* Worth saying until the list says it for them: once someone has
                     a few tables they know how they got there. Above the form,
                     because a joiner reads down to the first field and stops. */}
-                {!settling && spaces.length <= 1 && (
+                {!settling && !arrivedFrom && spaces.length <= 1 && (
                   <p className={"text-pretty text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
                     Joining a teammate? Open the link they sent you.
                   </p>
                 )}
 
-                {!settling && stranger && !createOpen && !name && !error && (
+                {!settling && stranger && !createOpen && !arrivedFrom && !name && !error && (
                   <p data-second className="flex flex-wrap items-center gap-3">
                     <span className="text-sm font-semibold text-(color:--tt-ink-soft)">Setting one up?</span>
                     <button
@@ -1007,13 +1024,13 @@ export function Landing() {
                     </button>
                   </p>
                 )}
-                {!settling && (!stranger || createOpen || !!name || !!error) && (
+                {!settling && (!stranger || createOpen || !!arrivedFrom || !!name || !!error) && (
                   <form
                     onSubmit={submit}
-                    data-create={stranger ? "inline" : "panel"}
+                    data-create={stranger && !arrivedFrom ? "inline" : "panel"}
                     className={
                       "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
-                      (stranger ? "max-w-[440px]" : "tt-card self-center p-5")
+                      (stranger && !arrivedFrom ? "max-w-[440px]" : "tt-card self-center p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
@@ -1022,7 +1039,7 @@ export function Landing() {
                       </label>
                       <input
                         id={fieldId}
-                        autoFocus={createOpen}
+                        autoFocus={createOpen || !!arrivedFrom}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -1116,7 +1133,7 @@ export function Landing() {
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>
-                {!settling && (known || orgs.length > 0) && (
+                {!settling && !arrivedFrom && (known || orgs.length > 0) && (
                   <div className="flex w-full flex-col gap-4">
                     {(multiOrg || findable) && (
                       <div className="flex flex-wrap items-center gap-3">
@@ -1357,10 +1374,10 @@ export function Landing() {
         )}
         {/* After the pitch and the join code in reading order; at width the
             grid lifts it into the right-hand column. */}
-        {!settling && stranger && <FeltDemo />}
+        {!settling && stranger && !arrivedFrom && <FeltDemo />}
       </main>
 
-      {!settling && stranger && !guestRoomId && <LinkToSeat />}
+      {!settling && stranger && !guestRoomId && !arrivedFrom && <LinkToSeat />}
 
       {/* A stranger had no way to learn more and no exit. These are the things
           that exist and are checkable — docs, source, license, releases.
