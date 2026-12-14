@@ -90,8 +90,10 @@ func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A lookup handle never enrolls: the code arrived without its org or
+	// space, so it was not handed out as an invite to this one.
 	plain, hash := store.NewToken()
-	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime)); err != nil {
+	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime), false); err != nil {
 		http.Error(w, `{"error":"could not prepare the invite"}`, http.StatusInternalServerError)
 		return
 	}

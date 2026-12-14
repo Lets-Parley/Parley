@@ -699,6 +699,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// link guest is refused: its capability is one room, and a handle
 			// on the space around it is not something it may mint.
 			r.With(rejectLinkPrincipal).Post("/spaces/{slug}/invite", a.handleMintInviteHandle)
+			// An invite enrolling its holder into the org (#1395). Outside
+			// requireOrgMember because the caller is not a member yet, so the
+			// handler never calls orgFrom. A link guest is refused at the
+			// door and again in SQL; an embedded session by the allow-list.
+			r.With(rejectLinkPrincipal, RequireUser).Post("/spaces/{slug}/enroll", a.handleEnroll)
 
 			// The caller's own Jira connection in this org. Off (404) unless
 			// configured; a link guest is refused, and an embedded session is

@@ -597,11 +597,13 @@ const InviteHandleLifetime = 5 * time.Minute
 
 // CreateInviteHandle records a minted handle against one space. Only the
 // digest is stored, the same way session_links stores a link token: the handle
-// itself exists in exactly one HTTP response and nowhere else.
-func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID string, tokenHash []byte, expiresAt time.Time) error {
+// itself exists in exactly one HTTP response and nowhere else. enrolls marks a
+// handle that may also enroll its holder in the org (see Enroll); only the
+// space's own mint door, given an eight-character code, sets it.
+func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID string, tokenHash []byte, expiresAt time.Time, enrolls bool) error {
 	if _, err := s.Pool.Exec(ctx,
-		"insert into space_invite_handles (token_hash, space_id, expires_at) values ($1, $2, $3)",
-		tokenHash, spaceID, expiresAt); err != nil {
+		"insert into space_invite_handles (token_hash, space_id, expires_at, enrolls) values ($1, $2, $3, $4)",
+		tokenHash, spaceID, expiresAt, enrolls); err != nil {
 		return fmt.Errorf("creating an invite handle: %w", err)
 	}
 	// Opportunistic sweep of handles nobody came back for. A spent one is

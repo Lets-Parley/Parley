@@ -780,8 +780,12 @@ func (a *app) handleMintInviteHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only an eight-character code mints a handle that may enroll (#1395): a
+	// legacy six-character code and an open space still seat existing org
+	// members, and never add anyone to the org.
+	enrolls := len(sp.Passcode) == passcodeLength
 	plain, hash := store.NewToken()
-	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime)); err != nil {
+	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime), enrolls); err != nil {
 		http.Error(w, `{"error":"could not prepare the invite"}`, http.StatusInternalServerError)
 		return
 	}
