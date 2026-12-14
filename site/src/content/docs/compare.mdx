@@ -52,9 +52,11 @@ feature.
   facilitator can also mint a [guest link](/features/guest-links/) that admits
   whoever opens it to one room, up to 25 redemptions, for 24 hours, never as
   facilitator.
-- **Integrations:** one signed standup webhook per space, and CSV export of a
-  session. Nothing else is pushed to another service; see
-  [Known limitations](/known-limitations/).
+- **Integrations:** a [Jira Cloud connection](/operations/jira/) (OIDC
+  mode only) that lets a facilitator import issues into a poker room's queue;
+  it only reads Jira, and nothing is written back. One signed standup webhook
+  per space, and CSV export of a session. Nothing else is pushed to another
+  service; see [Known limitations](/known-limitations/).
 - **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
   hosted service.
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
@@ -80,7 +82,8 @@ retrospectives can be shared as PDF or Markdown. It states that "you won't find
 AI-driven features in the product".
 
 **Where Thunderdome is ahead:** story mapping, retrospectives without an extra
-install step, issue-tracker import and write-back, more sign-in options than
+install step, import from more trackers (GitHub, GitLab, Linear and Forgejo
+as well as Jira), writing points back, more sign-in options than
 Parley, and a hosted option if you do not want to run anything.
 
 ## Parabol
@@ -118,11 +121,11 @@ to secure rooms. Its [pricing page](https://planitpoker.com/pricing) lists a
 free plan for 7 participants with unlimited rooms and stories, multiple decks
 and CSV/XML story import, and a paid plan with unlimited participants. Its
 [Jira integration](https://planitpoker.com/integrations/jira/) imports issues
-into a room after you authorize your Jira account. We found no mention of
+into a room once you connect your Jira account. We found no mention of
 self-hosting, SSO, retrospectives or standups on its pages.
 
-**Where PlanITpoker is ahead:** nothing to run, a direct Jira import, and
-nothing to set up to try it. **Where Parley differs:** Parley covers
+**Where PlanITpoker is ahead:** nothing to run, Jira import without OIDC
+sign-in, and nothing to set up to try it. **Where Parley differs:** Parley covers
 standups and keeps your data on your own server.
 
 ## Pointing Poker
@@ -149,7 +152,8 @@ reporting times, the bot nudges people who have not answered, questions and
 frequency are customizable, answers are compiled into a report for the team
 (and can be broadcast to a channel), and past reports are kept. Its
 [pricing page](https://geekbot.com/pricing/) lists a free plan for teams of up
-to 10 users and paid plans, with Jira and other integrations under Enterprise.
+to 10 users and paid plans, and lists Jira, Google Calendar and Asana
+integrations, shown under Enterprise.
 We found no mention of self-hosting.
 
 **Where Geekbot is ahead:** it lives in the chat tool your team already uses, so
