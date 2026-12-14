@@ -120,7 +120,7 @@ export function Modal({
       data-modal={opaque ? "opaque" : ""}
       data-anchor={anchor}
       className={
-        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-ink shadow-lift " +
+        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-(color:--tt-ink) shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
         (anchor === "top"
           ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] overflow-y-auto "
@@ -227,8 +227,8 @@ export function ErrorRow({
   return (
     <div
       role="alert"
-      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-stop"
-      style={{ background: "color-mix(in oklab, var(--color-stop) 12%, var(--color-surface))" }}
+      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-(color:--tt-stop)"
+      style={{ background: "var(--tt-stop-wash)" }}
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (

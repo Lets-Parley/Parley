@@ -1463,7 +1463,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Fixed on a phone so the hand stays thumb-reachable while the
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
-          <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-20 lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
+          <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-(--tt-ground) pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-20 lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
             {phone && claim}
             {env.revealed && handGone ? (
               <div style={{ animation: "dock-in 240ms var(--ease-settle) both" }}>
@@ -1492,7 +1492,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )}
             {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325), its edge clear of the screen bottom. */}
             {phone && env.revealed && !handGone && roundVerdict && (
-              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-felt px-3 py-2">
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-(--tt-ground) px-3 py-2">
                 {roundVerdict}
               </div>
             )}
