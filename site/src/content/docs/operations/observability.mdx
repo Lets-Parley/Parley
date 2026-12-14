@@ -6,7 +6,7 @@ description: What Parley emits, what it does not, and where to get the rest.
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/room_delivery.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go", "internal/api/links.go"]} />
+<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/room_delivery.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go", "internal/api/links.go", "internal/api/spaces.go"]} />
 
 This is a short page, and honestly so.
 
@@ -121,8 +121,9 @@ reads on the admin hub's Audit log tab, and those same writes also emit this lin
 | `auth.signout` | `DELETE /api/me` |
 | `space.create` | A space is created |
 | `space.delete` | An owner deletes a space |
-| `space.passcode.rotate` | A member issues a new room code |
-| `space.passcode.remove` | A member opens the space |
+| `space.passcode.rotate` | An owner issues a new room code for a protected space |
+| `space.passcode.protect` | An owner adds a room code to an open space |
+| `space.passcode.remove` | An owner opens the space |
 | `space.member.add` | Someone joins a space |
 | `space.member.remove` | An owner removes a member |
 | `space.member.role` | An owner promotes or demotes a member |

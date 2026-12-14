@@ -142,8 +142,8 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
               const capped = atCap && !chosen.has(i.key);
               return (
                 <label key={i.key} className={"flex min-h-[44px] items-center gap-2 text-[13px]" + (capped ? " opacity-60" : "")}>
-                  <input type="checkbox" checked={chosen.has(i.key)} disabled={capped || busy === "import"} onChange={() => toggle(i.key)} />
-                  <span className="font-mono text-[11px] text-(color:--tt-ink-mute)">{i.key}</span>
+                  <input type="checkbox" className="tt-check" checked={chosen.has(i.key)} disabled={capped || busy === "import"} onChange={() => toggle(i.key)} />
+                  <span className="font-mono text-[12px] text-(color:--tt-ink-mute)">{i.key}</span>
                   <span className="min-w-0 flex-1 truncate" title={i.summary}>{i.summary}</span>
                 </label>
               );

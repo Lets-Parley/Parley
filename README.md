@@ -433,9 +433,9 @@ and passed on, the way a Meet or Zoom code is, so hashing it would only mean
 nobody could ever see it again. Treat a database dump as disclosing the room
 codes of every space — but not any member's identity. Session cookies remain
 opaque random tokens stored hashed, so a backup still contains no credentials
-that impersonate a person. The server lets any member mint a new code
-(retiring the old one) or open the space entirely; the controls that do so are
-offered to owners, on the space's settings page.
+that impersonate a person. Any member can read and share the code;
+only an owner can mint a new one (retiring the old one), add one to an open
+space, or open the space entirely.
 
 What Parley does enforce: acting in a space requires having joined it; a
 protected space refuses joins without the code; session existence is never
