@@ -405,6 +405,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       const face = anchor(id)?.el.firstElementChild as HTMLElement | null;
       const o = per.get(id);
       if (!face) continue;
+      faces.current.add(face);
       face.style.transform = o ? `translateX(${clamp(o.tx, -7, 7)}px) scale(${1 + clamp(o.sx, -0.1, 0.1)}, ${1 + clamp(o.sy, -0.14, 0.14)})` : "";
       face.style.outline = o?.ring ? `${3 + 7 * o.ring}px solid var(--tt-signal)` : "";
     }
@@ -415,7 +416,13 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     else clock.current.last = 0;
   }, []);
 
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  // Leaving the room (unmount, or a room switch remounting the stage) stops
+  // the loop and clears every spring it wrote: a reused avatar never freezes.
+  const faces = useRef(new Set<HTMLElement>());
+  useLayoutEffect(() => () => {
+    cancelAnimationFrame(raf.current);
+    for (const face of faces.current) face.style.transform = face.style.outline = "";
+  }, []);
 
   // New reactions start a disc each. Fixed 60Hz steps; rAF paints.
   useLayoutEffect(() => {

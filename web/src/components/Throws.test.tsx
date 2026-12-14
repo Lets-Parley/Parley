@@ -151,6 +151,18 @@ describe("throws on the stage", () => {
     expect(container.querySelector("[data-reaction=a]")).toBeNull();
   });
 
+  it("a room switch mid-spring leaves no spring on a reused avatar", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    rerender(<Some ids={["kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const face = container.querySelector<HTMLElement>('[data-throw-anchor="kyle"] [data-face]')!;
+    expect(face.style.transform).not.toBe("");
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    expect(container.querySelector('[data-throw-anchor="kyle"] [data-face]')).toBe(face);
+    expect(face.style.transform).toBe("");
+    expect(face.style.outline).toBe("");
+  });
+
   it("takes reactions from a feed without re-rendering the seats", () => {
     let list: ReceivedReaction[] = [];
     const subs = new Set<() => void>();
