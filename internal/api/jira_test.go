@@ -115,7 +115,8 @@ func (e *jiraEnv) start(t *testing.T, session *http.Cookie) (*http.Cookie, strin
 	}
 	u, _ := url.Parse(body["url"].(string))
 	if u.Host != "auth.atlassian.com" || u.Query().Get("audience") != "api.atlassian.com" ||
-		u.Query().Get("redirect_uri") != "http://example.test/auth/jira/callback" {
+		u.Query().Get("redirect_uri") != "http://example.test/auth/jira/callback" ||
+		u.Query().Get("scope") != "read:jira-work offline_access" { // the read tier until write-back ships
 		t.Fatalf("authorize url = %s", u)
 	}
 	for _, c := range resp.Cookies() {
