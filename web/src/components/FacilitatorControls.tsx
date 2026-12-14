@@ -192,13 +192,13 @@ function GraceRing({ left, total }: { left: number; total: number }) {
   const circumference = 88;
   return (
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden>
-      <circle cx="17" cy="17" r="14" fill="none" stroke="var(--color-line)" strokeWidth="3" />
+      <circle cx="17" cy="17" r="14" fill="none" stroke="var(--tt-line)" strokeWidth="3" />
       <circle
         cx="17"
         cy="17"
         r="14"
         fill="none"
-        stroke="var(--color-brass)"
+        stroke="var(--tt-ink)"
         strokeWidth="3"
         strokeLinecap="round"
         strokeDasharray={circumference}

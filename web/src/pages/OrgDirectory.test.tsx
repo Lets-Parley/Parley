@@ -86,7 +86,7 @@ describe("OrgDirectory", () => {
   it("makes Start a space the main action in an empty org", async () => {
     show();
     const start = await screen.findByRole("link", { name: "Start a space" });
-    expect(start.getAttribute("href")).toBe("/");
+    expect(start.getAttribute("href")).toBe("/?create=acme");
   });
 
   it("keeps a cached account out of the sign-in gate", async () => {
@@ -140,7 +140,7 @@ describe("OrgDirectory", () => {
   it("says so when the org has nothing to show, rather than looking broken", async () => {
     show();
     expect(await screen.findByText(/nothing is listed here yet/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Start a space" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Start a space" }).getAttribute("href")).toBe("/?create=acme");
     // Nothing that promises spaces the caller does not have.
     expect(screen.queryByRole("link", { name: "Back to your spaces" })).toBeNull();
     expect(screen.queryByRole("list", { name: /spaces in acme/i })).toBeNull();
@@ -288,7 +288,7 @@ describe("OrgDirectory", () => {
     show();
     const panel = await screen.findByRole("tabpanel", { name: /Browse/ });
     expect(panel.firstElementChild?.textContent).toMatch(/finding it is not the same as getting in/i);
-    expect((await screen.findByRole("link", { name: "Start a space" })).getAttribute("href")).toBe("/");
+    expect((await screen.findByRole("link", { name: "Start a space" })).getAttribute("href")).toBe("/?create=acme");
   });
 
   it("separates the Joined and Needs passcode chips", async () => {

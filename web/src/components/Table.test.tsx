@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import { HAND_LEAVE_MS, Table, faceOf, celebrationBeats, planCelebration } from "./Table";
-import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS } from "../lib/motion";
+import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS, revealSettledAt } from "../lib/motion";
 import { makePerson } from "../test/render";
 import { notificationAudio } from "../lib/notificationAudio";
 
@@ -870,8 +870,19 @@ describe("the emoji pile-on", () => {
     // Seen happening, not loaded already revealed.
     const result = render(ui(false));
     result.rerender(ui(true));
+    settle();
     return result;
   }
+
+  // The volley is measured once the reveal has re-laid the table out, so
+  // nothing exists in the overlay until then.
+  const settle = () => {
+    act(() => {
+      vi.advanceTimersByTime(revealSettledAt(room.length));
+    });
+  };
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   const flying = () =>
     Array.from(screen.getByTestId("pileon-layer").children, (c) => c.textContent);
@@ -894,6 +905,33 @@ describe("the emoji pile-on", () => {
     unmount();
     expect(cancel).toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+
+  it("aims once the reveal has settled, not at the reveal", () => {
+    // The reveal re-lays the table out; a target read at the reveal is where
+    // the seat used to be (500px off on a 1440x900 laptop).
+    const ui = (revealed: boolean) => (
+      <Table
+        seated={room}
+        spectators={[]}
+        online={online}
+        votedUserIds={room.map((p) => p.userId)}
+        votes={new Map(room.map((p, i) => [p.userId, i === 4 ? "8" : "5"]))}
+        revealed={revealed}
+        consensus={false}
+        facilitatorId="ana"
+        meId="ana"
+      />
+    );
+    render(ui(false)).rerender(ui(true));
+    act(() => {
+      vi.advanceTimersByTime(revealSettledAt(room.length) - 1);
+    });
+    expect(flying()).toHaveLength(0);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(flying()).toHaveLength(room.length - 1);
   });
 
   it("stays out of the way of the consensus high-five", () => {
@@ -923,6 +961,7 @@ describe("the emoji pile-on", () => {
       />
     );
     render(ui(false)).rerender(ui(true));
+    settle();
     expect(flying()).toHaveLength(odd.length - 1);
   });
 
@@ -1418,6 +1457,9 @@ describe("the kick", () => {
       );
       const r = render(ui(null, false));
       r.rerender(ui(null));
+      act(() => {
+        vi.advanceTimersByTime(revealSettledAt(quartet.length));
+      });
       const pileon = screen.getByTestId("pileon-layer");
       const before = pileon.children.length;
       expect(before).toBeGreaterThan(0);

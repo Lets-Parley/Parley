@@ -23,6 +23,17 @@ area.
 - Status: Backlog
 - Tracking: [#868](https://github.com/lets-parley/parley/issues/868)
 
+### Tabletop usability fixes
+
+A usability review of the finished Tabletop pages found an invite button with
+an invisible label, a full table whose cards cannot be matched to seats, join
+paths that skip the face picker, and settings that save in seven different
+ways. Fix the 19 serious findings first, then consistency, wording and accent
+use by theme.
+
+- Status: Backlog
+- Tracking: [#1367](https://github.com/lets-parley/parley/issues/1367)
+
 ## Next
 
 Accepted work, likely to be picked up after current priorities.

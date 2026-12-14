@@ -225,11 +225,16 @@ export function planPileOn(
   { seatCount, target, throwers, emojiRadius, bounds }: PileOnGeometry,
   /** Stable per target, so a repaint keeps the volley but two targets differ. */
   seed = 0,
+  /** How long ago the reveal was. The table measures the volley once the
+   *  reveal has settled, so that much of the wait is already behind it. */
+  elapsedMs = 0,
 ): PileOnPlan {
   // A stride of 5 is coprime with the sixteen emoji, so consecutive throwers
   // walk the whole list and even three of them always reach the food.
   const first = Math.floor(jitter(seed, 4) * PILE_ON_EMOJI.length);
-  const { start, stagger } = pileOnBeats(seatCount, throwers.length);
+  const beats = pileOnBeats(seatCount, throwers.length);
+  const start = Math.max(0, beats.start - elapsedMs);
+  const stagger = beats.stagger;
   const delays = offsets(throwers.length, stagger);
   const throws = throwers.map((from, i) => {
     const aim = { x: target.center.x - from.center.x, y: target.center.y - from.center.y };

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -493,10 +494,12 @@ func (a *app) handleJoinSpace(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSetPasscode rotates the passcode or opens the space. Any member can do
-// it: they can already read the current code and hand it to anyone.
+// handleSetPasscode rotates the passcode, opens the space, or protects an open
+// one. It runs behind requireSpaceOwner: members can still read and share the
+// code, but only an owner changes who can walk in (#1343). Each change writes
+// one org_audit_log row in the same transaction.
 func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
+	sp := spaceFrom(r.Context())
 
 	var body struct {
 		Open bool `json:"open"`
@@ -506,41 +509,54 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sp, err := a.spaces.BySlug(r.Context(), orgFrom(r.Context()).ID, chi.URLParam(r, "slug"))
+	p, _ := PrincipalFrom(r.Context())
+	var action string
+	set := func(code string) error {
+		return a.spaces.SetPasscodeAsOwner(r.Context(), sp.ID, p.UserID, code, func(tx pgx.Tx, wasProtected bool) error {
+			switch {
+			case code == "":
+				action = "space.passcode.remove"
+			case wasProtected:
+				action = "space.passcode.rotate"
+			default:
+				action = "space.passcode.protect"
+			}
+			return a.auditSpaceTx(tx, r, sp, action)
+		})
+	}
+	next, err := "", error(nil)
+	if body.Open {
+		err = set("")
+	} else {
+		next, err = freshPasscode(set)
+	}
+	if errors.Is(err, store.ErrNotOwner) {
+		http.Error(w, `{"error":"only a space owner can do that"}`, http.StatusForbidden)
+		return
+	}
 	if errors.Is(err, store.ErrNoSpace) {
 		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
-		return
-	}
-	member, err := a.spaces.IsMember(r.Context(), sp.ID, p.UserID)
-	if err != nil {
-		http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
-		return
-	}
-	if !member {
-		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
-		return
-	}
-
-	next := ""
-	if body.Open {
-		err = a.spaces.SetPasscode(r.Context(), sp.ID, "")
-	} else {
-		next, err = freshPasscode(func(code string) error { return a.spaces.SetPasscode(r.Context(), sp.ID, code) })
-	}
-	if err != nil {
 		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
 		return
 	}
-	event, target := "space.passcode.rotate", "rotate"
-	if next == "" {
-		event, target = "space.passcode.remove", "remove"
-	}
-	logSecEvent(r, secEvent{Event: event, Target: target, Space: sp.Slug})
+	logSecEvent(r, secEvent{Event: action, Target: strings.TrimPrefix(action, "space.passcode."), Space: sp.Slug})
 	writeJSON(w, http.StatusOK, map[string]any{"passcode": next, "protected": next != ""})
+}
+
+// auditSpaceTx writes one org_audit_log row about a space inside the caller's
+// transaction, with the same columns custody writes: the slugs are kept as
+// text because both foreign keys are on delete set null.
+func (a *app) auditSpaceTx(tx pgx.Tx, r *http.Request, sp store.Space, action string) error {
+	org := orgFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	_, err := tx.Exec(r.Context(), `
+		insert into org_audit_log (org_id, org_slug, space_id, space_slug, actor_id, action, detail)
+		values ($1, $2, $3, $4, $5, $6, '')`,
+		org.ID, org.Slug, sp.ID, sp.Slug, auditActor(p), action)
+	return err
 }
 
 // handleSetMemberRole promotes or demotes a member. It runs behind

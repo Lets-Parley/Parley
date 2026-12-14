@@ -82,7 +82,7 @@ export function Hand({
     <section
       aria-labelledby={headingId}
       data-hand
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 pt-4 shadow-well sm:px-6"
+      className="mx-auto w-full max-w-[780px] rounded-panel bg-(--tt-sunken) px-4 pt-4 shadow-well sm:px-6"
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -99,10 +99,10 @@ export function Hand({
             className="font-mono text-[13px]"
             style={{
               color: !selected
-                ? "var(--color-ink-faint)"
+                ? "var(--tt-ink-mute)"
                 : live
-                  ? "var(--color-go)"
-                  : "var(--color-accent)",
+                  ? "var(--tt-go)"
+                  : "var(--tt-ink)",
             }}
           >
             {spectating
@@ -168,7 +168,7 @@ export function Hand({
                 aria-label={SPECIAL_NAMES.get(v)}
                 data-played={isPlayed || undefined}
                 className={
-                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card text-ink " +
+                  "hand-card flex h-11 min-w-0 w-full shrink-0 items-center justify-center rounded-card " +
                   "sm:h-[90px] sm:w-16 " +
                   // Face, border, and the selected, played, and lifted looks come
                   // from the .hand-card hooks in tabletop.css, keyed on
@@ -221,7 +221,7 @@ export function HandStrip({
       ref={ref}
       role="status"
       tabIndex={-1}
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-felt-deep px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
+      className="mx-auto w-full max-w-[780px] rounded-panel bg-(--tt-sunken) px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
     >
       {spectating
         ? "Watching this round"

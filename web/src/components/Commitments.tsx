@@ -46,7 +46,7 @@ type RetainedCommitment = { c: Commitment; at: number; outcome: Closure | "closi
 /**
  * An answered row settles into place rather than snapping: the one moment on
  * this surface worth animating is something being set down. `set-down` has no
- * overshoot, and the global reduced-motion rule kills it outright.
+ * overshoot, and under reduced motion the Tabletop clamp lands it in 1ms.
  */
 const SETTLE = "animate-[set-down_200ms_var(--ease-settle)]";
 const UNDO_MS = 5000;
@@ -61,9 +61,10 @@ const UNDO_MS = 5000;
  */
 const LET_GO_MS = 600;
 
-/** The one authored moment on the way out. Reduced motion kills the animation
- *  globally; the row then simply disappears at the end of the same beat. */
-const LEAVING = "animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-flip)_both]";
+/** The one authored moment on the way out. Under reduced motion it does not
+ *  run at all, so the row stays readable and simply disappears at the end of
+ *  the same beat. */
+const LEAVING = "motion-safe:animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-flip)_both]";
 
 /** "Done" is the go-green answer, as the Tabletop prototype draws it. */
 const buttonGo =

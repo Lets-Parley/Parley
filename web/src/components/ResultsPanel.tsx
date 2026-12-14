@@ -164,7 +164,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
     // followed by a dark panel. A well is the page ground pressed inward and
     // belongs to the hand tray alone; this panel arrives on top of the table,
     // so it rests. The border does the edge work.
-    // The stacks keep --color-surface, a token independent of this ground:
+    // The stacks keep --tt-surface, a token independent of this ground:
     // against DAY-white they would compute 1.08:1 and vanish. They are
     // aria-hidden decoration — the value and count are in the label below —
     // but decoration you cannot see is not decoration, it is a gap.
@@ -193,7 +193,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
           {hero.value}
         </div>
         {spread && (
-          <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
+          <div className="mt-1 text-xl font-bold" style={{ color: "var(--tt-ink)" }}>
             {spreadText(spread)}
           </div>
         )}
@@ -213,9 +213,9 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
           // "Most picked" only means something when one card beat the rest.
           const isMode = results.histogram.length > 1 && max > 1 && row.count === max && results.histogram.filter((r) => r.count === max).length === 1;
           const tone = results.consensus
-            ? "var(--color-go)"
+            ? "var(--tt-go)"
             : spread && (row.value === spread.low || row.value === spread.high)
-              ? "var(--color-brass)"
+              ? "var(--tt-ink)"
               : null;
           return (
             <div key={row.value} className="flex shrink-0 flex-col items-center gap-2">
@@ -228,9 +228,9 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
                     style={{
                       marginBottom: j ? -46 : 0,
                       background: tone
-                        ? `color-mix(in oklab, ${tone} 14%, var(--color-surface))`
-                        : "var(--color-surface)",
-                      borderColor: tone ?? "var(--color-line)",
+                        ? `color-mix(in oklab, ${tone} 14%, var(--tt-surface))`
+                        : "var(--tt-surface)",
+                      borderColor: tone ?? "var(--tt-line)",
                     }}
                   >
                     {faceOf(row.value)}
@@ -239,7 +239,7 @@ export function ResultsPanel({ results, deck, still = false, vote, seats }: { re
               </div>
               <div
                 className="font-mono text-xs font-semibold"
-                style={{ color: tone ?? (isMode ? "var(--color-ink-soft)" : "var(--color-ink-faint)") }}
+                style={{ color: tone ?? (isMode ? "var(--tt-ink-soft)" : "var(--tt-ink-mute)") }}
               >
                 {faceOf(row.value)} ×{row.count}
                 {isMode && " · most picked"}

@@ -256,7 +256,7 @@ describe("ResultsPanel", () => {
     const { container } = render(
       <ResultsPanel results={results({ consensus: true, histogram: [{ value: "8", count: 2 }] })} deck={fib} />,
     );
-    expect(container.querySelector("[aria-hidden='true'] span")?.getAttribute("style")).toContain("--color-go");
+    expect(container.querySelector("[aria-hidden='true'] span")?.getAttribute("style")).toContain("--tt-go");
   });
 
   it("shows ½ for a half-point median when given the modified-fibonacci deck", () => {
@@ -296,7 +296,7 @@ describe("ResultsPanel spread", () => {
     render(<ResultsPanel results={split} deck={fib} />);
     const spread = screen.getByText("Spread 5 to 13 (2 steps)");
     // One tension hue for spread, amber (brass) rather than the destructive red.
-    expect(spread.getAttribute("style")).toContain("--color-brass");
+    expect(spread.getAttribute("style")).toContain("--tt-ink");
     expect(spread.getAttribute("style")).not.toContain("--color-stop");
     expect(screen.getByText(/5 ×1.* · low$/)).toBeTruthy();
     expect(screen.getByText(/13 ×1.* · high$/)).toBeTruthy();

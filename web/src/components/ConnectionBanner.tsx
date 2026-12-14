@@ -29,11 +29,11 @@ export function ConnectionBanner({
       className={(floats ? "absolute inset-x-0 top-0 shadow-(--tt-shadow-float) " : "") + "flex flex-wrap items-center justify-center gap-2.5 border-b border-(color:--tt-line) px-5 py-2.5 text-[13px] font-semibold"}
       style={{
         background: stale
-          ? "color-mix(in oklab, var(--color-stop) 14%, var(--color-surface))"
-          : "var(--color-accent-soft)",
+          ? "var(--tt-stop-wash)"
+          : "var(--tt-sunken)",
       }}
     >
-      <span className={"h-2 w-2 shrink-0 rounded-full " + (stale ? "bg-stop" : "bg-accent")} />
+      <span className={"h-2 w-2 shrink-0 rounded-full " + (stale ? "bg-(--tt-stop)" : "bg-(--tt-go)")} />
       {removed
         ? "You no longer have access to this space — an owner removed you. Ask them for an invite to rejoin."
         : stale
