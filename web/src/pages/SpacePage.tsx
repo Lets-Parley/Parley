@@ -11,7 +11,7 @@ import {
   type SessionSummary,
   type SpaceView,
 } from "../lib/api";
-import { useAuthMode, useMe, NameGate } from "../components/NameGate";
+import { useAuthMode, useMe, NameGate, FACE_NOT_SAVED } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
@@ -47,6 +47,8 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
+import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
@@ -206,6 +208,10 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
+  // Each refusal, with the code it refused (none for a handle).
+  const [refusals, setRefusals] = useState<{ n: number; code?: string }>({ n: 0 });
+  // One join at a time: a full code typed while one is in flight sends nothing.
+  const joining = useRef(false);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
@@ -348,17 +354,25 @@ export function SpacePage() {
     attemptJoin(invited);
   }, [invited, autoJoined, isMember, me.isLoading]);
 
-  async function doJoin(invite: Invite = {}) {
+  async function doJoin(invite: Invite = {}, note?: string) {
+    if (joining.current) return;
+    joining.current = true;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
       setError("");
+      setPending({});
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say("You're seated — pull up a chair");
+      say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join.");
+      setError(joinRefusal(e, !!invite.handle));
+      // The Gate empties its cells and focuses the first, unless they already hold a newer code.
+      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
+      setPending({});
+    } finally {
+      joining.current = false;
     }
   }
 
@@ -390,15 +404,35 @@ export function SpacePage() {
           authMode={authMode.data?.mode}
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          refusals={refusals}
+          named={isFullAccount(me.data)}
+          // A code found on Home or carried by a link is held, never shown: after the
+          // name dialog is canceled, this is the way back in.
+          onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
         ) : (
           needName && (
             <NameGate
-              onDone={() => {
+              because={`Pick a name to join ${sp.name}`}
+              opaque={false}
+              onCancel={() => {
                 setNeedName(false);
-                doJoin(pending);
+                // Back to where the visitor was, once: the resume button (which
+                // autofocuses), else the last cell they filled. Never after they
+                // have started typing in the cells.
+                requestAnimationFrame(() => {
+                  const at = document.activeElement;
+                  if (at?.closest("[data-code-cells], [data-gate-resume]")) return;
+                  const filled = document.querySelectorAll<HTMLElement>("[data-code-cells] input[data-filled]");
+                  (filled[filled.length - 1] ?? document.querySelector<HTMLElement>("[data-code-cells] input"))?.focus();
+                });
+              }}
+              onDone={(_me, faceSaved) => {
+                setNeedName(false);
+                // The seat toast would replace the face warning, so the warning rides on it.
+                doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
               }}
             />
           )
@@ -437,7 +471,7 @@ export function SpacePage() {
   return (
     <>
     <AppShell
-      // The one invite, in the header: the link with the room code built in.
+      // The one invite, in the header: the link with the join code built in.
       actions={
         <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>
           {() => <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />}
@@ -504,12 +538,9 @@ export function SpacePage() {
           {all.length === 0 ? (
             <EmptyTable
               heading="Nothing on the table yet"
-              body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              body={`Share the link from Invite above, then start a round. Everyone in ${sp.name} can pull up a chair.`}
               actions={
                 <>
-                  <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyInvite()}>
-                    {copiedInvite ? "Copied" : "Copy invite link"}
-                  </button>
                   {offered.some((k) => k.id === "poker") && (
                     <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
                       Start a poker round
@@ -883,6 +914,9 @@ function Gate({
   authMode,
   error,
   onJoin,
+  onResume,
+  refusals,
+  named,
 }: {
   name: string;
   org: string;
@@ -891,21 +925,37 @@ function Gate({
   authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
+  onResume?: () => void;
+  refusals: { n: number; code?: string };
+  named: boolean;
 }) {
-  const [code, setCode] = useState("");
   const joinErrorId = useId();
-  const codeFieldId = useId();
+  // Resume submits the held credential only while the cells still show it.
+  const [edited, setEdited] = useState(false);
+  // A refused code is cleared, so retyping cannot fire a join per keystroke.
+  const cells = useRef<CodeInputHandle>(null);
+  useEffect(() => {
+    if (!refusals.n) return;
+    // A late refusal for a code the visitor has already typed over keeps their typing.
+    const shown = cells.current?.value() ?? "";
+    if (!refusals.code || shown === refusals.code) cells.current?.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
+  }, [refusals.n]);
+  const resumable = !!onResume;
+  useEffect(() => {
+    if (resumable) setEdited(false);
+  }, [resumable]);
 
   // A standalone page: no shell mounts the theme, so apply the saved one.
   useTheme();
 
   return (
-    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
+    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4 sm:p-8">
       <div className="flex items-center gap-2 opacity-80">
         <Logo />
         <span className="font-display text-base font-bold">Parley</span>
       </div>
-      <div className="tt-card w-full max-w-[420px] px-10 py-9 text-center">
+      <div className="tt-card w-full max-w-[420px] px-5 py-9 text-center sm:px-10">
         <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
         <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
@@ -915,38 +965,20 @@ function Gate({
         {locked ? (
           <>
             <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
-              Enter the room code from your teammate.
+              Enter the join code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={labelClass + " mb-1.5 text-left"}>
-              Room code
-            </label>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.trim()) onJoin(code.trim());
-              }}
-            >
-              <input
-                id={codeFieldId}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Room code"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? joinErrorId : undefined}
-                maxLength={12}
-                autoFocus
-                className={inputClass + " tt-mono flex-1 text-center tracking-(--tt-track-code) uppercase"}
-                style={error ? { borderColor: "var(--tt-stop)" } : undefined}
-              />
-              <button type="submit" disabled={!code.trim()} className={buttonLead + " shrink-0"}>
-                Join
+            {onResume && !edited && (
+              <button data-gate-resume="" data-lead="" autoFocus className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
+                Take a seat
               </button>
-            </form>
-            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-2 text-left text-pretty">{error}</p>}
+            )}
+            <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
+              {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
+              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
+            </div>
           </>
         ) : (
           <>
@@ -954,9 +986,9 @@ function Gate({
               This space is open — the link is the invite.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button className={buttonLead + " mt-5"} onClick={() => onJoin()}>
+            <button data-lead="" className="tt-btn tt-btn-signal touch-hit mt-5" onClick={() => onJoin()}>
               Take a seat
             </button>
             {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}
@@ -984,7 +1016,7 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
     <div data-testid="invite-strip" data-invite="">
       <label htmlFor={linkId}>
         Invite link
-        <span>{passcode ? "The room code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
+        <span>{passcode ? "The join code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
       </label>
       <div data-invite-row="">
         <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
@@ -992,7 +1024,7 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
           type="button"
           data-lead=""
           className="tt-btn tt-btn-piece"
-          title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
+          title={passcode ? "Copies the link with the join code inside, so one click seats them" : "Copies the link to this space"}
           onClick={onCopyInvite}
         >
           {copied ? "Copied" : "Copy invite link"}
@@ -1000,9 +1032,9 @@ export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: stri
       </div>
       {passcode && (
         <div data-invite-code="">
-          <span id={codeId}>Room code</span>
+          <span id={codeId}>Join code</span>
           {/* Never break the code itself — it is read out loud. */}
-          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy room code ${passcode}`} onClick={() => void copyText(passcode, "Room code copied")}>
+          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy join code ${passcode}`} onClick={() => void copyText(passcode, "Join code copied")}>
             {passcode}
           </button>
         </div>

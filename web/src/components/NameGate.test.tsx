@@ -140,7 +140,8 @@ describe("NameGate", () => {
     await userEvent.type(screen.getByLabelText(/your name/i), "Ada");
     await userEvent.click(screen.getByRole("button", { name: /take a seat as a new guest/i }));
 
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(minted));
+    // The fake server answers the avatar save 401, so the face is reported unsaved.
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(minted, false));
     const posts = fetchMock.mock.calls.filter(
       ([path, init]) => String(path) === "/api/me" && (init as RequestInit | undefined)?.method === "POST",
     );

@@ -129,7 +129,7 @@ const listCalls = () =>
     (c) => c[1] === "/api/spaces" && c[0] === "GET",
   );
 
-/** A stranger's create sits behind "Start a space"; an account's is always open. */
+/** The create field, once the page has settled. */
 async function openCreate() {
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Start a space" }) ?? screen.queryByPlaceholderText(/Platform Team/)).not.toBeNull(),
@@ -1385,12 +1385,12 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
 
     await waitFor(() => expect(listCalls()).toHaveLength(1));
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(screen.queryByText(/Self-hosted: one binary/)).toBeNull();
 
     release();
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Platform Team");
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
   });
 
   // The switcher is the page saying which org it is showing; a create sent to
@@ -1611,7 +1611,7 @@ describe("Landing, coming back to the table", () => {
 
     await screen.findByText(/couldn't load your spaces/i);
     await screen.findByRole("region", { name: "Acme" });
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(screen.queryByText(/Self-hosted: one binary/)).toBeNull();
     expect(screen.queryByText(/No tables of yours/)).toBeNull();
   });
@@ -1711,7 +1711,7 @@ describe("Landing, first-run and onboarding polish", () => {
     const { container } = renderApp(<Landing />);
 
     await createButton();
-    expect(screen.getByText("You’ll get a link and a passcode to share.")).toBeTruthy();
+    expect(screen.getByText("You’ll get a link and a join code to share.")).toBeTruthy();
     expect(screen.queryByText(/no seat counts/)).toBeNull();
     expect(within(container.querySelector("footer")!).getByText(/Self-hosted/)).toBeTruthy();
   });
@@ -1774,17 +1774,6 @@ describe("Landing, first-run and onboarding polish", () => {
     );
     expect(line.className).not.toMatch(/hidden/);
     expect(within(container.querySelector("main")!).queryByText("Planning poker and standups for your team.")).toBeNull();
-  });
-
-  it("keeps create a quiet second path, opened in place by Start a space", async () => {
-    const { container } = renderApp(<Landing />);
-
-    const start = await screen.findByRole("button", { name: "Start a space" });
-    expect(screen.queryByPlaceholderText(/Platform Team/)).toBeNull();
-    await userEvent.click(start);
-    const field = screen.getByPlaceholderText(/Platform Team/);
-    expect(document.activeElement).toBe(field);
-    expect(container.querySelector("form[data-create]")!.className).not.toMatch(/shadow|rounded-panel/);
   });
 
   it("puts the pitch and the join code before the demo in reading order", async () => {
@@ -2033,8 +2022,11 @@ describe("Landing, signed in with no spaces yet", () => {
     expect(document.activeElement).toBe(field);
     expect(screen.getByRole("link", { name: "Back to Acme spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("heading", { level: 1, name: "Start a space in Acme" })).toBeTruthy();
-    expect(screen.queryByText(/join code/i)).toBeNull();
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Have a join code?" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Character 1 of 8" })).toBeNull();
+    // The only join-code words on the page are the create form's promise.
+    expect(screen.getAllByText(/join code/i).map((e) => e.textContent)).toEqual(["You’ll get a link and a join code to share."]);
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(container.querySelector("[data-steps]")).toBeNull();
     expect(container.querySelector("[data-demo], [data-felt-demo]")).toBeNull();
     expect(container.querySelector('form[data-create="panel"]')).not.toBeNull();
@@ -2045,8 +2037,48 @@ describe("Landing, signed in with no spaces yet", () => {
   it("keeps join-first on plain /", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByText(/Name a table/);
+    await screen.findByText(/Name a space/);
     expect(screen.getAllByText(/join code/i).length).toBeGreaterThan(0);
     expect(container.querySelector("[data-steps]")).not.toBeNull();
+  });
+});
+
+describe("Landing, a returning member with a join code", () => {
+  beforeEach(() => {
+    mySpaces = [{ slug: "design-guild", name: "Design Guild", orgSlug: "acme", protected: false }];
+    lookup = () => ({ org: "globex", space: "platform-team", path: "/elsewhere", handle: "h-9" });
+  });
+
+  it("offers the join-code box and lands through the org-scoped space entry", async () => {
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/globex/s/platform-team"));
+    const parked = JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}");
+    expect([parked.handle, parked.org, parked.slug]).toEqual(["h-9", "globex", "platform-team"]);
+  });
+
+});
+
+describe("Landing, a stranger deciding", () => {
+  beforeEach(() => {
+    signedIn = false;
+  });
+
+  it("names a space in the hero and shows the create field beside the join box", async () => {
+    renderApp(<Landing />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Name a space. Share the link. Start the round." })).toBeTruthy();
+    expect(screen.getByLabelText("Name your space")).toBeTruthy();
+    expect(screen.getByText("You’ll get a link and a join code to share.")).toBeTruthy();
+    expect(screen.queryByText(/passcode/i)).toBeNull();
+  });
+
+  it("makes Create the one lead once a name is typed, and none before", async () => {
+    const { container } = renderApp(<Landing />);
+    const field = await screen.findByLabelText("Name your space");
+    expect(container.querySelectorAll("[data-lead]")).toHaveLength(0);
+    await userEvent.type(field, "Platform Team");
+    expect([...container.querySelectorAll("[data-lead]")].map((e) => e.textContent)).toEqual(["Create a space"]);
   });
 });

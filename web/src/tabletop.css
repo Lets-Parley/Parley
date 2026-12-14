@@ -1019,6 +1019,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-pip] { position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--tt-ink); color: var(--tt-surface); display: none; place-items: center; }
 [data-world="tabletop"] [aria-checked="true"] > [data-pip] { display: grid; }
 [data-world="tabletop"] [data-pip] svg { width: 12px; height: 12px; }
+[data-world="tabletop"] [data-cust-head] { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--tt-s3); margin-bottom: var(--tt-s4); padding-block: var(--tt-s2); background: var(--tt-surface); }
 [data-world="tabletop"] [data-cust] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tt-s5) var(--tt-s6); }
 [data-world="tabletop"] [data-cust] fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 [data-world="tabletop"] [data-cust] legend { padding: 0; margin-bottom: 6px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); }
@@ -1130,6 +1131,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 /* Join code box. */
 [data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-join-code-box][data-bare] { background: none; border-radius: 0; box-shadow: none; }
 [data-world="tabletop"] [data-join-code-box] h2 { font: 600 17px/22px var(--tt-font-sans); color: var(--tt-ink); }
 
 /* Join card: felt header, the picker riding up over its edge. */
