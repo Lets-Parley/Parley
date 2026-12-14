@@ -1,6 +1,13 @@
 ---
 title: Planning poker
 description: Story queue, decks you can add to, hidden votes, and statistics that suit the deck.
+head:
+  - tag: title
+    content: "Self-hosted planning poker, open source | Parley"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Self-hosted planning poker, open source"
 ---
 
 import Deck from "../../../components/Deck.astro";
@@ -70,7 +77,7 @@ fresh-round review; votes never migrate between stories.
 The ended room groups unfinished children beneath their original ticket and
 retains named planning blockers, including unavailable blockers needing review.
 Reopen uses the same retained identities, notes, estimates and relationships.
-Presenter and Google Meet show the active child, parent context and compact
+Presenter and the [Google Meet add-on](/operations/google-meet/) show the active child, parent context and compact
 accepted sibling estimates. Unrevealed votes stay hidden, and voting permissions
 are unchanged. Structural editing remains in the main room.
 
