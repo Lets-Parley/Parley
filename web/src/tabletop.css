@@ -1131,6 +1131,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 /* Join code box. */
 [data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-join-code-box][data-bare] { background: none; border-radius: 0; box-shadow: none; }
 [data-world="tabletop"] [data-join-code-box] h2 { font: 600 17px/22px var(--tt-font-sans); color: var(--tt-ink); }
 
 /* Join card: felt header, the picker riding up over its edge. */

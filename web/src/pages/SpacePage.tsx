@@ -5,7 +5,6 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
-  ApiError,
   errorText,
   type Deck,
   type Person,
@@ -49,6 +48,7 @@ import {
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
 import { CodeInput } from "../components/CodeInput";
+import { joinRefusal } from "../components/JoinCodeBox";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
@@ -361,7 +361,9 @@ export function SpacePage() {
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      setError(joinError(e, !invite.handle && !!invite.passcode));
+      setError(joinRefusal(e, !!invite.handle));
+      // Back to the cells, where the refusal is announced.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-code-cells] input")?.focus());
       setPending({});
     }
   }
@@ -395,7 +397,7 @@ export function SpacePage() {
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
           // A code found on Home or carried by a link is held, never shown: after the
-          // name dialog is cancelled, this is the way back in.
+          // name dialog is canceled, this is the way back in.
           onResume={(pending.handle || pending.passcode) && !needName ? () => attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
@@ -889,17 +891,6 @@ function History({
   );
 }
 
-/**
- * The door's refusal in this app's words. The server's text for a wrong or
- * throttled code says "room code" in lowercase; the status says enough.
- */
-function joinError(e: unknown, typed: boolean): string {
-  if (typed && e instanceof ApiError && e.status === 403)
-    return "That join code doesn’t match this space. Check for a typo, or ask whoever invited you.";
-  if (typed && e instanceof ApiError && e.status === 429) return "Too many tries. Wait a minute, then enter the join code again.";
-  return e instanceof Error ? e.message : "Could not join.";
-}
-
 function Gate({
   name,
   org,
@@ -920,12 +911,18 @@ function Gate({
   onResume?: () => void;
 }) {
   const joinErrorId = useId();
+  // Resume submits the held credential only while the cells still show it.
+  const [edited, setEdited] = useState(false);
+  const resumable = !!onResume;
+  useEffect(() => {
+    if (resumable) setEdited(false);
+  }, [resumable]);
 
   // A standalone page: no shell mounts the theme, so apply the saved one.
   useTheme();
 
   return (
-    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
+    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4 sm:p-8">
       <div className="flex items-center gap-2 opacity-80">
         <Logo />
         <span className="font-display text-base font-bold">Parley</span>
@@ -945,12 +942,12 @@ function Gate({
                 ? " Your team account is required to join."
                 : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            {onResume && (
-              <button data-gate-resume="" data-lead="" className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
+            {onResume && !edited && (
+              <button data-gate-resume="" data-lead="" autoFocus className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
                 Take a seat
               </button>
             )}
-            <div className="mt-4 text-left">
+            <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
               {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
               <CodeInput label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} autoFocus={!onResume} />
             </div>

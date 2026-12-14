@@ -2790,7 +2790,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
 
   beforeEach(() => localStorage.clear());
 
-  it("offers the face strip, names the space, can be cancelled, and saves the face after the seat", async () => {
+  it("offers the face strip, names the space, can be canceled, and saves the face after the seat", async () => {
     view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
     const calls: unknown[][] = [];
     vi.mocked(api).mockImplementation(strangerApi(calls));
@@ -2877,5 +2877,62 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
     expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
     expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  const failingJoin = (calls: unknown[][], status: number, text: string) => {
+    const ok = strangerApi(calls);
+    return (async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) {
+        calls.push([method, path, body]);
+        throw new ApiError(status, text);
+      }
+      return ok(method, path, body);
+    }) as typeof api;
+  };
+  const seatAs = async (name: string) => {
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), name);
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+  };
+
+  it("says a throttled join in its own words and puts focus back on the cells", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    vi.mocked(api).mockImplementation(failingJoin([], 429, "too many tries — wait a minute, then enter the room code again"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    expect(await screen.findByText("Too many tries. Wait a minute, then enter the join code again.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  it("asks for the code again when a parked handle has run out, never the server's words", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    sessionStorage.setItem("parley:pending-invite", JSON.stringify({ handle: "HANDLE-OLD", org: "acme", slug: "platform-team", at: Date.now() }));
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "that room code doesn't match this space. room codes are 8 characters"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await seatAs("Ada");
+    expect(await screen.findByText("That join code needs entering again. Type it in the boxes.")).toBeTruthy();
+    expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ handle: "HANDLE-OLD" });
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  it("drops the held code once the cells change, and joins with what they show", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await screen.findByRole("button", { name: "Take a seat" });
+    const last = screen.getByRole("textbox", { name: "Character 8 of 8" });
+    await userEvent.clear(last);
+    expect(screen.queryByRole("button", { name: "Take a seat" })).toBeNull();
+    await userEvent.type(last, "K");
+    await seatAs("Ada");
+    await waitFor(() =>
+      expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ passcode: "ACDEFGHK" }),
+    );
   });
 });

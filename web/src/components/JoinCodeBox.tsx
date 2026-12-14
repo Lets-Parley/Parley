@@ -14,6 +14,22 @@ export const JOIN_CODE_LIMITED = "Too many tries from here. Wait an hour, then t
 /** Anything else is the server or the network, not the code. */
 export const JOIN_CODE_FAILED = "Couldn’t check that code just now. Try again in a moment.";
 
+/**
+ * Every refusal at a space's join door, in this app's words. The server's
+ * text is never shown: its words predate the join-code name. A refused
+ * handle (from a code found on Home, which lives five minutes and spends once)
+ * means the code has to be entered again.
+ */
+export function joinRefusal(err: unknown, handle = false): string {
+  const status = err instanceof ApiError ? err.status : 0;
+  if (status === 403 || (handle && status === 404))
+    return handle
+      ? "That join code needs entering again. Type it in the boxes."
+      : "That join code doesn’t match this space. Check for a typo, or ask whoever invited you.";
+  if (status === 429) return "Too many tries. Wait a minute, then enter the join code again.";
+  return "Couldn’t join just now. Try again in a moment.";
+}
+
 /** The shape store.slugify produces: lowercase letters and digits, single dashes between. */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -58,7 +74,7 @@ export function JoinCodeBox({ as: H = "h2", bare = false }: { as?: "h2" | "h3"; 
   }
 
   return (
-    <section data-join-code-box aria-labelledby={headingId} className={bare ? "w-full text-left" : "w-full max-w-sm rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-5 text-left"}>
+    <section data-join-code-box data-bare={bare ? "" : undefined} aria-labelledby={headingId} className={bare ? "w-full text-left" : "w-full max-w-sm rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-5 text-left"}>
       {/* Bare, it sits in its caller's card and takes that card's heading style. */}
       <H id={headingId} className={H === "h3" ? "mb-3" : "mb-3 font-display text-lg font-bold"}>
         Have a join code?

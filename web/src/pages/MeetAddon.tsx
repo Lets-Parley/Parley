@@ -1,4 +1,5 @@
 import { estimateLabel, isPlanningStory } from "../lib/derive";
+import { joinRefusal } from "../components/JoinCodeBox";
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -285,7 +286,7 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
         await api("POST", `${spaceApi(space.orgSlug, space.slug)}/join`, { passcode });
         await qc.invalidateQueries({ queryKey: key });
       } catch (err) {
-        setError(errorText(err));
+        setError(joinRefusal(err));
       }
     };
     return (
