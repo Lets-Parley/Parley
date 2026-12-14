@@ -205,8 +205,8 @@ function SessionRoom({ id }: { id: string }) {
       "Invite link copied — it seats them in one click",
     );
   // The session URL only seats people already in the space, so the room hands
-  // out the space's invite link — the same one the space page copies,
-  // passcode inside for members who can see it.
+  // out the space's invite link with this room named: once they are in, they
+  // land here. Passcode inside for members who can see it.
   const invite = (
     <>
       {(canInviteTeam || canLink) && (
