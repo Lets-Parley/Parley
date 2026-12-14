@@ -9,9 +9,9 @@ describe("ConnectionBanner", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("reassures while reconnecting, and offers no retry yet", () => {
+  it("acknowledges pending changes while reconnecting", () => {
     render(<ConnectionBanner status="reconnecting" onRetry={() => {}} />);
-    expect(screen.getByRole("status").textContent).toContain("anything you already sent is saved");
+    expect(screen.getByRole("status").textContent).toContain("recent changes may still be pending");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -20,7 +20,6 @@ describe("ConnectionBanner", () => {
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain("Connection lost");
     expect(text).toContain("It may be out of date");
-    expect(text).toContain("reload if this lasts");
   });
 
   it("offers the one action when there is something to do", async () => {
