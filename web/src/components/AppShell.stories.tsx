@@ -2,7 +2,7 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { AppShell } from "./AppShell";
+import { AccountMenu, AppShell } from "./AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { OrgMembership, Person, SessionSummary } from "../lib/api";
 import { dialogLeads, paintedNow } from "../test/oneEdge";
@@ -249,3 +249,65 @@ export const InviteOpenPhone: Story = {
     await expect(painted[0]).toMatchObject({ lead: true, seen: true });
   },
 };
+
+/** A name of 8+ characters, far past anything a chip can spell out (#1141). */
+const longName = "Bartholomew Featherstonehaugh-Cholmondeley";
+const wide1920 = { viewport: { options: { wide1920: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" } } } };
+
+/** The chip and its face stay inside the rail box, whatever the name. */
+const chipInRail = async (nav: HTMLElement) => {
+  const chip = nav.querySelector<HTMLElement>("[data-rail-me] button")!;
+  await expect(chip).toHaveAccessibleName(`${longName} — account menu`);
+  const disc = nav.querySelector<HTMLElement>("[data-rail-me] [data-avatar-disc]")!;
+  // Zero geometry or no paint satisfies any containment check, so the chip and its face are shown first.
+  for (const el of [chip, disc]) {
+    await expect(el).toBeVisible();
+    await expect(Number(getComputedStyle(el).opacity)).toBeGreaterThan(0);
+    await expect(el.getBoundingClientRect().width).toBeGreaterThan(0);
+    await expect(el.getBoundingClientRect().height).toBeGreaterThan(0);
+  }
+  const [r, c, d] = [nav, chip, disc].map((el) => el.getBoundingClientRect());
+  await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
+  for (const box of [c, d]) {
+    await expect(box.left).toBeGreaterThanOrEqual(r.left);
+    await expect(box.right).toBeLessThanOrEqual(r.right);
+  }
+  await expect(d.right).toBeLessThanOrEqual(c.right + 3);
+};
+
+/** The rail chip holds its face inside the rail. At 390 the shell hides the rail, so the page itself must not scroll sideways. */
+const chipFitsRail = (width: number): NonNullable<Story["play"]> => async ({ canvasElement }) => {
+  await expect(window.innerWidth).toBe(width);
+  const rail = width > 760;
+  const root = canvasElement.ownerDocument.documentElement;
+  await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+  const nav = canvasElement.querySelector<HTMLElement>("[data-rail]")!;
+  await expect(getComputedStyle(nav).display !== "none").toBe(rail);
+  if (rail) await chipInRail(nav);
+};
+const longMe = { id: "carrie", name: longName, avatarHue: 200 };
+export const RailChipLongName390: Story = { args: { me: longMe }, globals: { viewport: { value: "phone", isRotated: false } }, play: chipFitsRail(390) };
+export const RailChipLongName390Dark: Story = { ...RailChipLongName390, globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };
+export const RailChipLongName1440: Story = { args: { me: longMe }, globals: { viewport: { value: "wide1440", isRotated: false } }, play: chipFitsRail(1440) };
+export const RailChipLongName1440Dark: Story = { ...RailChipLongName1440, globals: { viewport: { value: "wide1440", isRotated: false }, theme: "dark" } };
+export const RailChipLongName1920: Story = { args: { me: longMe }, parameters: wide1920, globals: { viewport: { value: "wide1920", isRotated: false } }, play: chipFitsRail(1920) };
+export const RailChipLongName1920Dark: Story = { ...RailChipLongName1920, globals: { viewport: { value: "wide1920", isRotated: false }, theme: "dark" } };
+
+/** At 390 the shell shows no rail, so the real compact chip is read in a rail-width box of its own: same markup and CSS, long name. */
+export const RailChipLongName390Box: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  render: () => (
+    <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}>
+      <nav aria-label="Main" data-rail="" style={{ display: "flex", width: "var(--tt-rail-w)", height: 200 }}>
+        <span data-rail-me="">
+          <AccountMenu compact me={longMe} orgSlug="acme" />
+        </span>
+      </nav>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(window.innerWidth).toBe(390);
+    await chipInRail(canvasElement.querySelector<HTMLElement>("[data-rail]")!);
+  },
+};
+export const RailChipLongName390BoxDark: Story = { ...RailChipLongName390Box, globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };

@@ -36,7 +36,7 @@ describe("throws on the stage", () => {
   });
   afterEach(() => vi.restoreAllMocks());
   const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
-  const ev = (id: string, from: string): ReceivedReaction => ({ id, from, to: "derek", emote: "heart", at: 0 });
+  const ev = (id: string, from: string): ReceivedReaction => ({ id, from, to: "derek", emote: "heart", at: Date.now() });
 
   it("paints every throw at once, a fourth at a full column too, and kicks every sender", () => {
     const { container, rerender } = render(<Room reactions={[]} />);
@@ -56,6 +56,162 @@ describe("throws on the stage", () => {
     const before = discs.map((d) => d.style.transform);
     tick();
     discs.forEach((d, i) => expect(d.style.transform, d.dataset.reaction).not.toBe(before[i]));
+  });
+
+  it("reads each head once a frame, and every read before any write, spawn and felt included", () => {
+    const log: string[] = [];
+    const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-felt")) {
+        log.push("read felt");
+        return { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400, x: 0, y: 0 } as DOMRect;
+      }
+      log.push(`read ${this.dataset.throwAnchor}`);
+      return base.call(this);
+    });
+    const css = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => { log.push("read style"); return css(el, pseudo); });
+    const proto = Object.getPrototypeOf(document.body.style);
+    const saved = ["transform", "clipPath"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)!] as const);
+    for (const [k, d] of saved) Object.defineProperty(proto, k, { ...d, set(v: string) { log.push(`write ${k}`); d.set!.call(this, v); } });
+    const Felt = ({ reactions }: { reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        <div data-felt="" style={{ ["--tt-rail" as string]: "8px" }}>
+          {PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}
+        </div>
+      </ThrowsProvider>
+    );
+    const check = () => {
+      const reads = log.filter((l) => l.startsWith("read"));
+      expect(reads.filter((l) => l === "read derek")).toHaveLength(1);
+      expect(reads.filter((l) => l === "read kyle")).toHaveLength(1);
+      const lastRead = log.findLastIndex((l) => l.startsWith("read"));
+      const firstWrite = log.findIndex((l) => l.startsWith("write"));
+      expect(firstWrite).toBeGreaterThan(-1);
+      expect(lastRead).toBeLessThan(firstWrite);
+    };
+    try {
+      const { rerender } = render(<Felt reactions={[]} />);
+      // The spawn: four events at Derek share one measure of each head.
+      log.length = 0;
+      rerender(<Felt reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
+      check();
+      // A frame: felt read, clip written, and every disc painted after the reads.
+      log.length = 0;
+      tick();
+      check();
+      expect(log).toContain("read felt");
+      expect(log).toContain("read style");
+      expect(log).toContain("write clipPath");
+    } finally {
+      for (const [k, d] of saved) Object.defineProperty(proto, k, d);
+    }
+  });
+
+  it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
+    const { rerender, container } = render(<Some ids={["carrie"]} reactions={[]} />);
+    // The emote lands before the roster that seats both people commits.
+    rerender(<Some ids={["carrie"]} reactions={[ev("a", "kyle")]} />);
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
+    rerender(<Some ids={["carrie", "kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const disc = container.querySelector<HTMLElement>("[data-reaction=a]");
+    expect(disc).not.toBeNull();
+    expect(disc!.hasAttribute("data-placed")).toBe(false);
+    const at = disc!.style.transform;
+    tick();
+    expect(disc!.style.transform).not.toBe(at);
+  });
+
+  const Some = ({ ids, reactions, room = "s", gen = 0 }: { ids: string[]; reactions: ReceivedReaction[]; room?: string; gen?: number }) => (
+    <ThrowsProvider sessionId={room} meId="carrie" people={PEOPLE} reactions={reactions} live>
+      {ids.map((id) => <span key={`${id}:${gen}`} data-throw-anchor={id}><span data-face="" /></span>)}
+    </ThrowsProvider>
+  );
+
+  it("drops an event whose target appears only after its lifetime", () => {
+    let clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const { rerender, container } = render(<Some ids={["kyle"]} reactions={[]} />);
+    const late = { ...ev("a", "kyle"), at: clock };
+    rerender(<Some ids={["kyle"]} reactions={[late]} />);
+    clock += 3001;
+    rerender(<Some ids={["kyle", "derek"]} reactions={[late]} />);
+    tick();
+    tick();
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
+  });
+
+  it("a room switch discards the old room's waiting events", () => {
+    const { rerender, container } = render(<Some ids={["kyle"]} reactions={[]} />);
+    rerender(<Some ids={["kyle"]} reactions={[ev("a", "kyle")]} />);
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    tick();
+    tick();
+    expect(container.querySelector("[data-reaction=a]")).toBeNull();
+  });
+
+  it("a room switch mid-spring leaves no spring on a reused avatar", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    rerender(<Some ids={["kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const face = container.querySelector<HTMLElement>('[data-throw-anchor="kyle"] [data-face]')!;
+    expect(face.style.transform).not.toBe("");
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    expect(container.querySelector('[data-throw-anchor="kyle"] [data-face]')).toBe(face);
+    expect(face.style.transform).toBe("");
+    expect(face.style.outline).toBe("");
+  });
+
+  const kyleFace = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-throw-anchor="kyle"] [data-face]')!;
+  const settle = () => { for (let i = 0; i < 120; i++) tick(); };
+
+  it("lets go of a face once its spring ends", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    rerender(<Some ids={["kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const face = kyleFace(container);
+    settle();
+    expect(face.style.transform).toBe("");
+    // Written by someone else after the spring: leaving the room must not touch it.
+    face.style.transform = "rotate(1deg)";
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    expect(face.style.transform).toBe("rotate(1deg)");
+  });
+
+  it("a reconnect that replaces an avatar mid-spring releases the old node and leaves the new one unstyled", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    const list = [ev("a", "kyle")];
+    rerender(<Some ids={["kyle", "derek"]} reactions={list} />);
+    tick();
+    const old = kyleFace(container);
+    expect(old.style.transform).not.toBe("");
+    rerender(<Some ids={["kyle", "derek"]} reactions={list} gen={1} />);
+    const fresh = kyleFace(container);
+    expect(fresh).not.toBe(old);
+    tick();
+    expect(old.style.transform).toBe("");
+    settle();
+    expect(fresh.style.transform).toBe("");
+    expect(fresh.style.outline).toBe("");
+  });
+
+  it("takes reactions from a feed without re-rendering the seats", () => {
+    let list: ReceivedReaction[] = [];
+    const subs = new Set<() => void>();
+    const feed = { get: () => list, subscribe: (on: () => void) => (subs.add(on), () => void subs.delete(on)) };
+    const rendered = vi.fn();
+    function Seats() {
+      rendered();
+      useThrows();
+      return <>{PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}</>;
+    }
+    const seats = <Seats />;
+    const { container } = render(<ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={feed} live>{seats}</ThrowsProvider>);
+    const before = rendered.mock.calls.length;
+    act(() => { list = [ev("a", "kyle")]; subs.forEach((on) => on()); });
+    expect(container.querySelector("[data-reaction=a]")).not.toBeNull();
+    expect(rendered).toHaveBeenCalledTimes(before);
   });
 });
 

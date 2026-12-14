@@ -107,7 +107,9 @@ func TestAttemptLimiterWindow(t *testing.T) {
 	}
 
 	// Expired rows are swept rather than kept forever: only the key that came
-	// back inside the window survives the charges above.
+	// back inside the window survives. take sweeps only now and then, so the
+	// test runs the sweep itself.
+	l.sweep(ctx)
 	var rows int
 	if err := l.pool.QueryRow(ctx, "select count(*) from passcode_attempts").Scan(&rows); err != nil {
 		t.Fatal(err)
