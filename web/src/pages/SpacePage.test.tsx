@@ -2935,4 +2935,21 @@ describe("SpacePage, a stranger joining in open mode", () => {
       expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ passcode: "ACDEFGHK" }),
     );
   });
+
+  it("sends one join for a new code typed after a refusal, not one per keystroke", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "no"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.");
+    const joins = () => calls.filter((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join");
+    expect(joins()).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    await userEvent.keyboard("MNPQRTUV");
+    await waitFor(() => expect(joins()).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(joins().map((c) => c[2])).toEqual([{ passcode: "ACDEFGHJ" }, { passcode: "MNPQRTUV" }]);
+  });
 });

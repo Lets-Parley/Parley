@@ -1,5 +1,5 @@
 import { estimateLabel, isPlanningStory } from "../lib/derive";
-import { joinRefusal } from "../components/JoinCodeBox";
+import { joinRefusal } from "../lib/joinRefusal";
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {

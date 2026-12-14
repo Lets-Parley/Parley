@@ -47,8 +47,8 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
-import { CodeInput } from "../components/CodeInput";
-import { joinRefusal } from "../components/JoinCodeBox";
+import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
+import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
@@ -208,6 +208,7 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
@@ -362,8 +363,8 @@ export function SpacePage() {
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
       setError(joinRefusal(e, !!invite.handle));
-      // Back to the cells, where the refusal is announced.
-      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-code-cells] input")?.focus());
+      // The Gate empties its cells and focuses the first on each refusal.
+      setRefusals((n) => n + 1);
       setPending({});
     }
   }
@@ -396,9 +397,10 @@ export function SpacePage() {
           authMode={authMode.data?.mode}
           error={error}
           onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          refusals={refusals}
           // A code found on Home or carried by a link is held, never shown: after the
           // name dialog is canceled, this is the way back in.
-          onResume={(pending.handle || pending.passcode) && !needName ? () => attemptJoin(pending) : undefined}
+          onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
@@ -900,6 +902,7 @@ function Gate({
   error,
   onJoin,
   onResume,
+  refusals,
 }: {
   name: string;
   org: string;
@@ -909,10 +912,16 @@ function Gate({
   error: string;
   onJoin: (passcode?: string) => void;
   onResume?: () => void;
+  refusals: number;
 }) {
   const joinErrorId = useId();
   // Resume submits the held credential only while the cells still show it.
   const [edited, setEdited] = useState(false);
+  // A refused code is cleared, so retyping cannot fire a join per keystroke.
+  const cells = useRef<CodeInputHandle>(null);
+  useEffect(() => {
+    if (refusals) cells.current?.reset();
+  }, [refusals]);
   const resumable = !!onResume;
   useEffect(() => {
     if (resumable) setEdited(false);
@@ -949,7 +958,7 @@ function Gate({
             )}
             <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
               {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
-              <CodeInput label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} autoFocus={!onResume} />
+              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} autoFocus={!onResume} />
             </div>
           </>
         ) : (
