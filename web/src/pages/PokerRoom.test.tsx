@@ -1116,6 +1116,42 @@ describe("PokerRoom waiting list", () => {
     expect(line.textContent).not.toContain("Dana Whitfield");
   });
 
+  it("says just you when only you are left", () => {
+    const env = envelope({ presence: ["dana", "marcus"] });
+    env.state.stories[0].votedUserIds = ["marcus"];
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you");
+  });
+
+  it("leads with you while you have not voted", () => {
+    const env = envelope({ presence: ["dana", "marcus"] });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Marcus Okonjo");
+  });
+
+  it("names you first and folds the rest past five", () => {
+    const names = ["Ann Ash", "Bo Birch", "Cy Cedar", "Di Dogwood", "Ed Elm", "Fay Fir"];
+    const env = envelope({
+      participants: [makePerson({ userId: "dana", name: "Dana Whitfield" }), ...names.map((n, i) => makePerson({ userId: `u${i}`, name: n }))],
+      presence: ["dana", ...names.map((_, i) => `u${i}`)],
+    });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Ann Ash, Bo Birch, Cy Cedar, Di Dogwood and 2 more");
+  });
+
+  it("tells a member who has not voted only about themselves", () => {
+    const env = envelope({ presence: ["dana", "marcus"] });
+    renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you");
+  });
+
+  it("says nothing to a member who has voted", () => {
+    const env = envelope({ presence: ["dana", "marcus"] });
+    env.state.stories[0].votedUserIds = ["marcus"];
+    renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.queryByText(/Waiting on/)).toBeNull();
+  });
+
   it("strips bidi overrides from waiting names", () => {
     const spoofed = "Marcus\u202EoknojO";
     const env = envelope({
@@ -1174,11 +1210,11 @@ describe("PokerRoom waiting list", () => {
     expect(screen.queryByText(/Waiting on/)).toBeNull();
   });
 
-  it("is not shown to a seat that is not the facilitator", () => {
+  it("shows a member who has not voted nobody's name, theirs included", () => {
     const env = envelope();
     env.state.stories[0].votedUserIds = ["dana"];
     renderApp(<PokerRoom env={env} me={me} />);
-    expect(screen.queryByText(/Waiting on/)).toBeNull();
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you");
   });
 });
 

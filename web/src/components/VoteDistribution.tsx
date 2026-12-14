@@ -316,6 +316,12 @@ export function VoteDistribution({
   return (
     <div ref={root} data-vote-distribution data-kind={t.kind}>
       <p data-vd-sr role="status" aria-live="polite">{said}</p>
+      {/* Who played each value, for screen readers (it is visually hidden); the faces carry it as a title for the mouse. */}
+      <ul data-vd-names className="sr-only">
+        {deckFaces.filter((f) => voters(f).length).map((f) => (
+          <li key={f}>{`${f}: ${voters(f).map((id) => person(id).name).join(", ")}`}</li>
+        ))}
+      </ul>
       <div data-vd-body aria-hidden="true">
         {hasStrip ? (
           <div data-vd-people>
@@ -362,7 +368,7 @@ export function VoteDistribution({
                       {shown.map((id) => {
                         const p = person(id);
                         return (
-                          <span key={id} data-vd-dot data-me={id === me ? "" : undefined}>
+                          <span key={id} data-vd-dot data-me={id === me ? "" : undefined} title={p.name}>
                             <Avatar name={p.name} hue={p.hue} icon={p.icon} size="md" decorative />
                           </span>
                         );
