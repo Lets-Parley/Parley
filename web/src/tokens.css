@@ -447,8 +447,8 @@ a {
 @keyframes letter-pill-in { from { opacity: 0 } to { opacity: 1 } }
 /* A landed commitment leaving the carry-over list. It holds still long enough
    to be read, then lifts away, so the person sees which row left rather than
-   the list silently reflowing under them. Reduced motion kills it below, and
-   the row simply disappears at the end of the same beat. */
+   the list silently reflowing under them. Under reduced motion Commitments.tsx
+   does not run it, and the row simply disappears at the end of the same beat. */
 @keyframes let-go {
   0%, 55% { opacity: 1; transform: translateY(0) }
   100%    { opacity: 0; transform: translateY(-4px) }
