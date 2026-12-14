@@ -127,9 +127,21 @@ func New(pool *pgxpool.Pool, secrets *plugin.Store, cfg Config, redirectURL stri
 // Paused reports that no secret key is configured, so nothing can be stored.
 func (s *Store) Paused() bool { return s.Secrets == nil || s.Secrets.Cipher == nil }
 
-// AuthCodeURL is where the browser goes to consent.
-func (s *Store) AuthCodeURL(state string) string {
+// Consent tiers. The write tier adds only granular write:issue:jira; anything
+// else asks for the read tier.
+const (
+	TierRead  = "read"
+	TierWrite = "write"
+)
+
+// AuthCodeURL is where the browser goes to consent at the given tier.
+func (s *Store) AuthCodeURL(state, tier string) string {
+	scopes := strings.Join(s.OAuth.Scopes, " ")
+	if tier == TierWrite {
+		scopes = "read:jira-work write:issue:jira offline_access"
+	}
 	return s.OAuth.AuthCodeURL(state,
+		oauth2.SetAuthURLParam("scope", scopes),
 		oauth2.SetAuthURLParam("audience", "api.atlassian.com"),
 		oauth2.SetAuthURLParam("prompt", "consent"))
 }
@@ -204,6 +216,30 @@ func jiraSites(raw []byte) ([]Site, error) {
 
 func scope(orgID, userID string) string { return orgID + "|" + userID }
 
+// parseScopes splits a token response's space-separated scope string.
+func parseScopes(raw string) []string { return strings.Fields(raw) }
+
+func tokenScopes(t *oauth2.Token) []string {
+	raw, _ := t.Extra("scope").(string)
+	return parseScopes(raw)
+}
+
+// WriteCapable reports a grant that may set an issue field and nothing
+// broader: granular write:issue:jira, without classic write:jira-work or
+// any delete scope.
+func WriteCapable(scopes []string) bool {
+	ok := false
+	for _, sc := range scopes {
+		switch {
+		case sc == "write:jira-work", strings.HasPrefix(sc, "delete:"):
+			return false
+		case sc == "write:issue:jira":
+			ok = true
+		}
+	}
+	return ok
+}
+
 // Connect trades the authorization code for tokens, lists the Jira sites,
 // and stores the sealed refresh token. Exactly one site is chosen for the
 // person; otherwise cloud_id waits for ChooseSite.
@@ -260,16 +296,20 @@ func (s *Store) Connect(ctx context.Context, orgID, userID, code string) error {
 	}
 	// The id moves with the ciphertext on a reconnect: the seal is bound to
 	// it, and a concurrent connect waits on the unique index and overwrites
-	// both together.
+	// both together. A re-consent keeps the chosen site while the new grant
+	// still offers it, and is a new grant: grant_generation moves.
 	tag, err := tx.Exec(ctx, `
-		insert into jira_user_connections (id, org_id, user_id, cloud_id, sites, nonce, ciphertext, key_id)
-		select $1, $2, $3, $4, $5, $6, $7, $8
+		insert into jira_user_connections (id, org_id, user_id, cloud_id, sites, nonce, ciphertext, key_id, scopes)
+		select $1, $2, $3, $4, $5, $6, $7, $8, $9
 		where exists (select 1 from users where id = $3 and link_id is null)
 		  and exists (select 1 from org_members where org_id = $2 and user_id = $3 and revoked_at is null)
-		on conflict (org_id, user_id) do update set id = excluded.id, cloud_id = excluded.cloud_id,
+		on conflict (org_id, user_id) do update set id = excluded.id,
+			cloud_id = coalesce(excluded.cloud_id, case when exists (select 1 from jsonb_array_elements(excluded.sites) e
+				where e->>'id' = jira_user_connections.cloud_id) then jira_user_connections.cloud_id end),
 			sites = excluded.sites, nonce = excluded.nonce, ciphertext = excluded.ciphertext,
-			key_id = excluded.key_id, generation = gen_random_uuid(), needs_reconnect = false, updated_at = now()`,
-		id, orgID, userID, cloudID, rawSites, nonce, ct, key)
+			key_id = excluded.key_id, scopes = excluded.scopes, generation = gen_random_uuid(),
+			grant_generation = gen_random_uuid(), needs_reconnect = false, updated_at = now()`,
+		id, orgID, userID, cloudID, rawSites, nonce, ct, key, tokenScopes(tok))
 	if err != nil {
 		return fmt.Errorf("storing the jira connection: %w", err)
 	}
@@ -344,6 +384,12 @@ func (s *Store) Disconnect(ctx context.Context, orgID, userID string) error {
 // the commit fails after Atlassian rotated the token, its reuse window is
 // the only recovery.
 func (s *Store) AccessToken(ctx context.Context, orgID, userID string) (string, string, error) {
+	return s.accessToken(ctx, orgID, userID, false)
+}
+
+// accessToken with force refreshes even a token that has not expired: Jira
+// answered 401 to it.
+func (s *Store) accessToken(ctx context.Context, orgID, userID string, force bool) (string, string, error) {
 	if s.Paused() {
 		return "", "", plugin.ErrNoSecretKey
 	}
@@ -376,7 +422,7 @@ func (s *Store) AccessToken(ctx context.Context, orgID, userID string) (string, 
 		// A row no key opens reads as not connected; reconnecting replaces it.
 		return "", "", ErrNotConnected
 	}
-	if cur.Access != "" && time.Until(cur.Expiry) > time.Minute {
+	if !force && cur.Access != "" && time.Until(cur.Expiry) > time.Minute {
 		return cur.Access, *cloudID, nil
 	}
 	// From here a rotated refresh token must reach the commit even if the
@@ -400,8 +446,11 @@ func (s *Store) AccessToken(ctx context.Context, orgID, userID string) (string, 
 	if err != nil {
 		return "", "", err
 	}
+	// A refresh is the same grant: grant_generation stays. An answer without
+	// a scope string keeps the stored scopes.
 	if _, err := tx.Exec(ctx, `update jira_user_connections set nonce = $2, ciphertext = $3, key_id = $4,
-		generation = gen_random_uuid(), updated_at = now() where id = $1`, id, nonce, ct, key); err != nil {
+		scopes = case when cardinality($5::text[]) = 0 then scopes else $5 end,
+		generation = gen_random_uuid(), updated_at = now() where id = $1`, id, nonce, ct, key, tokenScopes(tok)); err != nil {
 		return "", "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
