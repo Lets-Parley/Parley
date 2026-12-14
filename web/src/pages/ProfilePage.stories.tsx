@@ -122,7 +122,10 @@ const LongName = (width: number): Story => ({
     }
     // The row's name is cut with an ellipsis rather than pushed past its edge.
     const row = group.querySelector<HTMLElement>('[data-slab="row"]')!;
-    await expect(row.querySelector<HTMLElement>("[data-nm]")!.textContent).toBe("Bartholomew Featherstonehaugh-Cholmondeley");
+    const nm = row.querySelector<HTMLElement>("[data-nm]")!;
+    await expect(nm.textContent).toBe("Bartholomew Featherstonehaugh-Cholmondeley");
+    await expect(nm.scrollWidth).toBeGreaterThan(nm.clientWidth);
+    await expect(getComputedStyle(nm).textOverflow).toBe("ellipsis");
     await expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
   },
 });

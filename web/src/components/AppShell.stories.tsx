@@ -258,7 +258,15 @@ const wide1920 = { viewport: { options: { wide1920: { name: "Wide 1920", styles:
 const chipInRail = async (nav: HTMLElement) => {
   const chip = nav.querySelector<HTMLElement>("[data-rail-me] button")!;
   await expect(chip).toHaveAccessibleName(`${longName} — account menu`);
-  const [r, c, d] = [nav, chip, nav.querySelector<HTMLElement>("[data-rail-me] [data-avatar-disc]")!].map((el) => el.getBoundingClientRect());
+  const disc = nav.querySelector<HTMLElement>("[data-rail-me] [data-avatar-disc]")!;
+  // Zero geometry or no paint satisfies any containment check, so the chip and its face are shown first.
+  for (const el of [chip, disc]) {
+    await expect(el).toBeVisible();
+    await expect(Number(getComputedStyle(el).opacity)).toBeGreaterThan(0);
+    await expect(el.getBoundingClientRect().width).toBeGreaterThan(0);
+    await expect(el.getBoundingClientRect().height).toBeGreaterThan(0);
+  }
+  const [r, c, d] = [nav, chip, disc].map((el) => el.getBoundingClientRect());
   await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
   for (const box of [c, d]) {
     await expect(box.left).toBeGreaterThanOrEqual(r.left);
