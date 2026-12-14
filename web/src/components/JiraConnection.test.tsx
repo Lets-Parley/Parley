@@ -84,7 +84,7 @@ describe("JiraConnection write tier", () => {
   it("a write-capable connection says so and offers no second grant", async () => {
     record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: true });
     renderApp(<JiraConnection orgs={orgs} />);
-    expect(await screen.findByText("Parley may also set an estimate field on Jira issues, as you.")).toBeTruthy();
+    expect(await screen.findByText("You allowed Parley to set an estimate field on Jira issues, as you.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
   });
 

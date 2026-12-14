@@ -221,13 +221,13 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
         )}
         {row(
           name ? `Connected to ${name}` : "Connected. Choose a Jira site above.",
-          st.canWrite ? "Parley may also set an estimate field on Jira issues, as you." : null,
+          st.canWrite ? "You allowed Parley to set an estimate field on Jira issues, as you." : null,
           disconnectBtn(true),
         )}
         {!st.canWrite &&
           row(
             "Estimates stay in Parley",
-            "To let Parley set an estimate field on Jira issues as you, reconnect and allow it at Atlassian.",
+            "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
             connectBtn("Allow writing estimates", "write"),
           )}
       </>

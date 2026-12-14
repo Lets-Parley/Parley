@@ -63,11 +63,13 @@ available.
 
 ## Allowing estimate writes
 
+Granting the write tier only records permission; this release does not yet
+write estimates to Jira.
+
 A connected person who has only granted read sees **Allow writing estimates**
 on their profile. It sends them back to Atlassian to consent to
 `read:jira-work write:issue:jira offline_access`. Once granted, the profile
-says Parley may set an estimate field on Jira issues as them, and **Reconnect
-Jira** asks for the same grant again. If the person declines, or consent
+says they allowed it, and **Reconnect Jira** asks for the same grant again. If the person declines, or consent
 fails, their existing connection stays as it was.
 
 ## Disconnecting

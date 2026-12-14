@@ -229,7 +229,7 @@ export const WritesEstimates: Story = {
   parameters: { status: { acme: { ...connected, canWrite: true } } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByText("Parley may also set an estimate field on Jira issues, as you.")).toBeTruthy();
+    await expect(c.getByText("You allowed Parley to set an estimate field on Jira issues, as you.")).toBeTruthy();
     await expect(c.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
   },
 };

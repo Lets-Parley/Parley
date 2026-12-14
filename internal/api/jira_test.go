@@ -656,3 +656,44 @@ func TestJiraConnectWriteTierAndCanWrite(t *testing.T) {
 		}
 	}
 }
+
+// Declining the write consent at Atlassian leaves the read connection as it
+// was, and makes no call to Atlassian.
+func TestJiraDeclinedWriteConsentKeepsConnection(t *testing.T) {
+	e := newJiraEnv(t)
+	session, _ := e.member(t, "ada")
+	flow, state := e.start(t, session)
+	e.callback(t, "code=c&state="+url.QueryEscape(state), session, flow)
+	before := e.status(t, session)
+	if before["connected"] != true {
+		t.Fatalf("not connected: %v", before)
+	}
+
+	resp, body := doJSON(t, e.srv, "POST", "/api/orgs/"+store.DefaultOrgSlug+"/jira/connect?tier=write", "", session)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("write tier: %d", resp.StatusCode)
+	}
+	var wflow *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == jiraFlowCookie {
+			wflow = c
+		}
+	}
+	u, _ := url.Parse(body["url"].(string))
+	e.mu.Lock()
+	calls := *e.calls
+	e.mu.Unlock()
+	r := e.callback(t, "error=access_denied&state="+url.QueryEscape(u.Query().Get("state")), session, wflow)
+	if r.StatusCode != http.StatusFound || r.Header.Get("Location") != "/profile" {
+		t.Fatalf("declined: %d %v", r.StatusCode, r.Header)
+	}
+	e.mu.Lock()
+	after := *e.calls
+	e.mu.Unlock()
+	if after != calls {
+		t.Fatalf("declined consent called Atlassian %d times", after-calls)
+	}
+	if st := e.status(t, session); fmt.Sprint(st) != fmt.Sprint(before) {
+		t.Fatalf("connection changed: %v -> %v", before, st)
+	}
+}
