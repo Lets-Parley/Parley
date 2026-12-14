@@ -182,7 +182,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		var err error
 		org, _, err = a.orgs.MembershipBySlug(r.Context(), body.Org, p.UserID)
 		if errors.Is(err, store.ErrNoOrg) || errors.Is(err, store.ErrNotOrgMember) {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 		if err != nil {
@@ -207,7 +207,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !member {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 	}

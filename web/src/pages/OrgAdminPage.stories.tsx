@@ -38,6 +38,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["admin", "acme", "spaces"], empty ? [] : spaces);
   qc.setQueryData(["admin", "acme", "audit"], { pageParams: [null], pages: [empty ? [] : audit] });
   qc.setQueryData(["admin", "acme", "audit", "settings"], { retentionDays: 365 });
+  qc.setQueryData(["admin", "acme", "invites", "settings"], parameters.invites ?? { invitesEnroll: false, selfService: false });
   qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: [] });
   qc.setQueryData(["catalog"], { can_upload: false, plugins: [] });
   return (
@@ -81,6 +82,13 @@ export const Empty: Story = { parameters: { route: "/o/acme/admin/spaces", empty
 export const WideAudit: Story = { ...Audit, globals: wide };
 export const PhoneSpaces: Story = { ...Spaces, globals: phone };
 export const PhoneMembers: Story = { globals: phone };
+/** A claimed org that lets invites add people. */
+export const InvitesAddToOrg: Story = { parameters: { invites: { invitesEnroll: true, selfService: false } } };
+/** A claimed org whose invites seat people in their space only. */
+export const InvitesSpaceOnly: Story = { parameters: { invites: { invitesEnroll: false, selfService: false } } };
+/** A self-service org: invites always add people, so there is nothing to choose. */
+export const InvitesSelfService: Story = { parameters: { invites: { invitesEnroll: false, selfService: true } } };
+export const PhoneInvitesAddToOrg: Story = { ...InvitesAddToOrg, globals: phone };
 
 /** When starts newest first and flips on a press; the header says which way it runs. */
 export const AuditSort: Story = {

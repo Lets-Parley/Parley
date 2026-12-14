@@ -239,3 +239,21 @@ func EnrollCapDigest(orgID string) []byte {
 	sum := sha256.Sum256([]byte("enroll|" + orgID))
 	return sum[:]
 }
+
+// InviteCheck reads, without locking or spending anything, whether a handle
+// is live for the target space and whether it enrolls, and whether the
+// person holds a revoked row in the target org. It backs the enroll preview;
+// Enroll re-reads all of it under lock.
+func (s *Spaces) InviteCheck(ctx context.Context, t EnrollTarget, userID string, handleHash []byte) (handleLive, handleEnrolls, revoked bool, err error) {
+	var enrolls *bool
+	err = s.Pool.QueryRow(ctx, `
+		select (select enrolls from space_invite_handles
+		        where token_hash = $1 and space_id = $2 and expires_at > now()),
+		       exists (select 1 from org_members
+		               where org_id = $3 and user_id = $4 and revoked_at is not null)`,
+		handleHash, t.Space.ID, t.Org.ID, userID).Scan(&enrolls, &revoked)
+	if err != nil {
+		return false, false, false, err
+	}
+	return enrolls != nil, enrolls != nil && *enrolls, revoked, nil
+}

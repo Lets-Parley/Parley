@@ -144,7 +144,7 @@ func RequireUser(next http.Handler) http.Handler {
 func rejectLinkPrincipal(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := PrincipalFrom(r.Context()); ok && p.IsLinkGuest() {
-			http.Error(w, `{"error":"a guest joining by link cannot do that"}`, http.StatusForbidden)
+			http.Error(w, `{"error":"a guest joining by link cannot do that","code":"link_guest"}`, http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)

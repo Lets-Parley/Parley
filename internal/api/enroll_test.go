@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -174,6 +175,54 @@ func TestInviteDoesNotUndoARevocation(t *testing.T) {
 	}
 }
 
+func errField(t *testing.T, body, field string) string {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatalf("body %q: %v", body, err)
+	}
+	v, _ := m[field].(string)
+	return v
+}
+
+// Each answer the invite page branches on carries a stable code, through the
+// real /join and /enroll routes, and the preview names the org only once the
+// credential checks out.
+func TestEnrollErrorCodes(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, _ := e.person(t, "Ada")
+	var orgName string
+	if err := e.pool.QueryRow(context.Background(), "select name from orgs where id = $1", e.orgID).Scan(&orgName); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, path, body string
+		status           int
+		code             string
+	}{
+		{"outsider at the join door", "/join", `{"passcode":"` + e.code + `"}`, http.StatusNotFound, "not_org_member"},
+		{"wrong code", "/enroll", `{"passcode":"WRONG234","preview":true}`, http.StatusForbidden, "join_code_mismatch"},
+		{"expired handle, no code", "/enroll", `{"handle":"gone-` + randomSlugSuffix(t) + `"}`, http.StatusForbidden, "invite_expired"},
+		{"expired handle preview", "/enroll", `{"handle":"gone-` + randomSlugSuffix(t) + `","preview":true}`, http.StatusForbidden, "invite_expired"},
+	}
+	for _, c := range cases {
+		got, body := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+c.path, c.body, ada)
+		if got != c.status || errField(t, body, "code") != c.code {
+			t.Errorf("%s = %d %s, want %d %s", c.name, got, body, c.status, c.code)
+		}
+		if strings.Contains(body, orgName) {
+			t.Errorf("%s named the org before the credential checked out: %s", c.name, body)
+		}
+	}
+	got, body := e.enroll(t, `{"passcode":"`+e.code+`","preview":true}`, ada)
+	if got != http.StatusOK || !strings.Contains(body, `"name":"`+orgName+`"`) {
+		t.Fatalf("preview = %d %s, want 200 naming %q", got, body, orgName)
+	}
+	if got, _ := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/join", `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNotFound {
+		t.Fatalf("preview joined: join afterwards = %d, want still 404", got)
+	}
+}
+
 func mustHash(t *testing.T, h string) []byte {
 	t.Helper()
 	b, err := store.HashToken(h)
@@ -263,8 +312,11 @@ func TestClaimedOrgEnrollsOnlyWithTheSwitch(t *testing.T) {
 	ada, adaID := e.person(t, "Ada")
 	joinStatus, joinBody := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/join", `{"passcode":"`+e.code+`"}`, ada)
 	gotStatus, gotBody := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada)
-	if gotStatus != joinStatus || gotBody != joinBody {
-		t.Fatalf("switch off: enroll %d %q, join %d %q: want identical", gotStatus, gotBody, joinStatus, joinBody)
+	// Same status and message as the join door; only the code tells the page
+	// which dead end to draw.
+	if gotStatus != joinStatus || errField(t, gotBody, "error") != errField(t, joinBody, "error") ||
+		errField(t, joinBody, "code") != "not_org_member" || errField(t, gotBody, "code") != "enroll_refused" {
+		t.Fatalf("switch off: enroll %d %q, join %d %q", gotStatus, gotBody, joinStatus, joinBody)
 	}
 	resp, set := doJSON(t, e.fed, "PATCH", "/api/orgs/"+e.org+"/admin/invites/settings", `{"invitesEnroll":true}`, e.admin)
 	if resp.StatusCode != http.StatusOK || set["invitesEnroll"] != true {
@@ -298,8 +350,8 @@ func TestEnrollRefusesOpenModeAndForeignSlugs(t *testing.T) {
 func TestEnrollRefusesALinkGuest(t *testing.T) {
 	e := newEnrollEnv(t, true)
 	_, _, guest := mintAndRedeem(t, e.open, "Guest Room "+randomSlugSuffix(t))
-	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, guest); got != http.StatusForbidden {
-		t.Fatalf("link guest enroll = %d, want 403", got)
+	if got, body := e.enroll(t, `{"passcode":"`+e.code+`"}`, guest); got != http.StatusForbidden || errField(t, body, "code") != "link_guest" {
+		t.Fatalf("link guest enroll = %d %s, want 403 link_guest", got, body)
 	}
 	var guestID string
 	if err := e.pool.QueryRow(context.Background(),

@@ -35,7 +35,7 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	// gateEmbedded refuses this route already; this is the second lock.
 	if p.Embedded || p.IsLinkGuest() {
-		http.Error(w, `{"error":"an invite cannot be used from here"}`, http.StatusForbidden)
+		http.Error(w, `{"error":"an invite cannot be used from here","code":"invite_not_here"}`, http.StatusForbidden)
 		return
 	}
 	var body struct {
@@ -44,6 +44,9 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		// Room is set when the invite was a room link. It only shapes the
 		// audit detail; the room route decides entry on its own.
 		Room bool `json:"room"`
+		// Preview checks the invite and answers with the org's name, without
+		// joining or spending the handle, so the person can be asked first.
+		Preview bool `json:"preview"`
 	}
 	if err := decodeOptional(w, r, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -73,34 +76,53 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		CapWindow:  enrollCapWindow,
 	}
 
-	out := store.EnrollBadHandle
+	// The credential first: a live handle, else the code on the join door's
+	// budget. An open space has no code, so nobody proves anything and it
+	// never enrolls.
+	var hash []byte
 	if body.Handle != "" {
-		if hash, err := store.HashToken(body.Handle); err == nil {
-			in.HandleHash = hash
-			if out, err = a.spaces.Enroll(r.Context(), in); err != nil {
-				http.Error(w, `{"error":"could not join"}`, http.StatusInternalServerError)
-				return
-			}
-		}
+		hash, _ = store.HashToken(body.Handle)
 	}
-	if out == store.EnrollBadHandle {
-		// No usable handle: the passcode decides, on the join door's budget.
-		// An open space has none, so nobody proves anything and it never
-		// enrolls.
+	live, handleEnrolls, revoked, err := a.spaces.InviteCheck(r.Context(), t, p.UserID, hash)
+	if err != nil {
+		http.Error(w, `{"error":"could not join"}`, http.StatusInternalServerError)
+		return
+	}
+	credentialEnrolls := handleEnrolls
+	if live {
+		in.HandleHash = hash
+	} else {
+		if body.Handle != "" && body.Passcode == "" {
+			http.Error(w, expiredInvite, http.StatusForbidden)
+			return
+		}
 		if t.Space.Passcode != "" && !a.checkSpacePasscode(w, r, t.Space, body.Passcode) {
 			return
 		}
-		in.HandleHash = nil
-		in.CodeEnrolls = len(t.Space.Passcode) == passcodeLength
-		if out, err = a.spaces.Enroll(r.Context(), in); err != nil {
-			http.Error(w, `{"error":"could not join"}`, http.StatusInternalServerError)
-			return
-		}
+		credentialEnrolls = len(t.Space.Passcode) == passcodeLength
+		in.CodeEnrolls = credentialEnrolls
 	}
 
+	if body.Preview {
+		if !credentialEnrolls || !in.OrgEnrolls || revoked {
+			http.Error(w, enrollRefused, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"org": map[string]string{"name": t.Org.Name}})
+		return
+	}
+
+	out, err := a.spaces.Enroll(r.Context(), in)
+	if err != nil {
+		http.Error(w, `{"error":"could not join"}`, http.StatusInternalServerError)
+		return
+	}
 	switch out {
+	case store.EnrollBadHandle:
+		// Spent or expired between the check and the lock.
+		http.Error(w, expiredInvite, http.StatusForbidden)
 	case store.EnrollCapped:
-		http.Error(w, `{"error":"too many people joined this org in the last hour — try again later"}`, http.StatusTooManyRequests)
+		http.Error(w, `{"error":"too many people joined this org in the last hour — try again later","code":"enroll_capped"}`, http.StatusTooManyRequests)
 	case store.EnrollJoined:
 		logSecEvent(r, secEvent{Event: "org.member.enroll", Target: p.UserID, Org: t.Org.Slug, Space: t.Space.Slug})
 		w.WriteHeader(http.StatusNoContent)
@@ -109,6 +131,15 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		logSecEvent(r, secEvent{Event: "org.member.enroll", Outcome: "refused", Target: p.UserID, Org: t.Org.Slug, Space: t.Space.Slug})
-		http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+		http.Error(w, enrollRefused, http.StatusNotFound)
 	}
 }
+
+// enrollRefused is the refusal a non-member gets from requireOrgMember, with
+// its own code so the page can tell "this invite cannot add you" apart from
+// "you are outside this org".
+const enrollRefused = `{"error":"no such org","code":"enroll_refused"}`
+
+// expiredInvite answers a handle that is spent or past its lifetime when no
+// code came with it: the link has to be opened again to mint a new one.
+const expiredInvite = `{"error":"this invite has expired — open the link again","code":"invite_expired"}`

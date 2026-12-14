@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   api,
+  errorCode,
   errorText,
   type Deck,
   type Person,
@@ -48,6 +49,7 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { EnrollDeadEnd, EnrollOffer } from "../components/EnrollOffer";
 import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
 import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
@@ -238,8 +240,12 @@ export function SpacePage() {
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
   // A signed-in person outside the org, holding an invite: asked before they
-  // are added to it, never enrolled on load. "refused" is the dead end.
-  const [enrollOffer, setEnrollOffer] = useState<Invite | "refused" | "stale" | null>(null);
+  // are added to it, never enrolled on load. The org's name comes from the
+  // server's preview, which answers only once the invite checks out; the
+  // strings are the dead ends.
+  const [enrollOffer, setEnrollOffer] = useState<
+    { invite: Invite; orgName: string } | "refused" | "stale" | "expired" | null
+  >(null);
   const [enrollError, setEnrollError] = useState("");
   const [enrolling, setEnrolling] = useState(false);
   const navigate = useNavigate();
@@ -379,15 +385,12 @@ export function SpacePage() {
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      // Outside the org: the join door says "no such org" before it looks at
-      // the code. Under a provider an invite may add them, so ask first. A
-      // missing space is a different 404 and never offers anything.
-      if (
-        e instanceof ApiError && e.status === 404 && e.message === "no such org" && authMode.data?.mode === "oidc" &&
-        (invite.handle || invite.passcode)
-      ) {
-        setEnrollOffer(invite);
+      // Outside the org: the join door refuses before it looks at the code.
+      // Under a provider an invite may add them, so check the invite and ask
+      // first. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode === "oidc" && (invite.handle || invite.passcode)) {
         setPending({});
+        void previewEnroll(invite);
         return;
       }
       setError(joinRefusal(e, !!invite.handle));
@@ -414,7 +417,29 @@ export function SpacePage() {
 
   const sp = space.data;
 
-  async function enroll(invite: Invite) {
+  // The dead end a refused invite lands on, by the server's code; anything
+  // else (a throttle, a session that cannot use invites) is only reported.
+  function enrollDeadEnd(e: unknown): "refused" | "stale" | "expired" | null {
+    const code = errorCode(e);
+    if (code === "enroll_refused") return "refused";
+    if (code === "join_code_mismatch") return "stale";
+    if (code === "invite_expired") return "expired";
+    return null;
+  }
+
+  async function previewEnroll(invite: Invite) {
+    const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+    try {
+      const r = await api<{ org: { name: string } }>("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, preview: true });
+      setEnrollOffer({ invite, orgName: r.org.name });
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end) setEnrollOffer(end);
+      else setError(errorText(e));
+    }
+  }
+
+  async function enroll(invite: Invite, orgName: string) {
     if (enrolling) return;
     setEnrolling(true);
     try {
@@ -422,46 +447,29 @@ export function SpacePage() {
       await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
       setEnrollOffer(null);
       void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say(`You're in ${org}`);
+      say(`You're in ${orgName}`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 429) setEnrollError(errorText(e));
-      // 403 is the join code: changed since the link was made, or mistyped.
-      else if (e instanceof ApiError && e.status === 403) setEnrollOffer("stale");
-      else setEnrollOffer("refused");
+      const end = enrollDeadEnd(e);
+      if (end) setEnrollOffer(end);
+      else setEnrollError(errorText(e));
     } finally {
       setEnrolling(false);
     }
   }
 
-  if (enrollOffer === "stale") {
-    return (
-      <DeadEnd
-        title="This invite link is out of date"
-        why={`The join code for ${sp.name} has changed. Ask whoever invited you for a new link.`}
-      />
-    );
-  }
-  if (enrollOffer === "refused") {
-    return (
-      <DeadEnd
-        title={`This invite can't add you to ${org}`}
-        why="Ask an admin of that org to add you, then open the link again."
-      />
-    );
+  if (typeof enrollOffer === "string") {
+    return <EnrollDeadEnd kind={enrollOffer} spaceName={sp.name} />;
   }
   if (enrollOffer && !isMember) {
-    const offer = enrollOffer;
+    const { invite: offer, orgName } = enrollOffer;
     return (
-      <DeadEnd
-        title={`Join ${org}?`}
-        why={`This invite to ${sp.name} also makes you a member of ${org}, so you can see its spaces.`}
-        home={false}
-      >
-        {enrollError && <p role="alert" className="text-sm text-(color:--tt-stop)">{enrollError}</p>}
-        <button type="button" data-lead="" className={buttonLead + " mt-2"} disabled={enrolling} onClick={() => void enroll(offer)}>
-          Join {org}
-        </button>
-      </DeadEnd>
+      <EnrollOffer
+        orgName={orgName}
+        spaceName={sp.name}
+        error={enrollError}
+        busy={enrolling}
+        onJoin={() => void enroll(offer, orgName)}
+      />
     );
   }
 

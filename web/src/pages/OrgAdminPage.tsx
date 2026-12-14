@@ -487,16 +487,30 @@ function InviteSetting({ org }: { org: string }) {
       void qc.invalidateQueries({ queryKey: key });
     },
   });
-  const on = !!saved.data && (saved.data.selfService || saved.data.invitesEnroll);
+  const help = "w-full text-xs text-(color:--tt-ink-soft) text-pretty";
+  if (saved.data?.selfService) {
+    // Nothing to choose: no sign-in claim brings anyone into a self-service
+    // org, so an invite is the only way in.
+    return (
+      <p data-invite-setting className={help}>
+        Invite links always add people to this org. This can't be changed: nobody's sign-in puts them here, so an
+        invite is how people join.
+      </p>
+    );
+  }
   return (
     <>
       <Pick
         label="Invite links add people to"
-        value={on ? "org" : "space"}
-        disabled={!saved.data || saved.data.selfService || save.isPending}
+        value={saved.data?.invitesEnroll ? "org" : "space"}
+        disabled={!saved.data || save.isPending}
         onChange={(v) => save.mutate(v === "org")}
         options={[["space", "Their space only"], ["org", "Their space and this org"]]}
       />
+      <p data-invite-setting className={help}>
+        With “Their space and this org”, anyone signed in who has a space's join code or invite link becomes a member
+        of this org.
+      </p>
       {(saved.error || save.error) && (
         <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
       )}
