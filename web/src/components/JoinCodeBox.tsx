@@ -29,7 +29,7 @@ function lookupError(err: unknown): string {
  * space page, which spends it at the join door, so the code itself never
  * reaches the URL or storage.
  */
-export function JoinCodeBox({ as: H = "h2", bare = false }: { as?: "h2" | "h3"; bare?: boolean } = {}) {
+export function JoinCodeBox({ as: H = "h2", bare = false }: { as?: "h2" | "h3"; bare?: boolean }) {
   const navigate = useNavigate();
   const [error, setError] = useState<string>();
   const [found, setFound] = useState(false);
