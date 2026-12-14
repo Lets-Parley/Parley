@@ -164,6 +164,35 @@ export const InviteOpen: Story = {
   },
 };
 
+/** The popover's menu rules once repainted Copy invite link in the page ink, on the action fill: 1:1 at rest and focus, in both themes. Hover is not asserted: a synthetic hover never matches :hover in this runner. */
+const inviteRender = (copied: boolean) => () => (
+  <div data-menu="" style={{ margin: 24, width: "fit-content" }}>
+    <InviteStrip url="https://parley.example/s/acme/platform" passcode="" onCopyInvite={() => {}} copied={copied} />
+  </div>
+);
+const inviteReadable = (copied: boolean): Story => ({
+  render: inviteRender(copied),
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.ownerDocument.documentElement;
+    const copy = within(canvasElement).getByRole("button", { name: copied ? "Copied" : "Copy invite link" });
+    try {
+      for (const theme of ["light", "dark"]) {
+        root.setAttribute("data-theme", theme);
+        await expect(contrastOf(copy)).toBeGreaterThanOrEqual(4.5);
+        await userEvent.tab();
+        await userEvent.tab();
+        await expect(copy).toHaveFocus();
+        await expect(contrastOf(copy)).toBeGreaterThanOrEqual(4.5);
+        copy.blur();
+      }
+    } finally {
+      root.removeAttribute("data-theme");
+    }
+  },
+});
+export const InviteCopyReadable: Story = inviteReadable(false);
+export const InviteCopiedReadable: Story = inviteReadable(true);
+
 /** While the connection loads, the waiting lead is disabled, and its own text still reads at AA. */
 export const PublicationConnectingReadable: Story = {
   render: pubRender,
