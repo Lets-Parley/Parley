@@ -262,6 +262,35 @@ describe("throw engine", () => {
     }
   });
 
+  it("a throw up to meghan rebounds off her seat like any other landing", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", mulberry(seed));
+      while (!d.landed) stepWorld(world);
+      let top = d.y;
+      for (let i = 0; i < 30 && !d.asleep; i++) { stepWorld(world); top = Math.min(top, d.y); }
+      // Touchdown at 7px a frame at least comes back at E2: 2.1, then 1.65 + 1.2 + 0.75 + 0.3 = 3.9px up.
+      expect(255 - top, `seed ${seed} rebound`).toBeGreaterThanOrEqual(3.9 - 1e-9);
+    }
+  });
+
+  it("a disc resting on meghan under the top rail leaves without rising past the rail", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", mulberry(seed));
+      let rested = false, n = 0;
+      for (; !d.dead && n < 1200; n++) {
+        stepWorld(world);
+        rested ||= d.asleep;
+        if (!rested) continue;
+        // Its center stays a radius under the clip (236 + 19), and from rest it only ever goes down.
+        expect(d.y, `seed ${seed}@${n} y`).toBeGreaterThanOrEqual(255 - 1e-9);
+        expect(d.py - d.y, `seed ${seed}@${n} rise`).toBeLessThanOrEqual(1e-9);
+      }
+      expect(rested && d.dead, `seed ${seed} rested and left`).toBe(true);
+    }
+  });
+
   it("the column rides down without slowing when the disc below rolls off", () => {
     const world = createWorld();
     const [a, b] = ["a", "b", "c"].map((id) => addDisc(world, ev(id, "kyle", "meghan"), meghan, kyle, "place", () => 0.5));
@@ -304,7 +333,18 @@ describe("throw engine", () => {
   // The 390 standup, measured in the browser: felt 16..374 x 16..324, rail 6,
   // heads of radius 23, a two-disc cap. Clips: x 22..368, top 22.
   const SEATS: Record<string, [number, number]> = { carrie: [66.8, 123], kyle: [152.3, 123], yolanda: [237.8, 123], derek: [323.3, 123], meghan: [66.8, 223] };
-  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368 });
+  // The stage gives every head `sky`, the window's top, as it does in the room.
+  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368, sky: 0 });
+
+  it.each(["carrie", "kyle", "yolanda", "derek"])("at 390 a throw up from meghan to %s stays under the top rail", (to) => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "meghan", to), seat(to), seat("meghan"), "fly", mulberry(seed));
+      // The clip at 22 plus a disc's radius, 19.
+      for (let n = 0; n < 200 && !d.landed; n++) { stepWorld(world); expect(d.y, `seed ${seed}@${n}`).toBeGreaterThanOrEqual(41 - 1e-9); }
+      expect(d.landed).toBe(true);
+    }
+  });
 
   /** Every tick, every disc painted inside the rails, and nothing lifted faster than a bounce once it has touched down. */
   function inBounds(rows: Row[], label: string) {

@@ -25,6 +25,8 @@ const E2 = 0.3, SLEEP_V = 1.2, TOP = 1.5;
 /** How much of a rolling support's sideways velocity a disc on it picks up per frame. */
 const CARRY = 0.08;
 const RAD = 180 / Math.PI;
+/** Below the 760px breakpoint (`w` about the window's width) seats sit in a grid with room over the top row: arcs there keep the felt-clipped solve the burst sweeps prove (#1269). */
+const SKY_MIN_W = 760;
 
 /**
  * A head in stage space: center, radius, `w` (twice the x of the table's
@@ -144,7 +146,8 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
       return;
     }
     b.w += (THROW_G / R) * Math.sin(b.th); b.th += b.w;
-    const nx = h.cx + R * Math.sin(b.th), ny = h.cy - R * Math.cos(b.th);
+    // Under the top rail's clip it rolls along the rail until its curve drops below it: never over the rail, never a jump.
+    const nx = h.cx + R * Math.sin(b.th), ny = Math.max(ceiling(h), h.cy - R * Math.cos(b.th));
     b.vx = nx - b.x; b.vy = ny - b.y; b.x = nx; b.y = ny;
     b.va = b.w * RAD * (1 + h.r / (DISC / 2)); // rolling without slipping
     b.ang += b.va;
@@ -227,7 +230,8 @@ export type Bounce = [Disc, number];
 /** The side rails and the top: met in flight or at rest, it stops at the rail and bounces back off it. */
 function rail(b: Disc, hits: Bounce[]) {
   const lo = (b.head.xmin ?? -Infinity) + DISC / 2, hi = (b.head.xmax ?? Infinity) - DISC / 2;
-  const top = b.sky !== undefined && !b.landed && b.mode === "air" ? b.sky : ceiling(b.head);
+  // A flight that rose over the rail keeps the stage's top until it is at rest, so its landing rebounds.
+  const top = b.sky !== undefined && !b.asleep && b.mode === "air" ? b.sky : ceiling(b.head);
   // It bounces within the step: the overshoot past the rail comes back at E2, so it never stops on the line (nor, at any speed, past the other rail).
   if (b.x < lo || b.x > hi) { const r = b.x < lo ? lo : hi; b.vx = Math.sign(r - b.x) * Math.abs(b.vx) * E2; b.x = Math.max(lo, Math.min(hi, r + (r - b.x) * E2)); b.contact = true; hits.push([b, r]); }
   if (b.y < top) { b.vy = Math.abs(b.vy) * E2; b.y = top + (top - b.y) * E2; b.contact = true; }
@@ -428,7 +432,7 @@ function flightFor(a: Head, hd: Head, self: boolean, n: number, jx: number, rnd:
   // climb there and drop. With too little room under the felt's clip, the
   // flight rises over the rail into the stage above it.
   const hNat = (THROW_G * N0 * N0) / 8, above = ty - Math.max(ceil - 6, Math.min(y0, y0 - (vy0 * vy0) / (2 * THROW_G)));
-  if (self || hd.sky === undefined || hd.cy > a.cy - a.r || above >= hNat / 2) return { x: x0, y: y0, vx: dx / N, vy: vy0, ...spin };
+  if (self || hd.sky === undefined || hd.w < SKY_MIN_W || hd.cy > a.cy - a.r || above >= hNat / 2) return { x: x0, y: y0, vx: dx / N, vy: vy0, ...spin };
   const ty1 = Math.max(ty, ceiling(hd));
   let h = Math.min(hNat, ty1 - ceil), over: number | undefined;
   if (h < hNat / 2) { h = Math.min(hNat, ty1 - hd.sky - DISC / 2 - 6); over = hd.sky + DISC / 2; }
