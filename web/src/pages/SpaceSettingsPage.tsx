@@ -10,6 +10,7 @@ import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
 import { TtIcon, type TtIconName } from "../components/TtIcon";
 import { DecksPanel } from "../components/DecksPanel";
 import { StandupSchedulePanel } from "../components/StandupSchedulePanel";
+import { JiraEstimateField } from "../components/JiraEstimateField";
 import { useCopy, useToast } from "../lib/ui";
 import { inviteLink } from "../lib/invite";
 import { LINK_LIFETIME_MS, LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
@@ -211,6 +212,7 @@ export function SpaceSettingsPage() {
                 <div className="tt-card">
                   {/* Keyed so a secret, draft or dialog never follows the owner to another space. */}
                   <StandupWebhook key={`${org}/${sp.slug}`} org={org} slug={sp.slug} />
+                  <JiraEstimateField key={`jira/${org}/${sp.slug}`} org={org} slug={sp.slug} />
                 </div>
               </Band>
               <DangerBand

@@ -52,6 +52,9 @@ let refuseWebhook = "";
 let failHookGets = 0;
 let holdHookGet: Promise<void> | null = null;
 const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
+// The Jira estimate field as GET answers it; null is Jira off (404).
+let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; fields: { id: string; name: string }[] } | null = null;
+const jiraFieldUrl = "/api/orgs/acme/spaces/platform-team/jira-estimate-field";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -74,6 +77,12 @@ vi.mock("../lib/api", async () => {
         if (refuseSchedule) throw new actual.ApiError(400, refuseSchedule);
         schedule = body;
         return { schedule: body };
+      }
+      if (path === jiraFieldUrl) {
+        if (!jiraField) throw new actual.ApiError(404, "not found");
+        if (method === "GET") return jiraField;
+        calls.push([method, path, body]);
+        return { cloudId: "site-1", fieldId: (body as { fieldId: string }).fieldId };
       }
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
@@ -161,6 +170,7 @@ beforeEach(() => {
   refuseWebhook = "";
   failHookGets = 0;
   holdHookGet = null;
+  jiraField = null;
 });
 
 afterEach(() => {
@@ -1462,5 +1472,24 @@ describe("SpaceSettingsPage standup webhook, round 4", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Save, new secret…" }));
     expect(screen.getByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
     expect(calls.filter(([m, p]) => p === webhookUrl && m === "PUT")).toEqual([]);
+  });
+});
+
+describe("SpaceSettingsPage Jira estimate field", () => {
+  const open = () => renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+  it("lets the owner pick a number field by name and id, and saves it", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "site-1", fields: [{ id: "customfield_10016", name: "Story point estimate" }, { id: "customfield_10026", name: "Story Points" }] };
+    open();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story Points (customfield_10026)");
+    await userEvent.click(screen.getByRole("button", { name: "Save field" }));
+    await waitFor(() => expect(calls.filter(([, p]) => p === jiraFieldUrl)).toEqual([["PUT", jiraFieldUrl, { fieldId: "customfield_10026" }]]));
+  });
+
+  it("says to connect Jira when the owner has no connection", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "", fields: [] };
+    open();
+    expect(await screen.findByText(/Connect Jira from your profile/)).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Number field" })).toBeNull();
   });
 });

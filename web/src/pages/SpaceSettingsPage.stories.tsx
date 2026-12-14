@@ -45,6 +45,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["standup-schedule", "acme", "platform"], {
     schedule: { weekdays: [1, 2, 3, 4, 5], openTime: "09:00", timezone: "America/New_York", windowMinutes: 240, enabled: true },
   });
+  qc.setQueryData(["jira-estimate-field", "acme", "platform"], { cloudId: null, fieldId: null, siteId: "", fields: [] });
   // "fetch" leaves the webhook unseeded, so the story's stubbed fetch answers it.
   if (parameters.webhook !== "fetch") qc.setQueryData(["standup-webhook", "acme", "platform"], { url: parameters.webhook ?? null });
   return (

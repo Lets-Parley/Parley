@@ -35,6 +35,11 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 			return &plugin.FetchResponse{Status: 200, Headers: map[string]string{"Content-Type": "application/json"},
 				Body: []byte(`{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`)}, nil
 		}
+		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/field") {
+			return &plugin.FetchResponse{Status: 200, Body: []byte(`[{"id":"customfield_10016","name":"Story point estimate","custom":true,"schema":{"type":"number"}},` +
+				`{"id":"customfield_10026","name":"Story Points","custom":true,"schema":{"type":"number"}},` +
+				`{"id":"customfield_10020","name":"Sprint","custom":true,"schema":{"type":"array"}},{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string"}}]`)}, nil
+		}
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
 			return fakeJiraSearch(r)
 		}

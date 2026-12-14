@@ -132,7 +132,9 @@ func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 }
 
 // NewStory is one story to append to a session's queue.
-type NewStory struct{ Title, Notes, Ref string }
+// NewStory is a story to add. JiraCloudID and JiraKey are set only by the
+// Jira import: the site the issue was read from and its key.
+type NewStory struct{ Title, Notes, Ref, JiraCloudID, JiraKey string }
 
 // LimitError is a batch that would pass the story limit; Fit is how many
 // more the session can take.
@@ -164,6 +166,13 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 					}
 					if known {
 						skipped = append(skipped, st.Ref)
+						// Re-importing a key stamps provenance on the story already here.
+						if st.JiraKey != "" {
+							if _, err := tx.Exec(ctx, "update stories set jira_cloud_id = $3, jira_key = $4 where session_id = $1 and lower(ref) = lower($2)",
+								sessionID, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
+								return err
+							}
+						}
 					} else {
 						add = append(add, st)
 					}
@@ -178,9 +187,9 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 			}
 			for _, st := range add {
 				if _, err := tx.Exec(ctx, `
-				insert into stories (session_id, title, notes, ref, position)
-				values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
-					sessionID, st.Title, st.Notes, st.Ref); err != nil {
+				insert into stories (session_id, title, notes, ref, jira_cloud_id, jira_key, position)
+				values ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
+					sessionID, st.Title, st.Notes, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
 					return err
 				}
 			}
