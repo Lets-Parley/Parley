@@ -373,6 +373,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     // Events still waiting for a seat to commit start here, from the same reads.
     const spawned = pending.current.length ? spawnRef.current(reader) : [];
     let felt: { f: DOMRect; k: number; fall: number; sky?: number } | null = null;
+    let kept: number | undefined;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
       const m = reader.measure(d.to);
@@ -384,7 +385,8 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       // A flight over the rail keeps to the chrome as it is now, scrolled or not.
       // Resized to a phone mid-flight: no sky now, so the flight keeps the one it had and the clip holds it.
       if (d.sky !== undefined && m.sky !== undefined) d.sky = m.sky + DISC / 2;
-      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky ?? (d.sky !== undefined && !d.asleep ? d.sky - DISC / 2 : felt?.sky) };
+      if (m.sky === undefined && d.sky !== undefined && !d.asleep) kept = d.sky - DISC / 2;
+      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky ?? kept };
     }
     for (const id of fx.current.map((f) => f.id).concat([...fxTouched.current])) anchor(id);
     if (felt) {
