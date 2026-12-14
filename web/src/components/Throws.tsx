@@ -212,6 +212,10 @@ type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: numbe
 const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
 const clamp = (v: number, a: number, z: number) => Math.max(a, Math.min(z, v));
 
+const unstyle = (face: HTMLElement) => {
+  face.style.transform = face.style.outline = "";
+};
+
 const paint = (el: HTMLElement, d: Disc, a: number) => {
   const at = paintAt(d, a);
   el.style.transform = `translate(${at.x - DISC / 2}px, ${at.y - DISC / 2}px) rotate(${at.ang}deg) scale(${d.sc})`;
@@ -402,12 +406,19 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       return true;
     });
     for (const id of new Set([...per.keys(), ...fxTouched.current])) {
-      const face = anchor(id)?.el.firstElementChild as HTMLElement | null;
+      const face = (anchor(id)?.el.firstElementChild as HTMLElement | null) ?? null;
       const o = per.get(id);
-      if (!face) continue;
-      faces.current.add(face);
-      face.style.transform = o ? `translateX(${clamp(o.tx, -7, 7)}px) scale(${1 + clamp(o.sx, -0.1, 0.1)}, ${1 + clamp(o.sy, -0.14, 0.14)})` : "";
-      face.style.outline = o?.ring ? `${3 + 7 * o.ring}px solid var(--tt-signal)` : "";
+      // Only faces with a live spring are held: one that ended, or was
+      // replaced by a new node (a reconnect), is cleared and let go.
+      const held = faces.current.get(id);
+      if (held && (held !== face || !o)) {
+        unstyle(held);
+        faces.current.delete(id);
+      }
+      if (!face || !o) continue;
+      faces.current.set(id, face);
+      face.style.transform = `translateX(${clamp(o.tx, -7, 7)}px) scale(${1 + clamp(o.sx, -0.1, 0.1)}, ${1 + clamp(o.sy, -0.14, 0.14)})`;
+      face.style.outline = o.ring ? `${3 + 7 * o.ring}px solid var(--tt-signal)` : "";
     }
     fxTouched.current = new Set(per.keys());
     if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
@@ -418,10 +429,10 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
 
   // Leaving the room (unmount, or a room switch remounting the stage) stops
   // the loop and clears every spring it wrote: a reused avatar never freezes.
-  const faces = useRef(new Set<HTMLElement>());
+  const faces = useRef(new Map<string, HTMLElement>());
   useLayoutEffect(() => () => {
     cancelAnimationFrame(raf.current);
-    for (const face of faces.current) face.style.transform = face.style.outline = "";
+    faces.current.forEach(unstyle);
   }, []);
 
   // New reactions start a disc each. Fixed 60Hz steps; rAF paints.

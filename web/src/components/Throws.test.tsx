@@ -123,9 +123,9 @@ describe("throws on the stage", () => {
     expect(disc!.style.transform).not.toBe(at);
   });
 
-  const Some = ({ ids, reactions, room = "s" }: { ids: string[]; reactions: ReceivedReaction[]; room?: string }) => (
+  const Some = ({ ids, reactions, room = "s", gen = 0 }: { ids: string[]; reactions: ReceivedReaction[]; room?: string; gen?: number }) => (
     <ThrowsProvider sessionId={room} meId="carrie" people={PEOPLE} reactions={reactions} live>
-      {ids.map((id) => <span key={id} data-throw-anchor={id}><span data-face="" /></span>)}
+      {ids.map((id) => <span key={`${id}:${gen}`} data-throw-anchor={id}><span data-face="" /></span>)}
     </ThrowsProvider>
   );
 
@@ -161,6 +161,39 @@ describe("throws on the stage", () => {
     expect(container.querySelector('[data-throw-anchor="kyle"] [data-face]')).toBe(face);
     expect(face.style.transform).toBe("");
     expect(face.style.outline).toBe("");
+  });
+
+  const kyleFace = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-throw-anchor="kyle"] [data-face]')!;
+  const settle = () => { for (let i = 0; i < 120; i++) tick(); };
+
+  it("lets go of a face once its spring ends", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    rerender(<Some ids={["kyle", "derek"]} reactions={[ev("a", "kyle")]} />);
+    tick();
+    const face = kyleFace(container);
+    settle();
+    expect(face.style.transform).toBe("");
+    // Written by someone else after the spring: leaving the room must not touch it.
+    face.style.transform = "rotate(1deg)";
+    rerender(<Some room="t" ids={["kyle", "derek"]} reactions={[]} />);
+    expect(face.style.transform).toBe("rotate(1deg)");
+  });
+
+  it("a reconnect that replaces an avatar mid-spring releases the old node and leaves the new one unstyled", () => {
+    const { rerender, container } = render(<Some ids={["kyle", "derek"]} reactions={[]} />);
+    const list = [ev("a", "kyle")];
+    rerender(<Some ids={["kyle", "derek"]} reactions={list} />);
+    tick();
+    const old = kyleFace(container);
+    expect(old.style.transform).not.toBe("");
+    rerender(<Some ids={["kyle", "derek"]} reactions={list} gen={1} />);
+    const fresh = kyleFace(container);
+    expect(fresh).not.toBe(old);
+    tick();
+    expect(old.style.transform).toBe("");
+    settle();
+    expect(fresh.style.transform).toBe("");
+    expect(fresh.style.outline).toBe("");
   });
 
   it("takes reactions from a feed without re-rendering the seats", () => {
