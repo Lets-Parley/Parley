@@ -468,6 +468,42 @@ function RetentionSetting({ org }: { org: string }) {
   );
 }
 
+/**
+ * Whether a space or room invite also adds its holder to this org. A
+ * self-service org always does (it has no sign-in group to join by), so the
+ * control shows that and stays put; a claimed org or the default org starts
+ * off and an admin turns it on here.
+ */
+function InviteSetting({ org }: { org: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const url = `${adminApi(org)}/invites/settings`;
+  const key = ["admin", org, "invites", "settings"];
+  const saved = useQuery({ queryKey: key, queryFn: () => api<{ invitesEnroll: boolean; selfService: boolean }>("GET", url) });
+  const save = useMutation({
+    mutationFn: (on: boolean) => api("PATCH", url, { invitesEnroll: on }),
+    onSuccess: (_, on) => {
+      toast(on ? "Invites now add people to this org" : "Invites now add people to their space only");
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const on = !!saved.data && (saved.data.selfService || saved.data.invitesEnroll);
+  return (
+    <>
+      <Pick
+        label="Invite links add people to"
+        value={on ? "org" : "space"}
+        disabled={!saved.data || saved.data.selfService || save.isPending}
+        onChange={(v) => save.mutate(v === "org")}
+        options={[["space", "Their space only"], ["org", "Their space and this org"]]}
+      />
+      {(saved.error || save.error) && (
+        <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
+      )}
+    </>
+  );
+}
+
 // The family filter is client-side over the pages loaded so far;
 // move it to a server param if a busy log makes "Load older" tedious.
 function AuditTable({
@@ -615,6 +651,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
         <Search label="Find a member" value={query} onChange={setQuery} />
         <Pick label="Role" value={role} onChange={setRole} options={[["", "Everyone"], ["admin", "Admins"], ["member", "Members"]]} />
         <Pick label="Status" value={status} onChange={setStatus} options={[["all", "All"], ["active", "Active"], ["revoked", "Revoked"]]} />
+        <InviteSetting org={org} />
       </Toolbar>
       {rows.length === 0 ? (
         <EmptyCard
