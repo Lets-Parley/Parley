@@ -63,6 +63,8 @@ vi.mock("../lib/api", async () => {
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
+      if (path === "/api/orgs/acme/admin/invites/settings")
+        return method === "GET" ? { invitesEnroll: false, selfService: false } : { ...(body as object), selfService: false };
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
       if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
       if (path === "/api/orgs/acme/admin/audit")
@@ -309,6 +311,16 @@ describe("org admin hub", () => {
       expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45");
       // A short page is the end of the log.
       expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+    });
+
+    it("turns on invites that add people to a claimed org", async () => {
+      render("/o/acme/admin/members");
+      const select = (await screen.findByLabelText("Invite links add people to")) as HTMLSelectElement;
+      await vi.waitFor(() => expect(select.disabled).toBe(false));
+      expect(select.value).toBe("space");
+      await userEvent.selectOptions(select, "org");
+      await vi.waitFor(() => expect(calls).toContain("PATCH /api/orgs/acme/admin/invites/settings"));
+      expect(bodies).toEqual([{ invitesEnroll: true }]);
     });
 
     it("shortens retention only after a confirm that is not focused", async () => {
