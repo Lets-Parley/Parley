@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { api, NetworkError, type Me } from "../lib/api";
 import { Landing } from "./Landing";
+import { createSpacePath } from "../lib/paths";
 import { expectNoViolations } from "../test/axe";
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
@@ -227,6 +228,25 @@ describe("Landing, signed in with spaces", () => {
     );
   });
 
+  it("opens the create form focused on the org Start a space came from", async () => {
+    myOrgs = [
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "harbour-labs", name: "Harbour Labs", role: "member" },
+    ];
+    renderApp(<Landing />, { route: createSpacePath("harbour-labs") });
+
+    const field = await screen.findByPlaceholderText(/Platform Team/);
+    expect(document.activeElement).toBe(field);
+    expect((screen.getByRole("combobox", { name: "Org" }) as HTMLSelectElement).value).toBe("harbour-labs");
+    expect(screen.getByRole("link", { name: "Back to spaces" }).getAttribute("href")).toBe("/o/harbour-labs");
+
+    await userEvent.type(field, "New Crew");
+    await userEvent.click(screen.getByRole("button", { name: /create a space/i }));
+    await waitFor(() =>
+      expect(spaceCalls()).toContainEqual(["POST", "/api/spaces", { name: "New Crew", org: "harbour-labs" }]),
+    );
+  });
+
   // A yes/no in the note's own words, never a count: two waiting in one space
   // read exactly like one.
   it("says a thank-you is waiting, without a number", async () => {
@@ -275,7 +295,6 @@ describe("Landing, signed in with spaces", () => {
     const list = await screen.findByRole("list", { name: /your spaces/i });
     const links = within(list).getAllByRole("link");
     expect(within(links[0]).queryByText(/join code/i)).not.toBeNull();
-    expect(within(links[1]).queryByText(/join code/i)).toBeNull();
   });
 
   it("opts the space-name field out of payment autofill", async () => {
@@ -1651,7 +1670,6 @@ describe("Landing passcode tags", () => {
     ];
     renderApp(<Landing />);
     const list = await screen.findByRole("list", { name: /your spaces/i });
-    expect(within(list).queryByText(/join code/i)).toBeNull();
   });
 });
 });

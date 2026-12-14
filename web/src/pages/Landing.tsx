@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { Link, matchPath, useNavigate } from "react-router-dom";
+import { Link, matchPath, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -594,7 +594,10 @@ export function Landing() {
   // Where a new space goes, when somebody picked. Left unpicked, it follows
   // the switcher — a create should land in the org on screen — and the picker
   // shows that, so a filter never silently retargets a create.
-  const [createOrg, setCreateOrg] = useState("");
+  // "Start a space" from an org's directory arrives as ?create=<org>: the form
+  // is the point of the visit, aimed at the org the person came from.
+  const arrivedFrom = useSearchParams()[0].get("create");
+  const [createOrg, setCreateOrg] = useState(arrivedFrom ?? "");
   const [find, setFind] = useState("");
   const qc = useQueryClient();
   const [error, setError] = useState("");
@@ -603,7 +606,7 @@ export function Landing() {
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
   // A stranger's create is a quiet second path behind "Start a space".
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(arrivedFrom !== null);
   const [canRetry, setCanRetry] = useState(false);
   const [createUncertain, setCreateUncertain] = useState<PendingCreate | null>(null);
   const [checkedSpaces, setCheckedSpaces] = useState(false);
@@ -856,7 +859,13 @@ export function Landing() {
           </p>
         )}
 
-        {!settling && stranger && !guestRoomId && <JoinCodeBox />}
+        {!settling && arrivedFrom && !guestRoomId && (
+          <Link to={orgPath(arrivedFrom)} className="tt-link self-start text-sm">
+            Back to spaces
+          </Link>
+        )}
+
+        {!settling && stranger && !guestRoomId && !arrivedFrom && <JoinCodeBox />}
 
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
@@ -1357,10 +1366,10 @@ export function Landing() {
         )}
         {/* After the pitch and the join code in reading order; at width the
             grid lifts it into the right-hand column. */}
-        {!settling && stranger && <FeltDemo />}
+        {!settling && stranger && !arrivedFrom && <FeltDemo />}
       </main>
 
-      {!settling && stranger && !guestRoomId && <LinkToSeat />}
+      {!settling && stranger && !guestRoomId && !arrivedFrom && <LinkToSeat />}
 
       {/* A stranger had no way to learn more and no exit. These are the things
           that exist and are checkable — docs, source, license, releases.
