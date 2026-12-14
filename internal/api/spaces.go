@@ -785,8 +785,14 @@ func (a *app) handleMintInviteHandle(w http.ResponseWriter, r *http.Request) {
 	// members, and never add anyone to the org.
 	enrolls := len(sp.Passcode) == passcodeLength
 	plain, hash := store.NewToken()
-	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime), enrolls); err != nil {
+	ok, err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, sp.Passcode, hash, time.Now().Add(store.InviteHandleLifetime), enrolls)
+	if err != nil {
 		http.Error(w, `{"error":"could not prepare the invite"}`, http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		// The code changed after it was checked: the one presented is stale.
+		http.Error(w, passcodeMismatch, http.StatusForbidden)
 		return
 	}
 	// The only time the handle is ever readable: nothing stores it, and no

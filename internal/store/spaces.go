@@ -208,7 +208,13 @@ func (s *Spaces) OrgSlugsForMemberSpaceSlug(ctx context.Context, userID, slug st
 // SetPasscode replaces the passcode, or clears it to open the space.
 // It reports ErrPasscodeTaken when another space holds the code.
 func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) error {
-	_, err := s.Pool.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode)
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", spaceID)
+		return err
+	})
 	if isPasscodeTaken(err) {
 		return ErrPasscodeTaken
 	}
@@ -233,10 +239,17 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //   - Space deletion (Spaces.Delete, custody DeleteSpace, custody purge)
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
-//   - custody.RevokeOrgMember and its promoteSuccessors path lock org_members,
-//     then members, and never lock a spaces row: spaces appears there only in
-//     joins and USING clauses, which take no row locks. With no spaces lock on
-//     that side, no cycle is possible.
+//   - custody.RevokeOrgMember locks the person's spaces (no key update), then
+//     deletes their invite handles, then locks org_members, then members: the
+//     same order, with the handles between spaces and org_members.
+//   - Spaces.Enroll locks an invite handle, then org_members, then members,
+//     and never locks a spaces row (its members insert takes only key share).
+//   - CreateInviteHandle takes share on the space, then inserts a handle.
+//
+// Every writer therefore goes spaces, then invite handles, then org_members,
+// then members. This function deletes the space's handles right after its
+// space lock: a new code, or none, retires every handle minted from the old
+// one, including the ones that would enroll.
 //   - mutateMembership (SetRole, RemoveMember) lock only members rows. custody
 //     AddOwner locks a members row, then takes key share on the space through
 //     its audit insert, which no key update does not block.
@@ -251,6 +264,9 @@ func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passc
 		}
 		if err != nil {
 			return fmt.Errorf("locking the space: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", spaceID); err != nil {
+			return fmt.Errorf("retiring invite handles: %w", err)
 		}
 		err = tx.QueryRow(ctx,
 			"select 1 from org_members where org_id = $1 and user_id = $2 and revoked_at is null for share",
@@ -600,17 +616,28 @@ const InviteHandleLifetime = 5 * time.Minute
 // itself exists in exactly one HTTP response and nowhere else. enrolls marks a
 // handle that may also enroll its holder in the org (see Enroll); only the
 // space's own mint door, given an eight-character code, sets it.
-func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID string, tokenHash []byte, expiresAt time.Time, enrolls bool) error {
-	if _, err := s.Pool.Exec(ctx,
-		"insert into space_invite_handles (token_hash, space_id, expires_at, enrolls) values ($1, $2, $3, $4)",
-		tokenHash, spaceID, expiresAt, enrolls); err != nil {
-		return fmt.Errorf("creating an invite handle: %w", err)
+//
+// passcode is the code the caller checked. The insert happens only while the
+// space still holds it, under a share lock on the space, so a rotation that
+// lands between the check and the insert either waits for this handle (and
+// then deletes it) or leaves nothing to insert: it reports false then.
+func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID, passcode string, tokenHash []byte, expiresAt time.Time, enrolls bool) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `
+		insert into space_invite_handles (token_hash, space_id, expires_at, enrolls)
+		select $1, sp.id, $3, $4 from spaces sp where sp.id = $2 and sp.passcode = $5
+		for share`,
+		tokenHash, spaceID, expiresAt, enrolls, passcode)
+	if err != nil {
+		return false, fmt.Errorf("creating an invite handle: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
 	}
 	// Opportunistic sweep of handles nobody came back for. A spent one is
 	// already gone — redemption deletes it — so this only ever removes rows
 	// that could no longer be redeemed anyway.
 	s.Pool.Exec(ctx, "delete from space_invite_handles where expires_at <= now()")
-	return nil
+	return true, nil
 }
 
 // RedeemInviteHandle spends a handle against one space, reporting whether it

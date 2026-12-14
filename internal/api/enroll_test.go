@@ -404,3 +404,68 @@ func TestEnrollLosesARaceWithRevoke(t *testing.T) {
 		t.Fatalf("revoked %v seated %v", revoked, e.seated(t, adaID))
 	}
 }
+
+// An owner rotating the code, or opening the space, retires every handle
+// minted from the old code, so none of them can still enroll.
+func TestRotatedCodeKillsOutstandingHandles(t *testing.T) {
+	for _, change := range []string{`{}`, `{"open":true}`} {
+		e := newEnrollEnv(t, true)
+		h := e.handle(t, e.code)
+		if got, _ := requestStatus(e.open, "POST", "/api/orgs/"+e.org+"/spaces/"+e.slug+"/passcode", change, e.admin); got != http.StatusOK {
+			t.Fatalf("change %s = %d", change, got)
+		}
+		ada, adaID := e.person(t, "Ada")
+		if got, _ := e.enroll(t, `{"handle":"`+h+`"}`, ada); got == http.StatusNoContent {
+			t.Fatalf("change %s: a handle from the old code still enrolled", change)
+		}
+		if present, _, _ := e.row(t, adaID); present {
+			t.Fatalf("change %s: enrolled through a retired handle", change)
+		}
+	}
+}
+
+// A handle is only inserted while the space still holds the checked code.
+func TestHandleMintRefusesAStaleCode(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	spaces := &store.Spaces{Pool: e.pool}
+	target, err := spaces.EnrollTargetBySlugs(context.Background(), e.org, e.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := spaces.CreateInviteHandle(context.Background(), target.Space.ID, "STALE234", mustHash(t, "x"+randomSlugSuffix(t)), time.Now().Add(time.Minute), true)
+	if err != nil || ok {
+		t.Fatalf("mint against a code the space no longer holds = %v (%v), want refused", ok, err)
+	}
+}
+
+// Enroll locks a handle then org_members; revoke must take the same order, or
+// the two deadlock and one answers 500.
+func TestEnrollAndRevokeDoNotDeadlock(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	if got, _ := e.enroll(t, `{"passcode":"`+e.code+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("enroll = %d", got)
+	}
+	ctx := context.Background()
+	for i := range 12 {
+		if _, err := e.pool.Exec(ctx, "update org_members set revoked_at = null where org_id = $1 and user_id = $2", e.orgID, adaID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.pool.Exec(ctx, `insert into members (space_id, user_id)
+			select id, $3 from spaces where org_id = $1 and slug = $2 on conflict do nothing`, e.orgID, e.slug, adaID); err != nil {
+			t.Fatal(err)
+		}
+		h := e.handle(t, e.currentCode(t))
+		statuses := concurrentStatuses(t, 2, func(j int) (int, error) {
+			if j == 0 {
+				return requestStatus(e.fed, "POST", "/api/orgs/"+e.org+"/spaces/"+e.slug+"/enroll", `{"handle":"`+h+`"}`, ada)
+			}
+			return requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+adaID, "", e.admin)
+		})
+		for _, s := range statuses {
+			if s >= 500 {
+				t.Fatalf("iteration %d: enroll and revoke = %v, want no 5xx", i, statuses)
+			}
+		}
+	}
+}

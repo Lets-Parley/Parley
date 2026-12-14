@@ -431,6 +431,16 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			for no key update`, scope.OrgID, userID); err != nil {
 			return fmt.Errorf("locking the member's spaces: %w", err)
 		}
+		// Their handles go now, before org_members is locked: Spaces.Enroll
+		// locks a handle and then an org_members row, so taking them in the
+		// other order here would deadlock against it.
+		if _, err := tx.Exec(ctx, `
+			delete from space_invite_handles h using spaces sp
+			where h.space_id = sp.id and sp.org_id = $1
+			  and exists (select 1 from members m where m.space_id = sp.id and m.user_id = $2)`,
+			scope.OrgID, userID); err != nil {
+			return fmt.Errorf("dropping invite handles: %w", err)
+		}
 		current, admins, err := lockOrgMembership(ctx, tx, scope.OrgID, userID)
 		// Somebody with no membership row is still revocable: the tombstone is
 		// an upsert precisely so an admin can shut the door before the person
@@ -541,8 +551,7 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 				actor = &scope.ActorID
 			}
 			if _, err := tx.Exec(ctx, `
-				with h as (delete from space_invite_handles where space_id = any($1::uuid[])),
-				r as (
+				with r as (
 					update spaces sp set passcode = v.code
 					from unnest($1::uuid[], $2::text[]) as v(id, code)
 					where sp.id = v.id and sp.passcode <> ''
