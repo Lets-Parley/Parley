@@ -139,7 +139,7 @@ const notInRoom = `{"error":"not in this room"}`
 // handleEmote shows a reaction over the caller's seat, or throws it at
 // another person in the room. Nothing is written: it is sent to this
 // replica's sockets and, through emoteChannel, to the others'. A throw costs
-// two reads: the thrower's seat, then the target's presence and opt-out together.
+// one read: the thrower's seat and the target's presence and opt-out together.
 func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	p, _ := PrincipalFrom(r.Context())
@@ -167,20 +167,14 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 		// A throw comes from a live seat: someone with no seat here (absent,
 		// spectating) cannot aim at anyone, and learns nothing about the target.
 		// Self emotes keep their access.
-		seated, _, err := a.presence.ThrowTarget(r.Context(), sess.ID, p.UserID)
+		seated, present, accepts, err := a.presence.ThrowTarget(r.Context(), sess.ID, p.UserID, to)
 		if err != nil {
-			slog.Error("could not read a thrower's seat", "session", sess.ID, "error", err)
+			slog.Error("could not read a throw", "session", sess.ID, "error", err)
 			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
 			return
 		}
 		if !seated {
 			http.Error(w, `{"error":"take a seat to throw"}`, http.StatusForbidden)
-			return
-		}
-		present, accepts, err := a.presence.ThrowTarget(r.Context(), sess.ID, to)
-		if err != nil {
-			slog.Error("could not read a throw target", "session", sess.ID, "error", err)
-			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
 			return
 		}
 		if !present {
