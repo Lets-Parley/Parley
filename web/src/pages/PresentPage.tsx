@@ -1,7 +1,7 @@
 import { useDocumentTitle, useTheme } from "../lib/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useSession, type ReceivedReaction } from "../lib/useSession";
+import { useSession, type ReactionFeed, type ReceivedReaction } from "../lib/useSession";
 import { api, type Envelope, type Me, type Person } from "../lib/api";
 import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
@@ -126,7 +126,7 @@ export function PresentView({
 }: {
   env: Envelope | undefined; isLoading?: boolean; status: ConnectionStatus; kindHint?: string | null; roomUrl: string | null; meId?: string;
   /** Throws as the room's stage receives them; drawn only while the room allows throws. */
-  reactions?: ReceivedReaction[];
+  reactions?: ReactionFeed | ReceivedReaction[];
   /** The snapshot that caught this view up after the latest reconnect. */
   catchUp?: Envelope | null;
 }) {

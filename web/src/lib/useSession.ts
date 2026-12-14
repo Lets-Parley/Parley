@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Envelope } from "./api";
 import { connectSession, type ConnectionStatus, type Reaction } from "./socket";
@@ -7,6 +7,34 @@ import { connectSession, type ConnectionStatus, type Reaction } from "./socket";
 export const REACTION_TTL_MS = 3000;
 
 export type ReceivedReaction = Reaction & { at: number };
+
+/** The reactions the stage subscribes to: held outside React state, so an emote never re-renders the room. */
+export type ReactionFeed = { get: () => ReceivedReaction[]; subscribe: (on: () => void) => () => void };
+
+function reactionFeed() {
+  let list: ReceivedReaction[] = [];
+  let timer = 0;
+  const subs = new Set<() => void>();
+  const set = (next: ReceivedReaction[]) => {
+    list = next;
+    subs.forEach((on) => on());
+    clearTimeout(timer);
+    if (list.length) timer = window.setTimeout(() => set(list.filter((r) => r.at > Date.now() - REACTION_TTL_MS)), REACTION_TTL_MS);
+  };
+  return {
+    get: () => list,
+    subscribe: (on: () => void) => {
+      subs.add(on);
+      return () => void subs.delete(on);
+    },
+    push: (reaction: Reaction) => {
+      // A cross-replica echo carries the same id: one reaction.
+      if (list.some((r) => r.id === reaction.id)) return;
+      const cut = Date.now() - REACTION_TTL_MS;
+      set([...list.filter((r) => r.at > cut), { ...reaction, at: Date.now() }]);
+    },
+  };
+}
 
 export function useSession(
   id: string,
@@ -28,17 +56,11 @@ export function useSession(
   // rather than one object React sees as unchanged.
   const [kicked, setKicked] = useState<{ userId: string; seq: number } | null>(null);
   // Reactions keyed by the server's event id, stamped with this client's
-  // receive time, dropped once older than REACTION_TTL_MS. Tagged with its
+  // receive time, dropped once older than REACTION_TTL_MS. One feed per
   // session, so another room's reactions are never shown here.
-  const [reactions, setReactions] = useState<{ session: string; list: ReceivedReaction[] }>({ session: id, list: [] });
-  useEffect(() => {
-    if (!reactions.list.length) return;
-    const t = window.setTimeout(() => {
-      const cut = Date.now() - REACTION_TTL_MS;
-      setReactions((prev) => ({ ...prev, list: prev.list.filter((r) => r.at > cut) }));
-    }, REACTION_TTL_MS);
-    return () => clearTimeout(t);
-  }, [reactions]);
+  // A new room starts a new feed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const feed = useMemo(() => reactionFeed(), [id]);
   // Rebuild the socket only when one known identity replaces another. The
   // first id arriving after /api/me loads is not a change of identity.
   const [identity, setIdentity] = useState({ key: identityKey, generation: 0 });
@@ -113,14 +135,7 @@ export function useSession(
           prev && prev.version > env.version ? prev : env,
         );
       },
-      onEmote: (reaction) =>
-        setReactions((prev) => {
-          const list = prev.session === id ? prev.list : [];
-          // A cross-replica echo carries the same id: one reaction.
-          if (list.some((r) => r.id === reaction.id)) return prev;
-          const cut = Date.now() - REACTION_TTL_MS;
-          return { session: id, list: [...list.filter((r) => r.at > cut), { ...reaction, at: Date.now() }] };
-        }),
+      onEmote: feed.push,
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
       onStatus: (s, reason) => {
         setStatus(s);
@@ -141,7 +156,7 @@ export function useSession(
       },
     });
     return stop;
-  }, [id, qc, active, identity.generation]);
+  }, [id, qc, active, identity.generation, feed]);
 
-  return { ...query, status, kickReason, kicked, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: reactions.session === id ? reactions.list : [] };
+  return { ...query, status, kickReason, kicked, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: feed as ReactionFeed };
 }

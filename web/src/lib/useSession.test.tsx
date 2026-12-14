@@ -389,7 +389,23 @@ describe("useSession identity", () => {
     act(() => hub.onEmote({ id: "a1", from: "kyle", to: "kyle", emote: "party" }));
     act(() => hub.onEmote({ id: "a2", from: "kyle", to: "kyle", emote: "party" }));
     act(() => hub.onEmote({ id: "a2", from: "kyle", to: "kyle", emote: "party" }));
-    expect(result.current.reactions.map((r) => r.id)).toEqual(["a1", "a2"]);
+    expect(result.current.reactions.get().map((r) => r.id)).toEqual(["a1", "a2"]);
+  });
+
+  it("takes an emote without re-rendering the room that holds the session", async () => {
+    let renders = 0;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => ({ status: 200, ok: true, text: async () => JSON.stringify(envelope(1)) }) as Response,
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => { renders += 1; return useSession("sess-1"); }, { wrapper });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    const before = renders;
+    act(() => hub.onEmote({ id: "e1", from: "kyle", to: "meghan", emote: "heart" }));
+    act(() => hub.onEmote({ id: "e2", from: "kyle", to: "meghan", emote: "party" }));
+    expect(renders).toBe(before);
+    expect(result.current.reactions.get().map((r) => r.id)).toEqual(["e1", "e2"]);
   });
 
   it("drops reactions older than their lifetime, so a late mount never replays them", async () => {
@@ -398,9 +414,9 @@ describe("useSession identity", () => {
       const { result } = mount();
       await vi.waitFor(() => expect(result.current.data).toBeTruthy());
       act(() => hub.onEmote({ id: "old", from: "kyle", to: "meghan", emote: "heart" }));
-      expect(result.current.reactions).toHaveLength(1);
+      expect(result.current.reactions.get()).toHaveLength(1);
       act(() => { vi.advanceTimersByTime(3001); });
-      expect(result.current.reactions).toEqual([]);
+      expect(result.current.reactions.get()).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -414,8 +430,8 @@ describe("useSession identity", () => {
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
     const { result, rerender } = renderHook(({ id }: { id: string }) => useSession(id), { wrapper, initialProps: { id: "sess-1" } });
     act(() => hub.onEmote({ id: "h1", from: "kyle", to: "kyle", emote: "heart" }));
-    expect(result.current.reactions).toHaveLength(1);
+    expect(result.current.reactions.get()).toHaveLength(1);
     rerender({ id: "sess-2" });
-    expect(result.current.reactions).toEqual([]);
+    expect(result.current.reactions.get()).toEqual([]);
   });
 });
