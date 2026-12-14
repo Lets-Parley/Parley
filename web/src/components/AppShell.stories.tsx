@@ -249,3 +249,34 @@ export const InviteOpenPhone: Story = {
     await expect(painted[0]).toMatchObject({ lead: true, seen: true });
   },
 };
+
+/** A name of 8+ characters, far past anything a chip can spell out (#1141). */
+const longName = "Bartholomew Featherstonehaugh-Cholmondeley";
+const wide1920 = { viewport: { options: { wide1920: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" } } } };
+
+/** The rail chip holds its face inside the rail, whatever the name. At 390 there is no rail, so the page itself must not scroll sideways. */
+const chipFitsRail = (width: number): NonNullable<Story["play"]> => async ({ canvasElement }) => {
+  await expect(window.innerWidth).toBe(width);
+  const rail = width > 760;
+  const root = canvasElement.ownerDocument.documentElement;
+  await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+  const nav = canvasElement.querySelector<HTMLElement>("[data-rail]")!;
+  await expect(getComputedStyle(nav).display !== "none").toBe(rail);
+  if (!rail) return;
+  const chip = nav.querySelector<HTMLElement>("[data-rail-me] button")!;
+  await expect(chip).toHaveAccessibleName(`${longName} — account menu`);
+  const [r, c, d] = [nav, chip, nav.querySelector<HTMLElement>("[data-rail-me] [data-avatar-disc]")!].map((el) => el.getBoundingClientRect());
+  await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
+  for (const box of [c, d]) {
+    await expect(box.left).toBeGreaterThanOrEqual(r.left);
+    await expect(box.right).toBeLessThanOrEqual(r.right);
+  }
+  await expect(d.right).toBeLessThanOrEqual(c.right + 3);
+};
+const longMe = { id: "carrie", name: longName, avatarHue: 200 };
+export const RailChipLongName390: Story = { args: { me: longMe }, globals: { viewport: { value: "phone", isRotated: false } }, play: chipFitsRail(390) };
+export const RailChipLongName390Dark: Story = { ...RailChipLongName390, globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };
+export const RailChipLongName1440: Story = { args: { me: longMe }, globals: { viewport: { value: "wide1440", isRotated: false } }, play: chipFitsRail(1440) };
+export const RailChipLongName1440Dark: Story = { ...RailChipLongName1440, globals: { viewport: { value: "wide1440", isRotated: false }, theme: "dark" } };
+export const RailChipLongName1920: Story = { args: { me: longMe }, parameters: wide1920, globals: { viewport: { value: "wide1920", isRotated: false } }, play: chipFitsRail(1920) };
+export const RailChipLongName1920Dark: Story = { ...RailChipLongName1920, globals: { viewport: { value: "wide1920", isRotated: false }, theme: "dark" } };
