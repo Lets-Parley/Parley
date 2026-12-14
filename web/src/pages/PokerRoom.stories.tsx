@@ -270,6 +270,13 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       await expect(!!hit && back.contains(hit), `${id}'s card ${box(r)} shows; topmost is ${hit?.outerHTML.slice(0, 60)}`).toBe(true);
     }
+    // Focus scrolls every seat control clear of the docked hand (WCAG 2.4.11).
+    for (const b of seats.flatMap((s) => [...s.querySelectorAll<HTMLElement>("button")])) {
+      b.focus();
+      const r = b.getBoundingClientRect();
+      const top = canvasElement.querySelector<HTMLElement>("[data-poker-hand]")!.getBoundingClientRect().top;
+      if (r.height > 0) await expect(r.bottom <= top, `${b.getAttribute("aria-label") ?? b.textContent} ${box(r)} focused under the dock at ${top}`).toBe(true);
+    }
     if (paged) { canvasElement.querySelector("main")?.scrollTo(0, 0); window.scrollTo(0, 0); }
     const mine = canvasElement.querySelector<HTMLElement>('[data-seat-user="marcus"]')!.getBoundingClientRect();
     await expect(onScreen(mine), `your seat ${box(mine)} on screen`).toBe(true);
