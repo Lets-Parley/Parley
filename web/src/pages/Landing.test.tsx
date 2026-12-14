@@ -238,12 +238,31 @@ describe("Landing, signed in with spaces", () => {
     const field = await screen.findByPlaceholderText(/Platform Team/);
     expect(document.activeElement).toBe(field);
     expect((screen.getByRole("combobox", { name: "Org" }) as HTMLSelectElement).value).toBe("harbour-labs");
-    expect(screen.getByRole("link", { name: "Back to spaces" }).getAttribute("href")).toBe("/o/harbour-labs");
+    expect(screen.getByRole("heading", { name: "Start a space in Harbour Labs" })).toBeTruthy();
+    expect(screen.queryByText(/Joining a teammate/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to Harbour Labs spaces" }).getAttribute("href")).toBe("/o/harbour-labs");
 
     await userEvent.type(field, "New Crew");
     await userEvent.click(screen.getByRole("button", { name: /create a space/i }));
     await waitFor(() =>
       expect(spaceCalls()).toContainEqual(["POST", "/api/spaces", { name: "New Crew", org: "harbour-labs" }]),
+    );
+  });
+
+  it.each(["", "?create=", "?create=elsewhere"])("ignores an unusable create intent %j", async (q) => {
+    myOrgs = [
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "harbour-labs", name: "Harbour Labs", role: "member" },
+    ];
+    renderApp(<Landing />, { route: "/" + q });
+
+    await screen.findByRole("button", { name: "Harbour Labs" });
+    expect(screen.queryByRole("link", { name: /^Back to/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Start a space in/ })).toBeNull();
+    await userEvent.type(screen.getByPlaceholderText(/Platform Team/), "New Crew");
+    await userEvent.click(screen.getByRole("button", { name: /create a space/i }));
+    await waitFor(() =>
+      expect(spaceCalls()).toContainEqual(["POST", "/api/spaces", { name: "New Crew", org: "acme" }]),
     );
   });
 
@@ -1998,5 +2017,34 @@ describe("Landing, a stranger with a join code", () => {
     } finally {
       window.matchMedia = real;
     }
+  });
+});
+
+describe("Landing, signed in with no spaces yet", () => {
+  beforeEach(() => {
+    mySpaces = [];
+    myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
+  });
+
+  it("puts the create form first when Start a space brought them here", async () => {
+    const { container } = renderApp(<Landing />, { route: createSpacePath("acme") });
+
+    const field = await screen.findByPlaceholderText(/Platform Team/);
+    expect(document.activeElement).toBe(field);
+    expect(screen.getByRole("link", { name: "Back to Acme spaces" }).getAttribute("href")).toBe("/o/acme");
+    expect(screen.getByRole("heading", { level: 1, name: "Start a space in Acme" })).toBeTruthy();
+    expect(screen.queryByText(/join code/i)).toBeNull();
+    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(container.querySelector("[data-steps]")).toBeNull();
+    expect(container.querySelector("[data-demo], [data-felt-demo]")).toBeNull();
+    expect(container.querySelector('form[data-create="panel"]')).not.toBeNull();
+  });
+
+  it("keeps join-first on plain /", async () => {
+    const { container } = renderApp(<Landing />);
+
+    await screen.findByText(/Name a table/);
+    expect(screen.getAllByText(/join code/i).length).toBeGreaterThan(0);
+    expect(container.querySelector("[data-steps]")).not.toBeNull();
   });
 });
