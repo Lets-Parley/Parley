@@ -109,6 +109,8 @@ func TestSettingsPatchIsAllOrNothing(t *testing.T) {
 	} {
 		if resp, body := doJSON(t, srv, http.MethodPatch, "/api/me/settings", bad, ada); resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s: got %d (%v), want 400", bad, resp.StatusCode, body)
+		} else {
+			checkJSONErrorHeaders(t, resp.Header)
 		}
 	}
 	_, got := doJSON(t, srv, http.MethodGet, "/api/me", "", ada)
@@ -130,6 +132,7 @@ func TestNotificationSettingsRefusesAnotherAccount(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("mismatched userId: got %d (%v), want 409", resp.StatusCode, body)
 	}
+	checkJSONErrorHeaders(t, resp.Header)
 	for name, cookie := range map[string]*http.Cookie{"Ada": ada, "Mel": mel} {
 		_, got := doJSON(t, srv, http.MethodGet, "/api/me", "", cookie)
 		if got["notificationSounds"] != false || got["announceThrows"] != false {

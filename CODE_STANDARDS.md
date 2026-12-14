@@ -80,10 +80,20 @@ not require unrelated edits to existing cleanup.
 
 ## HTTP
 
-Success responses use the package-local `writeJSON`. Errors use a literal JSON
-body, for example
-``http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)``.
-The message is lowercase and explains the problem to a person.
+Success responses use the package-local `writeJSON`. New JSON API handlers in
+`internal/api` use `writeError(w, status, message)` for an error with one message.
+Use `writeJSON` with the existing response shape for structured errors that
+carry fields. Set `Retry-After` and other response headers before writing the
+status. Error messages are lowercase and explain the problem to a person.
+
+Migrate existing handlers a route family at a time. The first family is the
+identity handlers for `/api/me`, `/api/me/avatar`, and `/api/me/settings`.
+Other handlers and middleware may still send JSON error bodies through
+`http.Error` with a `text/plain` media type. Search for JSON literals in
+`http.Error` calls and uses of `httprequest.WriteDecodeError` to enumerate that
+migration. Browser navigations under `/auth/`, WebSocket upgrade failures,
+calendar feeds under `/ics/`, and the API's unmatched-route response may
+intentionally use non-JSON responses.
 
 Kind configs decode with `DisallowUnknownFields`. A `StateFunc` returns only
 redacted, client-safe data, because that result is broadcast to every
