@@ -5,7 +5,7 @@ description: What an org admin can and cannot see, and the three ways someone re
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/store/enroll.go", "internal/db/migrations/0072_invites_enroll.sql", internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/store/enroll.go", "internal/db/migrations/0072_invites_enroll.sql", "internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
 
 An organization is a tenancy boundary. Spaces belong to one, slugs are unique
 inside one rather than across the instance, and every space route on the API is
@@ -154,7 +154,7 @@ a member of the space's org as well as the space, through
 - **Which orgs.** A self-service org (no claim value) enrolls. A claimed org
   and the default org enroll only after an org admin sets *Invite links add
   people to* on the members tab; it is off by default. Open mode never enrolls.
-- **Asked, never automatic.** The page asks "Join {org}?" and enrolls only when
+- **Asked, never automatic.** The page asks "Join *org name*?" and enrolls only when
   the person presses the button.
 - **What membership grants.** The org's listed spaces, entry to its open
   spaces, creating listed spaces and connecting Jira. Not org admin or plugin
