@@ -502,6 +502,16 @@ jobs:
             || { echo "default image boot line is missing fips140=off"; cat /tmp/parley-ci-boot.txt >&2; exit 1; }
       - name: Verify sign-in through the source and release Compose files
         run: node scripts/tests/compose-auth-test.mjs
+      - name: Check settings in source and generated release Compose
+        run: |
+          set -eu
+          scripts/tests/compose-settings-test.sh docker-compose.yml
+          output=$(mktemp -d)
+          trap 'rm -rf "$output"' EXIT
+          scripts/render-release-manifests.sh v1.2.3 sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef "$output"
+          scripts/tests/compose-settings-test.sh "$output/parley-v1.2.3-compose.yml"
+      - name: Smoke test Compose settings
+        run: scripts/tests/compose-settings-smoke.sh
       - name: Export image
         run: docker save parley:ci | gzip > parley-ci.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
