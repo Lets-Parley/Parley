@@ -614,3 +614,45 @@ func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
 		t.Fatalf("a real import was not heard: %d", resp.StatusCode)
 	}
 }
+
+// Connect asks for the write tier only when told to, refuses any other tier,
+// and the status reports a write-capable grant from the stored scopes.
+func TestJiraConnectWriteTierAndCanWrite(t *testing.T) {
+	e := newJiraEnv(t)
+	session, userID := e.member(t, "ada")
+	base := "/api/orgs/" + store.DefaultOrgSlug + "/jira/connect"
+	resp, body := doJSON(t, e.srv, "POST", base+"?tier=write", "", session)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("write tier: %d %v", resp.StatusCode, body)
+	}
+	u, _ := url.Parse(body["url"].(string))
+	if got := u.Query().Get("scope"); got != "read:jira-work write:issue:jira offline_access" {
+		t.Fatalf("write tier scope = %q", got)
+	}
+	for _, bad := range []string{"admin", "WRITE", "write%20delete"} {
+		if resp, _ := doJSON(t, e.srv, "POST", base+"?tier="+bad, "", session); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("tier %q: %d", bad, resp.StatusCode)
+		}
+	}
+
+	flow, state := e.start(t, session)
+	e.callback(t, "code=c&state="+url.QueryEscape(state), session, flow)
+	if st := e.status(t, session); st["canWrite"] != false {
+		t.Fatalf("read grant canWrite = %v", st["canWrite"])
+	}
+	for _, c := range []struct {
+		scopes []string
+		want   bool
+	}{
+		{[]string{"read:jira-work", "write:issue:jira", "offline_access"}, true},
+		{[]string{"read:jira-work", "write:issue:jira", "write:jira-work"}, false},
+		{[]string{"write:issue:jira"}, false},
+	} {
+		if _, err := e.pool.Exec(context.Background(), `update jira_user_connections set scopes = $1 where user_id = $2`, c.scopes, userID); err != nil {
+			t.Fatal(err)
+		}
+		if st := e.status(t, session); st["canWrite"] != c.want {
+			t.Fatalf("scopes %v: canWrite = %v", c.scopes, st["canWrite"])
+		}
+	}
+}

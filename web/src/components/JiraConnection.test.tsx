@@ -61,3 +61,43 @@ describe("JiraConnection busy", () => {
 function within2(dialog: HTMLElement) {
   return [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Disconnect")!;
 }
+
+describe("JiraConnection write tier", () => {
+  function record(status: unknown) {
+    const posts: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if ((init?.method ?? "GET") === "GET") return { status: 200, ok: true, text: async () => JSON.stringify(status) } as Response;
+      posts.push(String(input));
+      // Never resolves: the page would be leaving for Atlassian.
+      return new Promise<Response>(() => {});
+    });
+    return posts;
+  }
+
+  it("a read-only connection offers to allow writing estimates, which asks Atlassian for the write tier", async () => {
+    const posts = record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: false });
+    renderApp(<JiraConnection orgs={orgs} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Allow writing estimates" }));
+    expect(posts).toEqual(["/api/orgs/acme/jira/connect?tier=write"]);
+  });
+
+  it("a write-capable connection says so and offers no second grant", async () => {
+    record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: true });
+    renderApp(<JiraConnection orgs={orgs} />);
+    expect(await screen.findByText("Parley may also set an estimate field on Jira issues, as you.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
+  });
+
+  it("reconnecting keeps the write tier a person already granted, and connecting fresh asks for read", async () => {
+    const posts = record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: true, canWrite: true });
+    const { unmount } = renderApp(<JiraConnection orgs={orgs} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Reconnect Jira" }));
+    unmount();
+    vi.restoreAllMocks();
+    const fresh = record({ connected: false, sites: [], needsReconnect: false });
+    renderApp(<JiraConnection orgs={orgs} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connect Jira" }));
+    expect(posts).toEqual(["/api/orgs/acme/jira/connect?tier=write"]);
+    expect(fresh).toEqual(["/api/orgs/acme/jira/connect"]);
+  });
+});
