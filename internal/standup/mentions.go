@@ -48,11 +48,10 @@ var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // a blocker in this standup. The body says which ("needed"), so a retry lands
 // on the same answer.
 //
-// Nothing about a mention reaches buildState: that payload goes to every
-// socket in the room, and "needs you" is the mentioned person's alone. The
-// version bump is what tells each client to re-read its own list through
-// GET /api/sessions/{id}/mentions — and it happens only when a row actually
-// changed, so a repeat or a withdrawal of nothing cannot make the room refetch.
+// The shared state carries only a revision, maintained by the mention table
+// trigger. A changed row bumps the session version and publishes that revision.
+// Each member fetches their own list through GET /api/sessions/{id}/mentions.
+// Repeated writes leave both revisions unchanged.
 //
 // The order of refusals is authorization first: a caller who is not a member
 // is 403 whatever else is wrong, then a sync standup is 409, then a bad target
@@ -167,29 +166,31 @@ func insertMention(ctx context.Context, tx pgx.Tx, spaceID, sessionID, from, to 
 	return tag.RowsAffected() > 0, nil
 }
 
-// Mentions is one person's own view of a standup's mentions: who asked them
-// for help (needsYou) and whom they asked (asked). It is served per caller,
-// never broadcast. Ids only; names come off the envelope's participants.
-func Mentions(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string) (needsYou, asked []string, err error) {
-	needsYou, asked = []string{}, []string{}
-	rows, err := pool.Query(ctx, `
-		select from_user_id::text, to_user_id::text from standup_mentions
-		where session_id = $1 and (to_user_id = $2 or from_user_id = $2)
-		order by created_at, from_user_id, to_user_id`, sessionID, userID)
-	if err != nil {
-		return nil, nil, err
+// MentionView includes the room revision from the same snapshot as the
+// caller's two lists. Neither list is part of shared state.
+type MentionView struct {
+	NeedsYou []string `json:"needsYou"`
+	Asked    []string `json:"asked"`
+	Revision int64    `json:"revision"`
+}
+
+// Mentions reads a person's private list and its revision in one statement.
+func Mentions(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string) (MentionView, error) {
+	view := MentionView{NeedsYou: []string{}, Asked: []string{}}
+	err := pool.QueryRow(ctx, `
+		select s.standup_mentions_revision,
+		       coalesce(array_agg(m.from_user_id::text order by m.created_at, m.from_user_id)
+		          filter (where m.to_user_id = $2), array[]::text[]),
+		       coalesce(array_agg(m.to_user_id::text order by m.created_at, m.to_user_id)
+		          filter (where m.from_user_id = $2), array[]::text[])
+		from sessions s
+		left join standup_mentions m on m.session_id = s.id
+		  and (m.to_user_id = $2 or m.from_user_id = $2)
+		where s.id = $1
+		group by s.id`, sessionID, userID).Scan(&view.Revision, &view.NeedsYou, &view.Asked)
+	// A concurrently deleted room has no remaining mentions.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return view, nil
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var from, to string
-		if err := rows.Scan(&from, &to); err != nil {
-			return nil, nil, err
-		}
-		if to == userID {
-			needsYou = append(needsYou, from)
-		} else {
-			asked = append(asked, to)
-		}
-	}
-	return needsYou, asked, rows.Err()
+	return view, err
 }
