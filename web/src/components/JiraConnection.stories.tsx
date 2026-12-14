@@ -213,3 +213,24 @@ const quietHandoff = (globals?: Story["globals"]): Story => ({
 });
 export const QuietHandoff = quietHandoff();
 export const QuietHandoffDark = quietHandoff({ theme: "dark" });
+
+/** Read-only grant: the write offer sits under the connected row. */
+export const AllowWriting: Story = {
+  parameters: { status: { acme: connected } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole("button", { name: "Allow writing estimates" })).toBeTruthy();
+    await expect(c.getByText("Connected to acme")).toBeTruthy();
+  },
+};
+export const AllowWritingNarrow: Story = { ...AllowWriting, globals: phone };
+/** Write-capable grant: no second offer. */
+export const WritesEstimates: Story = {
+  parameters: { status: { acme: { ...connected, canWrite: true } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByText("You allowed Parley to set an estimate field on Jira issues, as you.")).toBeTruthy();
+    await expect(c.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
+  },
+};
+export const WritesEstimatesDark: Story = { ...WritesEstimates, globals: { theme: "dark" } };
