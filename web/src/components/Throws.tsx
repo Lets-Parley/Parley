@@ -194,9 +194,10 @@ function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null;
   const cap = cs ? parseInt(cs.getPropertyValue("--tt-throw-cap")) || undefined : undefined;
   let sky: number | undefined;
   if (felt && innerWidth > 760) {
-    // The top bar, and whatever comes before the felt or any box holding it, wherever it ends above the felt.
+    // The top bar, and everything that comes before the felt or any box holding it (a header, a strip, a button
+    // row; not only the nearest, which may be an empty live region), wherever it ends above the felt.
     const ends = [document.querySelector("[data-top]")];
-    for (let e: Element | null = feltEl; e; e = e.parentElement) ends.push(e.previousElementSibling);
+    for (let e: Element | null = feltEl; e; e = e.parentElement) for (let p = e.previousElementSibling; p; p = p.previousElementSibling) ends.push(p);
     sky = 0;
     for (const e of ends) { const b = e?.getBoundingClientRect().bottom ?? 0; if (b <= felt.top) sky = Math.max(sky, b); }
   }
@@ -381,8 +382,9 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       heads.current.set(d, { cx: m.cx, cy: m.cy });
       Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax, sky: m.sky });
       // A flight over the rail keeps to the chrome as it is now, scrolled or not.
+      // Resized to a phone mid-flight: no sky now, so the flight keeps the one it had and the clip holds it.
       if (d.sky !== undefined && m.sky !== undefined) d.sky = m.sky + DISC / 2;
-      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky };
+      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky ?? (d.sky !== undefined && !d.asleep ? d.sky - DISC / 2 : felt?.sky) };
     }
     for (const id of fx.current.map((f) => f.id).concat([...fxTouched.current])) anchor(id);
     if (felt) {

@@ -299,6 +299,16 @@ describe("throw engine", () => {
     }
   });
 
+  it("a seat whose rest is over the clip holds one disc: a second arrival tips the first off", () => {
+    const world = createWorld(), rnd = mulberry(1);
+    const first = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
+    for (let n = 0; n < 200 && !first.asleep; n++) stepWorld(world);
+    expect(first.asleep).toBe(true);
+    addDisc(world, ev("b", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
+    // Room under the clip: 1 + floor((240 - 255) / 22), never under 1: one disc. So the first is told to leave at once.
+    expect(first.wantLeave).toBe(true);
+  });
+
   /** One-frame moves at 1440 with the shipped sky: four discs at `to`, as the 390 sweeps throw them. */
   const SEATS1440: Record<string, [number, number]> = { you: [683, 527], topC: [683, 284], TL: [400, 292], TR: [966, 292], L: [135, 345], R: [1305, 345], BL: [300, 500], BR: [1066, 500] };
   const seat1440 = (id: string): Head => ({ cx: SEATS1440[id][0], cy: SEATS1440[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 196 });

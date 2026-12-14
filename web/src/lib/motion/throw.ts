@@ -209,7 +209,7 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
   } else if (b.y >= fl && b.vy > fv && !u && py > floorAt(s, h, b.px) + 3) {
     // Under the seat's floor (it came down past it, beside the head): never lifted onto it; it falls away behind the seats.
     b.mode = "free";
-} else if (b.y >= fl && b.vy > fv && u && stacked(world, b) >= capOf(b.head)) {
+  } else if (b.y >= fl && b.vy > fv && u && stacked(world, b) >= capOf(b.head)) {
     // The column is full: it glances off the top disc along the contact normal and falls away behind the seats.
     const vn = b.vy - fv, nx = Math.max(-1, Math.min(1, (b.x - u.x) / (DISC / 2))) || (b.head.cx < b.head.w / 2 ? 0.3 : -0.3);
     b.y = fl; b.vy = fv - vn * E2; b.vx += (1 + E2) * vn * nx * 0.5; b.mode = "free"; b.contact = true;
