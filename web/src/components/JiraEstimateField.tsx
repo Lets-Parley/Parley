@@ -8,6 +8,7 @@ export type JiraEstimateFieldView = {
   cloudId: string | null;
   fieldId: string | null;
   siteId: string;
+  savedSiteName?: string;
   fields: { id: string; name: string }[];
 };
 
@@ -31,12 +32,16 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
   const value = draft ?? saved;
   const fields = q.data?.fields ?? [];
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
+  const savedName = fields.find((f) => f.id === saved)?.name;
+  const site = q.data?.savedSiteName || q.data?.cloudId || "";
+  // Saved on a site the owner's connection is not on now, or no connection.
+  const stale = !!saved && (!q.data?.siteId || q.data.siteId !== q.data.cloudId);
+
+  async function put(fieldId: string) {
     setBusy(true);
     setError("");
     try {
-      const out = await api<{ cloudId: string | null; fieldId: string | null }>("PUT", url, { fieldId: value });
+      const out = await api<{ cloudId: string | null; fieldId: string | null }>("PUT", url, { fieldId });
       qc.setQueryData(key, { ...q.data, ...out });
       setDraft(null);
     } catch (err) {
@@ -44,6 +49,11 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
     } finally {
       setBusy(false);
     }
+  }
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    void put(value);
   }
 
   return (
@@ -57,10 +67,23 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
           <p className="tt-hint">Loading…</p>
         ) : q.error ? (
           <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{q.error instanceof ApiError ? q.error.message : "Could not load Jira fields."}</p>
-        ) : fields.length === 0 ? (
+        ) : null}
+        {saved && (
+          <p className="tt-hint" data-jira-saved="">
+            Saved: <b>{savedName ? `${savedName} (${saved})` : saved}</b> on site {site}.{" "}
+            <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => void put("")}>Clear</button>
+          </p>
+        )}
+        {stale && (
+          <p role="alert" className="tt-note" data-jira-stale="">
+            <TtIcon name="alert" size={16} />
+            <span>{q.data?.siteId ? "This field was saved for another Jira site, not the one your connection uses now." : "This field was saved by a Jira account that is no longer connected here."}</span>
+          </p>
+        )}
+        {q.isLoading || q.error ? null : fields.length === 0 ? (
           <p className="tt-hint" data-jira-empty="">Connect Jira from your profile, and choose a site with number fields, to pick one here.</p>
         ) : (
-          <form data-rowline="" onSubmit={(e) => void save(e)}>
+          <form data-rowline="" onSubmit={save}>
             <label className="tt-field" htmlFor={selectId}>
               Number field
               <select id={selectId} className="tt-select" value={value} onChange={(e) => setDraft(e.target.value)}>

@@ -11,15 +11,15 @@ import (
 // ownerNumberFields lists the number fields on the owner's chosen Jira site,
 // read through the owner's own connection. No connection or no chosen site
 // is an empty list, not an error.
-func (a *app) ownerNumberFields(r *http.Request) (string, []jira.Field, error) {
+func (a *app) ownerNumberFields(r *http.Request) (jira.Status, []jira.Field, error) {
 	p, _ := PrincipalFrom(r.Context())
 	org := orgFrom(r.Context()).ID
 	st, err := a.jira.Status(r.Context(), org, p.UserID)
 	if err != nil || !st.Connected || st.CloudID == "" {
-		return "", []jira.Field{}, err
+		return st, []jira.Field{}, err
 	}
 	fields, err := a.jira.NumberFields(r.Context(), org, p.UserID, st.CloudID)
-	return st.CloudID, fields, err
+	return st, fields, err
 }
 
 // handleGetJiraEstimateField answers the space's saved field and the fields
@@ -31,12 +31,19 @@ func (a *app) handleGetJiraEstimateField(w http.ResponseWriter, r *http.Request)
 		http.Error(w, `{"error":"could not load the space"}`, http.StatusInternalServerError)
 		return
 	}
-	site, fields, err := a.ownerNumberFields(r)
+	st, fields, err := a.ownerNumberFields(r)
 	if err != nil {
 		writeJiraError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cloudId": cloudID, "fieldId": fieldID, "siteId": site, "fields": fields})
+	// The saved site's name, when it is one of the owner's sites.
+	savedSite := ""
+	for _, s := range st.Sites {
+		if cloudID != nil && s.ID == *cloudID {
+			savedSite = s.Name
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cloudId": cloudID, "fieldId": fieldID, "siteId": st.CloudID, "savedSiteName": savedSite, "fields": fields})
 }
 
 // handlePutJiraEstimateField saves a field from the owner's live list, on the
@@ -52,11 +59,12 @@ func (a *app) handlePutJiraEstimateField(w http.ResponseWriter, r *http.Request)
 	}
 	var cloudID, fieldID *string
 	if body.FieldID != "" {
-		site, fields, err := a.ownerNumberFields(r)
+		st, fields, err := a.ownerNumberFields(r)
 		if err != nil {
 			writeJiraError(w, err)
 			return
 		}
+		site := st.CloudID
 		if site == "" {
 			writeJiraError(w, jira.ErrNotConnected)
 			return

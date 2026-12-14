@@ -33,7 +33,7 @@ type Story = StoryObj<typeof meta>;
 
 /** The owner has no Jira connection: nothing to pick from. */
 export const NoConnection: Story = {
-  parameters: { view: { cloudId: null, fieldId: null, siteId: "", fields: [] } },
+  parameters: { focusCheck: "no-controls", view: { cloudId: null, fieldId: null, siteId: "", fields: [] } },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText(/Connect Jira from your profile/)).toBeInTheDocument();
   },
@@ -52,5 +52,22 @@ export const Saved: Story = {
   parameters: { view: { cloudId: site, fieldId: "customfield_10016", siteId: site, fields } },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("combobox")).toHaveValue("customfield_10016");
+  },
+};
+
+/** Saved for a site other than the one the owner's connection uses now. */
+export const OtherSite: Story = {
+  parameters: { view: { cloudId: "22222222-2222-4222-8222-222222222222", fieldId: "customfield_10099", siteId: site, fields } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/saved for another Jira site/)).toBeInTheDocument();
+  },
+};
+
+/** Saved, but the owner has no Jira connection now. */
+export const DisconnectedWithSaved: Story = {
+  parameters: { view: { cloudId: site, fieldId: "customfield_10016", siteId: "", savedSiteName: "", fields: [] } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/no longer connected/)).toBeInTheDocument();
+    await expect(within(canvasElement).getByRole("button", { name: "Clear" })).toBeEnabled();
   },
 };

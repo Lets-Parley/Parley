@@ -75,9 +75,12 @@ fails, their existing connection stays as it was.
 ## Where imported stories came from
 
 An imported story records the Jira site (its cloud id) of the importer's
-connection and the issue key Jira returned. Importing a key that is already in
-the room adds that record to the existing story. A story typed by hand, even
-one whose reference looks like a key, records neither.
+connection and the issue key Jira returned. A story typed by hand, even one
+whose reference looks like a key, records neither until that key is later
+imported from Jira into the same room; the import reads the issue live, so it
+then records the site and key on the existing story. A story that already
+records a site keeps it: importing the same key from another site changes
+nothing and reports the key as skipped.
 
 ## The space's estimate field
 

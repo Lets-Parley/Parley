@@ -166,9 +166,11 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 					}
 					if known {
 						skipped = append(skipped, st.Ref)
-						// Re-importing a key stamps provenance on the story already here.
+						// Re-importing is a live Jira read, so it stamps a story
+						// here that has no provenance yet. Existing provenance,
+						// even from another site, is never replaced.
 						if st.JiraKey != "" {
-							if _, err := tx.Exec(ctx, "update stories set jira_cloud_id = $3, jira_key = $4 where session_id = $1 and lower(ref) = lower($2)",
+							if _, err := tx.Exec(ctx, "update stories set jira_cloud_id = $3, jira_key = $4 where session_id = $1 and lower(ref) = lower($2) and jira_cloud_id is null",
 								sessionID, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
 								return err
 							}

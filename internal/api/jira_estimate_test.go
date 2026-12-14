@@ -111,3 +111,24 @@ func TestJiraEstimateFieldEmptyWithoutConnection(t *testing.T) {
 		t.Fatalf("no connection: %d %v", resp.StatusCode, body)
 	}
 }
+
+// A re-import never replaces provenance a story already has, even from
+// another site; the key is still reported as skipped.
+func TestJiraReimportKeepsOtherSiteProvenance(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	const other = "22222222-2222-4222-8222-222222222222"
+	if _, err := e.pool.Exec(context.Background(), `insert into stories (session_id, title, ref, jira_cloud_id, jira_key, position)
+		values ($1, 'Elsewhere', 'ABC-1', $2, 'ABC-1', 1)`, id, other); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", `{"keys":["ABC-1"]}`, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || len(body["skipped"].([]any)) != 1 {
+		t.Fatalf("re-import: %d %v", resp.StatusCode, body)
+	}
+	var got string
+	_ = e.pool.QueryRow(context.Background(), "select jira_cloud_id from stories where session_id = $1 and ref = 'ABC-1'", id).Scan(&got)
+	if got != other {
+		t.Fatalf("provenance replaced: %q", got)
+	}
+}

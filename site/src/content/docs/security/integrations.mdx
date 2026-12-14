@@ -197,8 +197,10 @@ Jira yet. Evidence against the criteria above:
   facilitator removes the story.
 - **Provenance and the estimate field (2, 3, 4).** Import also stores, on each
   imported story, the site's cloud id from the importer's connection and the
-  issue key; a re-imported key stamps the story already in the room, and a
-  typed story stores neither (`TestJiraImportStampsProvenance`). A space owner
+  issue key. A typed story stores neither until that key is later imported
+  from Jira, which stamps it; existing provenance is never replaced, so a
+  re-import from another site changes nothing (`TestJiraImportStampsProvenance`,
+  `TestJiraReimportKeepsOtherSiteProvenance`). A space owner
   may save one Jira number field id and the owner's chosen site's cloud id on
   the space, from `GET /rest/api/3/field` read through the owner's own
   connection; a field id Jira did not list is refused. The routes

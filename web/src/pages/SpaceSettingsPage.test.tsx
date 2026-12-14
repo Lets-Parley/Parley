@@ -53,7 +53,8 @@ let failHookGets = 0;
 let holdHookGet: Promise<void> | null = null;
 const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
 // The Jira estimate field as GET answers it; null is Jira off (404).
-let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; fields: { id: string; name: string }[] } | null = null;
+let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; savedSiteName?: string; fields: { id: string; name: string }[] } | null = null;
+let refuseJiraField = "";
 const jiraFieldUrl = "/api/orgs/acme/spaces/platform-team/jira-estimate-field";
 
 vi.mock("../lib/api", async () => {
@@ -82,7 +83,9 @@ vi.mock("../lib/api", async () => {
         if (!jiraField) throw new actual.ApiError(404, "not found");
         if (method === "GET") return jiraField;
         calls.push([method, path, body]);
-        return { cloudId: "site-1", fieldId: (body as { fieldId: string }).fieldId };
+        if (refuseJiraField) throw new actual.ApiError(400, refuseJiraField);
+        const fieldId = (body as { fieldId: string }).fieldId;
+        return fieldId ? { cloudId: "site-1", fieldId } : { cloudId: null, fieldId: null };
       }
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
@@ -171,6 +174,7 @@ beforeEach(() => {
   failHookGets = 0;
   holdHookGet = null;
   jiraField = null;
+  refuseJiraField = "";
 });
 
 afterEach(() => {
@@ -1491,5 +1495,40 @@ describe("SpaceSettingsPage Jira estimate field", () => {
     open();
     expect(await screen.findByText(/Connect Jira from your profile/)).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Number field" })).toBeNull();
+  });
+
+  const fields = [{ id: "customfield_10016", name: "Story point estimate" }];
+  const jiraWrites = () => calls.filter(([, p]) => p === jiraFieldUrl);
+
+  it("shows the saved field by name and id, on its site, with no warning", async () => {
+    jiraField = { cloudId: "site-1", fieldId: "customfield_10016", siteId: "site-1", savedSiteName: "acme", fields };
+    open();
+    expect((await screen.findByText("Story point estimate (customfield_10016)", { selector: "b" })).closest("p")?.textContent).toContain("on site acme");
+    expect(screen.queryByText(/saved for another Jira site/)).toBeNull();
+  });
+
+  it("warns when the saved field belongs to another site", async () => {
+    jiraField = { cloudId: "site-2", fieldId: "customfield_99", siteId: "site-1", fields };
+    open();
+    expect(await screen.findByText(/saved for another Jira site/)).toBeTruthy();
+    expect(screen.getByText("customfield_99", { selector: "b" }).closest("p")?.textContent).toContain("on site site-2");
+  });
+
+  it("shows a saved field with no connection, warns, and clears it", async () => {
+    jiraField = { cloudId: "site-2", fieldId: "customfield_99", siteId: "", fields: [] };
+    open();
+    expect(await screen.findByText(/no longer connected/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(jiraWrites()).toEqual([["PUT", jiraFieldUrl, { fieldId: "" }]]));
+    await waitFor(() => expect(screen.queryByText("customfield_99", { selector: "b" })).toBeNull());
+  });
+
+  it("says why a save was refused", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "site-1", fields };
+    refuseJiraField = "not a number field on your Jira site";
+    open();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story point estimate (customfield_10016)");
+    await userEvent.click(screen.getByRole("button", { name: "Save field" }));
+    expect(await screen.findByText("not a number field on your Jira site")).toBeTruthy();
   });
 });
