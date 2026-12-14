@@ -83,7 +83,7 @@ func passcodeMatches(want, got string) bool {
 }
 
 func (a *app) checkSpacePasscode(w http.ResponseWriter, r *http.Request, sp store.Space, passcode string) bool {
-	key := clientKey(r) + "|" + sp.ID
+	key := throttleKey(r) + "|" + sp.ID
 	if !a.passcodeAttempts.take(r.Context(), key) {
 		http.Error(w, `{"error":"too many tries — wait a minute, then enter the room code again"}`, http.StatusTooManyRequests)
 		return false
