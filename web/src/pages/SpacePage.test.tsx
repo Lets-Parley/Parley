@@ -281,6 +281,43 @@ describe("SpacePage invites that enroll", () => {
     expect(await screen.findByText("room page")).toBeTruthy();
   });
 
+  it("offers nothing when join says the space is missing", async () => {
+    view = stranger;
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw new ApiError(404, "no such space");
+      return original(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await waitFor(() => expect(vi.mocked(api).mock.calls.some(([, p]) => String(p).endsWith("/join"))).toBe(true));
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Join acme" })).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("says a link with a changed join code is out of date, not to ask an admin", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      throw new ApiError(403, "that room code doesn't match this space");
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.click(await screen.findByRole("button", { name: "Join acme" }));
+      expect(await screen.findByRole("heading", { name: "This invite link is out of date" })).toBeTruthy();
+      expect(screen.getByText(/Ask whoever invited you for a new link/)).toBeTruthy();
+      expect(screen.queryByText(/admin/)).toBeNull();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
   it("dead-ends a refused enrollment without a join code prompt", async () => {
     view = stranger;
     const original = outsider(() => {

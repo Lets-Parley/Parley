@@ -239,7 +239,7 @@ export function SpacePage() {
   const [autoJoined, setAutoJoined] = useState(false);
   // A signed-in person outside the org, holding an invite: asked before they
   // are added to it, never enrolled on load. "refused" is the dead end.
-  const [enrollOffer, setEnrollOffer] = useState<Invite | "refused" | null>(null);
+  const [enrollOffer, setEnrollOffer] = useState<Invite | "refused" | "stale" | null>(null);
   const [enrollError, setEnrollError] = useState("");
   const [enrolling, setEnrolling] = useState(false);
   const navigate = useNavigate();
@@ -380,9 +380,10 @@ export function SpacePage() {
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
       // Outside the org: the join door says "no such org" before it looks at
-      // the code. Under a provider an invite may add them, so ask first.
+      // the code. Under a provider an invite may add them, so ask first. A
+      // missing space is a different 404 and never offers anything.
       if (
-        e instanceof ApiError && e.status === 404 && authMode.data?.mode === "oidc" &&
+        e instanceof ApiError && e.status === 404 && e.message === "no such org" && authMode.data?.mode === "oidc" &&
         (invite.handle || invite.passcode)
       ) {
         setEnrollOffer(invite);
@@ -424,12 +425,22 @@ export function SpacePage() {
       say(`You're in ${org}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 429) setEnrollError(errorText(e));
+      // 403 is the join code: changed since the link was made, or mistyped.
+      else if (e instanceof ApiError && e.status === 403) setEnrollOffer("stale");
       else setEnrollOffer("refused");
     } finally {
       setEnrolling(false);
     }
   }
 
+  if (enrollOffer === "stale") {
+    return (
+      <DeadEnd
+        title="This invite link is out of date"
+        why={`The join code for ${sp.name} has changed. Ask whoever invited you for a new link.`}
+      />
+    );
+  }
   if (enrollOffer === "refused") {
     return (
       <DeadEnd
