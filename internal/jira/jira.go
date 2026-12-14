@@ -224,20 +224,23 @@ func tokenScopes(t *oauth2.Token) []string {
 	return parseScopes(raw)
 }
 
-// WriteCapable reports a grant that may set an issue field and nothing
-// broader: granular write:issue:jira, without classic write:jira-work or
-// any delete scope.
+// WriteCapable reports the grant Parley asks for to set an issue field:
+// read:jira-work and granular write:issue:jira, without classic
+// write:jira-work or any delete: scope. Stored scopes are a hint; Atlassian
+// enforces the real grant on every call.
 func WriteCapable(scopes []string) bool {
-	ok := false
+	read, write := false, false
 	for _, sc := range scopes {
 		switch {
 		case sc == "write:jira-work", strings.HasPrefix(sc, "delete:"):
 			return false
+		case sc == "read:jira-work":
+			read = true
 		case sc == "write:issue:jira":
-			ok = true
+			write = true
 		}
 	}
-	return ok
+	return read && write
 }
 
 // Connect trades the authorization code for tokens, lists the Jira sites,
@@ -447,7 +450,8 @@ func (s *Store) accessToken(ctx context.Context, orgID, userID string, force boo
 		return "", "", err
 	}
 	// A refresh is the same grant: grant_generation stays. An answer without
-	// a scope string keeps the stored scopes.
+	// a scope string keeps the stored scopes (Atlassian may omit it); they
+	// are a hint, and Jira's 403 is the authority.
 	if _, err := tx.Exec(ctx, `update jira_user_connections set nonce = $2, ciphertext = $3, key_id = $4,
 		scopes = case when cardinality($5::text[]) = 0 then scopes else $5 end,
 		generation = gen_random_uuid(), updated_at = now() where id = $1`, id, nonce, ct, key, tokenScopes(tok)); err != nil {

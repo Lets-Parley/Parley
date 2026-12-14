@@ -33,7 +33,8 @@ verified; that is the maintainer's manual check (below).
 
 ## What `write:issue:jira` unlocks
 
-Every operation the document lists with exactly `write:issue:jira`, all Beta:
+This is a lower bound. Every operation the document lists with exactly
+`write:issue:jira`, all Beta:
 
 - `PUT /rest/api/3/issue/{issueIdOrKey}`: edit any field the user can edit,
   through `fields` or `update`.
@@ -42,7 +43,13 @@ Every operation the document lists with exactly `write:issue:jira`, all Beta:
 - `POST` and `PUT /rest/api/3/version/{id}/relatedwork`,
   `DELETE /rest/api/3/version/{versionId}/relatedwork/{relatedWorkId}`.
 
-It does not unlock issue delete or transitions. The grant reaches further than
+Operations that list `write:issue:jira` with one more granular scope may also
+be reachable: `POST /rest/api/3/bulk/issues/delete`, `/bulk/issues/move`,
+`/bulk/issues/transition`, `/bulk/issues/fields`, `/bulk/issues/watch` and
+`/unwatch` (with `read:issue:jira`), and `POST /issue/{key}/transitions` (with
+`write:issue.property:jira`). Whether classic `read:jira-work` satisfies
+`read:issue:jira` is unknown, so whether bulk delete, move, transition and
+field edits are reachable is unproven until the manual check. The grant reaches further than
 Parley uses: Parley's code sends only `PUT .../issue/{key}` with
 `{"fields":{"customfield_N":<number>}}`, and the key, field id and value are
 validated before anything is sent. A grant that also holds `write:jira-work`
@@ -76,7 +83,9 @@ saver. Phase 2 queues one row per story on save instead of a publication run.
 `generation` rotates on every refresh, so it cannot name a grant.
 `grant_generation` changes only on connect or reconnect; a disconnect deletes
 the row. Phase 2 stamps queued writes with it and drops any that no longer
-match. Revoking upstream is seen at the next refresh: an access token already
+match. Stored scopes are a hint read from token responses (a refresh that
+omits `scope` keeps them); Atlassian enforces the real grant on every call, so
+phase 2 treats a 403 as authoritative over `WriteCapable`. Revoking upstream is seen at the next refresh: an access token already
 fetched stays usable until it expires, up to about an hour. A 401 forces one
 refresh and one retry; only `invalid_grant` marks the connection for reconnect.
 
@@ -89,5 +98,7 @@ compare-and-set (#769), editmeta pre-checks, display-name receipts, Data Center.
 
 Add `write:issue:jira` to the Atlassian app; consent once with
 `read:jira-work write:issue:jira offline_access`; record the redacted token
-response's `scope` string; write and read back one number on a scratch issue.
+response's `scope` string; write and read back one number on a scratch issue; try a bulk delete
+(`POST /rest/api/3/bulk/issues/delete`) against a scratch issue and record
+whether it is refused.
 #766 closes only after this.

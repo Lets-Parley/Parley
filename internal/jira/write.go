@@ -39,7 +39,7 @@ type Field struct {
 // their connection has chosen. It sends only PUT /rest/api/3/issue/{key}
 // with {"fields":{"<field>":<v>}}; nothing here takes a method or a path.
 func (s *Store) WriteNumber(ctx context.Context, orgID, userID, cloudID, issueKey, fieldID string, v float64) error {
-	if !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) || math.IsNaN(v) || math.IsInf(v, 0) {
+	if !ValidCloudID(cloudID) || !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) || math.IsNaN(v) || math.IsInf(v, 0) {
 		return ErrBadWrite
 	}
 	body, err := json.Marshal(map[string]map[string]float64{"fields": {fieldID: v}})
@@ -52,7 +52,7 @@ func (s *Store) WriteNumber(ctx context.Context, orgID, userID, cloudID, issueKe
 
 // ReadNumber reads one number field from one issue: nil when it is empty.
 func (s *Store) ReadNumber(ctx context.Context, orgID, userID, cloudID, issueKey, fieldID string) (*float64, error) {
-	if !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) {
+	if !ValidCloudID(cloudID) || !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) {
 		return nil, ErrBadWrite
 	}
 	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/issue/"+issueKey+"?fields="+fieldID, nil)
@@ -70,7 +70,13 @@ func (s *Store) ReadNumber(ctx context.Context, orgID, userID, cloudID, issueKey
 
 // NumberFields lists the site's custom fields whose schema type is number.
 func (s *Store) NumberFields(ctx context.Context, orgID, userID, cloudID string) ([]Field, error) {
+	if !ValidCloudID(cloudID) {
+		return nil, ErrUnknownSite
+	}
 	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/field", nil)
+	if errors.Is(err, ErrIssueNotFound) {
+		return nil, ErrAccessChanged // no issue here: the site itself is gone from view
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -50,6 +50,24 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	if !WriteCapable(scopes) {
 		t.Fatalf("refresh did not record scopes: %v", scopes)
 	}
+	// Atlassian may omit scope on a refresh: the stored scopes stay.
+	expire(t, s, orgID, userID)
+	fake.Scope = ""
+	if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, scopes, _ = grant(t, s, orgID, userID); !WriteCapable(scopes) {
+		t.Fatalf("empty scope dropped scopes: %v", scopes)
+	}
+	// A narrower grant replaces them.
+	expire(t, s, orgID, userID)
+	fake.Scope = "read:jira-work offline_access"
+	if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, grant2b, scopes, _ := grant(t, s, orgID, userID); WriteCapable(scopes) || grant2b != grant1 {
+		t.Fatalf("narrowed refresh: %v %s", scopes, grant2b)
+	}
 	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +83,8 @@ func TestWriteCapable(t *testing.T) {
 	}{
 		{"read:jira-work offline_access", false},
 		{"read:jira-work write:issue:jira offline_access", true},
-		{"write:issue:jira", true},
+		{"write:issue:jira", false},
+		{"read:jira-work write:issue:jira", true},
 		{"read:jira-work write:jira-work write:issue:jira offline_access", false},
 		{"read:jira-work write:issue:jira delete:issue:jira", false},
 		{"write:jira-work", false},
@@ -177,6 +196,7 @@ func TestWriteNumberRefusesBadInput(t *testing.T) {
 		{site1, "AB-1", "customfield_1", math.NaN()},
 		{site1, "AB-1", "customfield_1", math.Inf(1)},
 		{site2, "AB-1", "customfield_1", 1},
+		{"../x", "AB-1", "customfield_1", 1},
 	} {
 		if err := s.WriteNumber(ctx, orgID, userID, c.cloud, c.key, c.field, c.v); err == nil {
 			t.Errorf("%+v accepted", c)
@@ -310,5 +330,9 @@ func TestNumberFields(t *testing.T) {
 	}
 	if got.Method != http.MethodGet || got.URL != "https://api.atlassian.com/ex/jira/"+site1+"/rest/api/3/field" {
 		t.Fatalf("request = %s %s", got.Method, got.URL)
+	}
+	fake.Jira = func(_ plugin.FetchRequest, w *httptest.ResponseRecorder) { w.WriteHeader(http.StatusNotFound) }
+	if _, err := s.NumberFields(ctx, orgID, userID, site1); !errors.Is(err, ErrAccessChanged) {
+		t.Fatalf("404 on /field: %v", err)
 	}
 }
