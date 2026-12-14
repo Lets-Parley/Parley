@@ -8,7 +8,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lets-parley/parley/internal/dbtest"
@@ -514,4 +516,249 @@ func newSpaceInOrg(t *testing.T, pool *pgxpool.Pool, orgID string) Space {
 		t.Fatal(err)
 	}
 	return sp
+}
+
+// ownerFixture is a space with an owner who is an org member. Every row it
+// writes is removed at cleanup, registered before the writes.
+func ownerFixture(t *testing.T, pool *pgxpool.Pool) (Space, User, string) {
+	t.Helper()
+	ctx := context.Background()
+	org := defaultOrgID(t, pool)
+	var spaceID, ownerID string
+	t.Cleanup(func() {
+		if spaceID != "" {
+			_, _ = pool.Exec(context.Background(), "delete from org_audit_log where space_id = $1", spaceID)
+			_, _ = pool.Exec(context.Background(), "delete from spaces where id = $1", spaceID)
+		}
+		if ownerID != "" {
+			_, _ = pool.Exec(context.Background(), "delete from org_members where org_id = $1 and user_id = $2", org, ownerID)
+			_, _ = pool.Exec(context.Background(), "delete from session_tokens where user_id = $1", ownerID)
+			_, _ = pool.Exec(context.Background(), "delete from users where id = $1", ownerID)
+		}
+	})
+	sp, owner := newSpaceWithCreator(t, pool)
+	spaceID, ownerID = sp.ID, owner.ID
+	if err := (&Orgs{Pool: pool}).AddMember(ctx, org, owner.ID, "member"); err != nil {
+		t.Fatal(err)
+	}
+	return sp, owner, org
+}
+
+// uniqueCode is a join code no other test writes.
+func uniqueCode(t *testing.T) string {
+	t.Helper()
+	return strings.ToUpper("pc" + randSuffix(t))
+}
+
+// TestSetPasscodeAsOwnerRechecksInTheTransaction pins #1343: the role is read
+// again in the write transaction, so a member, a revoked owner, or a demoted
+// owner writes nothing and runs no audit.
+func TestSetPasscodeAsOwnerRechecksInTheTransaction(t *testing.T) {
+	pool := testPool(t)
+	spaces := &Spaces{Pool: pool}
+	ctx := context.Background()
+	sp, owner, org := ownerFixture(t, pool)
+	var memberID string
+	t.Cleanup(func() {
+		if memberID != "" {
+			_, _ = pool.Exec(context.Background(), "delete from org_members where org_id = $1 and user_id = $2", org, memberID)
+			_, _ = pool.Exec(context.Background(), "delete from session_tokens where user_id = $1", memberID)
+			_, _ = pool.Exec(context.Background(), "delete from users where id = $1", memberID)
+		}
+	})
+	member, _ := newUser(t, pool, "Member "+randSuffix(t))
+	memberID = member.ID
+	if err := (&Orgs{Pool: pool}).AddMember(ctx, org, member.ID, "member"); err != nil {
+		t.Fatal(err)
+	}
+	if err := spaces.Join(ctx, sp.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	code := uniqueCode(t)
+	audited := 0
+	audit := func(pgx.Tx, bool) error { audited++; return nil }
+	refused := func(why, actor string) {
+		t.Helper()
+		if err := spaces.SetPasscodeAsOwner(ctx, sp.ID, actor, code, audit); !errors.Is(err, ErrNotOwner) {
+			t.Fatalf("%s: err = %v, want ErrNotOwner", why, err)
+		}
+		got, _ := spaces.BySlug(ctx, org, sp.Slug)
+		if got.Passcode != "" || audited != 0 {
+			t.Fatalf("%s: passcode = %q, audits = %d; want nothing written", why, got.Passcode, audited)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	refused("member", member.ID)
+	exec("update org_members set revoked_at = now() where org_id = $1 and user_id = $2", org, owner.ID)
+	refused("revoked owner", owner.ID)
+	exec("update org_members set revoked_at = null where org_id = $1 and user_id = $2", org, owner.ID)
+	exec("update members set role = 'member' where space_id = $1 and user_id = $2", sp.ID, owner.ID)
+	refused("demoted owner", owner.ID)
+	exec("update members set role = 'owner' where space_id = $1 and user_id = $2", sp.ID, owner.ID)
+
+	wasProtected := true
+	if err := spaces.SetPasscodeAsOwner(ctx, sp.ID, owner.ID, code, func(_ pgx.Tx, w bool) error { wasProtected = w; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if wasProtected {
+		t.Fatal("an open space reported a previous code")
+	}
+}
+
+// raceSetter holds blocker open with its rows locked, starts the setter on
+// its own connection (tagged by application_name), and proves that backend is
+// waiting on a lock before then runs and the blocker commits. It returns the
+// setter's error. Every call is bounded.
+func raceSetter(t *testing.T, pool *pgxpool.Pool, sp Space, owner User, blocker, then func(context.Context, pgx.Tx)) (bool, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg := pool.Config().Copy()
+	app := "setter-" + randSuffix(t)
+	cfg.ConnConfig.RuntimeParams["application_name"] = app
+	cfg.MaxConns = 1
+	setterPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer setterPool.Close()
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	blocker(ctx, tx)
+
+	setterCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	audited := false
+	done := make(chan error, 1)
+	go func() {
+		done <- (&Spaces{Pool: setterPool}).SetPasscodeAsOwner(setterCtx, sp.ID, owner.ID, uniqueCode(t), func(pgx.Tx, bool) error { audited = true; return nil })
+	}()
+	waiting := false
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		pollCtx, pollCancel := context.WithTimeout(ctx, time.Second)
+		var n int
+		err := pool.QueryRow(pollCtx, `select count(*) from pg_stat_activity
+			where application_name = $1 and wait_event_type = 'Lock'`, app).Scan(&n)
+		pollCancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting = n > 0; waiting {
+			break
+		}
+	}
+	if !waiting {
+		stop()
+		t.Fatalf("the setter never waited on a lock; it returned %v", <-done)
+	}
+	if then != nil {
+		then(ctx, tx)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		return audited, err
+	case <-time.After(5 * time.Second):
+		stop()
+		<-done
+		t.Fatal("the setter did not return after the blocker committed")
+	}
+	return false, nil
+}
+
+func assertUnchanged(t *testing.T, pool *pgxpool.Pool, sp Space) {
+	t.Helper()
+	var code string
+	var audits int
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := pool.QueryRow(ctx, "select coalesce((select passcode from spaces where id = $1), ''), (select count(*) from org_audit_log where space_id = $1)", sp.ID).Scan(&code, &audits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != "" || audits != 0 {
+		t.Fatalf("passcode = %q, audit rows = %d; want nothing written", code, audits)
+	}
+}
+
+// An open revocation holding only the org_members row makes the setter wait,
+// and its commit turns the setter away.
+func TestSetPasscodeAsOwnerWaitsOnOrgMembership(t *testing.T) {
+	pool := testPool(t)
+	sp, owner, org := ownerFixture(t, pool)
+	audited, err := raceSetter(t, pool, sp, owner, func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", org, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	if !errors.Is(err, ErrNotOwner) || audited {
+		t.Fatalf("err = %v, audited = %v; want ErrNotOwner and no audit", err, audited)
+	}
+	assertUnchanged(t, pool, sp)
+}
+
+// An open demotion holding only the members row makes the setter wait, and
+// its commit turns the setter away.
+func TestSetPasscodeAsOwnerWaitsOnSpaceMembership(t *testing.T) {
+	pool := testPool(t)
+	sp, owner, _ := ownerFixture(t, pool)
+	audited, err := raceSetter(t, pool, sp, owner, func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, "update members set role = 'member' where space_id = $1 and user_id = $2", sp.ID, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	if !errors.Is(err, ErrNotOwner) || audited {
+		t.Fatalf("err = %v, audited = %v; want ErrNotOwner and no audit", err, audited)
+	}
+	assertUnchanged(t, pool, sp)
+}
+
+// A space deletion holding the space row makes the setter wait, and its
+// commit leaves the setter with ErrNoSpace (the route's 404), not a deadlock.
+func TestSetPasscodeAsOwnerWaitsOnSpaceDeletion(t *testing.T) {
+	pool := testPool(t)
+	sp, owner, _ := ownerFixture(t, pool)
+	audited, err := raceSetter(t, pool, sp, owner, func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, "delete from spaces where id = $1", sp.ID); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	if !errors.Is(err, ErrNoSpace) || audited {
+		t.Fatalf("err = %v, audited = %v; want ErrNoSpace and no audit", err, audited)
+	}
+	assertUnchanged(t, pool, sp)
+}
+
+// An AddOwner-style transaction locks the owner's members row, the setter then
+// takes the space and waits on that row, and the transaction inserts an audit
+// row referencing the space (key share). The setter's space lock must let that
+// through: the transaction commits and the setter finishes, with no deadlock.
+func TestSetPasscodeAsOwnerLetsAddOwnerAuditThrough(t *testing.T) {
+	pool := testPool(t)
+	sp, owner, org := ownerFixture(t, pool)
+	audited, err := raceSetter(t, pool, sp, owner, func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, "select 1 from members where space_id = $1 and user_id = $2 for update", sp.ID, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}, func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, `insert into org_audit_log (org_id, org_slug, space_id, space_slug, action)
+			values ($1, 'default', $2, $3, 'space.add_owner')`, org, sp.ID, sp.Slug); err != nil {
+			t.Fatalf("the AddOwner-style audit insert failed: %v", err)
+		}
+	})
+	if err != nil || !audited {
+		t.Fatalf("setter err = %v, audited = %v; want it to finish", err, audited)
+	}
 }
