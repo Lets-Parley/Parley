@@ -734,7 +734,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    flat chip with a hairline. */
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
-  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+  /* On a one-line strip (40px) the 44px tools center on it, so the ⋯ is not cut at the card's foot (#1370). */
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: min(12px, calc(50% - 22px)); right: 12px; }
   /* The split's actions take the full width under its name instead of the column beside the room tools. */
   /* The room tools live in the shell header now, so a split strip needs no corner for them:
      a lone "Show the split" sits beside the name, more actions wrap under it. */
@@ -813,18 +814,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
 /* Dense ranks (Table sets data-density when the wrapped ranks measure taller
-   than the room above the hand): a 32px avatar over an 84px name that wraps beside a
-   phone-size card. Each seat stands on its own plinth, a darker patch of felt that holds
-   the avatar, the name and the card together, closer to each other than to any
-   neighbor's, so a card reads as one seat's and never the next one's. The full name
-   stays in the name's title and the avatar's label; the avatar keeps a 44px hit area. */
-[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 12px 8px; }
-/* The plinth is drawn past the seat's box by a spread, so it costs the ranks no room. */
-[data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; border-radius: var(--tt-r-card); background: rgb(0 0 0 / 0.2); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.2); }
-[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 5px; row-gap: 2px; align-items: center; justify-items: center; }
-[data-world="tabletop"] [data-density="dense"] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
-[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; height: 70px; }
-[data-world="tabletop"] [data-felt] [data-density="dense"] [data-seat] > :is([data-seat-name], [data-seat-state]) { background: none; box-shadow: none; }
+   than the room above the hand): a 32px avatar over an 84px name over a phone-size
+   card, one column a seat as on a phone, so each card sits under its own seat and
+   reads as nobody else's. The full name stays in the name's title and the avatar's
+   label; the avatar keeps a 44px hit area. */
+[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 20px 8px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { gap: 2px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { height: 70px; margin-top: 4px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-slot] [role="img"] { width: 50px; height: 70px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 11px !important; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
@@ -834,16 +831,25 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    (a name can be one 64-character word) breaks inside itself. Never clamped, so no part of
    a name is hidden (#1266). */
 [data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { display: block; white-space: normal; overflow-wrap: anywhere; text-align: center; }
-/* A word longer than the column (Seat marks it data-long-word) runs under the avatar and the
-   card on the same plinth, at the 12px floor, 164px wide: a row of six dense seats has that
-   much slack, so even a 64-character first name shows whole in three lines and the ranks still fit. */
-[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { grid-column: 1 / span 2; grid-row: 4; width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
+/* A word longer than the column (Seat marks it data-long-word) widens its seat's column to
+   164px at the 12px floor, the avatar and card centered over it, so even a 64-character first
+   name shows whole in three lines. */
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
 /* The D puck sits off the 32px disc's corner, clear of the initials. */
 [data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; }
-/* Past even the dense ranks (data-overflow) the ranks scroll inside the felt down to
-   the hand (Table sets --fit-max), and the hand stays docked in the window. */
+/* Past even the dense ranks the hand stays docked in the window. With room for two whole
+   ranks above it (data-overflow="field") the ranks scroll inside the felt down to the hand
+   (Table sets --fit-max); else (data-overflow="page") the page scrolls under the hand. A
+   scrolling field says so: a thin scrollbar that stays, the foot fading into the felt, and
+   the tally and your own seat held at its top, so scrolling never hides whether you voted. */
 @media (min-width: 1024px) and (min-height: 880px) {
-  [data-world="tabletop"] [data-testid="table-field"][data-overflow] { max-height: var(--fit-max, none); overflow-y: auto; overscroll-behavior-y: contain; }
+  [data-world="tabletop"] [data-testid="table-field"][data-overflow="field"] {
+    max-height: var(--fit-max, none); overflow-y: scroll; overscroll-behavior-y: contain; padding-bottom: 28px;
+    scrollbar-width: thin; scrollbar-color: var(--tt-felt-ink-soft) transparent;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  }
+  [data-world="tabletop"] [data-overflow="field"] [data-testid="waiting-count"] { position: sticky; top: 0; z-index: 3; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
+  [data-world="tabletop"] [data-overflow="field"] [data-seat-user]:has(> [data-seat][data-me]) { order: -1; position: sticky; top: 44px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt); }
 }
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
@@ -2532,8 +2538,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-c-row] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); }
 [data-world="tabletop"] [data-c-row] > .tt-input { flex: 1 1 200px; min-width: 0; height: 48px; font-size: 1.0625rem; border-width: 2px; }
 [data-world="tabletop"] [data-c-foot] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2) var(--tt-s3); }
-[data-world="tabletop"] [data-c-foot] [data-reason] { margin-left: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-c-foot] .tt-btn-piece { margin-left: auto; }
+/* Cancel sits beside Split, at the right, with the reason ahead of them both (#1370). */
+[data-world="tabletop"] [data-c-foot] [data-reason] { order: -1; margin-right: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-c-foot] > button:first-of-type { margin-left: auto; }
 [data-world="tabletop"] [data-split] .tt-btn-piece { height: 36px; }
 [data-world="tabletop"] [data-split-removed] summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 6px; border-radius: 6px; cursor: pointer; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-split-removed] ul { list-style: none; margin: 0; padding: 0 6px; display: grid; gap: 2px; }
