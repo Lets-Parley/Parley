@@ -3,9 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func lookupJoinCode(t *testing.T, srv *httptest.Server, body string, cookie *http.Cookie) (int, string) {
@@ -179,51 +184,114 @@ func TestDoorStillAcceptsASixCharacterCode(t *testing.T) {
 	}
 }
 
-func TestThrottleKeySharesAnIPv6SlashSixtyFour(t *testing.T) {
-	key := func(remote string) string {
-		return throttleKey(&http.Request{RemoteAddr: remote})
-	}
-	first, second := key("[2001:db8:1:2::1]:4000"), key("[2001:db8:1:2:ffff:ffff:ffff:fffe]:4001")
-	if first != second {
-		t.Fatalf("two addresses in one /64 keyed apart: %q, %q", first, second)
-	}
-	if other := key("[2001:db8:1:3::1]:4000"); other == first {
-		t.Fatalf("a neighboring /64 shares the key %q", other)
-	}
-	if a, b := key("192.0.2.1:1"), key("192.0.2.2:1"); a == b || a != "192.0.2.1" {
-		t.Fatalf("IPv4 keys = %q, %q, want whole addresses", a, b)
-	}
+// proxiedServer trusts X-Forwarded-For from the test client, so a test can
+// choose the client address each request comes from.
+func proxiedServer(t *testing.T, pool *pgxpool.Pool) *httptest.Server {
+	return testServerWith(t, pool, Options{
+		AllowedOrigin:     testOrigin,
+		TrustProxyHeaders: true,
+		TrustedProxyCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")},
+	})
+}
 
-	// Two addresses in one /64 spend one lookup budget.
-	limiter := &attemptLimiter{pool: testPool(t), limit: lookupAttemptLimit, window: lookupAttemptWindow}
-	for range lookupAttemptLimit {
-		if !limiter.take(context.Background(), "lookup|"+first) {
-			t.Fatal("the budget ran out early")
+func postFrom(t *testing.T, srv *httptest.Server, from, path, body string, cookie *http.Cookie) (int, string, string) {
+	t.Helper()
+	req, err := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", from)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, resp.Header.Get("Content-Type"), readBody(t, resp)
+}
+
+const (
+	sameSixtyFourA = "2001:db8:1:2::1"
+	sameSixtyFourB = "2001:db8:1:2:ffff:ffff:ffff:fffe"
+	nextSixtyFour  = "2001:db8:1:3::1"
+)
+
+func TestJoinCodeLookupBudgetIsPerIPv6SlashSixtyFour(t *testing.T) {
+	srv := proxiedServer(t, testPool(t))
+	miss := `{"code":"ZZZZZZZZ"}`
+	for i := range lookupAttemptLimit {
+		if s, _, _ := postFrom(t, srv, sameSixtyFourA, "/api/join-codes/lookup", miss, nil); s != http.StatusNotFound {
+			t.Fatalf("miss %d = %d, want 404", i+1, s)
 		}
 	}
-	if limiter.take(context.Background(), "lookup|"+second) {
-		t.Fatal("a second address in the same /64 got a fresh budget")
+	if s, _, _ := postFrom(t, srv, sameSixtyFourB, "/api/join-codes/lookup", miss, nil); s != http.StatusTooManyRequests {
+		t.Fatalf("a second address in the same /64 = %d, want 429", s)
+	}
+	if s, _, _ := postFrom(t, srv, nextSixtyFour, "/api/join-codes/lookup", miss, nil); s != http.StatusNotFound {
+		t.Fatalf("a neighboring /64 = %d, want 404 from its own budget", s)
+	}
+}
+
+func TestDoorBudgetIsPerIPv6SlashSixtyFour(t *testing.T) {
+	srv := proxiedServer(t, testPool(t))
+	_, slug, _ := protectedSpace(t, srv, "Door Sixty Four")
+	guesser := signup(t, srv, "Guesser")
+	door := "/api/orgs/default/spaces/" + slug + "/join"
+	wrong := `{"passcode":"ZZZZZZZZ"}`
+	for i := range passcodeAttemptLimit {
+		if s, _, _ := postFrom(t, srv, sameSixtyFourA, door, wrong, guesser); s != http.StatusForbidden {
+			t.Fatalf("guess %d = %d, want 403", i+1, s)
+		}
+	}
+	if s, _, _ := postFrom(t, srv, sameSixtyFourB, door, wrong, guesser); s != http.StatusTooManyRequests {
+		t.Fatalf("a second address in the same /64 = %d, want 429", s)
+	}
+	if s, _, _ := postFrom(t, srv, nextSixtyFour, door, wrong, guesser); s != http.StatusForbidden {
+		t.Fatalf("a neighboring /64 = %d, want 403 from its own budget", s)
 	}
 }
 
 func TestJoinCodeLookupGlobalMissCapFailsClosed(t *testing.T) {
 	pool := testPool(t)
-	srv := testServerWith(t, pool, Options{AllowedOrigin: "http://example.test"})
+	srv := proxiedServer(t, pool)
 	_, _, code := protectedSpace(t, srv, "Capped Lookup")
 	old := lookupGlobalLimit
 	lookupGlobalLimit = 3
 	t.Cleanup(func() { lookupGlobalLimit = old })
+	hit, miss := `{"code":"`+code+`"}`, `{"code":"ZZZZZZZZ"}`
+	lookup := func(from, body string) (int, string, string) {
+		return postFrom(t, srv, from, "/api/join-codes/lookup", body, nil)
+	}
 
-	// Other clients' misses spend the whole instance-wide budget.
-	global := &attemptLimiter{pool: pool, limit: lookupGlobalLimit, window: lookupAttemptWindow}
-	for range lookupGlobalLimit {
-		if !global.take(context.Background(), lookupGlobalKey) {
-			t.Fatal("the global budget ran out early")
+	// More hits than the cap: hits never spend it.
+	for i := range lookupGlobalLimit + 2 {
+		if s, _, _ := lookup("192.0.2.1", hit); s != http.StatusOK {
+			t.Fatalf("hit %d = %d, want 200", i+1, s)
 		}
 	}
-	for _, body := range []string{`{"code":"` + code + `"}`, `{"code":"ZZZZZZZZ"}`} {
-		if s, _ := lookupJoinCode(t, srv, body, nil); s != http.StatusTooManyRequests {
-			t.Fatalf("lookup with the global cap spent = %d, want 429", s)
+	// Misses from different clients fill it.
+	for i := range lookupGlobalLimit {
+		if s, _, _ := lookup(fmt.Sprintf("192.0.2.%d", 10+i), miss); s != http.StatusNotFound {
+			t.Fatalf("miss %d = %d, want 404", i+1, s)
+		}
+	}
+	// A fresh client is refused, and a valid code is indistinguishable.
+	hs, hct, hb := lookup("198.51.100.7", hit)
+	ms, mct, mb := lookup("198.51.100.7", miss)
+	if hs != http.StatusTooManyRequests || hs != ms || hct != mct || hb != mb {
+		t.Fatalf("past the cap: hit = %d %q %q, miss = %d %q %q; want identical 429s", hs, hct, hb, ms, mct, mb)
+	}
+
+	// The global refusals did not spend that client's own budget.
+	lookupGlobalLimit = old
+	if _, err := pool.Exec(context.Background(), "delete from passcode_attempts where client_digest = $1", attemptDigest(lookupGlobalKey)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range lookupAttemptLimit {
+		if s, _, _ := lookup("198.51.100.7", miss); s != http.StatusNotFound {
+			t.Fatalf("miss %d after the cap reset = %d, want 404 (the global refusals were charged to the client)", i+1, s)
 		}
 	}
 }

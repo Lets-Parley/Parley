@@ -37,24 +37,39 @@ const joinCodeMiss = `{"error":"no space has that join code"}`
 // One guess here is a guess against every protected space at once, so it only
 // resolves 8-character codes and spends from its own budget, 20 per hour per
 // client (an IPv6 client is its /64), charged before anything is read and
-// refunded on a hit: a 429 says nothing about the code. Every lookup also
+// refunded on a hit: a 429 says nothing about the code. Every miss also
 // spends from one instance-wide hourly budget, so a botnet's misses stall at
 // lookupGlobalLimit however many addresses it holds. That cap fails closed:
 // once it is spent, or cannot be counted, every lookup gets the 429.
 func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
-	miss := func() { http.Error(w, joinCodeMiss, http.StatusNotFound) }
 	if a.joinCodeLookupOff {
-		miss()
+		http.Error(w, joinCodeMiss, http.StatusNotFound)
+		return
+	}
+	throttled := func() {
+		http.Error(w, `{"error":"too many join code tries — wait an hour, then try again"}`, http.StatusTooManyRequests)
+	}
+	// The global budget is read, not reserved, and charged only by a miss, so
+	// hits never spend it. The read and the charge are separate statements, so
+	// concurrent misses can overshoot the cap by a few; that is fine for a cap.
+	// blockedFor reports an unreadable count as spent: the cap fails closed,
+	// and before the client's own budget is touched.
+	global := &attemptLimiter{pool: a.lookupAttempts.pool, limit: lookupGlobalLimit, window: lookupAttemptWindow}
+	if global.blockedFor(r.Context(), lookupGlobalKey) {
+		if a.lookupAttempts.onThrottled != nil {
+			a.lookupAttempts.onThrottled()
+		}
+		throttled()
 		return
 	}
 	key := "lookup|" + throttleKey(r)
-	global := &attemptLimiter{
-		pool: a.lookupAttempts.pool, limit: lookupGlobalLimit, window: lookupAttemptWindow,
-		onThrottled: a.lookupAttempts.onThrottled,
-	}
-	if !a.lookupAttempts.take(r.Context(), key) || !global.take(r.Context(), lookupGlobalKey) {
-		http.Error(w, `{"error":"too many join code tries — wait an hour, then try again"}`, http.StatusTooManyRequests)
+	if !a.lookupAttempts.take(r.Context(), key) {
+		throttled()
 		return
+	}
+	miss := func() {
+		global.take(r.Context(), lookupGlobalKey)
+		http.Error(w, joinCodeMiss, http.StatusNotFound)
 	}
 
 	var body struct {
@@ -85,7 +100,6 @@ func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.lookupAttempts.refund(r.Context(), key)
-	global.refund(r.Context(), lookupGlobalKey)
 	// path mirrors spacePath in web/src/lib/paths.ts.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"org": orgSlug, "space": sp.Slug, "path": "/o/" + orgSlug + "/s/" + sp.Slug, "handle": plain,
