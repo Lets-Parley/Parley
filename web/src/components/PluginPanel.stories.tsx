@@ -45,10 +45,13 @@ export const BehindModal: Story = {
     await expect(canvasElement.querySelector("iframe")).toHaveAttribute("inert");
   },
 };
+export const BehindModalDark: Story = { ...BehindModal, globals: { theme: "dark" } };
 export const ToolbarSlot: Story = { args: { slot: "toolbar" } };
 export const ToolbarSlotDark: Story = { ...ToolbarSlot, globals: { theme: "dark" } };
 export const NavSlot: Story = { args: { slot: "nav" } };
+export const NavSlotDark: Story = { ...NavSlot, globals: { theme: "dark" } };
 export const ExportMenuSlot: Story = { args: { slot: "export-menu" } };
+export const ExportMenuSlotDark: Story = { ...ExportMenuSlot, globals: { theme: "dark" } };
 
 export const Paused: Story = {
   args: { breaker: tripped() },

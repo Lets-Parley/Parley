@@ -59,6 +59,7 @@ export const AdminDark: Story = { ...Admin, globals: { theme: "dark" } };
 export const AdminPhone: Story = { globals: phone };
 export const AdminPhoneDark: Story = { globals: { ...phone, theme: "dark" } };
 export const AdminWide: Story = { globals: wide };
+export const AdminWideDark: Story = { globals: { ...wide, theme: "dark" } };
 /** The catalog is instance-wide: no org in the trail, and the rail reaches your first org. */
 export const Catalog: Story = {
   args: { current: "catalog", org: undefined, crumbs: [{ label: "Home", to: "/" }, { label: "Catalog" }], children: <h1 style={{ padding: "var(--tt-s6)", color: "var(--tt-ink)" }}>Catalog</h1> },

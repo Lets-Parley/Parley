@@ -14,7 +14,7 @@ const panels: Panel[] = [
 const providers: Decorator = (Story) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData<Panel[]>(["plugin-panels-org", "acme"], panels);
-  qc.setQueryData<Panel[]>(["plugin-panels-org", "guild"], []);
+  qc.setQueryData<Panel[]>(["plugin-panels-org", "guild"], [{ name: "export-tools", version: "0.4.0", grants: [], slots: ["toolbar"] }]);
   return (
     <QueryClientProvider client={qc}>
       <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)", maxWidth: 390 }}>
@@ -49,10 +49,12 @@ export const Nav: Story = {
 };
 export const NavDark: Story = { ...Nav, globals: { theme: "dark" } };
 export const ExportMenu: Story = { args: { slot: "export-menu" } };
-/** A slot nobody declared renders nothing. */
+export const ExportMenuDark: Story = { ...ExportMenu, globals: { theme: "dark" } };
+/** The guild's one install declares only the toolbar: asked for the nav, nothing renders. */
 export const Empty: Story = {
-  args: { orgSlug: "guild" },
+  args: { orgSlug: "guild", slot: "nav" },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("iframe")).toBeNull();
   },
 };
+export const EmptyDark: Story = { ...Empty, globals: { theme: "dark" } };

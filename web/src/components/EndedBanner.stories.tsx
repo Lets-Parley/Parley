@@ -61,6 +61,7 @@ export const JustEnded: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("heading", { name: "This session has ended" })).toHaveFocus();
     await expect(within(canvasElement).getByRole("status")).toHaveTextContent("This session has ended.");
+    await oneEdge(canvasElement, /Back to the space/);
   },
 };
 export const JustEndedDark: Story = { ...JustEnded, globals: { theme: "dark" } };

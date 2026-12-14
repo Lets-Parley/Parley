@@ -44,5 +44,11 @@ export const Open: Story = {
   },
 };
 export const OpenDark: Story = { ...Open, globals: { theme: "dark" } };
-export const OpenEmpty: Story = { parameters: { ranges: [] }, play: unfold };
+export const OpenEmpty: Story = {
+  parameters: { ranges: [] },
+  play: async (ctx) => {
+    await unfold(ctx);
+    await expect(within(ctx.canvasElement).queryAllByRole("button", { name: /^Remove away days/ })).toHaveLength(0);
+  },
+};
 export const OpenEmptyDark: Story = { ...OpenEmpty, globals: { theme: "dark" } };

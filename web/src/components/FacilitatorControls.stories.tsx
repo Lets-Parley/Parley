@@ -67,6 +67,7 @@ const stranded = (secondsOffline: number) =>
 export const Claimable: Story = {
   render: () => <FacilitatorClaim env={stranded(90)} isFacilitator={false} guest={false} onClaim={async () => true} />,
   play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/lost connection/)).toBeVisible();
     await oneEdge(canvasElement, /^Claim facilitator$/);
   },
 };
@@ -85,6 +86,7 @@ export const Waiting: Story = {
   render: () => <FacilitatorClaim env={stranded(20)} isFacilitator={false} guest={false} onClaim={async () => true} />,
   parameters: { focusCheck: "no-controls" },
   play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/lost connection/)).toBeVisible();
     await expect(within(canvasElement).getByRole("button", { name: /^Claim in 0:/ })).toBeDisabled();
   },
 };

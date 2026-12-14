@@ -55,7 +55,12 @@ export const Wall: Story = {
   },
 };
 export const WallDark: Story = { ...Wall, globals: { theme: "dark" } };
-export const Empty: Story = { parameters: { wall: [] } };
+export const Empty: Story = {
+  parameters: { wall: [] },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("No kudos yet.")).toBeVisible();
+  },
+};
 export const EmptyDark: Story = { ...Empty, globals: { theme: "dark" } };
 /** A kudo addressed to you is a letter above the wall, not a row in it. */
 export const Letter: Story = {
