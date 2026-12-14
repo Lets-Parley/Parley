@@ -232,6 +232,36 @@ describe("throw engine", () => {
     expect(apex(100)).toBeGreaterThanOrEqual(125);
   });
 
+  // The poker table at 1440x900, six seats round the ellipse, measured in the browser: the
+  // felt's clip at y 236 (rail included), x 26..1414; heads of radius 23; the stage's top at 0.
+  // You sit at the bottom center; Meghan's resting spot (y 240) is over the felt's clip, so a
+  // disc rests on her at the clip's ceiling, 236 + 19 = 255. Yolanda rests at 345 - 44 = 301.
+  const TABLE: Record<string, [number, number]> = { you: [683, 527], meghan: [683, 284], yolanda: [135, 345] };
+  const at1440 = (id: string): Head => ({ cx: TABLE[id][0], cy: TABLE[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 0 });
+
+  it.each([["meghan", 255], ["yolanda", 301]] as const)("a throw up to %s rises past the seat and drops onto it", (to, rest) => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const world = createWorld();
+      const d = addDisc(world, ev("a", "you", to), at1440(to), at1440("you"), "fly", mulberry(seed));
+      let apex = d.y, n = 0;
+      while (!d.landed) {
+        stepWorld(world); n++;
+        apex = Math.min(apex, d.y);
+        // Never out of the stage: the center stays a radius under its top.
+        expect(d.y).toBeGreaterThanOrEqual(19);
+      }
+      // A rise of 60px over the resting spot at least: a fall of 60px lands at sqrt(2 * 0.45 * 60) = 7.3px a frame.
+      expect(rest - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(60);
+      // Touchdown in a level throw's range: a 34 to 54 frame level flight lands at g (N + 1) / 2, 7.9 to 12.4px a frame.
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(7);
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(14);
+      // Not the 22-frame fallback: a 60px climb and drop alone take 2 * sqrt(2 * 60 / 0.45) = 33 frames.
+      expect(n, `seed ${seed} frames`).toBeGreaterThan(30);
+      // It lands where it rests: on the seat, under the felt's clip.
+      expect(Math.abs(d.y - rest)).toBeLessThan(1);
+    }
+  });
+
   it("the column rides down without slowing when the disc below rolls off", () => {
     const world = createWorld();
     const [a, b] = ["a", "b", "c"].map((id) => addDisc(world, ev(id, "kyle", "meghan"), meghan, kyle, "place", () => 0.5));
