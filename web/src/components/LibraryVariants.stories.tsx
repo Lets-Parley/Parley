@@ -167,7 +167,7 @@ const meta = {
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (
-      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)", display: "grid", gap: "var(--tt-s6)" }}>
+      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)", display: "grid", alignContent: "start", gap: "var(--tt-s6)" }}>
         <Story />
       </div>
     ),

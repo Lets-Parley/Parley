@@ -457,7 +457,7 @@ a {
 @media (prefers-reduced-motion: reduce) {
   /* Reduce movement, keep meaning: nothing animates and nothing that moves
      transitions, but a state change still eases in color and opacity. */
-  *, *::before, *::after {
+  :not([data-world="tabletop"], [data-world="tabletop"] *), :not([data-world="tabletop"] *)::before, :not([data-world="tabletop"] *)::after {
     animation: none !important;
     transition-property: color, background-color, border-color, opacity !important;
     transition-duration: 120ms !important;
