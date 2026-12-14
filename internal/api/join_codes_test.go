@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -253,26 +254,27 @@ func TestDoorBudgetIsPerIPv6SlashSixtyFour(t *testing.T) {
 	}
 }
 
-func TestJoinCodeLookupGlobalMissCapFailsClosed(t *testing.T) {
+func shrinkLookupGlobalLimit(t *testing.T, n int) {
+	old := lookupGlobalLimit
+	lookupGlobalLimit = n
+	t.Cleanup(func() { lookupGlobalLimit = old })
+}
+
+func TestJoinCodeLookupGlobalCapFailsClosed(t *testing.T) {
 	pool := testPool(t)
 	srv := proxiedServer(t, pool)
 	_, _, code := protectedSpace(t, srv, "Capped Lookup")
-	old := lookupGlobalLimit
-	lookupGlobalLimit = 3
-	t.Cleanup(func() { lookupGlobalLimit = old })
+	shrinkLookupGlobalLimit(t, 3)
 	hit, miss := `{"code":"`+code+`"}`, `{"code":"ZZZZZZZZ"}`
 	lookup := func(from, body string) (int, string, string) {
 		return postFrom(t, srv, from, "/api/join-codes/lookup", body, nil)
 	}
 
-	// More hits than the cap: hits never spend it.
-	for i := range lookupGlobalLimit + 2 {
-		if s, _, _ := lookup("192.0.2.1", hit); s != http.StatusOK {
-			t.Fatalf("hit %d = %d, want 200", i+1, s)
-		}
+	// Hits and misses from different clients both spend the cap.
+	if s, _, _ := lookup("192.0.2.1", hit); s != http.StatusOK {
+		t.Fatalf("hit = %d, want 200", s)
 	}
-	// Misses from different clients fill it.
-	for i := range lookupGlobalLimit {
+	for i := range 2 {
 		if s, _, _ := lookup(fmt.Sprintf("192.0.2.%d", 10+i), miss); s != http.StatusNotFound {
 			t.Fatalf("miss %d = %d, want 404", i+1, s)
 		}
@@ -285,7 +287,7 @@ func TestJoinCodeLookupGlobalMissCapFailsClosed(t *testing.T) {
 	}
 
 	// The global refusals did not spend that client's own budget.
-	lookupGlobalLimit = old
+	lookupGlobalLimit = 1000
 	if _, err := pool.Exec(context.Background(), "delete from passcode_attempts where client_digest = $1", attemptDigest(lookupGlobalKey)); err != nil {
 		t.Fatal(err)
 	}
@@ -293,5 +295,76 @@ func TestJoinCodeLookupGlobalMissCapFailsClosed(t *testing.T) {
 		if s, _, _ := lookup("198.51.100.7", miss); s != http.StatusNotFound {
 			t.Fatalf("miss %d after the cap reset = %d, want 404 (the global refusals were charged to the client)", i+1, s)
 		}
+	}
+}
+
+func TestJoinCodeLookupGlobalCapAdmitsExactlyTheLastSlot(t *testing.T) {
+	pool := testPool(t)
+	srv := proxiedServer(t, pool)
+	_, _, code := protectedSpace(t, srv, "Last Slot")
+	shrinkLookupGlobalLimit(t, 3)
+	global := &attemptLimiter{pool: pool, limit: lookupGlobalLimit, window: lookupAttemptWindow}
+	for range lookupGlobalLimit - 1 {
+		if !global.take(context.Background(), lookupGlobalKey) {
+			t.Fatal("the global budget ran out early")
+		}
+	}
+
+	const n = 8
+	type result struct {
+		status    int
+		ctype, bd string
+	}
+	results := make([]result, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		// Valid codes race for the slot, so a hit must spend it too; an
+		// unknown code follows once they are done.
+		body := `{"code":"` + code + `"}`
+		wg.Go(func() {
+			s, ct, b := postFrom(t, srv, fmt.Sprintf("203.0.113.%d", i+1), "/api/join-codes/lookup", body, nil)
+			results[i] = result{s, ct, b}
+		})
+	}
+	wg.Wait()
+	s, ct, b := postFrom(t, srv, "203.0.113.200", "/api/join-codes/lookup", `{"code":"ZZZZZZZZ"}`, nil)
+	results = append(results, result{s, ct, b})
+	admitted := 0
+	var refused *result
+	for i := range results {
+		r := &results[i]
+		if r.status != http.StatusTooManyRequests {
+			admitted++
+			continue
+		}
+		if refused != nil && *refused != *r {
+			t.Fatalf("429s differ: %+v vs %+v", *refused, *r)
+		}
+		refused = r
+	}
+	if admitted != 1 {
+		t.Fatalf("%d lookups admitted at the last slot, want exactly 1: %+v", admitted, results)
+	}
+}
+
+func TestJoinCodeLookupGlobalCapFailsClosedOnADatabaseError(t *testing.T) {
+	pool := testPool(t)
+	srv := proxiedServer(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, fmt.Sprintf(`
+		create or replace function test_fail_lookup_global() returns trigger language plpgsql as $$
+		begin
+			if new.client_digest = decode('%x', 'hex') then raise exception 'global budget unavailable'; end if;
+			return new;
+		end $$;
+		create trigger test_fail_lookup_global before insert on passcode_attempts
+			for each row execute function test_fail_lookup_global()`, attemptDigest(lookupGlobalKey))); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, "drop trigger if exists test_fail_lookup_global on passcode_attempts; drop function if exists test_fail_lookup_global()")
+	})
+	if s, _, _ := postFrom(t, srv, "192.0.2.50", "/api/join-codes/lookup", `{"code":"ZZZZZZZZ"}`, nil); s != http.StatusTooManyRequests {
+		t.Fatalf("lookup with an uncountable global budget = %d, want 429", s)
 	}
 }

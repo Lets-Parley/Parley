@@ -14,7 +14,7 @@ import (
 // removed one, an open space, a malformed body, a 6-character code and the
 // lookup being switched off all write these exact bytes, so the endpoint is no
 // oracle for whether a code exists.
-// lookupGlobalLimit caps lookup misses per hour across the whole instance.
+// lookupGlobalLimit caps lookups, hits and misses, per hour across the whole instance.
 // A var only so a test can shrink it.
 var lookupGlobalLimit = 1000
 
@@ -37,8 +37,8 @@ const joinCodeMiss = `{"error":"no space has that join code"}`
 // One guess here is a guess against every protected space at once, so it only
 // resolves 8-character codes and spends from its own budget, 20 per hour per
 // client (an IPv6 client is its /64), charged before anything is read and
-// refunded on a hit: a 429 says nothing about the code. Every miss also
-// spends from one instance-wide hourly budget, so a botnet's misses stall at
+// refunded on a hit: a 429 says nothing about the code. Every lookup also
+// spends from one instance-wide hourly budget, so a botnet stalls at
 // lookupGlobalLimit however many addresses it holds. That cap fails closed:
 // once it is spent, or cannot be counted, every lookup gets the 429.
 func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
@@ -49,16 +49,15 @@ func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
 	throttled := func() {
 		http.Error(w, `{"error":"too many join code tries — wait an hour, then try again"}`, http.StatusTooManyRequests)
 	}
-	// The global budget is read, not reserved, and charged only by a miss, so
-	// hits never spend it. The read and the charge are separate statements, so
-	// concurrent misses can overshoot the cap by a few; that is fine for a cap.
-	// blockedFor reports an unreadable count as spent: the cap fails closed,
-	// and before the client's own budget is touched.
-	global := &attemptLimiter{pool: a.lookupAttempts.pool, limit: lookupGlobalLimit, window: lookupAttemptWindow}
-	if global.blockedFor(r.Context(), lookupGlobalKey) {
-		if a.lookupAttempts.onThrottled != nil {
-			a.lookupAttempts.onThrottled()
-		}
+	// One atomic take on the instance-wide budget admits the lookup, hit or
+	// miss, before the body is read. It refuses when the cap is spent or the
+	// database cannot count it, so the cap fails closed and is never overshot,
+	// and a refusal here leaves the client's own budget untouched.
+	global := &attemptLimiter{
+		pool: a.lookupAttempts.pool, limit: lookupGlobalLimit, window: lookupAttemptWindow,
+		onThrottled: a.lookupAttempts.onThrottled,
+	}
+	if !global.take(r.Context(), lookupGlobalKey) {
 		throttled()
 		return
 	}
@@ -67,10 +66,7 @@ func (a *app) handleJoinCodeLookup(w http.ResponseWriter, r *http.Request) {
 		throttled()
 		return
 	}
-	miss := func() {
-		global.take(r.Context(), lookupGlobalKey)
-		http.Error(w, joinCodeMiss, http.StatusNotFound)
-	}
+	miss := func() { http.Error(w, joinCodeMiss, http.StatusNotFound) }
 
 	var body struct {
 		Code string `json:"code"`
