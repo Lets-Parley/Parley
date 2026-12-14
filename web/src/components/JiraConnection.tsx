@@ -228,7 +228,11 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
           row(
             "Estimates stay in Parley",
             "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
-            connectBtn("Allow writing estimates", "write"),
+            // Optional, so it never leads a healthy profile; it is not the
+            // section's focus target either.
+            <button type="button" className="tt-btn" data-line="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect("write")}>
+              {connecting ? "Connecting…" : "Allow writing estimates"}
+            </button>,
           )}
       </>
     );
