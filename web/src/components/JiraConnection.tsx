@@ -5,7 +5,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { TtIcon } from "./TtIcon";
 
 export type JiraSite = { id: string; name: string; url: string };
-export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean };
+export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean; canWrite?: boolean };
 
 /** The org a Connect started in, kept across the Atlassian round trip. */
 export const JIRA_RETURN_KEY = "parley:jira-connect-org";
@@ -85,12 +85,12 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
     }
   }
 
-  async function connect() {
+  async function connect(tier: "read" | "write" = "read") {
     if (connecting) return;
     setConnecting(true);
     setError(null);
     try {
-      const { url } = await api<{ url: string }>("POST", `${base}/connect`);
+      const { url } = await api<{ url: string }>("POST", `${base}/connect${tier === "write" ? "?tier=write" : ""}`);
       sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org, at: Date.now() }));
       // Stays "Connecting…": the page is leaving.
       window.location.assign(url);
@@ -142,8 +142,8 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
       <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--tt-s2)" }}>{controls}</span>
     </div>
   );
-  const connectBtn = (label: string) => (
-    <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect()}>
+  const connectBtn = (label: string, tier: "read" | "write" = "read") => (
+    <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect(tier)}>
       {connecting ? "Connecting…" : label}
     </button>
   );
@@ -171,7 +171,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
       st.siteName ? `Reconnect to ${st.siteName}` : "Jira needs you to connect again",
       "Your Jira access expired or was removed.",
       <>
-        {connectBtn("Reconnect Jira")}
+        {connectBtn("Reconnect Jira", st.canWrite ? "write" : "read")}
         {disconnectBtn()}
       </>,
     );
@@ -219,7 +219,21 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
             </select>
           </div>
         )}
-        {row(name ? `Connected to ${name}` : "Connected. Choose a Jira site above.", null, disconnectBtn(true))}
+        {row(
+          name ? `Connected to ${name}` : "Connected. Choose a Jira site above.",
+          st.canWrite ? "You allowed Parley to set an estimate field on Jira issues, as you." : null,
+          disconnectBtn(true),
+        )}
+        {!st.canWrite &&
+          row(
+            "Estimates stay in Parley",
+            "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
+            // Optional, so it never leads a healthy profile; it is not the
+            // section's focus target either.
+            <button type="button" className="tt-btn" data-line="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect("write")}>
+              {connecting ? "Connecting…" : "Allow writing estimates"}
+            </button>,
+          )}
       </>
     );
   } else {

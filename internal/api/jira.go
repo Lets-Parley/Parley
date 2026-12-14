@@ -29,7 +29,7 @@ type jiraFlow struct {
 	State   string `json:"s"`
 	Expires int64  `json:"e"`
 	// Tier is the consent tier asked for; the cookie is sealed, so it is
-	// the one the server chose. Every flow asks for read today.
+	// the one the server chose: read, or write when the person asked for it.
 	Tier string `json:"t"`
 }
 
@@ -67,7 +67,18 @@ func (a *app) setJiraFlowCookie(w http.ResponseWriter, value string, maxAge int)
 func (a *app) handleJiraConnect(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	org := orgFrom(r.Context())
-	flow := jiraFlow{State: randomToken(), Expires: a.now().Add(jiraFlowTTL).Unix(), Tier: jira.TierRead}
+	// Read unless the person asks to let Parley write estimates; any other
+	// value is refused rather than read as one of the two.
+	tier := r.URL.Query().Get("tier")
+	switch tier {
+	case "":
+		tier = jira.TierRead
+	case jira.TierRead, jira.TierWrite:
+	default:
+		http.Error(w, `{"error":"unknown jira tier"}`, http.StatusBadRequest)
+		return
+	}
+	flow := jiraFlow{State: randomToken(), Expires: a.now().Add(jiraFlowTTL).Unix(), Tier: tier}
 	blob, _ := json.Marshal(flow)
 	nonce, sealed, key, err := a.jira.Secrets.Cipher.Seal(jiraStateAAD(p.UserID, org.ID), string(blob))
 	if err != nil {

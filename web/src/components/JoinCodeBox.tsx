@@ -29,7 +29,7 @@ function lookupError(err: unknown): string {
  * space page, which spends it at the join door, so the code itself never
  * reaches the URL or storage.
  */
-export function JoinCodeBox() {
+export function JoinCodeBox({ as: H = "h2", bare = false }: { as?: "h2" | "h3"; bare?: boolean }) {
   const navigate = useNavigate();
   const [error, setError] = useState<string>();
   const [found, setFound] = useState(false);
@@ -58,12 +58,13 @@ export function JoinCodeBox() {
   }
 
   return (
-    <section data-join-code-box aria-labelledby={headingId} className="w-full max-w-sm rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-5 text-left">
-      <h2 id={headingId} className="mb-3 font-display text-lg font-bold">
+    <section data-join-code-box data-bare={bare ? "" : undefined} aria-labelledby={headingId} className={bare ? "w-full text-left" : "w-full max-w-sm rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-5 text-left"}>
+      {/* Bare, it sits in its caller's card and takes that card's heading style. */}
+      <H id={headingId} className={H === "h3" ? "mb-3" : "mb-3 font-display text-lg font-bold"}>
         Have a join code?
-      </h2>
+      </H>
       <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} />
-      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link.</p>}
+      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link into the boxes.</p>}
     </section>
   );
 }

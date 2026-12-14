@@ -23,6 +23,10 @@ the two keys below. It works only with `AUTH_MODE=oidc`.
 2. Under **Permissions**, add **Jira API** and grant the `read:jira-work` scope.
    Parley also asks for `offline_access`, so a connection outlives the
    one-hour access token; Atlassian grants it without a console setting.
+   To let people allow estimate writing, also add the granular
+   `write:issue:jira` scope. Parley asks for it only when a person chooses
+   **Allow writing estimates** on their profile; connecting still asks for
+   read alone.
 3. Under **Authorization**, set the callback URL to
    `{BASE_URL}/auth/jira/callback`, for example
    `https://parley.example.com/auth/jira/callback`. It must match `BASE_URL`
@@ -56,6 +60,17 @@ available.
 - **Several sites.** A person with access to more than one Jira site picks one
   on the profile. Reconnecting keeps that choice while Atlassian still offers
   the site.
+
+## Allowing estimate writes
+
+Granting the write tier only records permission; this release does not yet
+write estimates to Jira.
+
+A connected person who has only granted read sees **Allow writing estimates**
+on their profile. It sends them back to Atlassian to consent to
+`read:jira-work write:issue:jira offline_access`. Once granted, the profile
+says they allowed it, and **Reconnect Jira** asks for the same grant again. If the person declines, or consent
+fails, their existing connection stays as it was.
 
 ## Disconnecting
 

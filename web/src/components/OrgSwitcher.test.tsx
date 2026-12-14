@@ -113,10 +113,13 @@ describe("New organization", () => {
     expect(screen.getByRole("textbox", { name: "Slug" })).toHaveProperty("value", "platform-guild-2");
     expect(
       screen.getByText(
-        "Everyone whose sign-in carries this exact value joins this org at their next sign-in. It comes from your identity provider's org claim (groups unless OIDC_ORG_CLAIM says otherwise). Case-sensitive.",
+        "Required. Everyone whose sign-in carries this exact value joins this org at their next sign-in. It is a group or org name your identity provider sends at sign-in. Case-sensitive.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("You become its first admin.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create organization" }).getAttribute("aria-describedby")).toBe(
+      screen.getByText("Add a claim value to create the organization.").id,
+    );
     expect(screen.getByText("Lowercase letters, digits and hyphens. Address: /o/platform-guild-2")).toBeTruthy();
     await userEvent.tab();
     await userEvent.tab();
