@@ -1,5 +1,5 @@
 import { TouchHint } from "../components/Throws";
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
@@ -209,6 +209,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
   const overrideToggle = useRef<HTMLButtonElement>(null);
   const overrideId = useId();
+  // An override this facilitator saved in this round. The server stores no round for a
+  // facilitator-set estimate, so without this a child's stale-looking estimate re-offers the save.
+  const [overrideSaved, setOverrideSaved] = useState<{round: number | undefined; storyId: string; value: string} | null>(null);
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
@@ -260,7 +263,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Revealed, a phone's hand sits after the results in the flow, never over the chart.
   const docked = env.revealed && handGone;
 
-  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
+  const isOverrideSaved = Boolean(overrideSaved && current && overrideSaved.round === st.roundVersion && overrideSaved.storyId === current.id && current.estimate === overrideSaved.value && current.estimateProvenance === "facilitator-set");
+  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || isOverrideSaved || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
   // The envelope's votes survive both, and a reset empties them.
@@ -307,6 +311,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const hero = results ? heroOf(results, st.deck.values) : undefined;
   const estimateCards = st.deck.values.filter((card) => card !== "?" && card !== "coffee");
   const overrideValue = override && override.round === st.roundVersion ? override.value : null;
+  const closeOverrideOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || overrideValue == null) return;
+    e.stopPropagation();
+    setOverride(null);
+    overrideToggle.current?.focus();
+  };
   const tally = voteTally(seated, online, current?.votedUserIds ?? [], votes);
   // Who the round is still waiting for, by name. A count alone tells the room
   // that somebody is missing but not whether it is waiting on the one person
@@ -890,50 +900,59 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               aria-expanded={overrideValue != null}
               aria-controls={overrideValue != null ? overrideId : undefined}
               onClick={() => setOverride(overrideValue != null ? null : { round: st.roundVersion, value: hero.save! })}
+              onKeyDown={closeOverrideOnEscape}
             >
               Save a different value
             </button>
             {overrideValue != null && (
+              // Its own row under the verdict, so nothing in that row moves when it opens.
               <div
                 id={overrideId}
                 role="group"
                 aria-label="Choose a different estimate"
                 data-override-deck=""
-                className="flex flex-wrap items-end gap-2"
-                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOverride(null); overrideToggle.current?.focus(); } }}
+                className="order-last flex basis-full flex-wrap items-center justify-start gap-2 max-sm:justify-center"
+                onKeyDown={closeOverrideOnEscape}
               >
-                <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "flex-start", padding: "12px 0 0" }}>
+                <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: 0 }}>
                 {estimateCards.map((v) => (
                   <button
                     key={v}
                     type="button"
                     aria-pressed={v === overrideValue}
-                    className="hand-card flex items-center justify-center text-xl"
-                    style={{ "--w": "44px" } as CSSProperties}
+                    aria-label={v === hero.save ? `${faceOf(v)}, the consensus` : undefined}
+                    data-consensus={v === hero.save || undefined}
+                    className="hand-card flex items-center justify-center"
+                    style={{ "--w": "44px", fontSize: v.length > 3 ? ".7rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
                     onClick={() => setOverride({ round: st.roundVersion, value: v })}
                   >
                     {faceOf(v)}
                   </button>
                 ))}
                 </div>
-                <button
-                  type="button"
-                  className={buttonQuiet + " min-h-[44px]"}
-                  data-pending={(isAnswerPending && status === "live") || undefined}
-                  aria-disabled={isAnswerPending || undefined}
-                  onClick={() => {
-                    const value = overrideValue;
-                    void answerOnce(async () => {
-                      if (await run(() => action(env.id, "story", estimateRequest(current!, value, st, true)), { retry: true, what: `save ${faceOf(value)} to ${current!.ref || storyName(current!)}` })) {
-                        setOverride(null);
-                        setAnnounceKey((k) => k + 1);
-                        setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
-                      }
-                    });
-                  }}
-                >
-                  Save {faceOf(overrideValue)} instead
-                </button>
+                {overrideValue !== hero.save && (
+                  <button
+                    type="button"
+                    className={buttonQuiet + " min-h-[44px]"}
+                    data-pending={(isAnswerPending && status === "live") || undefined}
+                    aria-disabled={isAnswerPending || undefined}
+                    onClick={() => {
+                      const value = overrideValue;
+                      const story = current!;
+                      const round = st.roundVersion;
+                      void answerOnce(async () => {
+                        if (await run(() => action(env.id, "story", estimateRequest(story, value, st, true)), { refreshOnConflict: true, what: `save ${faceOf(value)} to ${story.ref || storyName(story)}` })) {
+                          setOverride(null);
+                          setOverrideSaved({ round, storyId: story.id, value });
+                          setAnnounceKey((k) => k + 1);
+                          setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
+                        }
+                      });
+                    }}
+                  >
+                    Save {faceOf(overrideValue)} instead
+                  </button>
+                )}
               </div>
             )}
             </>
