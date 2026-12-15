@@ -16,10 +16,10 @@ import { openLinks } from "./links.js";
 export function buildGroup(id) {
   const group = {
     grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     title: el("h3", { tabindex: -1, dir: "auto" }),
     meta: el("p", { class: "group-meta" }),
-    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
     targetCount: el("span", { class: "mono" }),
     list: el("ul", { class: "notes" }),
   };

@@ -13,7 +13,7 @@ export const STICKER_STYLES = [
     INKS.map(function (k) {
       return "--k-" + k[0] + ":oklch(from var(--c-" + k[1] + ") " + k[2] + ");";
     }).join("") +
-    "--st-paper:oklch(from var(--c-brass) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
+    "--st-paper:oklch(from var(--c-warm) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
   MEANINGS.map(function (m) {
     return ".k-" + m[0] + "{--k:var(--k-" + m[0] + ")}";
   }).join("") + ".k-other{--k:var(--c-felt-deep)}",

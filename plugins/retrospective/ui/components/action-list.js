@@ -34,7 +34,7 @@ const actionEmpty = el("p", {
 });
 export const actionText = el("input", { id: "action-text", class: "field", maxlength: NOTE_LIMIT, placeholder: "e.g. Move standup to 9:30", dir: "auto" });
 const actionOwner = el("input", { id: "action-owner", class: "field", maxlength: OWNER_LIMIT, placeholder: "Nobody yet", dir: "auto" });
-const actionAdd = el("button", { type: "button", class: "btn btn-primary", text: "Add action" });
+const actionAdd = el("button", { type: "button", class: "btn btn-primary action-add", text: "Add action" });
 export const actionReopen = el("button", { type: "button", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
 export const actionForm = el("div", { class: "action-form" }, [
   el("div", { class: "stack" }, [el("label", { class: "label", for: "action-text", text: "Action" }), actionText]),

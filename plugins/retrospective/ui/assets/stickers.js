@@ -51,13 +51,13 @@ export const SETTLE = bag({
 // Each color takes its hue from a host token and fixes how light and how
 // strong it is, so a sticker reads the same on a light note and a dark one.
 export const INKS = [
-  ["me-too", "settled", ".6 .13 h"],
+  ["me-too", "cool", ".6 .13 h"],
   ["thanks", "stop", ".72 .14 calc(h - 14)"],
-  ["idea", "brass", ".87 .15 calc(h + 8)"],
+  ["idea", "warm", ".87 .15 calc(h + 8)"],
   ["quick-win", "go", ".68 .13 h"],
   ["chat", "accent", ".64 .11 h"],
   ["blocker", "stop", ".57 .19 h"],
-  ["laugh", "brass", ".8 .16 calc(h - 22)"],
+  ["laugh", "warm", ".8 .16 calc(h - 22)"],
 ];
 export const STAMPS = bag();
 MEANINGS.forEach(function (m) {

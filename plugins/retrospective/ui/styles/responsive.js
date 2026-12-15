@@ -37,17 +37,17 @@ export const RESPONSIVE_STYLES = [
   "}",
   "@media (max-width:600px) and (pointer:coarse){.top .btn{min-height:36px}}",
   "@media (max-width:480px){",
-  ".pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;max-height:min(70vh,480px);border-radius:20px}",
+  ".pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;max-height:min(70vh,480px);border-radius:16px}",
   ".sheet{width:auto}",
   ".link-list{max-height:none}",
   // The sticker book is a sheet along the bottom edge, over a scrim.
-  ".book-pop{left:0!important;right:0;bottom:0;max-height:none;padding:8px 12px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:20px 20px 0 0}",
+  ".book-pop{left:0!important;right:0;bottom:0;max-height:none;padding:8px 12px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:16px 16px 0 0}",
   '.book-pop::before{content:"";flex:none;width:36px;height:4px;margin:0 auto;border-radius:2px;background:var(--c-line-strong)}',
   ".choice{height:52px}",
   ".scrim{display:block;position:fixed;inset:0;background:rgb(var(--sh)/.35)}",
   // A menu is a sheet along the bottom edge too, with rows a thumb can
   // press, no shortcuts, and a way out in sight.
-  ".pop.menu{left:0!important;right:0;bottom:0;max-height:76vh;padding:8px 10px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:20px 20px 0 0}",
+  ".pop.menu{left:0!important;right:0;bottom:0;max-height:76vh;padding:8px 10px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:16px 16px 0 0}",
   '.pop.menu::before{content:"";flex:none;align-self:center;width:36px;height:4px;margin:0 0 6px;border-radius:2px;background:var(--c-line-strong)}',
   ".menu-item{min-height:48px;font-size:15px}",
   ".menu-title,.off-why{max-width:none}",

@@ -91,7 +91,7 @@ export function patchProgress() {
   if (held === stageBack && stageBack.hidden) stageNext.focus();
 }
 
-// One pill sits behind the current step and slides to the next one, the
+// One piece sits behind the current step and slides to the next one, the
 // same way forward and back: it is one object, moved.
 export function placeThumb(glide) {
   const step = stepViews[ui.board.stage].el;

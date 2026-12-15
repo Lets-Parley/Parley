@@ -97,7 +97,8 @@ function tickTimer() {
   setText(timerDigits, left <= 0 ? "Time's up" : clockFace(left));
   timerRing.setAttribute("style", paused ? "display:none" : "");
   timerBars.setAttribute("style", paused ? "" : "display:none");
-  timerFace.classList.toggle("ending", left <= 10000);
+  timerFace.classList.toggle("ending", left > 0 && left <= t.duration / 4);
+  timerFace.classList.toggle("over", left <= 0);
   timerArc.setAttribute("stroke-dashoffset", (RING * (1 - Math.min(1, left / t.duration))).toFixed(2));
   if (second !== timerSecond) {
     if (timerSecond !== null && t.running && left > 0 && left <= 10000) tick(timerText);

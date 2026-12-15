@@ -35,12 +35,12 @@ export function buildNote(id) {
     voting: false,
     box: el("input", { type: "checkbox" }),
     grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     // The words are a stop for the Tab key: it is from here, and not from a
     // button, that the note's single-letter keys are heard.
     text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
     author: buildPerson(),
-    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
     targetCount: el("span", { class: "mono" }),
     up: buildThumb("up"),
     down: buildThumb("down"),
@@ -49,7 +49,7 @@ export function buildNote(id) {
     scoreText: el("b"),
     split: el("span", { class: "brk" }),
     stamps: el("ul", { class: "stamps", "aria-label": "Stickers" }),
-    add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus)]),
+    add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus), el("span", { class: "word", text: "Sticker" })]),
     sig: "",
   };
   note.pick = el("label", { class: "pick" }, [note.box]);

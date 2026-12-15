@@ -208,13 +208,13 @@ const RETRO_FONTS = [
   // Each color takes its hue from a host token and fixes how light and how
   // strong it is, so a sticker reads the same on a light note and a dark one.
   const INKS = [
-    ["me-too", "settled", ".6 .13 h"],
+    ["me-too", "cool", ".6 .13 h"],
     ["thanks", "stop", ".72 .14 calc(h - 14)"],
-    ["idea", "brass", ".87 .15 calc(h + 8)"],
+    ["idea", "warm", ".87 .15 calc(h + 8)"],
     ["quick-win", "go", ".68 .13 h"],
     ["chat", "accent", ".64 .11 h"],
     ["blocker", "stop", ".57 .19 h"],
-    ["laugh", "brass", ".8 .16 calc(h - 22)"],
+    ["laugh", "warm", ".8 .16 calc(h - 22)"],
   ];
   const STAMPS = bag();
   MEANINGS.forEach(function (m) {
@@ -247,7 +247,7 @@ const RETRO_FONTS = [
   const LANES = bag({
     "went-well": { hue: "go", glyph: GLYPH.wentWell, prompt: "What went well?", empty: "No wins written down yet." },
     "to-improve": { hue: "improve", glyph: GLYPH.toImprove, prompt: "What slowed us down?", empty: "Nothing flagged yet." },
-    puzzles: { hue: "settled", glyph: GLYPH.puzzles, prompt: "What are we still unsure about?", empty: "No open questions yet." },
+    puzzles: { hue: "accent", glyph: GLYPH.puzzles, prompt: "What are we still unsure about?", empty: "No open questions yet." },
   });
   const OTHER_LANE = { hue: "accent", glyph: GLYPH.other, prompt: "What belongs here?", empty: "No notes yet." };
 
@@ -255,10 +255,10 @@ const RETRO_FONTS = [
   // front of people and refuses nothing: a late note or vote is still taken.
   const STEPS = ["Write", "Group", "Vote", "Decide"];
   const HINTS = [
-    "Notes are anonymous, and the facilitator moves everyone through the stages. Write what went well, what to improve and what puzzles you. The three dots on a note open its menu: edit it, add a sticker, start an action, move it.",
-    "Drag a note onto another to group them, or select several and group them. Drag the important ones to the top.",
-    "Vote each note up or down. One vote per person per note; press your thumb again to take it back. The tag on a note's corner is its ups less its downs.",
-    "Agree on what to change and who owns it. Start an action from any note.",
+    "Notes are anonymous: write what went well, what slowed you down and what is unclear.",
+    "Drag a note onto another to group them, or drag it up or down.",
+    "Vote each note up or down; press your thumb again to take it back.",
+    "Agree on what to change and who owns it.",
   ];
   const PRESETS = [1, 3, 5, 10];
   const MINUTE = 60000;
@@ -302,14 +302,14 @@ const RETRO_FONTS = [
     "--c-felt:#F3F4F6;--c-felt-deep:#E6E8EC;--c-surface:#FFFFFF;--c-surface-hi:#FFFFFF;",
     "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#D3D7DE;",
     "--c-line-strong:#767E8D;--c-accent:#14171F;--c-accent-ink:#FFFFFF;--c-accent-soft:#E6E8EC;",
-    "--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
+    "--c-warm:#8A6A12;--c-cool:#35609E;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
     "--table:#14594B;--table-hi:#1D6E5D;--table-deep:#0E4339;",
   ].join("");
   const DARK = [
     "--c-felt:#101216;--c-felt-deep:#0A0B0E;--c-surface:#1A1D23;--c-surface-hi:#20242B;",
     "--c-ink:#F1F2F4;--c-ink-soft:#B5BBC7;--c-ink-faint:#8D95A4;--c-line:#2B303A;",
     "--c-line-strong:#737C8C;--c-accent:#F1F2F4;--c-accent-ink:#101216;--c-accent-soft:#2B303A;",
-    "--c-brass:#D9AE54;--c-settled:#C89BD1;--c-go:#5FC9A8;--c-stop:#F0796A;--c-improve:var(--c-ink-soft);",
+    "--c-warm:#E0B54A;--c-cool:#8DB0E8;--c-go:#5FC9A8;--c-stop:#F0796A;--c-improve:var(--c-ink-soft);",
     "--table:#17604F;--table-hi:#1E715F;--table-deep:#0F463A;",
   ].join("");
   // Pieces stand on a hard edge, not a blur: the piece-edge shadow, as in core.
@@ -338,12 +338,12 @@ const RETRO_FONTS = [
   const ON_CARD = [
     "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#DDD7C6;--c-line-strong:#767E8D;",
     "--c-felt-deep:#ECE7D9;--c-accent:#14171F;--c-accent-ink:#FFFDF8;--c-accent-soft:#ECE7D9;",
-    "--c-surface-hi:var(--card);--c-brass:#725411;--c-settled:#5B3A63;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
+    "--c-surface-hi:var(--card);--c-warm:#8A6A12;--c-cool:#35609E;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
     "--sh:0 0 0;--st-edge:color-mix(in srgb,#14171F 45%,#767E8D);color-scheme:light;",
   ].join("");
   const BASE_STYLES = [
     ":root{" + LIGHT + LIGHT_DEPTH + TABLE,
-    '--sans:"Instrument Sans",-apple-system,"Segoe UI",system-ui,sans-serif;',
+    '--sans:"Geist","Instrument Sans",-apple-system,"Segoe UI",system-ui,sans-serif;',
     '--display:"Geist","Instrument Sans",system-ui,sans-serif;',
     '--mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}',
     "@media (prefers-color-scheme:dark){:root{" + DARK + DARK_DEPTH + "}}",
@@ -378,7 +378,7 @@ const RETRO_FONTS = [
     // of text can be read is no use to anybody.
     ".board{flex:1;display:flex;flex-direction:column;gap:20px;width:100%;max-width:1760px;min-width:0;margin:0 auto;padding:20px}",
     "@media (min-width:640px){.board{gap:24px;padding:28px}}",
-    ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:inset 0 0 0 1px var(--c-line)}",
+    ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:12px;box-shadow:inset 0 0 0 1px var(--c-line)}",
     ".label{font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
     ".mono{font-family:var(--mono);font-variant-numeric:tabular-nums}",
     ".fine{font-size:13px;color:var(--c-ink-soft);text-wrap:pretty}",
@@ -388,17 +388,19 @@ const RETRO_FONTS = [
 
     "button{font:inherit;cursor:pointer}",
     "button:disabled{cursor:default}",
-    ".btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;font-size:14px;font-weight:700;line-height:20px;transition:box-shadow .15s,background-color .15s,opacity .15s}",
+    ".btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;font-size:14px;font-weight:700;line-height:20px;transition:translate .14s}",
     '.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}',
-    ".btn-primary,.btn-brass{border:0;padding:10px 20px;color:var(--c-accent-ink);box-shadow:var(--shadow-rest)}",
-    ".btn-primary{background:var(--c-accent)}",
-    // Reveal is a facilitator step, not "me / now": ink, like every primary.
-    ".btn-brass{background:var(--c-accent)}",
+    ".btn-primary{border:0;padding:10px 20px;color:var(--c-accent-ink);background:var(--c-accent)}",
     // An Add button with nothing to add is a solid ghost, not a faded accent.
     '.composer-row .btn-primary[aria-disabled="true"],.action-form .btn-primary[aria-disabled="true"]{opacity:1;padding:9px 19px;border:1px solid var(--c-line-strong);background:transparent;color:var(--c-ink-soft);box-shadow:none;cursor:default}',
-    // A solid button is a piece: it presses down on its edge, it never floats.
-    '.btn-primary:hover:not(:disabled):not([aria-disabled="true"]),.btn-brass:hover:not(:disabled):not([aria-disabled="true"]){translate:0 1px;box-shadow:0 1px 0 rgb(0 0 0/.28)}',
-    '.btn-primary:active:not(:disabled):not([aria-disabled="true"]),.btn-brass:active:not(:disabled):not([aria-disabled="true"]){translate:0 2px;box-shadow:none}',
+    // One edged lead a stage, as in the core rooms: the facilitator's next
+    // stage, and at Decide, Add action. Every other filled button is flat. A
+    // lead in flight keeps its edge; a lead with nothing to do drops it and is
+    // outlined dashed. It presses down on its edge, it never floats.
+    ".stage-next,.stage-3 .action-add{box-shadow:var(--shadow-rest)}",
+    '.action-form .action-add[aria-disabled="true"]{border-style:dashed;box-shadow:none}',
+    '.stage-next:hover:not([aria-disabled="true"]),.stage-3 .action-add:hover:not([aria-disabled="true"]){translate:0 1px;box-shadow:0 1px 0 rgb(0 0 0/.28)}',
+    '.stage-next:active:not([aria-disabled="true"]),.stage-3 .action-add:active:not([aria-disabled="true"]){translate:0 2px;box-shadow:none}',
     ".btn-quiet{border:1px solid var(--c-line-strong);padding:8px 16px;background:transparent;color:var(--c-ink-soft)}",
     ".btn-quiet:hover{background:var(--c-felt-deep)}",
     ".btn-small{min-height:32px;padding:5px 12px;font-size:13px}",
@@ -419,13 +421,13 @@ const RETRO_FONTS = [
     // the hint wraps the same at every stage and never runs into them. A viewer
     // with none reserves nothing for them. Every cell keeps its size whatever it holds, so neither a stage
     // change nor a timer starting moves the board underneath.
-    ".progress{flex:1 1 24rem;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px 12px;min-width:0;padding:12px 16px;border:1px solid var(--c-line);border-radius:20px;background:var(--c-felt-deep)}",
+    ".progress{flex:1 1 24rem;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px 12px;min-width:0;padding:12px 16px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-felt-deep)}",
     "@media (min-width:640px){.progress{grid-template-columns:minmax(0,1fr) max-content}.progress:has(.stage-nav:not([hidden])){grid-template-columns:minmax(0,1fr) 16.5rem}}",
     ".steps-wrap{position:relative;min-width:0}",
     ".steps{display:flex;flex-wrap:wrap;align-items:center;gap:4px}",
     // The current stage is a pressed ink piece, as in the core rooms.
-    ".thumb{position:absolute;border-radius:999px;background:var(--c-accent);box-shadow:var(--shadow-rest);transform-origin:0 0}",
-    ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px 0 8px;border-radius:999px;font-weight:700;color:var(--c-ink-faint)}",
+    ".thumb{position:absolute;border-radius:8px;background:var(--c-accent);box-shadow:var(--shadow-rest);transform-origin:0 0}",
+    ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px 0 8px;border-radius:8px;font-weight:700;color:var(--c-ink-faint)}",
     ".step.reached,.step.current{color:var(--c-ink)}",
     ".step.current,.step.current .step-mark,.step.current svg{color:var(--c-accent-ink)}",
     // In flight is not disabled: the stage buttons keep their full strength.
@@ -434,17 +436,17 @@ const RETRO_FONTS = [
     ".stage-next{gap:6px}",
     ".stage-back{gap:0;white-space:pre}",
     ".timer-slot{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:34px}",
-    ".timer-face{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 6px;border:1px solid transparent;border-radius:999px;font-size:16px;font-weight:700;white-space:nowrap}",
+    ".timer-face{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 6px;border:1px solid transparent;border-radius:8px;font-size:16px;font-weight:500;color:var(--c-ink-soft);white-space:nowrap}",
     ".timer-face .track{stroke:var(--c-line-strong);opacity:.35}",
     ".timer-face .arc{stroke:var(--c-accent)}",
-    // The last ten seconds are brass, not red: a nudge, not an alarm. The
-    // ring is nearly empty and the digits still count, so the color is not
-    // the only sign.
-    ".timer-face.ending{border-color:var(--c-brass);background:color-mix(in srgb,var(--c-brass) 16%,transparent)}",
-    ".timer-face.ending .arc{stroke:var(--c-brass)}",
+    // The core rooms' escalation: the last quarter is bold ink, and time up
+    // is bold stop. The ring and the words say it too, not the color alone.
+    ".timer-face.ending{font-weight:700;color:var(--c-ink)}",
+    ".timer-face.over{color:color-mix(in srgb,var(--c-stop) 75%,var(--c-ink))}",
+    ".timer-face.over .arc{stroke:var(--c-stop)}",
     ".timer-text{display:inline-block}",
     ".timer-open{padding:5px 9px}",
-    ".step-mark{display:grid;place-items:center;width:16px;font:12px var(--mono);color:var(--c-ink-faint)}",
+    ".step-mark{display:grid;place-items:center;width:16px;font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
     ".step svg{color:var(--c-go)}",
     ".hints{display:grid;margin:0 8px}",
     ".hint-more{display:none}",
@@ -477,7 +479,7 @@ const RETRO_FONTS = [
     ".lane-glyph{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--hue);background:color-mix(in srgb,var(--hue) 14%,transparent)}",
     // The lens says what it is in words wherever its lane has room for them.
     ".lane{container-type:inline-size}",
-    ".sort{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border:1px solid var(--c-line-strong);border-radius:999px;background:transparent;color:var(--c-ink-soft);font-size:12px;font-weight:700;line-height:16px;white-space:nowrap;transition:background-color .15s,border-color .15s}",
+    ".sort{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border:1px solid var(--c-line-strong);border-radius:8px;background:transparent;color:var(--c-ink-soft);font-size:12px;font-weight:700;line-height:16px;white-space:nowrap}",
     // Below a lane width where the title would wrap beside the words, the
     // lens is its icon alone; its name is still read, and shown on hover.
     "@container (max-width:319px){.sort{padding:0 6px}.sort-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}",
@@ -490,7 +492,7 @@ const RETRO_FONTS = [
     ".count{display:inline-block;font:12px/24px var(--mono);font-variant-numeric:tabular-nums;color:var(--c-ink-soft)}",
     ".composer-row{display:flex;align-items:flex-end;gap:8px}",
     ".composer-row .btn{padding:11px 18px}",
-    ".reopen{display:flex;align-items:center;gap:8px;width:100%;height:42px;padding:0 12px;border:1px dashed var(--c-line-strong);border-radius:8px;background:transparent;color:var(--c-ink-soft);font-weight:700;transition:background-color .15s}",
+    ".reopen{display:flex;align-items:center;gap:8px;width:100%;height:42px;padding:0 12px;border:1px dashed var(--c-line-strong);border-radius:8px;background:transparent;color:var(--c-ink-soft);font-weight:700}",
     ".reopen:hover{background:var(--c-felt-deep)}",
     ".left{margin-top:6px;font-size:13px;color:var(--c-ink-faint)}",
     ".empty{font-size:13px;color:var(--c-ink-faint);text-wrap:pretty}",
@@ -504,7 +506,7 @@ const RETRO_FONTS = [
     ".notes{display:flex;flex-direction:column;gap:26px}",
     ".notes:not(:empty){padding-bottom:12px}",
     ".lane>.notes:not(:empty){margin-top:10px}",
-    ".note{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:6px;padding:5px 8px 5px 4px;background:var(--card);border:1px solid transparent;border-radius:10px;box-shadow:0 2px 0 rgb(0 0 0/.26),0 5px 12px rgb(0 0 0/.16);transition:background-color .15s,border-color .15s}",
+    ".note{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:6px;padding:5px 8px 5px 4px;background:var(--card);border:1px solid transparent;border-radius:12px;box-shadow:0 2px 0 rgb(0 0 0/.26),0 5px 12px rgb(0 0 0/.16)}",
     ".note.selected{background:var(--c-accent-soft);border-color:var(--c-accent);box-shadow:0 0 0 1px var(--c-accent),var(--shadow-rest)}",
     // A note's controls are drawn over its stickers, and over a neighbor's:
     // a sticker may cover text, and steps back when the text is pointed at,
@@ -531,19 +533,20 @@ const RETRO_FONTS = [
     ".edit-row .btn{white-space:nowrap}",
     ".note.editing .st.over{opacity:.2}",
     ".note.editing .rx{display:none}",
-    ".edited{font:12px/16px var(--mono);color:var(--c-ink-soft);margin-right:auto}",
+    ".edited{font:12px/16px var(--sans);color:var(--c-ink-soft);margin-right:auto}",
     // What a note has gathered besides votes: the word "edited" and the
     // count of its actions. They stand at the start of a row of their own,
     // clear above the buttons on the note's lower edge.
     ".chips{grid-column:2/-1;justify-self:start;max-width:100%;position:relative;z-index:2;display:flex;align-items:center;gap:4px;padding-bottom:4px}",
     ".pick,.grip,.more,.target{display:grid;place-items:center;width:28px;height:32px}",
     ".pick{cursor:pointer}",
-    ".grip,.more,.target{padding:0;border:0;border-radius:8px;background:transparent;color:var(--c-ink-faint);transition:background-color .15s,color .15s}",
+    ".grip,.more,.target{padding:0;border:0;border-radius:8px;background:transparent;color:var(--c-ink-faint)}",
     ".grip:hover,.more:hover,.target:hover{background:var(--c-felt-deep);color:var(--c-ink)}",
     ".grip{cursor:grab;touch-action:none}",
-    ".more{width:32px;color:var(--c-ink-soft)}",
+    ".more{display:inline-flex;gap:4px;width:auto;padding:0 8px 0 6px;color:var(--c-ink-soft);font-size:12px;font-weight:700}",
     '.more[aria-expanded="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
     ".target{color:var(--c-ink-soft)}",
+    ".board:not(.stage-3) .target .word{display:none}",
     ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-ink);font-size:13px;font-weight:700}",
     ".lit{outline:2px solid var(--c-accent);outline-offset:1px}",
     ".note.spot,.group.spot{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
@@ -559,41 +562,38 @@ const RETRO_FONTS = [
     ".lane.dropzone{border-color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 7%,var(--c-surface));box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
     ".group.dropzone{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-well)}",
     ".note.merge{border-color:var(--c-accent);background:var(--c-accent-soft);box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
-    '.note.merge::after{content:"Group with this";position:absolute;z-index:3;top:-12px;right:10px;padding:1px 10px;border-radius:999px;background:var(--c-accent);color:var(--c-accent-ink);font-size:12px;font-weight:700;line-height:20px}',
+    '.note.merge::after{content:"Group with this";position:absolute;z-index:3;top:-12px;right:10px;padding:1px 10px;border-radius:6px;background:var(--c-accent);color:var(--c-accent-ink);font-size:12px;font-weight:700;line-height:20px}',
     ".note.slot.faded{border-color:transparent}",
     ".dragging,.dragging *{user-select:none;cursor:grabbing!important}",
-    ".pick input{appearance:none;display:grid;place-items:center;width:14px;height:14px;margin:0;border:1px solid var(--c-line-strong);border-radius:4px;background:transparent;cursor:pointer;transition:background-color .15s,border-color .15s}",
+    ".pick input{appearance:none;display:grid;place-items:center;width:14px;height:14px;margin:0;border:1px solid var(--c-line-strong);border-radius:4px;background:transparent;cursor:pointer}",
     ".pick input:checked{border-color:var(--c-accent);background:var(--c-accent)}",
     '.pick input:checked::after{content:"";width:4px;height:7px;margin-top:-2px;border:solid var(--c-accent-ink);border-width:0 2px 2px 0;transform:rotate(45deg)}',
     ".note-text{padding:6px 0;white-space:pre-wrap;overflow-wrap:break-word;border-radius:4px}",
     ".person{grid-column:2/-1;display:flex;align-items:center;gap:8px;min-width:0;padding-bottom:5px;font-size:13px;color:var(--c-ink-soft)}",
     ".person-name{min-width:0;overflow-wrap:anywhere}",
-    ".disc{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:3px;border-radius:50%;font-size:9px;font-weight:700;color:#F4F8FB;background:#3F5466;box-shadow:0 0 0 2px var(--c-surface-hi),0 0 0 3px var(--c-line)}",
+    ".disc{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:3px;border-radius:50%;font-size:12px;font-weight:700;color:#F4F8FB;background:#3F5466;box-shadow:0 0 0 2px var(--c-surface-hi),0 0 0 3px var(--c-line)}",
     // The score: a small tag on the note's top corner, its ups less its
     // downs with the sign written. Green above nothing and red below it agree
     // with the sign and say nothing by themselves; a note with both ups and
     // downs has a rule under the number, drawn to the share that is up, so a
     // tie never looks like a note nobody has voted on. It is not a control: a
     // press on that corner reaches the menu button under it. The split is
-    // written beside it while the note is pointed at or holds focus.
+    // always written beside it, so nobody has to work out a net score.
     ".tally{position:absolute;top:-10px;right:-6px;z-index:3;display:flex;flex-direction:row-reverse;align-items:center;gap:4px;pointer-events:none}",
-    ".score,.brk{display:grid;place-items:center;height:20px;border:1px solid var(--st-edge);border-radius:999px;background:var(--c-surface-hi);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}",
+    ".score,.brk{display:grid;place-items:center;height:20px;border:1px solid var(--st-edge);border-radius:6px;background:var(--c-surface-hi);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}",
     ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft)}",
     ".score.pos{color:color-mix(in srgb,var(--c-go) 78%,var(--c-ink))}",
     ".score.neg{color:color-mix(in srgb,var(--c-stop) 78%,var(--c-ink))}",
     '.score.mixed::after{content:"";position:absolute;left:6px;right:6px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(90deg,currentColor calc(var(--u) - 1px),transparent calc(var(--u) - 1px),transparent calc(var(--u) + 1px),var(--c-line-strong) calc(var(--u) + 1px))}',
     ".score b{display:block}",
     ".score.mixed b{translate:0 -1px}",
-    ".brk{padding:0 7px;font-size:12px;line-height:18px;color:var(--c-ink-soft);border-color:var(--c-line-strong);opacity:0;transition:opacity .15s}",
-    // Keyboard focus, not any focus: a thumb pressed with the mouse keeps
-    // focus, and the split must still go when the pointer leaves.
-    ".note:hover .brk,.note:has(:focus-visible) .brk{opacity:1}",
+    ".brk{padding:0 7px;font-size:12px;line-height:18px;color:var(--c-ink-soft);border-color:var(--c-line-strong)}",
     // Under the words, in a row of the note's own: the dashed plus for a
     // sticker, a thumb up and a thumb down, always drawn at full strength and
     // at least 32px across. Pressed is a filled thumb and a ring.
     ".rx{grid-column:2/-1;justify-self:end;position:relative;z-index:2;display:flex;gap:4px;padding-bottom:5px}",
-    ".rb{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--c-line-strong);border-radius:50%;background:var(--c-surface-hi);color:var(--c-ink-soft);transition:background-color .15s,color .15s,transform .07s ease-out}",
-    ".rb.add-st{border-style:dashed}",
+    ".rb{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--c-line-strong);border-radius:8px;background:var(--c-surface-hi);color:var(--c-ink-soft);transition:transform .07s ease-out}",
+    ".rb.add-st,.stage-3 .target{display:inline-flex;gap:4px;width:auto;padding:0 10px 0 8px;font-size:12px;font-weight:700}.rb.add-st{border-style:dashed}",
     ".rb svg{display:block;width:16px;height:16px;overflow:visible}",
     ".add-st svg{width:14px;height:14px}",
     ".rate.down svg{transform:scaleY(-1)}",
@@ -609,7 +609,7 @@ const RETRO_FONTS = [
     ".rate.failed{border-style:dashed;border-color:var(--c-stop)}",
     // A vote that did not go through says so on its note, with the way to
     // send it again.
-    ".oops{position:absolute;right:8px;top:calc(100% + 18px);z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 16px);padding:6px 6px 6px 12px;border:1px solid var(--c-line);border-radius:14px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-size:13px;line-height:18px}",
+    ".oops{position:absolute;right:8px;top:calc(100% + 18px);z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 16px);padding:6px 6px 6px 12px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-size:13px;line-height:18px}",
     ".oops-x{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--c-ink-soft)}",
     ".oops-x:hover{background:var(--c-felt-deep)}",
     ".board:not(.stage-3) .target{min-height:24px;height:24px;padding:0 8px;border-color:var(--c-line);font-size:12px}",
@@ -617,7 +617,7 @@ const RETRO_FONTS = [
     ".ghost{border-style:dashed;border-color:var(--c-line-strong);box-shadow:none}",
     ".ghost .note-text{grid-column:2/-1;color:var(--c-ink-soft)}",
     ".ghost-foot{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:5px;font-size:13px;color:var(--c-ink-faint)}",
-    ".group{padding:8px;border-radius:14px;background:var(--c-felt-deep);box-shadow:var(--shadow-well)}",
+    ".group{padding:8px;border-radius:12px;background:var(--c-felt-deep);box-shadow:var(--shadow-well)}",
     ".group-head{position:relative;z-index:2;display:flex;align-items:flex-start;gap:6px;margin:0 0 26px}",
     ".group-title{flex:1;min-width:0;padding-top:4px}",
   ];
@@ -635,7 +635,7 @@ const RETRO_FONTS = [
       INKS.map(function (k) {
         return "--k-" + k[0] + ":oklch(from var(--c-" + k[1] + ") " + k[2] + ");";
       }).join("") +
-      "--st-paper:oklch(from var(--c-brass) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
+      "--st-paper:oklch(from var(--c-warm) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
     MEANINGS.map(function (m) {
       return ".k-" + m[0] + "{--k:var(--k-" + m[0] + ")}";
     }).join("") + ".k-other{--k:var(--c-felt-deep)}",
@@ -685,7 +685,7 @@ const RETRO_FONTS = [
     ".actions-head h2{flex:1}",
     "@media (max-width:480px){.actions-head{flex-wrap:wrap}}",
     ".action-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}",
-    ".action{padding:4px 12px 8px;border:1px solid var(--c-line);border-radius:14px}",
+    ".action{padding:4px 12px 8px;border:1px solid var(--c-line);border-radius:12px}",
     ".action-head{display:flex;align-items:flex-start;gap:6px}",
     ".action-text{flex:1;min-width:0;padding-top:6px;font-weight:700;overflow-wrap:anywhere}",
     ".action .more{order:0;margin-right:-6px}",
@@ -694,7 +694,7 @@ const RETRO_FONTS = [
     ".actions.deciding{box-shadow:0 0 0 1px var(--c-accent),var(--shadow-rest)}",
     ".sources{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}",
     ".sources li{min-width:0;max-width:100%}",
-    ".src{display:flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0 8px 0 6px;border:1px solid var(--c-line);border-radius:999px;background:transparent;color:var(--c-ink-soft);font-size:12px;line-height:16px;transition:background-color .15s}",
+    ".src{display:flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0 8px 0 6px;border:1px solid var(--c-line);border-radius:6px;background:transparent;color:var(--c-ink-soft);font-size:12px;line-height:16px}",
     ".src:hover{background:var(--c-felt-deep)}",
     ".src svg{width:12px;height:12px;color:var(--hue)}",
     ".src span{max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
@@ -710,23 +710,23 @@ const RETRO_FONTS = [
 
     ".dock{position:fixed;z-index:2;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px 12px;pointer-events:none}",
     ".toast,.select-bar{pointer-events:auto}",
-    ".select-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:100%;max-width:44rem;padding:12px 16px;background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;box-shadow:var(--shadow-lift)}",
+    ".select-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:100%;max-width:44rem;padding:12px 16px;background:var(--c-surface);border:1px solid var(--c-line);border-radius:12px;box-shadow:var(--shadow-lift)}",
     ".select-info{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0}",
     "@media (min-width:640px){.select-info{flex:1 1 12rem}}",
     ".select-count{font-weight:700}",
     ".select-name{flex:1 1 6rem;min-width:0}",
-    ".toast{max-width:34rem;padding:12px 24px;border:1px solid var(--c-line);border-radius:22px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-weight:700;text-align:center;text-wrap:pretty}",
+    ".toast{max-width:34rem;padding:12px 24px;border:1px solid var(--c-line);border-radius:10px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-weight:700;text-align:center;text-wrap:pretty}",
   ];
 
   const POPOVER_STYLES = [
     // Menus and sheets float in one layer that scrolls with the page.
     ".layer{position:absolute;top:0;left:0;z-index:3}",
-    ".pop{position:absolute;width:max-content;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--c-line);border-radius:14px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);transform-origin:0 0}",
+    ".pop{position:absolute;width:max-content;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--c-line);border-radius:12px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);transform-origin:0 0}",
     // A menu: a short title, rows with an icon and a shortcut, a strip of
     // four small buttons for the order, and the one row that cannot be taken
     // back alone under a rule, in the stop color.
     ".menu{display:flex;flex-direction:column;min-width:15rem;padding:6px}",
-    ".menu-item{flex:none;display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--c-ink);text-align:left}",
+    ".menu-item{flex:none;display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--c-ink);text-align:left}",
     ".menu-item svg,.menu-gap{flex:none;width:16px;color:var(--c-ink-soft)}",
     ".menu-item .w{flex:1;min-width:0;overflow-wrap:anywhere}",
     ".menu-item:hover,.menu-item:focus-visible,.strip button:hover,.strip button:focus-visible{background:var(--c-felt-deep)}",
@@ -833,17 +833,17 @@ const RETRO_FONTS = [
     "}",
     "@media (max-width:600px) and (pointer:coarse){.top .btn{min-height:36px}}",
     "@media (max-width:480px){",
-    ".pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;max-height:min(70vh,480px);border-radius:20px}",
+    ".pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;max-height:min(70vh,480px);border-radius:16px}",
     ".sheet{width:auto}",
     ".link-list{max-height:none}",
     // The sticker book is a sheet along the bottom edge, over a scrim.
-    ".book-pop{left:0!important;right:0;bottom:0;max-height:none;padding:8px 12px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:20px 20px 0 0}",
+    ".book-pop{left:0!important;right:0;bottom:0;max-height:none;padding:8px 12px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:16px 16px 0 0}",
     '.book-pop::before{content:"";flex:none;width:36px;height:4px;margin:0 auto;border-radius:2px;background:var(--c-line-strong)}',
     ".choice{height:52px}",
     ".scrim{display:block;position:fixed;inset:0;background:rgb(var(--sh)/.35)}",
     // A menu is a sheet along the bottom edge too, with rows a thumb can
     // press, no shortcuts, and a way out in sight.
-    ".pop.menu{left:0!important;right:0;bottom:0;max-height:76vh;padding:8px 10px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:20px 20px 0 0}",
+    ".pop.menu{left:0!important;right:0;bottom:0;max-height:76vh;padding:8px 10px calc(14px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:16px 16px 0 0}",
     '.pop.menu::before{content:"";flex:none;align-self:center;width:36px;height:4px;margin:0 0 6px;border-radius:2px;background:var(--c-line-strong)}',
     ".menu-item{min-height:48px;font-size:15px}",
     ".menu-title,.off-why{max-width:none}",
@@ -2039,7 +2039,7 @@ const RETRO_FONTS = [
     if (held === stageBack && stageBack.hidden) stageNext.focus();
   }
 
-  // One pill sits behind the current step and slides to the next one, the
+  // One piece sits behind the current step and slides to the next one, the
   // same way forward and back: it is one object, moved.
   function placeThumb(glide) {
     const step = stepViews[ui.board.stage].el;
@@ -2168,7 +2168,8 @@ const RETRO_FONTS = [
     setText(timerDigits, left <= 0 ? "Time's up" : clockFace(left));
     timerRing.setAttribute("style", paused ? "display:none" : "");
     timerBars.setAttribute("style", paused ? "" : "display:none");
-    timerFace.classList.toggle("ending", left <= 10000);
+    timerFace.classList.toggle("ending", left > 0 && left <= t.duration / 4);
+    timerFace.classList.toggle("over", left <= 0);
     timerArc.setAttribute("stroke-dashoffset", (RING * (1 - Math.min(1, left / t.duration))).toFixed(2));
     if (second !== timerSecond) {
       if (timerSecond !== null && t.running && left > 0 && left <= 10000) tick(timerText);
@@ -2261,7 +2262,7 @@ const RETRO_FONTS = [
     el("span", { class: "reveal-dot", "aria-hidden": "true" }),
     el("span", { text: "Reveal authors" }),
   ]);
-  const revealConfirm = el("button", { type: "button", class: "btn btn-brass btn-small", text: "Reveal to everyone" });
+  const revealConfirm = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Reveal to everyone" });
   const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
   const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
   const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
@@ -2698,12 +2699,12 @@ const RETRO_FONTS = [
       voting: false,
       box: el("input", { type: "checkbox" }),
       grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-      more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+      more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
       // The words are a stop for the Tab key: it is from here, and not from a
       // button, that the note's single-letter keys are heard.
       text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
       author: buildPerson(),
-      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
       targetCount: el("span", { class: "mono" }),
       up: buildThumb("up"),
       down: buildThumb("down"),
@@ -2712,7 +2713,7 @@ const RETRO_FONTS = [
       scoreText: el("b"),
       split: el("span", { class: "brk" }),
       stamps: el("ul", { class: "stamps", "aria-label": "Stickers" }),
-      add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus)]),
+      add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus), el("span", { class: "word", text: "Sticker" })]),
       sig: "",
     };
     note.pick = el("label", { class: "pick" }, [note.box]);
@@ -3474,10 +3475,10 @@ const RETRO_FONTS = [
   function buildGroup(id) {
     const group = {
       grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-      more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+      more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
       title: el("h3", { tabindex: -1, dir: "auto" }),
       meta: el("p", { class: "group-meta" }),
-      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
       targetCount: el("span", { class: "mono" }),
       list: el("ul", { class: "notes" }),
     };
@@ -5748,7 +5749,7 @@ const RETRO_FONTS = [
   });
   const actionText = el("input", { id: "action-text", class: "field", maxlength: NOTE_LIMIT, placeholder: "e.g. Move standup to 9:30", dir: "auto" });
   const actionOwner = el("input", { id: "action-owner", class: "field", maxlength: OWNER_LIMIT, placeholder: "Nobody yet", dir: "auto" });
-  const actionAdd = el("button", { type: "button", class: "btn btn-primary", text: "Add action" });
+  const actionAdd = el("button", { type: "button", class: "btn btn-primary action-add", text: "Add action" });
   const actionReopen = el("button", { type: "button", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
   const actionForm = el("div", { class: "action-form" }, [
     el("div", { class: "stack" }, [el("label", { class: "label", for: "action-text", text: "Action" }), actionText]),

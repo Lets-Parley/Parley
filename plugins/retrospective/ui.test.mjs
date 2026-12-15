@@ -1049,7 +1049,7 @@ test("the strip shows the stage the facilitator set, not one guessed from the bo
   );
   assert.match(one(root, "current").textContent, /Write, current/);
   assert.equal(shownHint(root).length, 1);
-  assert.match(shownHint(root)[0].textContent, /^Notes are anonymous, and the facilitator moves everyone through the stages\. Write what went well/);
+  assert.match(shownHint(root)[0].textContent, /^Notes are anonymous: write what went well/);
 
   push(session({ stage: 2 }));
   assert.match(one(root, "current").textContent, /Vote, current/);
@@ -1088,7 +1088,7 @@ test("a stage change is announced once, with who moved the room and what to do n
   const { root, push } = load({ host: "new" });
   push(session({ stage: 1 }, PARTICIPANT));
   push(session({ stage: 2 }, PARTICIPANT));
-  assert.equal(liveOf(root), "Alice Ng moved the room to Vote. Vote each note up or down. One vote per person per note; press your thumb again to take it back. The tag on a note's corner is its ups less its downs.");
+  assert.equal(liveOf(root), "Alice Ng moved the room to Vote. Vote each note up or down; press your thumb again to take it back.");
   push(session({ stage: 2 }, PARTICIPANT));
   assert.equal(liveOf(root), "", "the same state again says nothing");
   push(session({ stage: 1 }, PARTICIPANT));
@@ -4913,7 +4913,7 @@ test("a note's menu is a title, four rows, a reorder strip, one Move to step, an
     const icons = all(item, (n) => n.tagName === "SVG");
     assert.ok(icons.length >= 1 && icons.every((n) => n.getAttribute("aria-hidden") === "true"), "every row has an icon, and no icon is read out: " + item.textContent);
   }
-  assert.equal(one(noteWith(root, "two"), "more").getAttribute("title"), "Options");
+  assert.equal(one(noteWith(root, "two"), "more").textContent, "Options");
 });
 
 test("the note's menu follows the stage and the note: no Select where the checkbox shows, and its stickers and actions are counted", () => {
@@ -5308,8 +5308,8 @@ test("with every usual place taken, the next sticker goes where it is farthest f
   }
 });
 
-test("the split beside the tag shows for the pointer and for keyboard focus, not for focus a mouse press left behind", () => {
-  assert.match(src, /\.note:hover \.brk,\.note:has\(:focus-visible\) \.brk\{opacity:1\}/);
+test("the split beside the tag is always in sight, so nobody has to read a net score", () => {
+  assert.doesNotMatch(src, /\.brk\{[^}]*opacity:0/);
   assert.doesNotMatch(src, /focus-within \.brk/);
 });
 
@@ -5520,7 +5520,7 @@ test("when the frame refuses the clipboard, Copy actions shows the lines selecte
 });
 
 test("a ghost Add button does not lift on hover, and the stage buttons say when a change is in flight", () => {
-  assert.match(src, /\.btn-primary:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/);
+  assert.match(src, /\.stage-next:hover:not\(\[aria-disabled="true"\]\)/);
   assert.match(src, /\.stage-nav \.btn\[aria-disabled="true"\]\{opacity:1;cursor:progress\}/);
   assert.match(src, /:is\(\.stage-0,\.stage-1\) \.rb:not\(\[aria-pressed="true"\]\)/);
   assert.match(src, /@media \(max-width:480px\)\{\.actions-head\{flex-wrap:wrap\}\}/);
@@ -5558,14 +5558,14 @@ test("the Tabletop palette is written out for light and dark, and the current st
   assert.match(src, /\.thumb\{[^}]*background:var\(--c-accent\)/);
 });
 
-test("no text is set under 12px but the initials disc", () => {
+test("no text is set under 12px, the initials disc included", () => {
   const small = [];
   for (const m of src.matchAll(/([^{}"']*)\{([^{}]*)\}/g)) {
     for (const f of m[2].matchAll(/font(?:-size)?:(?:\d{3} )?(\d+(?:\.\d+)?)px/g)) {
       if (parseFloat(f[1]) < 12) small.push(m[1].trim());
     }
   }
-  assert.deepEqual(small, [".disc"]);
+  assert.deepEqual(small, []);
 });
 
 test("no lane is marked in marigold or brass: every lane hue is a token of its own, in light and dark", () => {
@@ -5594,4 +5594,32 @@ test("one agreed action is spoken of in the singular", () => {
   push(session({ stage: 3, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }, { id: "a2", text: "two", owner: "", sourceIds: [] }] }));
   assert.equal(done(root), "2 actions agreed. Copy them to share with the team.");
   assert.equal(copy(root), "Copy actions");
+});
+
+test("the board holds the core bar: 8px controls, 6px badges, one edged lead, no brass or purple, Geist ordinals, fills in one step", () => {
+  assert.doesNotMatch(src, /border-radius:999px/, "no pills");
+  assert.match(src, /\.btn\{[^}]*border-radius:8px/);
+  assert.match(src, /\.score,\.brk\{[^}]*border-radius:6px/);
+  assert.match(src, /\.src\{[^}]*border-radius:6px/);
+  assert.doesNotMatch(src, /\.btn-primary[^{]*\{[^}]*box-shadow:var\(--shadow-rest\)/, "a primary is flat");
+  assert.match(src, /\.stage-next,\.stage-3 \.action-add\{box-shadow:var\(--shadow-rest\)\}/, "the stage's lead wears the edge");
+  assert.match(src, /\.action-add\[aria-disabled="true"\]\{[^}]*border-style:dashed[^}]*box-shadow:none/, "a disabled lead drops it");
+  assert.doesNotMatch(src, /brass|--c-settled|#5B3A63|#C89BD1/);
+  assert.doesNotMatch(src, /transition:[^;}"]*(box-shadow|background|border-color)/, "edges and fills change in one step");
+  assert.doesNotMatch(src, /\.step-mark\{[^}]*var\(--mono\)/);
+  assert.match(src, /--sans:"Geist",/);
+});
+
+test("each stage's hint is one short line, and a note's actions are labeled in words", () => {
+  const { root, push } = load();
+  for (const stage of [0, 1, 2, 3]) {
+    push(session({ stage }));
+    const hint = shownHint(root)[0].textContent;
+    assert.ok(hint.length <= 90 && hint.split(". ").length === 1, hint);
+  }
+  push(session({ stage: 3, cards: [card("c1", "went-well", "one")] }));
+  const n = noteWith(root, "one");
+  for (const word of ["Options", "Sticker", "Action"]) {
+    assert.ok(all(n, (b) => b.tagName === "BUTTON" && b.textContent.includes(word)).length === 1, word);
+  }
 });
