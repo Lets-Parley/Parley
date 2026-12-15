@@ -181,8 +181,8 @@ legacy and unsigned. They keep working, and moving off them is a few steps:
    one), under its own advisory lock so replicas booting together agree. The install is not disabled or
    changed; it now runs the bundle by digest.
 5. **Check the plugins page.** An install with no matching bundle is never
-   disabled: it keeps running from the loose files and shows **Not in catalog —
-   still runs from PLUGIN_DIR**. Upload the matching bundle, or move the install
+   disabled: it keeps running from the loose files and shows **Not in the catalog. It still
+   runs from the server's plugin folder.** Upload the matching bundle, or move the install
    to a catalog version from its card.
 6. **Remove the loose files** once no install shows that status. An install that
    has ever been pinned never runs a loose file again, and a loose file is read

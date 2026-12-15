@@ -425,6 +425,8 @@ function PluginCard({
   const sorted = [...versions].sort(byVersionDesc);
   const latest = sorted[0];
   const provides = latest.provides ?? [];
+  // A plugin that provides one room kind is called what that kind is called.
+  const title = provides.length === 1 ? provides[0] : name;
   // Where it already runs, among the orgs this person administers.
   const where = adminOrgs.filter((o) => installsIn[o.slug]?.some((p) => p.name === name));
   const first = adminOrgs[0];
@@ -437,14 +439,14 @@ function PluginCard({
           <TtIcon name="catalog" />
         </span>
         <h2 id={headId}>
-          {provides.length === 1 ? provides[0] : name} <span className="tt-badge">{latest.version}</span>
+          {title} <span className="tt-badge">{latest.version}</span>
         </h2>
       </div>
       <p className="tt-sub">
-        {provides.length === 1 && `${name} · `}{latest.key_id ? "Signed" : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
+        {title !== name && `${name} · `}{latest.key_id ? "Signed" : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
         {sorted.length} {sorted.length === 1 ? "version" : "versions"}
       </p>
-      {provides.length > 0 && (
+      {provides.length > 1 && (
         <p className="tt-sub">
           Provides <strong>{provides.join(", ")}</strong>
         </p>
@@ -462,21 +464,21 @@ function PluginCard({
         </div>
       )}
       <div className="tt-plug-foot">
-        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("details")} aria-label={`Details for ${name}`}>
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("details")} aria-label={`Details for ${title}`}>
           <TtIcon name="info" size={16} />
           Details
         </button>
         <span className="flex-1" />
         {first && !settled && <span className="tt-sub">Checking…</span>}
         {first && settled && (
-          <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${name}`}>
+          <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${title}`}>
             <TtIcon name={upgradable ? "refresh" : "download"} size={16} />
             {upgradable ? "Upgrade" : "Install"}
           </button>
         )}
       </div>
-      {open === "details" && <Details name={name} sorted={sorted} onClose={() => setOpen(null)} />}
-      {open === "install" && <Install name={name} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
+      {open === "details" && <Details name={title} sorted={sorted} onClose={() => setOpen(null)} />}
+      {open === "install" && <Install name={name} title={title} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
     </section>
   );
 }
@@ -543,12 +545,15 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
  */
 function Install({
   name,
+  title,
   sorted,
   adminOrgs,
   installsIn,
   onClose,
 }: {
   name: string;
+  /** What the card calls it. */
+  title: string;
   sorted: CatalogVersion[];
   adminOrgs: OrgMembership[];
   installsIn: Record<string, InstalledPlugin[]>;
@@ -565,7 +570,7 @@ function Install({
   const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
   const move = current ? direction(selectedVersion.version, current.version) : "install";
   const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Switch" : "Install";
-  const action = current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}`;
+  const action = !current ? `Install in ${selectedOrg.name}` : move === "upgrade" || move === "rollback" ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Switch bundle in ${selectedOrg.name}`;
   if (consent)
     return (
       <ConsentDialog
@@ -583,11 +588,11 @@ function Install({
       />
     );
   return (
-    <Modal title={`Install ${name}`} onClose={onClose} width="32rem">
+    <Modal title={`Install ${title}`} onClose={onClose} width="32rem">
       <div className="tt-sel-row mt-3">
         <label className="tt-field">
           Organization
-          <select className="tt-select touch-hit" aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
+          <select className="tt-select touch-hit" aria-label={`Organization for ${title}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
             {adminOrgs.map((o) => (
               <option key={o.slug} value={o.slug}>{o.name}</option>
             ))}
@@ -595,7 +600,7 @@ function Install({
         </label>
         <label className="tt-field">
           Version
-          <select className="tt-select touch-hit" aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
+          <select className="tt-select touch-hit" aria-label={`Version for ${title}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
             {sorted.map((v, i) => (
               <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>
                 {v.version}
@@ -614,7 +619,7 @@ function Install({
           Cancel
         </button>
         {!installed && (
-          <button type="button" data-lead="" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${name} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
+          <button type="button" data-lead="" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${title} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
             <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />
             {action}
           </button>

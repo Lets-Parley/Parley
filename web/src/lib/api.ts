@@ -48,6 +48,9 @@ export function errorCode(e: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** "This instance" and "room code" are the API's words; the app says this server and join code. */
+export const appWords = (message: string) => message.replace(/this instance/g, "this server").replace(/room code/g, "join code");
+
 export function errorText(e: unknown): string {
   // "Session" is the API word; the app says room.
   if (e instanceof ApiError) return e.message === "this session has ended" ? "This room has ended" : e.message;

@@ -97,7 +97,7 @@ export function PluginsPage() {
         <p className="tt-note">
           <TtIcon name="info" size={20} />
           <span>
-            Plugins can't run on this server, so nothing here will run and no health shows. Whoever runs the server turns them on by setting <code>PLUGIN_DIR</code>.
+            Plugins can't run on this server, so nothing here will run and no health shows.
           </span>
         </p>
       )}
@@ -505,7 +505,7 @@ function InstallPanel({
                             <span className="tt-nm tabular-nums">{v.version}</span>
                             {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
                           </span>
-                          <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? "Signed" : "Unsigned"}</span>
+                          <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? <>Signed by key <span className="tt-mono">{v.key_id.slice(0, 8)}</span></> : "Unsigned"}</span>
                           <span className="tt-mono" title={v.digest}>
                             {v.digest.slice(0, 12)}
                           </span>

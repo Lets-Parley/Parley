@@ -1137,7 +1137,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     const listedBtn = within(card).getByRole("button", { name: "Listed" }) as HTMLButtonElement;
     await waitFor(() => expect(listedBtn.disabled).toBe(true));
     expect(document.getElementById(listedBtn.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.",
+      "Listing needs sign-in. This server has no accounts, so every visitor would count as the org.",
     );
     expect((within(card).getByRole("button", { name: "Unlisted" }) as HTMLButtonElement).disabled).toBe(false);
     expect(writes()).toEqual([]);
@@ -1347,7 +1347,8 @@ describe("SpaceSettingsPage standup webhook", () => {
     webhookOff = true;
     open();
     expect(await screen.findByText(/Webhooks are off on this server/)).toBeTruthy();
-    expect(screen.getByText(/PLUGIN_SECRET_KEY/)).toBeTruthy();
+    // The server's sentence says "this instance"; the page says one word for it.
+    expect(screen.getByText(/PLUGIN_SECRET_KEY/).textContent).toBe("Webhooks are off on this server. standup webhooks need PLUGIN_SECRET_KEY set on this server");
     expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
   });
 

@@ -837,7 +837,8 @@ function Details({ s }: { s: SessionSummary }) {
 /** How long a room ran, from its creation to its close: minutes, then hours, then days. */
 function ranFor(s: SessionSummary): string {
   const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
-  if (min < 90) return `${min} min`;
+  if (min < 60) return `${min} min`;
+  if (min < 180) return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
   const h = Math.round(min / 60);
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }

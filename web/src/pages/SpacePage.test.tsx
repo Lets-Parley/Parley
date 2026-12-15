@@ -995,13 +995,13 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
 
   it("says how long a room ran in minutes, then hours, then days", async () => {
     const ran = (id: string, endedAt: string) => ({ id, kind: "poker", title: id, createdAt: "2026-03-01T09:00:00Z", endedAt, here: 0, present: [] });
-    // Hand-computed from 09:00 on March 1: 89 min, 90 min (2 h), 24 h, 48 h (2 d).
-    view = { ...space, sessions: [ran("short", "2026-03-01T10:29:00Z"), ran("long", "2026-03-01T10:30:00Z"), ran("day", "2026-03-02T09:00:00Z"), ran("days", "2026-03-03T09:00:00Z")] } as unknown as SpaceView;
+    // Hand-computed from 09:00 on March 1: 59 min, 90 min, 24 h, 48 h (2 d).
+    view = { ...space, sessions: [ran("short", "2026-03-01T09:59:00Z"), ran("long", "2026-03-01T10:30:00Z"), ran("day", "2026-03-02T09:00:00Z"), ran("days", "2026-03-03T09:00:00Z")] } as unknown as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
     const table = await screen.findByRole("table", { name: "Ended rooms" });
     const ranFor = (t: string) => within(table).getByRole("link", { name: t }).closest("tr")!.textContent;
-    expect(ranFor("short")).toContain("· 89 min");
-    expect(ranFor("long")).toContain("· 2 h");
+    expect(ranFor("short")).toContain("· 59 min");
+    expect(ranFor("long")).toContain("· 1 h 30 min");
     expect(ranFor("day")).toContain("· 24 h");
     expect(ranFor("days")).toContain("· 2 d");
   });

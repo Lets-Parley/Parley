@@ -66,7 +66,7 @@ func Describe(g Grant) DescribedGrant {
 		}
 	case CapabilitySecrets:
 		if g.Scope == "" {
-			out.Permits = "Can store and read back every secret on this instance — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
+			out.Permits = "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
 		} else {
 			out.Permits = fmt.Sprintf("Can store and read back the secret %q, encrypted on this server. Combined with any outbound access below, it can send it.", g.Scope)
 		}
@@ -139,7 +139,7 @@ func ExplainAllowPattern(pattern string) AllowExplanation {
 	p := strings.ToLower(strings.TrimSpace(pattern))
 	out := AllowExplanation{Pattern: pattern}
 	if err := ValidateAllowPattern(p); err != nil {
-		out.Summary = fmt.Sprintf("%q, which is not a host this instance can enforce — it matches nothing", pattern)
+		out.Summary = fmt.Sprintf("%q, which is not a host this server can enforce — it matches nothing", pattern)
 		return out
 	}
 	if base, ok := strings.CutPrefix(p, "*."); ok {

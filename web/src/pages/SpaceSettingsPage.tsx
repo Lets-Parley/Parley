@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
+import { appWords, api, ApiError, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
 import { useAuthMode, useMe } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { Avatar } from "../components/Avatar";
@@ -32,7 +32,7 @@ const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
 /** The server lists at most this many rooms per space (store ListBySpace). */
 const ROOM_LIST_LIMIT = 50;
 
-const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const errText = (e: unknown, fallback: string) => (e instanceof Error ? appWords(e.message) : fallback);
 
 /**
  * The section index, in the shell's nav slot: the phone drawer for free, and
@@ -510,7 +510,7 @@ function AccessBand({
             {noSignin && !listed ? (
               <p id="h-find-why" data-plain="">
                 <TtIcon name="info" size={16} />
-                Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.
+                Listing needs sign-in. This server has no accounts, so every visitor would count as the org.
               </p>
             ) : (
               <p data-plain="">{listed ? `Shown in the ${orgName} directory.` : "Hidden from the directory."}</p>
@@ -926,7 +926,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
         ) : hook.error instanceof ApiError && hook.error.status === 503 ? (
           <p className="tt-note" data-webhook-off="">
             <TtIcon name="info" />
-            <span><b>Webhooks are off on this server.</b> {hook.error.message}</span>
+            <span><b>Webhooks are off on this server.</b> {appWords(hook.error.message)}</span>
           </p>
         ) : (
           <>

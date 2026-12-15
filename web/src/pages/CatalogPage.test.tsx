@@ -253,7 +253,7 @@ describe("CatalogPage", () => {
       expect(within(card).getByRole("heading").textContent).toBe("Retrospective 1.1.0");
       expect(card.textContent).toContain("retro · Signed · Room kind");
       await expectNoViolations(container);
-      await userEvent.click(within(card).getByRole("button", { name: "Details for retro" }));
+      await userEvent.click(within(card).getByRole("button", { name: "Details for Retrospective" }));
       expect(screen.getAllByText("Copy written by the server.")).toHaveLength(1);
       expect(screen.getByText(/adds kv/)).toBeTruthy();
       expect(screen.getAllByRole("row").length).toBeGreaterThanOrEqual(2);
