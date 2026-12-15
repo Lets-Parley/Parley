@@ -1,4 +1,4 @@
-import { useMediaQuery, useTheme } from "../lib/ui";
+import { useTheme } from "../lib/ui";
 import { TtIcon } from "./TtIcon";
 
 const ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
@@ -10,10 +10,7 @@ const ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
  * what you see and "follow my device" is never a door you can only walk out of.
  */
 export function TtThemeToggle() {
-  const { theme, set } = useTheme();
-  const osDark = useMediaQuery("(prefers-color-scheme: dark)");
-  const away = osDark ? "light" : "dark";
-  const next = theme === "system" ? away : theme === away ? (osDark ? "dark" : "light") : "system";
+  const { theme, next, cycle } = useTheme();
   return (
     <button
       type="button"
@@ -21,7 +18,7 @@ export function TtThemeToggle() {
       data-theme-toggle=""
       data-tip={`Theme: ${theme}. Switch to ${next}`}
       aria-label={`Theme: ${theme}. Switch to ${next} theme`}
-      onClick={() => set(next)}
+      onClick={cycle}
     >
       <TtIcon name={ICON[theme]} />
     </button>
