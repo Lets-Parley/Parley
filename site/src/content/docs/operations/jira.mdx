@@ -5,13 +5,14 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "web/src/components/JiraWrite.tsx"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
 **Profile → Jira**. A facilitator who is connected can then choose **Import
 from Jira** in a poker room's story queue, search with JQL, and copy the chosen
-issues' keys and titles into the queue. Import only reads Jira; nothing is
-written back. The imported copies stay in the room, readable by everyone in
+issues' keys and titles into the queue. Import only reads Jira. Writing a
+saved estimate back is a separate, explicit action; see
+[Writing estimates to Jira](#writing-estimates-to-jira). The imported copies stay in the room, readable by everyone in
 it, until the facilitator removes the stories, even after a disconnect.
 The section is hidden unless the operator registers an Atlassian app and sets
 the two keys below. It works only with `AUTH_MODE=oidc`.
@@ -63,8 +64,8 @@ available.
 
 ## Allowing estimate writes
 
-Granting the write tier only records permission; this release does not yet
-write estimates to Jira.
+Granting the write tier lets the person write saved estimates, as described
+below.
 
 A connected person who has only granted read sees **Allow writing estimates**
 on their profile. It sends them back to Atlassian to consent to
@@ -89,8 +90,42 @@ under **Space settings → Integrations → Jira estimate field**. The list come
 from the owner's own Jira connection, on the site chosen on their profile: the
 custom fields Jira types as numbers, each shown with its name and id. Parley
 saves the field id and that site's cloud id on the space. Only a space owner
-can see or change it; with no Jira connection there is nothing to pick. This
-release still writes nothing to Jira.
+can see or change it; with no Jira connection there is nothing to pick.
+
+## Writing estimates to Jira
+
+The facilitator opens **Write to Jira** in the story queue of a live room, or
+on the summary of an ended room, and writes one story or every saved estimate
+at once. Nothing is written on save; each write is a press of the button.
+
+- **What is written.** The story's saved estimate, as a number, into the
+  space's chosen field on that story's Jira issue (½ is written as 0.5). A
+  card that is not a number (`?`, coffee, T-shirt sizes) is refused as
+  "not a number". Nothing else on the issue changes.
+- **Who can write.** Only the room's facilitator, signed in, never a link
+  guest or an embedded session, through their own Jira connection, so Jira
+  checks their permissions and records the edit as theirs.
+- **The gates.** The space has an estimate field; the facilitator's connection
+  allows writing estimates; the site chosen on their profile is the space's
+  site; and the story was imported from that site. Each failed gate is named.
+  A story whose reference looks like a key but was never imported is first
+  looked up on the facilitator's site, and written only after they confirm
+  "Write 8 to KEY 'summary'?", which records the site and the key Jira
+  answered on the story. A free-text reference is never written. Changing a
+  story's reference to a different key drops what it recorded.
+- **Conflicts.** Parley checks Jira's value just before writing. If it holds
+  a different number that Parley did not send, Parley asks "Replace Jira's 5
+  with 8?" first. Jira has no compare-and-set, so a change made in Jira in the
+  instant between that check and the write can be overwritten. After writing,
+  Parley reads the field back and shows the key written; if Jira did not keep
+  the value, the story says what Jira holds.
+- **Limits.** At most 50 stories per press, one at a time, within about 20
+  seconds. Stories past either limit are shown as not written yet, with
+  **Write the rest**. If Jira rate limits a write, that story and the rest are
+  marked to try again.
+- **Watchers are notified.** Parley does not turn off Jira's notifications,
+  so each write emails the issue's watchers as Jira normally does for an
+  edit by the facilitator.
 
 ## Disconnecting
 

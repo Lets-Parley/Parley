@@ -245,3 +245,7 @@ func (d Deck) Validate() error {
 	}
 	return nil
 }
+
+// CardValue is a card's number: ½ is 0.5, and ?, coffee and T-shirt sizes
+// are not numbers.
+func CardValue(v string) (float64, bool) { return cardValue(v) }
