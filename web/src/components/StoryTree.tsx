@@ -1215,7 +1215,7 @@ function SplitFanStage({
             ref={undoTrigger}
             type="button"
             data-undo-trigger=""
-            className="tt-btn tt-btn-danger tt-btn-flat"
+            className="tt-btn tt-btn-ghost"
             aria-expanded={isUndoOpen}
             onClick={() => (isUndoOpen ? closeUndo() : openUndo())}
           >

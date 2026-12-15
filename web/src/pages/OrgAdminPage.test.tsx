@@ -321,6 +321,11 @@ describe("org admin hub", () => {
       const select = (await screen.findByLabelText("Keep records for")) as HTMLSelectElement;
       await vi.waitFor(() => expect(select.disabled).toBe(false));
       expect(select.value).toBe("forever");
+      // A setting that deletes data, in its own row, not beside the view filter.
+      const row = screen.getByRole("region", { name: "Retention" });
+      expect(row.contains(select)).toBe(true);
+      expect(row.textContent).toMatch(/Shortening it deletes every older record/);
+      expect(select.closest(".tt-toolbar")).toBeNull();
       await userEvent.selectOptions(select, "90");
       expect(calls.filter((c) => c.startsWith("PATCH"))).toEqual([]);
       expect(screen.getByText(/older than 90 days will be deleted and cannot be recovered/)).toBeTruthy();
@@ -450,27 +455,29 @@ describe("org admin hub", () => {
       const { dialog } = await open();
       const d = within(dialog);
       expect(d.getByText(/every session in this space and its history/i)).toBeTruthy();
-      const go = d.getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
-      const typed = d.getByLabelText(/Type Design crit to confirm/);
-      // Shown in its real case, never uppercased by the label style.
-      const shown = d.getByText("Design crit", { selector: "label span" });
+      // A quiet entry point: red waits for the confirming step.
+      const entry = d.getByRole("button", { name: "Delete this space…" });
+      expect(entry.classList.contains("tt-btn-danger")).toBe(false);
+      await userEvent.click(entry);
+      const confirm = screen.getByRole("dialog", { name: "Delete Design crit?" });
+      const c = within(confirm);
+      const go = c.getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
+      expect(go.classList.contains("tt-btn-danger")).toBe(true);
+      const typed = c.getByLabelText(/Type Design crit to confirm/);
+      // Shown in its real case, in mono, never uppercased by the label style.
+      const shown = c.getByText("Design crit", { selector: "label code" });
       expect(shown.className).toMatch(/normal-case/);
       expect(shown.className).toMatch(/select-all/);
-      expect(document.activeElement).not.toBe(typed);
-      expect(go.disabled).toBe(true);
-      expect(d.queryByText("Doesn't match yet")).toBeNull();
-      expect(typed.getAttribute("aria-describedby")).toBe("space-delete-hint");
-      expect(document.getElementById("space-delete-hint")!.getAttribute("aria-live")).toBe("polite");
       expect(shown.className).toMatch(/whitespace-pre-wrap/);
+      expect(go.disabled).toBe(true);
       await userEvent.type(typed, "design crit");
       expect(go.disabled).toBe(true);
-      expect(d.getByText("Doesn't match yet")).toBeTruthy();
+      expect(c.getByText("Doesn't match yet")).toBeTruthy();
       await userEvent.click(go);
       expect(mutations()).toEqual([]);
       await userEvent.clear(typed);
       await userEvent.type(typed, "Design crit");
       expect(go.disabled).toBe(false);
-      expect(d.queryByText("Doesn't match yet")).toBeNull();
       await userEvent.click(go);
       await vi.waitFor(() => expect(mutations()).toEqual(["DELETE /api/orgs/acme/admin/spaces/design"]));
       await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -552,12 +559,27 @@ describe("org admin hub", () => {
       await expectNoViolations(container);
     });
 
+    it("Escape on the make-admin confirm keeps the member panel open", async () => {
+      const { dialog } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      screen.getByRole("dialog", { name: "Make Priya Raman an admin?" }).dispatchEvent(new Event("cancel", { cancelable: true }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Make Priya Raman an admin?" })).toBeNull());
+      expect(dialog.isConnected).toBe(true);
+      expect(mutations()).toEqual([]);
+    });
+
     it("promotes a member and refetches the members", async () => {
       const { container, dialog } = await open("Priya Raman");
       await expectNoViolations(container);
       expect(within(dialog).queryByRole("button", { name: "Restore" })).toBeNull();
       const before = gets("members");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      // A privilege grant asks first, in a neutral tone: nothing is lost.
+      expect(mutations()).toEqual([]);
+      const ask = screen.getByRole("dialog", { name: "Make Priya Raman an admin?" });
+      const grant = within(ask).getByRole("button", { name: "Make admin" });
+      expect(grant.classList.contains("tt-btn-danger")).toBe(false);
+      await userEvent.click(grant);
       await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/members/u3/role"]));
       expect(bodies).toEqual([{ role: "admin" }]);
       await vi.waitFor(() => expect(gets("members")).toBeGreaterThan(before));
@@ -600,7 +622,8 @@ describe("org admin hub", () => {
       };
       const { dialog } = await open("Priya Raman");
       const d = within(dialog);
-      await userEvent.click(d.getByRole("button", { name: "Make admin" }));
+      await userEvent.click(d.getByRole("button", { name: "Make admin…" }));
+      await userEvent.click(within(screen.getByRole("dialog", { name: "Make Priya Raman an admin?" })).getByRole("button", { name: "Make admin" }));
       expect((await d.findByRole("alert")).textContent).toMatch(/left with no admin/);
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
       await userEvent.click(d.getByRole("button", { name: "Revoke" }));
@@ -665,13 +688,14 @@ describe("org admin hub", () => {
       const { dialog } = await open("Priya Raman");
       expect(within(dialog).queryByRole("button", { name: /make|revoke|restore/i })).toBeNull();
       release();
-      expect(await within(dialog).findByRole("button", { name: "Make admin" })).toBeTruthy();
+      expect(await within(dialog).findByRole("button", { name: "Make admin…" })).toBeTruthy();
     });
 
     it("says a vanished member is not in this org", async () => {
       fail = { "POST /api/orgs/acme/admin/members/u3/role": [404, "that person is not a member of this org"] };
       const { dialog } = await open("Priya Raman");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      await userEvent.click(within(screen.getByRole("dialog", { name: "Make Priya Raman an admin?" })).getByRole("button", { name: "Make admin" }));
       expect(await within(dialog).findByText(/not in this org any more/)).toBeTruthy();
     });
   });

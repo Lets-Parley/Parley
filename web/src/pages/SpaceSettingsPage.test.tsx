@@ -296,6 +296,8 @@ describe("SpaceSettingsPage", () => {
     expect(writes()).toEqual([]);
     const dialog = screen.getByRole("dialog", { name: "Make a new join code?" });
     expect(dialog.textContent).toMatch(/the old code stops working at once/i);
+    // Not a loss, so not the stop wash that deleting the space wears.
+    expect(dialog.querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
     // The safe choice takes focus, so a stray Enter backs out.
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "New join code" }));
@@ -1389,7 +1391,8 @@ describe("SpaceSettingsPage standup webhook, round 2", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "https://hooks.example.com/draft");
     await userEvent.click(screen.getByRole("button", { name: "Save, new secret…" }));
-    screen.getByRole("dialog", { name: "Make a new signing secret?" });
+    // Not a loss, so the neutral Impact row (A8).
+    expect(screen.getByRole("dialog", { name: "Make a new signing secret?" }).querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "to other" }));
     await screen.findByRole("heading", { name: "Other Team" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

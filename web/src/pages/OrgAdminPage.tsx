@@ -10,7 +10,7 @@ import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { AdminTabs } from "../components/AdminTabs";
-import { buttonDanger, buttonQuiet, inputClass, Modal } from "../components/Modal";
+import { buttonQuiet, inputClass, Modal } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useMe } from "../components/NameGate";
 import { NotFoundPage } from "./NotFoundPage";
@@ -53,7 +53,6 @@ const auditPage = 50;
 
 const quiet = `${TOUCH_HIT} ${buttonQuiet}`;
 const field44 = `${TOUCH_HIT} ${inputClass}`;
-const danger = `${TOUCH_HIT} ${buttonDanger}`;
 /* Panel field labels: plain sans, as in the prototype, never mono capitals. */
 const fieldLabel = "mb-2 mt-4 block text-[13px] font-semibold";
 /** A table's sideways-scroll box, reachable by keyboard and named by its caption. */
@@ -442,7 +441,13 @@ function RetentionSetting({ org }: { org: string }) {
     else save.mutate(days);
   };
   return (
-    <>
+    <section aria-labelledby="retention" className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0 max-w-prose">
+        <h2 id="retention" className="tt-h2">Retention</h2>
+        <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
+          How long this log keeps its records. Shortening it deletes every older record, and asks first.
+        </p>
+      </div>
       <Pick
         label="Keep records for"
         value={current === null ? "forever" : String(current)}
@@ -464,7 +469,7 @@ function RetentionSetting({ org }: { org: string }) {
       {(saved.error || save.error) && (
         <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
       )}
-    </>
+    </section>
   );
 }
 
@@ -498,6 +503,7 @@ function AuditTable({
   });
   return (
     <>
+      <RetentionSetting org={org} />
       <Toolbar>
         <Pick
           label="Show"
@@ -510,8 +516,6 @@ function AuditTable({
             ["plugins", "Plugins"],
           ]}
         />
-        <span className="tt-sp" />
-        <RetentionSetting org={org} />
       </Toolbar>
       {rows.length === 0 ? (
         <EmptyCard
@@ -697,7 +701,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const qc = useQueryClient();
   const navigate = useNavigate();
   const me = useMe().data;
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"" | "admin" | "revoke">("");
   // In the panel, not the page toast: a modal dialog makes the page behind it inert.
   const [said, setSaid] = useState("");
   const url = `${adminApi(org)}/members/${encodeURIComponent(member.userId)}`;
@@ -705,7 +709,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
       api(method, url + path, body),
     // The confirm closes either way: a refusal reads in the panel behind it.
-    onSettled: () => setConfirm(false),
+    onSettled: () => setConfirm(""),
     onSuccess: (_, v) => {
       setSaid(v.done);
       void qc.invalidateQueries({ queryKey: ["admin", org, "members"] });
@@ -794,18 +798,34 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
             type="button"
             className={`${quiet} mt-4`}
             disabled={busy}
-            onClick={() => {
-              const next = member.role === "admin" ? "member" : "admin";
-              act.mutate({ method: "POST", path: "/role", body: { role: next }, done: `${member.name} is now ${role(next)}` });
-            }}
+            onClick={() =>
+              member.role === "admin"
+                ? act.mutate({ method: "POST", path: "/role", body: { role: "member" }, done: `${member.name} is now a member` })
+                : setConfirm("admin")
+            }
           >
-            {member.role === "admin" ? "Make member" : "Make admin"}
+            {member.role === "admin" ? "Make member" : "Make admin…"}
           </button>
           <section aria-labelledby="member-danger" className="tt-danger-zone">
             <h3 id="member-danger">Danger zone</h3>
-            <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm(true)}>Revoke…</button>
+            <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("revoke")}>Revoke…</button>
           </section>
-          {confirm && (
+          {confirm === "admin" && (
+            <ConfirmDialog
+              title={`Make ${member.name} an admin?`}
+              action="Make admin"
+              danger={false}
+              blocked={busy}
+              onConfirm={() => {
+                setConfirm("");
+                act.mutate({ method: "POST", path: "/role", body: { role: "admin" }, done: `${member.name} is now an admin` });
+              }}
+              onCancel={() => setConfirm("")}
+            >
+              Admins manage every space, member and plugin in this org, including other admins.
+            </ConfirmDialog>
+          )}
+          {confirm === "revoke" && (
             <ConfirmDialog
               title={`Revoke ${member.name}?`}
               action="Revoke"
@@ -813,7 +833,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               describedBy={stranded?.length ? "revoke-stranded" : undefined}
               onConfirm={() => act.mutate({ method: "DELETE", done: `${member.name} revoked` })}
               onCancel={() => {
-                setConfirm(false);
+                setConfirm("");
                 act.reset();
               }}
             >
@@ -856,8 +876,7 @@ function SpacePanel({
   const me = useMe().data;
   const [name, setName] = useState(space.name);
   const [owner, setOwner] = useState("");
-  const [confirm, setConfirm] = useState<"private" | "archive" | "claim" | null>(null);
-  const [typed, setTyped] = useState("");
+  const [confirm, setConfirm] = useState<"private" | "archive" | "claim" | "delete" | null>(null);
   const [said, setSaid] = useState("");
   const url = `${adminApi(org)}/spaces/${encodeURIComponent(space.slug)}`;
   const act = useMutation({
@@ -978,29 +997,25 @@ function SpacePanel({
         <p className="mt-4 text-sm">
           Deleting removes every session in this space and its history too. This cannot be undone.
         </p>
-        <label className={fieldLabel} htmlFor="space-delete">
-          Type <span className="select-all whitespace-pre-wrap font-sans font-bold normal-case tracking-normal text-(color:--tt-ink)">{space.name}</span> to confirm
-        </label>
-        <input
-          id="space-delete"
-          className={field44}
-          autoComplete="off"
-          aria-describedby="space-delete-hint"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        <p id="space-delete-hint" aria-live="polite" className="mt-1 text-[13px] text-(color:--tt-ink-mute)">
-          {typed && typed !== space.name ? "Doesn't match yet" : ""}
-        </p>
-        <button
-          type="button"
-          className={`${danger} mt-3 disabled:opacity-50`}
-          disabled={busy || typed !== space.name}
-          onClick={() => act.mutate({ method: "DELETE", done: `${space.name} deleted` })}
-        >
-          Delete this space
+        <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("delete")}>
+          Delete this space…
         </button>
       </section>
+      {confirm === "delete" && (
+        <ConfirmDialog
+          title={`Delete ${space.name}?`}
+          action="Delete this space"
+          word={space.name}
+          blocked={busy}
+          onConfirm={() => {
+            setConfirm(null);
+            act.mutate({ method: "DELETE", done: `${space.name} deleted` });
+          }}
+          onCancel={() => setConfirm(null)}
+        >
+          Deleting removes every session in this space and its history too. This cannot be undone.
+        </ConfirmDialog>
+      )}
       {confirm === "private" && (
         <ConfirmDialog
           title={`Make ${space.name} unlisted?`}

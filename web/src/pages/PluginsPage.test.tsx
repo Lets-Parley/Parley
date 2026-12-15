@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
@@ -350,12 +350,11 @@ describe("health", () => {
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
       );
     });
-    const confirm = screen.getByRole("button", { name: /uninstall for good/i });
-    // Armed at the spot the first click landed, so it holds off a double-click.
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
-    // Focus lands on the safe action, never the confirm.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    // The one destructive confirm: a dialog, focus on the safe action.
+    const dialog = screen.getByRole("dialog", { name: "Uninstall retro?" });
+    const confirm = within(dialog).getByRole("button", { name: /uninstall for good/i });
+    expect(confirm.classList.contains("tt-btn-danger")).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await user.click(confirm);
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
   });
@@ -709,19 +708,17 @@ describe("installing by digest", () => {
     expect(screen.queryByRole("button", { name: "Roll back to 2.0.0" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     expect(calls.some(([, p]) => p.endsWith("/rollback"))).toBe(false);
-    const confirm = screen.getByRole("button", { name: "Confirm rollback to 1.0.0" });
-    expect(document.activeElement).toBe(confirm);
-    expect(screen.getByText(/Confirm moving reporter from 2\.0\.0 to 1\.0\.0, or cancel\./)).toBeTruthy();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("button", { name: "Confirm rollback to 1.0.0" })).toBeNull();
+    // The one confirm dialog: focus on the safe choice, red on the action.
+    let dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
+    expect(dialog.textContent).toMatch(/moves from 2\.0\.0 to 1\.0\.0/);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }).classList.contains("tt-btn-danger")).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Move reporter to 1.0.0?" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     await expectNoViolations(container);
-    // Tab to Cancel keeps it armed; a blur with no new focus (a click that
-    // does not focus, as in Safari) does not disarm it.
-    await user.tab();
-    expect(document.activeElement?.textContent).toBe("Cancel");
-    fireEvent.blur(document.activeElement as HTMLElement, { relatedTarget: null });
-    await user.click(screen.getByRole("button", { name: "Confirm rollback to 1.0.0" }));
+    dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
+    await user.click(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }));
     const rollback = calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback");
     expect(rollback?.[2]).toEqual({ digest: "d1", key_id: "k1" });
     await expectNoViolations(container);
@@ -813,8 +810,9 @@ describe("installing by digest", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Upgrade to 0.1.1" }));
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" })).toBeTruthy();
-    expect(screen.getByText(/Confirm moving reporter from 0\.1\.0 to 0\.1\.1/)).toBeTruthy();
+    // An upgrade is not destruction: no stop fill (A26).
+    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" }).classList.contains("tt-btn-danger")).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Move reporter to 0.1.1?" }).textContent).toMatch(/moves from 0\.1\.0 to 0\.1\.1/);
   });
 
   it("points an empty catalog at the page where bundles are added", async () => {
