@@ -785,13 +785,15 @@ describe("org admin hub", () => {
       expect(design.closest("tr")!.hasAttribute("aria-current")).toBe(false);
     });
 
-    it("tags your own row, dims revoked rows and writes dates unambiguously", async () => {
+    it("tags your own row, badges revoked rows and writes dates unambiguously", async () => {
       const { container } = render("/o/acme/admin/members");
       const mine = (await screen.findByRole("button", { name: /Manage Dana Whitfield/ })).closest("tr")!;
       expect(await within(mine).findByText("(you)")).toBeTruthy();
       expect(screen.getAllByText("(you)")).toHaveLength(1);
       const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
-      expect(revoked.hasAttribute("data-dim")).toBe(true);
+      // A sunken row band reads as hover or selection; revoked is a stop badge, as on phone.
+      expect(revoked.hasAttribute("data-dim")).toBe(false);
+      expect(revoked.querySelector('td[data-label="Status"] .tt-badge-stop')!.textContent).toMatch(/^Revoked/);
       await expectNoViolations(container);
     });
 

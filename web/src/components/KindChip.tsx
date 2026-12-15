@@ -75,8 +75,8 @@ const MOTION = "transition-[rotate,translate] duration-[var(--dur-lift)] ease-[v
 
 /*
  * The table's face-down card (`Table.tsx`, state "back"): card-back, its
- * diamond pip, dealt at an angle. The pip never themes — it is the same brass
- * on both backs, by design.
+ * diamond pip in the same Felt Ink Soft as the card's frame, dealt at an angle.
+ * A kind icon is never marigold.
  */
 function Card({ size }: { size: Size }) {
   return (
@@ -92,7 +92,7 @@ function Card({ size }: { size: Size }) {
     >
       <span
         className={
-          "rotate-45 border-pip opacity-85 " +
+          "rotate-45 border-(color:--tt-felt-ink-soft) opacity-85 " +
           (size === "lg" ? "h-3 w-3 border-2" : "h-[7px] w-[7px] border-[1.5px]")
         }
       />

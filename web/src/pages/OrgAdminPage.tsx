@@ -697,7 +697,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
               </thead>
               <tbody>
                 {rows.map((m) => (
-                  <tr key={m.userId} data-dim={m.revokedAt ? "" : undefined} aria-current={m.userId === openId || undefined}>
+                  <tr key={m.userId} aria-current={m.userId === openId || undefined}>
                     <td>
                       <div className="tt-who">
                         <div>
@@ -718,7 +718,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                     <td data-label="Role" className="tt-hide-sm">{roleText(m)}</td>
                     <td data-label="Spaces" className="tt-num tt-hide-sm">{m.spaceCount}</td>
                     <td data-label="Last seen" className="tt-hide-sm">{seenText(m)}</td>
-                    <td data-label="Status" className="tt-hide-sm">{statusText(m)}</td>
+                    <td data-label="Status" className="tt-hide-sm">{m.revokedAt ? <span className="tt-badge tt-badge-stop">{statusText(m)}</span> : statusText(m)}</td>
                     <td className="tt-act">
                       {/* Opens the same panel as the name: no action here that the panel lacks. */}
                       <button

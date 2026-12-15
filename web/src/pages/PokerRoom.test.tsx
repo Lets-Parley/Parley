@@ -815,6 +815,18 @@ describe("PokerRoom no story on the table", () => {
     expect(within(group).getAllByRole("switch")).toHaveLength(2);
   });
 
+  it("draws every setting in the room's menus with the one switch, trailing its label", async () => {
+    renderApp(<PokerRoom env={idle()} me={dana} />);
+    await openRoomMenu();
+    const rows = within(screen.getByRole("group", { name: "Round settings" })).getAllByRole("switch");
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    rows.push(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    for (const row of rows) {
+      expect(row.querySelectorAll(".tt-switch")).toHaveLength(1);
+      expect(row.lastElementChild?.className).toContain("tt-switch");
+    }
+  });
+
   it("keeps Table antics beside Full celebrations in the room menu, and toggles it", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<PokerRoom env={idle()} me={dana} />);
