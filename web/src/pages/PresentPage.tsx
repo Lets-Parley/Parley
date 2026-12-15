@@ -20,7 +20,7 @@ import { CardFace, PlayingCard, type CardState } from "../components/PlayingCard
 import { TtIcon } from "../components/TtIcon";
 import { Logo } from "../components/Brand";
 import { ThrowsProvider } from "../components/Throws";
-import { roundTally, SEAT_LABEL } from "../lib/standupTally";
+import { blockerCount, countedEntries, roundTally, SEAT_LABEL } from "../lib/standupTally";
 
 type Kind = "poker" | "standup";
 
@@ -809,11 +809,9 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
                 ? SEAT_LABEL.next
                 : e.skipped
                   ? SEAT_LABEL.skipped
-                  : isAway
-                    ? SEAT_LABEL.absent
-                    : ""
+                  : ""
             : e.ready
-              ? SEAT_LABEL.ready
+              ? isAway ? SEAT_LABEL.readyAway : SEAT_LABEL.ready
               : isAway
                 ? SEAT_LABEL.absent
                 : SEAT_LABEL.writing;
@@ -829,16 +827,17 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   let sub: ReactNode;
   let center: ReactNode = null;
   if (done) {
-    const { spoke, skipped, blocked } = roundTally(order);
+    const counted = countedEntries(st.entries ?? [], env.participants);
+    const { spoke, skipped, blocked } = roundTally(counted);
     const gave = spoke.length;
     head = env.phase === "done" ? "Round complete" : speaking ? "Round ended early" : "Updates on file";
     // With a center count, the head carries only what the count does not.
-    sub = `${skipped.length} skipped · ${blocked.length === 1 ? "1 reported a blocker" : `${blocked.length} reported blockers`}`;
-    if (order.length > 0)
+    sub = `${skipped.length} skipped · ${blockerCount(blocked.length)}`;
+    if (counted.length > 0)
       center = (
         <div className="tt-p-count">
           <div className="tt-p-big">
-            {gave} of {order.length}
+            {gave} of {counted.length}
           </div>
           <div className="tt-p-csub">spoke</div>
         </div>

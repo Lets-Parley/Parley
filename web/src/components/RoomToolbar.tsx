@@ -62,6 +62,7 @@ export function RoomToolbar({
   canExport = true,
   menuLabel,
   settings,
+  menuFooter,
   present: presentable = true,
 }: {
   kind: RoomKind;
@@ -79,6 +80,8 @@ export function RoomToolbar({
   menuLabel?: string;
   /** More on/off rows for the room, listed with Full celebrations. */
   settings?: ReactNode;
+  /** A note under the options menu, such as a keyboard hint. */
+  menuFooter?: ReactNode;
   /** False where this room has nothing to put on a shared screen. */
   present?: boolean;
 }) {
@@ -128,6 +131,7 @@ export function RoomToolbar({
         triggerTip={label ? undefined : "Room options"}
         trigger={label ? <><span>{label}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
         triggerClassName={ghost + (label ? "" : " tt-btn-icon")}
+        footer={menuFooter}
         menu
       >
         {(close) => (

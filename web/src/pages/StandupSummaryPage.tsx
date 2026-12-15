@@ -11,8 +11,7 @@ import { BatonArt } from "../components/StandupCircle";
 import { api, type Envelope } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { useDocumentTitle } from "../lib/ui";
-import type { CommitmentChange } from "../components/AsyncDigest";
-import { OUTCOME, roundTally } from "../lib/standupTally";
+import { countedEntries, roundTally, SEAT_LABEL } from "../lib/standupTally";
 import type { SessionKudo, StandupEntry } from "./StandupRoom";
 
 /**
@@ -53,7 +52,8 @@ export function StandupSummaryPage({ id }: { id: string }) {
     );
   }
 
-  const { entries, changes = [], kudos = [] } = env.state as unknown as { entries: StandupEntry[]; changes?: CommitmentChange[]; kudos?: SessionKudo[] };
+  const { entries: all, kudos = [] } = env.state as unknown as { entries: StandupEntry[]; kudos?: SessionKudo[] };
+  const entries = countedEntries(all, env.participants);
   const person = (e: StandupEntry) => env.participants.find((p) => p.userId === e.userId);
   const nameOf = (e: StandupEntry) => {
     const p = person(e);
@@ -99,7 +99,7 @@ export function StandupSummaryPage({ id }: { id: string }) {
         <div className="tt-su-recap-seats" aria-hidden="true">
           {entries.map((e) => (
             <div key={e.userId} className="tt-su-spot" data-st={e.skipped ? "skipped" : "spoken"}>
-              <Seat name={nameOf(e).split(/\s+/)[0]} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? "Skipped" : "Spoke"} />
+              <Seat name={nameOf(e).split(/\s+/)[0]} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? SEAT_LABEL.skipped : SEAT_LABEL.spoken} />
             </div>
           ))}
         </div>
@@ -139,19 +139,6 @@ export function StandupSummaryPage({ id }: { id: string }) {
             ))}
           </ul>
         </section>
-        {changes.length > 0 && (
-          <section className="tt-card tt-su-card" aria-labelledby="summary-commitments">
-            <div className="tt-su-sec-head"><h2 id="summary-commitments">Commitments</h2></div>
-            <ul className="tt-su-list">
-              {changes.map((c) => (
-                <li key={c.id} className="tt-su-cm">
-                  <span>{c.text}</span>
-                  <span className="tt-su-badge" data-tone={c.outcome === "landed" ? "go" : undefined}>{OUTCOME[c.outcome]}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
         {kudos.length > 0 && (
           <section className="tt-card tt-su-card" aria-labelledby="summary-kudos">
             <div className="tt-su-sec-head"><h2 id="summary-kudos">Kudos</h2></div>

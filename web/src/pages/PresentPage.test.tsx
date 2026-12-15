@@ -509,7 +509,7 @@ describe("PresentPage", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round complete" })).toBeTruthy();
-    expect(screen.getByText("0 skipped · 2 reported blockers")).toBeTruthy();
+    expect(screen.getByText("0 skipped · 2 blockers")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("2 of 2");
   });
 
@@ -529,7 +529,7 @@ describe("PresentPage", () => {
     const { container } = show(env);
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round ended early" })).toBeTruthy();
-    expect(screen.getByText("1 skipped · 1 reported a blocker")).toBeTruthy();
+    expect(screen.getByText("1 skipped · 1 blocker")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("1 of 2");
     expect(container.textContent).not.toMatch(/Each turn is/);
   });
@@ -546,7 +546,7 @@ describe("PresentPage", () => {
   it("counts a round where everyone skipped as no updates", () => {
     show(standupEnv("done", { entries: rows.map((e) => ({ ...e, skipped: true })) }));
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("0 of 2");
-    expect(screen.getByText("2 skipped · 0 reported blockers")).toBeTruthy();
+    expect(screen.getByText("2 skipped · no blockers")).toBeTruthy();
   });
 
   it("shows updates on file when the standup ends before the first turn", () => {
