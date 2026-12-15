@@ -1214,7 +1214,7 @@ describe("SpacePage room admin", () => {
     expect(calls()).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
   });
 
-  it("hands focus back to Delete this room… when the confirm is cancelled", async () => {
+  it("hands focus back to Delete this room… when the confirm is canceled", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
@@ -1222,6 +1222,20 @@ describe("SpacePage room admin", () => {
     const entry = screen.getByRole("button", { name: "Delete this room…" });
     await userEvent.click(entry);
     await userEvent.click(within(screen.getByRole("dialog", { name: "Delete Pokerful planning?" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+  });
+
+  it("Escape on the delete confirm closes only the confirm", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    await userEvent.click(entry);
+    const confirm = screen.getByRole("dialog", { name: "Delete Pokerful planning?" });
+    confirm.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Pokerful planning?" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Rename or delete Pokerful planning" })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(entry));
   });
 });

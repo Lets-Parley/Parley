@@ -554,6 +554,15 @@ describe("org admin hub", () => {
       await expectNoViolations(container);
     });
 
+    it("Escape on the make-admin confirm keeps the member panel open", async () => {
+      const { dialog } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      screen.getByRole("dialog", { name: "Make Priya Raman an admin?" }).dispatchEvent(new Event("cancel", { cancelable: true }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Make Priya Raman an admin?" })).toBeNull());
+      expect(dialog.isConnected).toBe(true);
+      expect(mutations()).toEqual([]);
+    });
+
     it("promotes a member and refetches the members", async () => {
       const { container, dialog } = await open("Priya Raman");
       await expectNoViolations(container);

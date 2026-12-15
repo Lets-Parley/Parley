@@ -85,7 +85,11 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      /* A nested dialog's cancel and close reach this one through React;
+         only this dialog's own events are its dismissal. */
+      onClose={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
       /* Escape fires cancel and then, once the dialog actually closes, close.
          Reporting both handed the caller one dismissal twice — a duplicate
          write under commit-on-close — so cancel only performs the close, and
@@ -95,6 +99,7 @@ export function Modal({
          reported, so closing would only strand the user behind a blank page.
          Such a modal is simply not dismissable: cancel the cancel. */
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (onClose) e.currentTarget.close();
       }}

@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
@@ -20,7 +20,6 @@ import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -576,12 +575,8 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const rollbackCancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // Land on the safe choice, never the action.
-    if (rollingBack) rollbackCancelRef.current?.focus();
-  }, [rollingBack]);
   const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
+  const moving = rollbackTo.find((h) => h.digest === rollingBack);
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -619,52 +614,36 @@ function InstalledCard({
               : "Not in catalog — still runs from PLUGIN_DIR"}
           </p>
           {/* Two steps, like uninstall: the first click only asks. */}
+          {moving && (
+            <ConfirmDialog
+              title={`Move ${install.name} to ${moving.version}?`}
+              action={`${direction(moving.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} ${moving.version}`}
+              danger={direction(moving.version, install.version) !== "upgrade"}
+              blocked={rollback.isPending}
+              onConfirm={() => {
+                setRollingBack("");
+                rollback.mutate(moving);
+              }}
+              onCancel={() => setRollingBack("")}
+            >
+              {`It moves from ${install.version} to ${moving.version}.`}
+            </ConfirmDialog>
+          )}
           {rollbackTo.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {rollbackTo.map((h) =>
-                rollingBack === h.digest ? (
-                  <span
-                    key={`${h.digest}/${h.key_id}`}
-                    className="flex gap-2"
-                    onKeyDown={(e) => e.key === "Escape" && setRollingBack("")}
-                    onBlur={(e) => {
-                      // Only focus landing elsewhere disarms: a click that
-                      // does not focus (Safari) blurs with no related target.
-                      const to = e.relatedTarget as Node | null;
-                      if (to && !e.currentTarget.contains(to)) setRollingBack("");
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className={direction(h.version, install.version) === "upgrade" ? buttonPrimary : buttonDanger}
-                      disabled={rollback.isPending}
-                      onClick={() => rollback.mutate(h)}
-                    >
-                      {direction(h.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} {h.version}
-                    </button>
-                    <button ref={rollbackCancelRef} type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    key={`${h.digest}/${h.key_id}`}
-                    type="button"
-                    className={buttonQuiet}
-                    disabled={rollback.isPending}
-                    onClick={() => setRollingBack(h.digest)}
-                  >
-                    {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
-                  </button>
-                ),
-              )}
+              {rollbackTo.map((h) => (
+                <button
+                  key={`${h.digest}/${h.key_id}`}
+                  type="button"
+                  className={buttonQuiet}
+                  disabled={rollback.isPending}
+                  onClick={() => setRollingBack(h.digest)}
+                >
+                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
+                </button>
+              ))}
             </div>
           )}
-          <p role="status" className="sr-only">
-            {rollingBack
-              ? `Confirm moving ${install.name} from ${install.version} to ${rollbackTo.find((h) => h.digest === rollingBack)?.version}, or cancel.`
-              : ""}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
