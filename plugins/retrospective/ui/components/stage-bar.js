@@ -1,7 +1,7 @@
 import { GLYPH } from "../assets/glyphs.js";
 import { HINTS, STEPS } from "../constants/board.js";
 import { el, icon, setText } from "../utils/dom.js";
-import { ui } from "../bridge/state.js";
+import { isEnded, ui } from "../bridge/state.js";
 import { facilitator, viewerRole } from "./people.js";
 import { animate, GLIDE, motionOn, rectOf } from "../utils/motion.js";
 import { propose } from "../bridge/actions.js";
@@ -45,14 +45,14 @@ const stageBackTo = el("span", { class: "back-to" });
 const stageBack = el("button", { type: "button", class: "btn btn-quiet btn-small stage-back" }, [stageBackWord, stageBackTo]);
 // On a phone the hint is one line, and this opens the rest of it.
 const hintMore = el("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-label": "Show the whole hint" }, [icon(GLYPH.chevron)]);
-export const hintRow = el("div", { class: "hints" }, hints.concat([hintMore]));
+export const hintRow = el("div", { "data-room-edit": "", class: "hints" }, hints.concat([hintMore]));
 hintRow.addEventListener("click", function () {
   const open = !hintRow.classList.contains("open");
   hintRow.classList.toggle("open", open);
   hintMore.setAttribute("aria-expanded", open ? "true" : "false");
 });
-export const stageNav = el("div", { class: "row stage-nav" }, [stageBack, stageNext]);
-export const guestNav = el("div", { class: "row guest-nav" }, [guestLead]);
+export const stageNav = el("div", { "data-room-edit": "", class: "row stage-nav" }, [stageBack, stageNext]);
+export const guestNav = el("div", { "data-room-edit": "", class: "row guest-nav" }, [guestLead]);
 let staging = false;
 // Which button was pressed while a change is in flight, "next" or "back".
 let moving = "";
@@ -67,8 +67,8 @@ export function onlyFacilitator(what) {
 export function patchProgress() {
   const stage = ui.board.stage;
   const held = document.activeElement;
-  main.className = "board stage-" + stage;
-  setText(stageKicker, "Stage " + (stage + 1) + " of " + STEPS.length);
+  main.className = "board stage-" + stage + (isEnded() ? " room-ended" : "");
+  setText(stageKicker, isEnded() ? "Ended, read-only" : "Stage " + (stage + 1) + " of " + STEPS.length);
   setText(stageTitle, STEPS[stage]);
   stepViews.forEach(function (v, i) {
     const current = i === stage;
@@ -169,7 +169,8 @@ export function patchLead() {
     setText(guestLeadWord, stage === 2 ? "Vote on the next note" : "Add a note");
     guestLead.setAttribute("aria-disabled", stage === 2 && !unvoted().length ? "true" : "false");
   }
-  const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? (guestNav.hidden ? null : guestLead) : stageNext;
+  // An ended board has nothing to do, so nothing leads.
+  const lead = isEnded() ? null : ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? (guestNav.hidden ? null : guestLead) : stageNext;
   [revealConfirm, actionAdd, guestLead, stageNext].forEach(function (btn) {
     if (btn === lead) btn.setAttribute("data-lead", "");
     else btn.removeAttribute("data-lead");

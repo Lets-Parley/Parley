@@ -410,6 +410,41 @@ const toastOf = (root) => byClass(root, "toast")[0];
 const composer = (root, title) => all(lane(root, title), (n) => n.tagName === "TEXTAREA")[0];
 const ENTER = { key: "Enter", shiftKey: false };
 
+test("the host can end and reopen the board without losing its notes or drafts", () => {
+  const ui = load();
+  const state = { cards: [card("n1", "went-well", "Shipped the pilot")] };
+  const endedAt = "2026-12-10T15:00:00Z";
+  ui.push(session(state, { ...FACILITATOR, endedAt: null }));
+  const notice = one(ui.root, "ended-notice");
+  assert.ok(notice && notice.hidden);
+  const input = composer(ui.root, "Went well");
+  input.type("Put this in the next round");
+  input.focus();
+  ui.push(session(state, { ...FACILITATOR, endedAt }));
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /This retro has ended/);
+  assert.ok(one(ui.root, "board").classList.contains("room-ended"));
+  same(ui.document.activeElement, notice, "focus goes from the composer to the ended notice");
+  input.fire("keydown", ENTER);
+  const text = one(noteWith(ui.root, "Shipped the pilot"), "note-text");
+  text.fire("dblclick");
+  absent(one(ui.root, "note-edit"), "the note cannot open an editor");
+  assert.deepEqual(ui.sent(), []);
+  ui.push(session(state, { ...FACILITATOR, endedAt: null }));
+  assert.equal(notice.hidden, true);
+  same(ui.document.activeElement, input, "reopening restores the composer focus");
+  input.fire("keydown", ENTER);
+  assert.deepEqual(ui.sent(), [{ action: "add-card", payload: { columnId: "went-well", text: "Put this in the next round" } }]);
+});
+
+test("an initially ended board shows the ended notice and its saved notes", () => {
+  const ui = load();
+  ui.push(session({ cards: [card("n1", "went-well", "Shipped the pilot")] }, { ...PARTICIPANT, endedAt: "2026-12-10T15:00:00Z" }));
+  assert.equal(one(ui.root, "ended-notice").hidden, false);
+  assert.ok(noteWith(ui.root, "Shipped the pilot"));
+  same(ui.document.activeElement, ui.document.body, "initial render leaves focus alone");
+});
+
 function select(root, text) {
   const box = pick(root, text);
   box.checked = !box.checked;
@@ -5547,7 +5582,7 @@ test("the header card holds the title, the hint under it and the controls beside
     const progress = one(root, "progress");
     const head = one(progress, "head");
     assert.deepEqual(head.children.map((c) => c.className), ["head-title", "head-controls"]);
-    assert.deepEqual(one(head, "head-title").children.map((c) => c.className), ["kicker", "room-title", "hints"]);
+    assert.deepEqual(one(head, "head-title").children.map((c) => c.className), ["kicker", "room-title", "hints", "ended-notice"]);
     assert.deepEqual(one(head, "head-controls").children.map((c) => c.className.split(" ").pop()), ["timer-slot", "stage-nav", "guest-nav"]);
     assert.match(shownHint(progress)[0].textContent, /^Vote each note/, "the hint is in the header, under the title");
   }
@@ -5824,5 +5859,23 @@ test("an empty open composer keeps focus when the table moves at a stage change"
   assert.equal(closed, false, "the composer stayed open through the move");
   same(document.activeElement, input, "the move is not leaving the field");
   assert.equal(visible(input), true);
+});
+
+test("an ended board has no lead, says it is read-only in the header, and hides every editing control", () => {
+  assert.match(src, /\[hidden\],\.room-ended \[data-room-edit\]\{display:none!important\}/);
+  for (const who of [FACILITATOR, PARTICIPANT]) {
+    for (const stage of [0, 2, 3]) {
+      const { root, push } = load();
+      push(session({ stage, cards: [card("c1", "went-well", "one")], actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c1"] }] }, { ...who, endedAt: "2026-12-10T15:00:00Z" }));
+      assert.deepEqual(all(root, (n) => n.getAttribute("data-lead") !== null).map((n) => n.textContent), [], "stage " + stage);
+      const head = one(root, "head-title");
+      assert.equal(one(head, "kicker").textContent, "Ended, read-only");
+      assert.equal(one(head, "ended-notice").hidden, false);
+      // Every editing control sits inside a [data-room-edit] wrapper the ended board hides.
+      for (const cls of ["stage-nav", "guest-nav", "timer-slot", "hints", "authorship", "action-form", "composer"]) {
+        for (const n of byClass(root, cls)) assert.notEqual(n.getAttribute("data-room-edit"), null, cls);
+      }
+    }
+  }
 });
 

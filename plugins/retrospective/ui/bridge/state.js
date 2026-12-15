@@ -126,6 +126,10 @@ export const ui = {
   stickerSet: "vinyl",
 };
 
+export function isEnded(session = ui.session) {
+  return !!(session && typeof session.endedAt === "string" && session.endedAt);
+}
+
 export function cardById(id) {
   return ui.board.cards.filter(function (c) {
     return c.id === id;

@@ -427,9 +427,14 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 						if body.ExpectedScopeRevision != nil && *body.ExpectedScopeRevision != scope {
 							return errRoundReview
 						}
-						current, _, err := roundIdentity(r.Context(), tx, sess.ID)
+						current, version, err := roundIdentity(r.Context(), tx, sess.ID)
 						if err != nil {
 							return err
+						}
+						// Saved over the revealed round on the table: record that round, as a
+						// Poker acceptance does, so every client reads it as this round's save.
+						if current == storyID && sess.Revealed {
+							acceptedRound = &version
 						}
 						if current == storyID && !sess.Revealed {
 							if !body.EndRound {

@@ -25,7 +25,12 @@ export const BASE_STYLES = [
   "::selection{background:var(--c-accent-soft);color:var(--c-ink)}",
   "::placeholder{color:var(--c-ink-faint);opacity:1}",
   ":focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
-  "[hidden]{display:none!important}",
+  "[hidden],.room-ended [data-room-edit]{display:none!important}",
+  ".ended-notice{margin-top:4px;font-weight:600;color:var(--c-ink)}",
+  ".room-ended .note.editing .note-text{display:block}",
+  ".room-ended .note,.room-ended .group-head{cursor:auto}",
+  // With its controls gone, a note's words and author take the full width.
+  ".room-ended .note>:not([data-room-edit]){grid-column:1/-1}.room-ended .note{padding:6px 12px}",
   "h2,h3,p,ul,ol{margin:0;padding:0}",
   "ul,ol{list-style:none}",
   "svg{display:block;flex:none}",

@@ -3,7 +3,7 @@ import {
 } from "../constants/board.js";
 import { contains, el, setText } from "../utils/dom.js";
 import { plural, short } from "../utils/text.js";
-import { cardById, ui, view } from "../bridge/state.js";
+import { cardById, isEnded, ui, view } from "../bridge/state.js";
 import { viewerRole } from "../components/people.js";
 import { live, notify } from "../components/notices.js";
 import { closePop } from "../components/popover.js";
@@ -28,6 +28,7 @@ export function notMineNote(id) {
 }
 
 export function editNote(id) {
+  if (isEnded()) return;
   const note = view.notes[id];
   const card = cardById(id);
   if (!note || !card) return;
@@ -47,12 +48,12 @@ export function editNote(id) {
   }
   closePop(false);
   const e = { id: id, was: card.text, sending: false, asking: false };
-  e.area = el("textarea", { class: "note-edit", rows: 1, maxlength: NOTE_LIMIT, dir: "auto", "aria-label": "Edit note: " + short(card.text) });
+  e.area = el("textarea", { "data-room-edit": "", class: "note-edit", rows: 1, maxlength: NOTE_LIMIT, dir: "auto", "aria-label": "Edit note: " + short(card.text) });
   e.area.value = card.text;
   e.said = el("span", { class: "edit-said", role: "status" });
   e.save = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Save" });
   e.cancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Cancel" });
-  e.row = el("div", { class: "edit-row" }, [e.said, e.save, e.cancel]);
+  e.row = el("div", { "data-room-edit": "", class: "edit-row" }, [e.said, e.save, e.cancel]);
   e.area.addEventListener("input", function () {
     e.asking = false;
     patchEditor();

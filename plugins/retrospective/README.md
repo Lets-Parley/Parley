@@ -130,6 +130,10 @@ The frame's whole interface is `window.parley`:
 
 Feature-detect each of these; never assume them.
 
+When the facilitator ends the room, the host sends `endedAt`. The board
+shows an ended notice and lets readers review notes, stickers, and saved
+actions. Editing controls return if the facilitator reopens the room.
+
 ### Patterns worth copying
 
 - **Build once, then patch** (`ui/main.js`, `ui/components/note.js`,
@@ -294,7 +298,7 @@ its `rev` changes.
 
 Adding actions does not change the grants. The host decides whether an upgrade
 needs a new consent from the capabilities alone, so 0.1.0 to 0.2.0 applies
-without one, and so do 0.2.0 to 0.3.0 and 0.3.0 to 0.4.0, which change only the look.
+without one, and so do 0.2.0 to 0.3.0 and 0.3.1 to 0.4.0, which change only the look.
 
 `slots.json` is `["room"]`: the board is the room of a retrospective session and
 is not offered as a side panel in other rooms.
