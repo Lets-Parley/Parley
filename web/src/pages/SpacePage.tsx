@@ -489,7 +489,7 @@ export function SpacePage() {
           locked={sp.protected}
           authMode={authMode.data?.mode}
           error={error}
-          onJoin={(passcode) => attemptJoin(passcode ? { passcode, typed: true } : {})}
+          onJoin={(passcode) => { void attemptJoin(passcode ? { passcode, typed: true } : {}); }}
           refusals={refusals}
           named={isFullAccount(me.data)}
           // A code found on Home or carried by a link is held, never shown: after the
