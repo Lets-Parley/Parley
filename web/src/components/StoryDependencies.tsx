@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { Story } from "../lib/api";
+import { openEstimateWord } from "../lib/derive";
 import { CardMenu, type MenuCloseCause } from "./CardMenu";
 import { TtIcon } from "./TtIcon";
 import {
@@ -109,7 +110,7 @@ export function DependencyChips({ links }: { links: BlockerLink[] }) {
 }
 
 export function TicketEstimate({ story }: { story: Story }) {
-  if (story.estimate == null) return <>Not estimated</>;
+  if (story.estimate == null) return <>{openEstimateWord(story)}</>;
   const points = <span className="font-mono font-bold text-(color:--tt-ink)">{story.estimate}</span>;
   if (story.estimateNeedsReview) return <>Needs review · previous {points}</>;
   return (

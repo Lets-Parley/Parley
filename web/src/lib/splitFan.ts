@@ -382,8 +382,8 @@ export function splitCounts(fan: SplitFan) {
 const storiesWord = (count: number) => (count === 1 ? "1 story" : `${count} stories`);
 
 export function estimateCountsText(counts: ReturnType<typeof estimateCounts>): string {
-  const review = counts.needsReview > 0 ? `, ${counts.needsReview} to review` : "";
-  return `${counts.estimated} estimated, ${counts.notEstimated} not estimated${review}`;
+  const review = counts.needsReview > 0 ? `, ${counts.needsReview} ${counts.needsReview === 1 ? "needs" : "need"} review` : "";
+  return `${counts.estimated} estimated, ${counts.notEstimated} without an estimate${review}`;
 }
 
 export function countSentence(fan: SplitFan): string {

@@ -128,7 +128,7 @@ describe("StoryQueue progress", () => {
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points so far");
   });
 
-  it("drops \"so far\" and says never dealt once the room has ended", () => {
+  it("drops \"so far\" and still says to go once the room has ended", () => {
     renderApp(
       <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} ended isFacilitator={false}
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
@@ -566,7 +566,7 @@ describe("StoryQueue", () => {
           onDismiss={vi.fn()}
         />,
       );
-      expect(screen.getByText("1 estimated, 1 not estimated, 1 to review")).toBeTruthy();
+      expect(screen.getByText("1 estimated, 1 without an estimate, 1 needs review")).toBeTruthy();
     });
   });
 });

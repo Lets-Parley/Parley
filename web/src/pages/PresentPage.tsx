@@ -294,7 +294,7 @@ function PokerEnded({ env, exit }: { env: Envelope; exit: ReactNode }) {
   const total = points === null ? "" : ` · ${points} ${points === 1 ? "point" : "points"}`;
   return (
     <>
-      <Head exit={exit} sub={left > 0 ? `${left} not estimated` : "Every story was estimated"}>
+      <Head exit={exit} sub={left > 0 ? `${left} without a settled estimate` : "Every story was estimated"}>
         {estimated.length} of {planning.length} estimated{total}
       </Head>
       <section className="tt-p-table" aria-label="Room">

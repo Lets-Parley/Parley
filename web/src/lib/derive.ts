@@ -116,8 +116,11 @@ export function sessionTally(stories: Story[]) {
   return { planning, estimated, points };
 }
 
+/** A story with no number: dealt and left reads "Not estimated", never dealt reads "To go". */
+export const openEstimateWord = (story: Story) => (story.status === "voting" ? "Not estimated" : "To go");
+
 export function estimateLabel(story: Story): string {
-  if (story.estimate == null) return "Not estimated";
+  if (story.estimate == null) return openEstimateWord(story);
   if (story.estimateNeedsReview) return `Needs review · previous ${story.estimate}`;
   return [story.estimate, provenanceText(story.estimateProvenance)].filter(Boolean).join(" · ");
 }

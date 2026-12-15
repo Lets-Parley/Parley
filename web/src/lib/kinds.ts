@@ -187,7 +187,7 @@ export const KINDS: KindDef[] = [
       {
         key: "openVoting",
         label: "Wait for everyone who has joined, even if they have dropped off",
-        hint: "Open voting: the round waits for everyone who has joined, connected or not. It never reveals by itself.",
+        hint: "Open voting: the round waits for everyone who has joined, connected or not. Auto-reveal waits for them too.",
         default: false,
       },
       {

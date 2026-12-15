@@ -1039,7 +1039,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
       <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-(color:--tt-ink-mute)">
-        The round also waits for people who stepped away. It never reveals by itself.
+        When on, auto-reveal also waits for people who stepped away.
       </span>
     </span>
   );

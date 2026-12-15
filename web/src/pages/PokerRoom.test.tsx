@@ -725,9 +725,9 @@ describe("PokerRoom save offer", () => {
     return env;
   }
 
-  it("starts the Reset confirm on the safe choice", async () => {
+  it("starts the Vote again confirm on the safe choice", async () => {
     renderApp(<PokerRoom env={revealed(4)} me={dana} />);
-    // No card to save, so Vote again is the one way back — no second Reset
+    // No card to save, so Vote again is the one way back — no second one
     // beside it, and none behind the menu either.
     await openRoomMenu();
     expect(screen.getAllByRole("button", { name: "Vote again" })).toHaveLength(1);
@@ -736,7 +736,7 @@ describe("PokerRoom save offer", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep votes" }));
   });
 
-  it("keeps Reset in the menu when the round has a card to save", async () => {
+  it("keeps Vote again in the menu when the round has a card to save", async () => {
     renderApp(<PokerRoom env={revealed(3)} me={dana} />);
     expect(screen.getByRole("button", { name: "Save 3 to story" })).toBeTruthy();
     await openRoomMenu();
@@ -1023,7 +1023,7 @@ describe("PokerRoom no story on the table", () => {
     }
   });
 
-  it("keeps Table antics beside Full celebrations in the room menu, and toggles it", async () => {
+  it("keeps Table effects beside Celebration animations in the room menu, and toggles it", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
@@ -1941,7 +1941,7 @@ it("redacts the whole room when reading authority is refused during reconciliati
 
 it("keeps room and queue counts at two planning units when an adopted parent gets a new proposal",()=>{
   const env=envelope({facilitatorId:me.id});const parent={...env.state.stories[0],planningRole:"context" as const,estimate:"13"};env.state.stories=[parent,{...parent,id:"api",title:"API",parentId:parent.id,planningRole:"planning",estimate:"3"},{...parent,id:"ui",title:"UI",parentId:parent.id,planningRole:"planning",estimate:"5"},{...parent,id:"draft",title:"New proposal",parentId:parent.id,planningRole:"proposed",estimate:null}];env.state.currentStoryId="api";
-  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});expect(within(queue).getByText("2 estimated, 0 not estimated · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
+  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});expect(within(queue).getByText("2 estimated, 0 without an estimate · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
 });
 
 it("groups unfinished children beneath context and names stale accepted estimates", () => {
@@ -3194,6 +3194,20 @@ describe("estimating a committed split one story after another", () => {
       expect(items[2].textContent).toContain("waits on Cart");
       expect(within(rail()).queryByRole("button", { name: /^More for / })).toBeNull();
       expect(within(screen.getByRole("region", { name: "On the table" })).getByRole("heading", { name: "Cart" })).toBeTruthy();
+    });
+
+    it("names a story with no number by whether it was dealt, in the rail as in the queue", () => {
+      const { env } = committed({ revealed: false });
+      env.state.stories = env.state.stories.map((row) =>
+        row.id === "b" ? { ...row, estimate: null, status: "voting" } : row.id === "c" ? { ...row, estimate: null, status: "pending" } : row,
+      );
+      renderApp(<PokerRoom env={env} me={me} />);
+      const items = within(rail()).getAllByRole("listitem");
+      // Payment was dealt and left; Address has never been on the table.
+      expect(items[1].textContent).toContain("Not estimated");
+      expect(items[1].textContent).not.toContain("To go");
+      expect(items[2].textContent).toContain("To go");
+      expect(items[2].textContent).not.toContain("Not estimated");
     });
 
     it("deals another story from the rail at once when it holds no votes, and through the fresh-round question when it does", async () => {

@@ -670,7 +670,10 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, leads[round], false);
     // The dialog's action has its edge at full strength on the first frame: it does not fade in with the dialog (#1315).
-    await oneLeadPainted(await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open }))), action);
+    const frame = await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open })));
+    await oneLeadPainted(frame, action);
+    // The opener and the action can share a name (Vote again): the edge is the one in the dialog.
+    await expect(frame[0].inDialog).toBe(true);
     await within(document.body).findByRole("dialog");
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
     // The dialog still enters with motion, not a pop-in.
