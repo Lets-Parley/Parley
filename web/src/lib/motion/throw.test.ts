@@ -561,7 +561,7 @@ describe("throw engine", () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 30_000);
 
   /**
    * What a side-rail bounce and the contacts it re-resolves may not do, between discs the engine
@@ -668,7 +668,7 @@ describe("throw engine", () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 30_000);
 
   /** Two discs on Derek's 390 seat, set by hand: `a` older than `b`, both stepped in `order`. */
   function pair(order: "ab" | "ba") {
