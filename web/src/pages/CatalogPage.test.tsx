@@ -461,7 +461,7 @@ describe("CatalogPage", () => {
 
     const refusals: Array<[string, () => Promise<Response>, string]> = [
       ["409", async () => new Response(JSON.stringify({ error: "another bundle already holds this plugin name and version" }), { status: 409 }), "another bundle already holds this plugin name and version"],
-      ["422", async () => new Response(JSON.stringify({ error: "the bundle is not signed by a key this instance trusts" }), { status: 422 }), "the bundle is not signed by a key this instance trusts"],
+      ["422", async () => new Response(JSON.stringify({ error: "the bundle is not signed by a key this instance trusts" }), { status: 422 }), "the bundle is not signed by a key this server trusts"],
       ["413", async () => new Response("", { status: 413 }), "That bundle is too large to upload."],
       ["a network error", async () => { throw new TypeError("Failed to fetch"); }, "Can't reach the server — check your connection and try again."],
     ];

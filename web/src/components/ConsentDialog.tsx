@@ -87,19 +87,18 @@ export function ConsentDialog({
         ),
       ),
   });
-  // A plugin that provides one room kind is called what that kind is called.
-  const called = p?.kinds.length === 1 ? p.kinds[0].display : p?.name;
+  // The dialog names the plugin by its id: a display name is the author's text and is not unique.
   const title = !p
     ? "Install a plugin"
     : move === "upgrade"
-      ? `Upgrade ${called} to ${p.version}?`
+      ? `Upgrade ${p.name} to ${p.version}?`
       : move === "rollback"
-        ? `Roll ${called} back to ${p.version}?`
+        ? `Roll ${p.name} back to ${p.version}?`
         : move === "repin"
-          ? `Switch ${called} ${p.version} to this bundle?`
+          ? `Switch ${p.name} ${p.version} to this bundle?`
           : move === "same"
-            ? `${called} ${p.version}`
-            : `Install ${called} ${p.version}?`;
+            ? `${p.name} ${p.version}`
+            : `Install ${p.name} ${p.version}?`;
   const action =
     move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "repin" ? "Switch bundle" : "Install";
   return (
@@ -185,7 +184,7 @@ export function ConsentDialog({
               type="button"
               data-lead=""
               className={buttonPrimary + " inline-flex items-center gap-1.5"}
-              aria-label={!p ? undefined : move === "repin" ? "Switch to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${called} ${p.version}`}
+              aria-label={!p ? undefined : move === "repin" ? `Switch ${p.name} ${p.version} to this bundle` : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
               disabled={!p || !ack || install.isPending}
               onClick={() => install.mutate()}
             >

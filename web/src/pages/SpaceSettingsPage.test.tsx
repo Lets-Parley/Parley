@@ -95,7 +95,7 @@ vi.mock("../lib/api", async () => {
       }
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
-        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
+        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted");
         // A held read answers with what the server had when it was asked.
         const asked = webhook;
         if (method === "GET" && holdHookGet) {
@@ -1348,7 +1348,7 @@ describe("SpaceSettingsPage standup webhook", () => {
     open();
     expect(await screen.findByText(/Webhooks are off on this server/)).toBeTruthy();
     // The server's sentence says "this instance"; the page says one word for it.
-    expect(screen.getByText(/PLUGIN_SECRET_KEY/).textContent).toBe("Webhooks are off on this server. standup webhooks need PLUGIN_SECRET_KEY set on this server");
+    expect(screen.getByText(/PLUGIN_SECRET_KEY/).textContent).toBe("Webhooks are off on this server. standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted");
     expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
   });
 

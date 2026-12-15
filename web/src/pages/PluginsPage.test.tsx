@@ -337,7 +337,7 @@ describe("health", () => {
     expect(within(card).queryByText("Running")).toBeNull();
     expect(within(card).queryByText("Disabled")).toBeNull();
     expect(within(card).getByText("Not observable")).toBeTruthy();
-    expect(within(card).getByText(/no plugin host is running on this instance/)).toBeTruthy();
+    expect(within(card).getByText(/no plugin host is running on this server/)).toBeTruthy();
   });
 
   it("explains which sessions block an uninstall rather than just refusing", async () => {
@@ -1088,7 +1088,7 @@ describe("installing by digest", () => {
     const user = userEvent.setup();
     await user.click(await chip(/^reporter 1\.0\.0,/));
     await user.click(await screen.findByRole("checkbox", { name: /I grant it/i }));
-    await user.click(screen.getByRole("button", { name: "Switch to this bundle" }));
+    await user.click(screen.getByRole("button", { name: "Switch reporter 1.0.0 to this bundle" }));
     expect(calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback")?.[2]).toEqual({
       digest: "d1",
       key_id: "k1",

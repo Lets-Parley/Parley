@@ -26,12 +26,12 @@ const RETIRED = [
   // The same word opening a string or a JSX text.
   /["'`>]Sessions?\b(?!["'`\w])/,
   // A table is the felt inside a room, never a name for a space or a room.
-  /\b(No|Finding the|at this|not\s+your) tables?\b|\bseat at (this|the) table\b|\btable you sat\b|\btables of yours\b|on the table yet/,
+  /\b(No|Finding the|at this|not\s+your) tables?\b|\bseat at (this|the) table\b|\btable you (sat|were)\b|\btables of yours\b|on the table yet/,
   /\bRounds? open\b|\bround open\b|Start a poker round/,
   /\bGo to (?!your spaces\b)/,
-  /\b[Rr]oom codes?\b|\b[Pp]asscode [a-z]/,
+  /\b[Rr]oom codes?\b|\b[Pp]asscode [a-z]|["'`>]\s*Passcode\b(?!["'`\w(])/,
   /(?<![\w.])Protected(?! the space)\b/,
-  /\bRe-pin(ned)?\b/,
+  /\bRe-?pin(ned)?\b(?!")/i,
   /\bthis instance\b|\binstance admin/i,
   /is unset|runs from PLUGIN_DIR/,
   /Signed · key|Signed by \$\{/,
@@ -74,6 +74,9 @@ describe("the entry and admin views' words", () => {
       '"Sessions: none right now"',
       '"Connected to " + name',
       "No seat at the table",
+      "<p>The table you were at last, in {org}</p>",
+      '<span className="tt-badge">Passcode</span>',
+      "<button>Repin</button>",
     ];
     expect(evasions.map((line) => hits(line, RETIRED).length > 0)).toEqual(evasions.map(() => true));
     const kept = 'api("GET", `/api/sessions/${id}`); s.protected && mixedLocks; <table className="tt-table">; "4 at the table"; "Protected the space with a join code"; <Link>Go to your spaces</Link>; { passcode: code }';

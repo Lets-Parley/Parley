@@ -477,7 +477,7 @@ function PluginCard({
           </button>
         )}
       </div>
-      {open === "details" && <Details name={title} sorted={sorted} onClose={() => setOpen(null)} />}
+      {open === "details" && <Details name={title === name ? name : `${title} (${name})`} sorted={sorted} onClose={() => setOpen(null)} />}
       {open === "install" && <Install name={name} title={title} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
     </section>
   );
@@ -588,7 +588,7 @@ function Install({
       />
     );
   return (
-    <Modal title={`Install ${title}`} onClose={onClose} width="32rem">
+    <Modal title={title === name ? `Install ${name}` : `Install ${title} (${name})`} onClose={onClose} width="32rem">
       <div className="tt-sel-row mt-3">
         <label className="tt-field">
           Organization

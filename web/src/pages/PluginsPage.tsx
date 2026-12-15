@@ -2,7 +2,7 @@ import { useDocumentTitle } from "../lib/ui";
 import { useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, errorText } from "../lib/api";
+import { api, ApiError, appWords, errorText } from "../lib/api";
 import type {
   BundleRef,
   Catalog,
@@ -1053,7 +1053,7 @@ function PluginStatus({ enabled, health }: { enabled: boolean; health: Installed
   return (
     <>
       <span className="tt-badge">Disabled</span>
-      {health.reason && <> — {health.reason}</>}
+      {health.reason && <> — {appWords(health.reason)}</>}
     </>
   );
 }
@@ -1072,7 +1072,7 @@ function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
   return (
     <>
       <strong className={tone}>{word}</strong>
-      {health.reason && <> — {health.reason}</>}
+      {health.reason && <> — {appWords(health.reason)}</>}
     </>
   );
 }
