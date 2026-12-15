@@ -35,7 +35,7 @@ export function buildNote(id) {
     voting: false,
     box: el("input", { type: "checkbox" }),
     grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     // The words are a stop for the Tab key: it is from here, and not from a
     // button, that the note's single-letter keys are heard.
     text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
@@ -229,7 +229,7 @@ export function patchNote(note, card) {
   }
   note.votes = card.up + ":" + card.down;
 
-  note.target.hidden = ui.board.stage !== 3 && linked === 0;
+  note.target.hidden = linked === 0;
   note.target.classList.toggle("linked", linked > 0);
   note.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from: " + brief + ". Open." : "Start an action from: " + brief);
   note.targetCount.hidden = linked === 0;

@@ -148,7 +148,12 @@ class FakeNode {
   }
   removeChild(child) {
     if (child.parentNode !== this || !this.children.includes(child)) throw new Error("NotFoundError: not a child of this node");
-    if (child.holdsFocus()) this.ownerDocument.activeElement = this.ownerDocument.body;
+    // As a browser does, the field that loses focus by being moved hears blur.
+    if (child.holdsFocus()) {
+      const was = this.ownerDocument.activeElement;
+      this.ownerDocument.activeElement = this.ownerDocument.body;
+      if (was.fire) was.fire("blur");
+    }
     this.children.splice(this.children.indexOf(child), 1);
     child.parentNode = null;
     return child;
@@ -1115,7 +1120,7 @@ test("the strip shows the stage the facilitator set, not one guessed from the bo
   );
   assert.match(one(root, "current").textContent, /Write, current/);
   assert.equal(shownHint(root).length, 1);
-  assert.match(shownHint(root)[0].textContent, /^Notes are anonymous, and the facilitator moves everyone through the stages\. Write what went well/);
+  assert.match(shownHint(root)[0].textContent, /^Notes are anonymous: write what went well/);
 
   push(session({ stage: 2 }));
   assert.match(one(root, "current").textContent, /Vote, current/);
@@ -1154,7 +1159,7 @@ test("a stage change is announced once, with who moved the room and what to do n
   const { root, push } = load({ host: "new" });
   push(session({ stage: 1 }, PARTICIPANT));
   push(session({ stage: 2 }, PARTICIPANT));
-  assert.equal(liveOf(root), "Alice Ng moved the room to Vote. Vote each note up or down. One vote per person per note; press your thumb again to take it back. The tag on a note's corner is its ups less its downs.");
+  assert.equal(liveOf(root), "Alice Ng moved the room to Vote. Vote each note up or down; press your thumb again to take it back.");
   push(session({ stage: 2 }, PARTICIPANT));
   assert.equal(liveOf(root), "", "the same state again says nothing");
   push(session({ stage: 1 }, PARTICIPANT));
@@ -1172,15 +1177,15 @@ test("a note's handle and its menu button are there in every stage, in the same 
     ["grip", ""],
     ["grip pick", ""],
     ["grip", ""],
-    ["grip", "target"],
+    ["grip", ""],
   ];
-  // The stage's one extra control, the action target, stands on the lower edge with the thumbs.
+  // Starting an action is in the menu; the target shows only once a note has actions.
   expected.forEach(([lead, extra], stage) => {
     push(session({ stage, cards }));
     assert.equal(row("lead"), lead, "in front of the text, stage " + stage);
     assert.equal(row("trail"), "more", "after the text, the menu and only the menu, stage " + stage);
     assert.equal(visible(one(note(), "chips")), false, "no row under the text, stage " + stage);
-    assert.equal(row("rx"), (extra ? extra + " " : "") + "rb rb rb", "on the lower edge: the plus and the two thumbs, stage " + stage);
+    assert.equal(row("rx"), (extra ? extra + " " : "") + "rb rb", "on the lower edge: the two thumbs, and stickers are in the menu, stage " + stage);
     assert.deepEqual(byClass(note(), "rate").map(visible), [true, true], "the thumbs are never taken out of the note, stage " + stage);
   });
   const more = one(note(), "more");
@@ -1564,7 +1569,7 @@ test("a sticker is placed from the book, lands clear of the words under focus, a
   push(session({ cards }, PARTICIPANT));
   assert.equal(stickersOf(root, "one").length, 0);
   assert.equal(noteWith(root, "one").className, bare);
-  same(document.activeElement, addOf(root, "one"), "with the pile empty, focus goes to where a sticker is added");
+  same(document.activeElement, one(noteWith(root, "one"), "more"), "with the pile empty, focus goes to the menu stickers are added from");
 });
 
 test("stickers land along the bottom edge, each on a spot of its own, and a tall note's first goes in its corner", () => {
@@ -1612,11 +1617,11 @@ test("the book counts what is left: three per person on a note, twelve on a note
     addOf(root, "one").click();
     assert.equal(left().textContent, 3 - i + " of 3 left on this note");
     assert.equal(byClass(left(), "have").length, 3 - i, "one pip for each");
+    assert.ok(byClass(bookOf(root), "choice").some((c) => !c.disabled), "under the cap a sticker can be placed");
     bookOf(root).fire("keydown", { key: "1" });
     stamps.push({ id: "s" + i, ...sent()[i].payload });
     push(session({ cards, stamps }));
   }
-  assert.equal(addOf(root, "one").hidden, true, "the plus goes once the viewer has placed three");
   openBook(root, "one");
   assert.equal(left().textContent, "0 of 3 left on this note");
   assert.match(bookOf(root).textContent, /You have placed your three on this note\./);
@@ -1629,10 +1634,12 @@ test("the book counts what is left: three per person on a note, twelve on a note
   const other = load();
   const twelve = Array.from({ length: 12 }, (_, i) => st("t" + i, i % 2 ? "p-chat" : "chat", i / 12, 0));
   other.push(session({ cards, stamps: twelve.slice(0, 11) }));
-  assert.equal(addOf(other.root, "one").hidden, false);
-  other.push(session({ cards, stamps: twelve }));
-  assert.equal(addOf(other.root, "one").hidden, true, "and at twelve on the note");
   openBook(other.root, "one");
+  assert.ok(byClass(bookOf(other.root), "choice").some((c) => !c.disabled), "at eleven there is room for one more");
+  bookOf(other.root).fire("keydown", { key: "Escape" });
+  other.push(session({ cards, stamps: twelve }));
+  openBook(other.root, "one");
+  assert.ok(byClass(bookOf(other.root), "choice").every((c) => c.disabled), "and at twelve on the note");
   assert.doesNotMatch(bookOf(other.root).textContent, /of 3 left/, "whose those twelve are is not known, so no number is claimed");
   assert.match(bookOf(other.root).textContent, /Up to 3 of yours on a note/);
   assert.match(bookOf(other.root).textContent, /This note is full: twelve stickers\./);
@@ -1710,7 +1717,7 @@ test("S on a note opens the book, but not from one of its stickers and not as pa
   assert.equal(byClass(root, "book-pop").length, 0);
   note.fire("keydown", { key: "S" });
   assert.equal(byClass(root, "book-pop").length, 1);
-  assert.equal(addOf(root, "one").getAttribute("aria-expanded"), "true", "it hangs from the plus");
+  assert.equal(one(noteWith(root, "one"), "more").getAttribute("aria-expanded"), "true", "it hangs from the note's menu");
 });
 
 test("the pile is the order of the state, bottom to top, and what this viewer moves goes on top at once", () => {
@@ -3558,19 +3565,85 @@ test("while a note is carried each box is measured once, until the slot, the win
   assert.deepEqual(ui.sent(), [], "back where it started");
 });
 
-test("on a touch screen the checkbox, the handle, the menu button and the action button are 44 by 44, and what is drawn smaller is pressed over 44", () => {
-  const coarse = src.split("\n").find((line) => line.includes("@media (pointer:coarse){.btn"));
-  assert.match(coarse, /\.pick,\.grip,\.more\{width:44px;height:44px\}/);
-  assert.match(coarse, /\.stage-3 \.target\{min-width:44px;height:44px\}/);
-  assert.doesNotMatch(src, /width:36px;height:44px/);
-  const reach = src.split("\n").find((line) => line.includes(".st::after"));
-  assert.match(reach, /\.target\{position:relative;justify-content:center;min-width:44px\}/);
-  assert.match(reach, /\.board:not\(\.stage-3\) \.target::after\{content:"";position:absolute;inset:-7px -1px\}/);
-  assert.match(reach, /\.st::after\{content:"";position:absolute;inset:-1px\}/);
-  // The plus and the thumbs: 32 drawn with a 1px ring, so 30 inside it and 7 more on
-  // every side is 44 pressed; 44 apart (12 between).
-  const edge = src.split("\n").find((line) => line.includes(".rb::after"));
-  assert.match(edge, /\.rx\{gap:12px\}\.rb::after\{content:"";position:absolute;inset:-7px\}/);
+test("on a touch screen every control is at least 44 by 44, and the labeled menu button is never squeezed to 44 across", () => {
+  // Every rule inside every pointer:coarse block, not the first line alone.
+  // Each block is a string expression in the styles; evaluate it to read it whole.
+  const blocks = [...src.matchAll(/"@media \(pointer:coarse\)\{[^]*?,\n/g)].map((m) => Function("return " + m[0].replace(/,\n$/, ""))().replace(/^@media \(pointer:coarse\)\{|\}$/g, ""));
+  assert.ok(blocks.length >= 1);
+  const tall = [];
+  const wide = [];
+  const coarseSels = new Set();
+  for (const b of blocks) {
+    for (const m of b.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const d of m[2].matchAll(/(?:^|;)((?:min-)?(?:width|height)):(\d+)px/g)) assert.ok(Number(d[2]) >= 44, m[1] + " " + d[0]);
+      const sels = m[1].split(",").map((x) => x.trim());
+      sels.forEach((x) => coarseSels.add(x));
+      const reach = /inset:-1px/.test(m[2]);
+      if (reach || /(?:^|;)(?:min-)?height:(4[4-9]|[5-9]\d)px/.test(m[2])) tall.push(...sels.map((x) => x.replace(/::after$/, "")));
+      if (reach || /(?:^|;)(?:min-)?width:(4[4-9]|[5-9]\d)px/.test(m[2])) wide.push(...sels.map((x) => x.replace(/::after$/, "")));
+    }
+    assert.doesNotMatch(b, /\.more[^{]*\{width:/, "a fixed width would cut the menu's label");
+  }
+  // A rule more specific than one class that sets a smaller height would
+  // outrank the coarse one, so the coarse block must name it as written.
+  // Rules for a mouse only (pointer:fine) never meet a finger.
+  const fine = src.split("\n").filter((l) => l.includes("(pointer:fine)")).join("\n");
+  for (const r of rules()) {
+    if (!/(?:^|;)(?:min-)?height:(\d|[1-3]\d|4[0-3])px/.test(r.body)) continue;
+    if (fine.includes(r.sel + "{" + r.body + "}")) continue;
+    for (const sel of r.sel.split(",").map((x) => x.trim())) {
+      if ((sel.match(/[.[:]/g) || []).length < 2 || /::|:hover|:focus/.test(sel)) continue;
+      if (!/\.(btn|action-add|sort|timer-open|reopen|rb|more|grip|pick|src|field)\b/.test(sel)) continue;
+      assert.ok(coarseSels.has(sel), "coarse rule must override " + sel);
+    }
+  }
+  // Does a simple selector (".a.b", "tag", ".a>span" not needed) match a node, and a descendant one its ancestors?
+  const has = (n, c) => (" " + (n.className || "") + " ").includes(" " + c + " ");
+  const simple = (n, part) => part.split(/(?=\.)/).every((p) => (p.startsWith(".") ? has(n, p.slice(1)) : n.tagName === p.toUpperCase()));
+  const matches = (n, sel) => {
+    const parts = sel.split(/\s+/);
+    if (!simple(n, parts.pop())) return false;
+    let up = n.parentNode;
+    while (parts.length && up) {
+      if (simple(up, parts[parts.length - 1])) parts.pop();
+      up = up.parentNode;
+    }
+    return parts.length === 0;
+  };
+  // Words that a rule hides leave an icon-only button, which must be 44 across too.
+  const hiders = rules().filter((r) => /display:none|clip:rect\(0/.test(r.body)).flatMap((r) => r.sel.split(",").map((x) => x.trim()));
+  const words = (n) => {
+    if (n.tagName === "#text" || n.nodeType === 3) return n.textContent || "";
+    if (n.hidden) return "";
+    const cls = (n.className || "").split(/\s+/).filter(Boolean);
+    if (cls.some((c) => hiders.includes("." + c))) return "";
+    if (n.tagName === "SPAN" && n.parentNode && hiders.some((h) => h.endsWith(">span") && matches(n.parentNode, h.slice(0, -5)))) return "";
+    return n.children && n.children.length ? n.children.map(words).join("") : n.textContent || "";
+  };
+  const { root, push } = load();
+  // Two notes in a lane, so its sort toggle is drawn from Vote on.
+  const cards = [card("c1", "went-well", "one"), card("c4", "went-well", "four"), card("c2", "to-improve", "two", { groupId: "g1" }), card("c3", "to-improve", "three", { groupId: "g1" })];
+  const stamps = [{ id: "s1", kind: "chat", cardId: "c1", x: 0.5, y: 0.5, by: "u-alice" }];
+  const missed = new Set();
+  let sorts = 0;
+  for (const stage of [0, 1, 2, 3]) {
+    push(session({ stage, cards, stamps, groups: [{ id: "g1", columnId: "to-improve", title: "G" }], actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c1"] }], fromLastRetro: [{ id: "p1", text: "Earlier", owner: "", status: "carry" }], timer: { duration: 60000, endsAt: Date.now() + 60000 } }));
+    for (const n of all(root, (n) => ["BUTTON", "INPUT", "TEXTAREA", "SELECT"].includes(n.tagName) && visible(n))) {
+      // A checkbox is pressed through the label it sits in.
+      const target = n.parentNode && n.parentNode.tagName === "LABEL" ? n.parentNode : n;
+      // Drawn nowhere: a rule hides the control outright.
+      if ((target.className || "").split(/\s+/).some((c) => rules().some((r) => r.sel === "." + c && r.body === "display:none"))) continue;
+      const name = n.tagName + " ." + (target.className || "").split(/\s+/).join(".");
+      if (has(target, "sort")) sorts++;
+      if (!tall.some((x) => matches(target, x))) missed.add(name + " under 44 tall");
+      // A text field fills its row; a button with no words showing must be 44 across.
+      if (!["INPUT", "TEXTAREA"].includes(target.tagName) && !words(target).trim() && !wide.some((x) => matches(target, x))) missed.add(name + " under 44 across");
+    }
+  }
+  assert.deepEqual([...missed], []);
+  assert.ok(sorts > 0, "the sort toggle was checked");
+  assert.ok(byClass(root, "follow-up").length > 0, "last retro's actions were checked");
+  for (const need of [".src", ".oops-x", ".st-do", ".st", ".rb", ".more", ".field"]) assert.ok(tall.includes(need), need);
 });
 
 // Drop the third note on the second, whose text is `text`, and read the name the sheet offers.
@@ -3732,11 +3805,11 @@ test("a sticker picked from the book lands on no word where there is room, and o
   const full = laid([[38, 11, 200, 31]]);
   const spots = ["Me too, vinyl", "Me too, pixel", "Thank you, pixel"].map((name) => pick(full, name));
   assert.deepEqual(spots, [[0.027, 1], [0.161, 1], [0.295, 1]], "14, 44 and 74 across");
-  // The plus is not placed: it stands with the thumbs on the note's lower edge.
+  // The plus is never drawn on the note: stickers are added from its menu.
   const bare = laid([[38, 11, 110, 31]]);
   bare.push(session({ cards: [card("c1", "went-well", "one")], stamps: [st("t0", "chat", 0.1, 0.1)] }));
   const plus = addOf(bare.root, "one");
-  assert.equal(plus.hidden, false);
+  assert.equal(plus.hidden, true);
   same(plus.parentNode, one(noteWith(bare.root, "one"), "rx"));
   assert.equal(plus.style.left, undefined, "nothing moves it about");
 });
@@ -4979,7 +5052,7 @@ test("a note's menu is a title, four rows, a reorder strip, one Move to step, an
     const icons = all(item, (n) => n.tagName === "SVG");
     assert.ok(icons.length >= 1 && icons.every((n) => n.getAttribute("aria-hidden") === "true"), "every row has an icon, and no icon is read out: " + item.textContent);
   }
-  assert.equal(one(noteWith(root, "two"), "more").getAttribute("title"), "Options");
+  assert.equal(one(noteWith(root, "two"), "more").textContent, "Options");
 });
 
 test("the note's menu follows the stage and the note: no Select where the checkbox shows, and its stickers and actions are counted", () => {
@@ -5527,12 +5600,24 @@ test("an Add button with nothing to add is a solid ghost, aria-disabled, and bec
   assert.equal(add.disabled, false);
   one(lane(root, "Went well"), "field").type("a note");
   assert.equal(add.getAttribute("aria-disabled"), "false", "text: the accent fill");
-  assert.match(src, /\.composer-row \.btn-primary\[aria-disabled="true"\],\.action-form \.btn-primary\[aria-disabled="true"\]\{opacity:1;/);
+  assert.match(src, /\.btn:disabled,\.btn\[aria-disabled="true"\]\{background:var\(--c-felt-deep\);color:var\(--c-ink-faint\);/);
   assert.match(src, /\.stage-nav \.btn\[aria-disabled="true"\]\{opacity:1;cursor:progress\}/, "a stage change in flight is not drawn as disabled");
 });
 
-test("the strip reserves room for the widest pair of stage buttons, and says the room is anonymous to everyone", () => {
-  assert.match(src, /\.progress\{grid-template-columns:minmax\(0,1fr\) max-content\}\.progress:has\(\.stage-nav:not\(\[hidden\]\)\)\{grid-template-columns:minmax\(0,1fr\) 16\.5rem\}/);
+test("the header card holds the title, the hint under it and the controls beside it, and stays two rows on a phone", () => {
+  assert.match(src, /\.head\{display:flex;flex-wrap:wrap;/);
+  assert.match(src, /\.head-controls\{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;/);
+  assert.match(src, /@media \(max-width:600px\)\{[^]*?\.stage-nav,\.guest-nav\{flex:1 1 auto;flex-wrap:nowrap;/, "on a phone Back and Move stay on one row");
+  {
+    const { root, push } = load();
+    push(session({ stage: 2 }, FACILITATOR));
+    const progress = one(root, "progress");
+    const head = one(progress, "head");
+    assert.deepEqual(head.children.map((c) => c.className), ["head-title", "head-controls"]);
+    assert.deepEqual(one(head, "head-title").children.map((c) => c.className), ["kicker", "room-title", "hints", "ended-notice"]);
+    assert.deepEqual(one(head, "head-controls").children.map((c) => c.className.split(" ").pop()), ["timer-slot", "stage-nav", "guest-nav"]);
+    assert.match(shownHint(progress)[0].textContent, /^Vote each note/, "the hint is in the header, under the title");
+  }
   assert.match(src, /\.count\{[^}]*color:var\(--c-ink-soft\)\}/);
   assert.match(src, /\.reveal-dot\{[^}]*background:var\(--c-accent\)\}/);
   const { root, push } = load();
@@ -5586,7 +5671,7 @@ test("when the frame refuses the clipboard, Copy actions shows the lines selecte
 });
 
 test("a ghost Add button does not lift on hover, and the stage buttons say when a change is in flight", () => {
-  assert.match(src, /\.btn-primary:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/);
+  assert.match(src, /\.btn:active\{translate:0 2px\}/);
   assert.match(src, /\.stage-nav \.btn\[aria-disabled="true"\]\{opacity:1;cursor:progress\}/);
   assert.match(src, /:is\(\.stage-0,\.stage-1\) \.rb:not\(\[aria-pressed="true"\]\)/);
   assert.match(src, /@media \(max-width:480px\)\{\.actions-head\{flex-wrap:wrap\}\}/);
@@ -5614,24 +5699,35 @@ test("the board embeds Geist and Geist Mono and sets headings and figures in the
   assert.match(src, /--mono:"Geist Mono",/);
 });
 
-test("the Tabletop palette is written out for light and dark, and the current stage is an ink piece", () => {
+test("the Tabletop palette is written out for light and dark, and the current stage is drawn sunken, not ringed or an ink piece", () => {
   assert.match(src, /--c-felt:#F3F4F6;/);
   assert.match(src, /--c-felt:#101216;/);
   assert.match(src, /--table:#14594B;/);
-  assert.match(src, /--table:#17604F;/);
+  assert.match(src, /--table:#12503F;/);
   assert.match(src, /--c-accent:#14171F;--c-accent-ink:#FFFFFF;/);
-  assert.match(src, /\.step\.current,\.step\.current \.step-mark,\.step\.current svg\{color:var\(--c-accent-ink\)\}/);
-  assert.match(src, /\.thumb\{[^}]*background:var\(--c-accent\)/);
+  assert.match(src, /\.step\.current\{color:var\(--c-ink\)\}/);
+  // The current stage is drawn sunken, as core's current row: not a ring
+  // that reads as a button.
+  assert.match(src, /\.thumb\{[^}]*background:var\(--c-felt-deep\)/);
+  assert.doesNotMatch(src, /\.thumb\{[^}]*(box-shadow|border:)/, "no ring and no edge");
+  // A progress line, not a control: list items, no track, no pressable look.
+  assert.doesNotMatch(src, /\.steps-wrap\{[^}]*background/, "no segmented track");
+  assert.doesNotMatch(src, /\.step\{[^}]*cursor:pointer/);
+  assert.doesNotMatch(src, /\(pointer:coarse\)\{[^"]*\.step[,{]/, "not sized as a tap target");
+  const { root, push } = load();
+  push(session({ stage: 1 }));
+  for (const step of byClass(root, "step")) assert.equal(step.tagName, "LI");
+  assert.doesNotMatch(src, /\.thumb\{[^}]*(--c-accent|--shadow-rest)/, "never an ink fill, never an edge");
 });
 
-test("no text is set under 12px but the initials disc", () => {
+test("no text is set under 12px, the initials disc included", () => {
   const small = [];
   for (const m of src.matchAll(/([^{}"']*)\{([^{}]*)\}/g)) {
     for (const f of m[2].matchAll(/font(?:-size)?:(?:\d{3} )?(\d+(?:\.\d+)?)px/g)) {
       if (parseFloat(f[1]) < 12) small.push(m[1].trim());
     }
   }
-  assert.deepEqual(small, [".disc"]);
+  assert.deepEqual(small, []);
 });
 
 test("no lane is marked in marigold or brass: every lane hue is a token of its own, in light and dark", () => {
@@ -5661,3 +5757,177 @@ test("one agreed action is spoken of in the singular", () => {
   assert.equal(done(root), "2 actions agreed. Copy them to share with the team.");
   assert.equal(copy(root), "Copy actions");
 });
+
+// Every value a core --tt-* token has, light and dark (web/src/tabletop.css).
+const TT = new Set("#F3F4F6 #FFFFFF #E6E8EC #D3D7DE #767E8D #14171F #474F5E #5B6372 #14594B #1D6E5D #0E4339 #F2F7F4 #E3F0EA #F0B429 #B8301F #1B2440 #FFFDF8 #101216 #1A1D23 #20242B #0A0B0E #2B303A #737C8C #F1F2F4 #B5BBC7 #8D95A4 #12503F #19604F #0B362D #5FC9A8 #F0796A #F6F3EA".split(" "));
+const rules = () => [...src.matchAll(/([^{}'\n]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].replace(/^[\s",+]+/, "").trim(), body: m[2] }));
+
+test("each stage has exactly one edged lead for every role, and only the lead wears the edge", () => {
+  const edged = rules().filter((r) => /box-shadow:[^;]*var\(--shadow-rest\)/.test(r.body)).map((r) => r.sel);
+  assert.deepEqual(edged, ["[data-lead]", '.stage-nav [data-lead][aria-disabled="true"]']);
+  assert.doesNotMatch(src, /box-shadow:0 [12]px 0/, "no piece edge drawn by hand");
+  for (const [role, who] of [["facilitator", FACILITATOR], ["participant", PARTICIPANT]]) {
+    for (const stage of [0, 1, 2, 3]) {
+      const { root, push } = load();
+      push(session({ stage, cards: [card("c1", "went-well", "one")], fromLastRetro: [{ id: "p1", text: "Earlier", owner: "", status: "carry" }] }, who));
+      assert.ok(visible(one(root, "follow-ups")), "with last retro's actions on show");
+      const leads = all(root, (n) => n.getAttribute("data-lead") !== null && visible(n));
+      // A participant at Group has nothing to press: grouping is dragging.
+      assert.equal(leads.length, role === "participant" && stage === 1 ? 0 : 1, role + ", stage " + stage + ": " + leads.map((n) => n.textContent).join(" | "));
+    }
+  }
+});
+
+test("a participant's lead is the thing to do now, and Vote on the next note goes to the up thumb of the first note without their vote", () => {
+  const { root, push, document } = load();
+  push(session({ stage: 0, cards: [card("c1", "went-well", "one")] }, PARTICIPANT));
+  const lead = () => all(root, (n) => n.getAttribute("data-lead") !== null)[0];
+  assert.equal(lead().textContent, "Add a note");
+  push(session({ stage: 1, cards: [card("c1", "went-well", "one")] }, PARTICIPANT));
+  assert.equal(all(root, (n) => n.getAttribute("data-lead") !== null && visible(n)).length, 0, "no lead at Group");
+  assert.match(shownHint(root)[0].textContent, /^Drag a note onto another/, "the hint says what to do");
+  push(session({ stage: 2, cards: [card("c1", "went-well", "one"), card("c2", "went-well", "two")] }, PARTICIPANT));
+  assert.equal(lead().textContent, "Vote on the next note");
+  lead().click();
+  same(document.activeElement, all(noteWith(root, "one"), (n) => /\brate up\b/.test(n.className))[0], "the up thumb of the first note without this viewer's vote");
+  assert.ok(noteWith(root, "one").classList.contains("spot"), "the note is ringed, so a pointer press shows where it went");
+  push(session({ stage: 3 }, PARTICIPANT));
+  assert.equal(lead().textContent, "Add action");
+  assert.equal(lead().getAttribute("aria-disabled"), "true", "nothing typed: the disabled lead");
+});
+
+test("dashed means a disabled lead, an empty slot, or a note not yet sent, and nothing else", () => {
+  const dashed = rules().filter((r) => /dashed/.test(r.body)).map((r) => r.sel);
+  assert.deepEqual(dashed, ['[data-lead]:is(:disabled,[aria-disabled="true"])', ".note.slot", ".group.slot", ".ghost"]);
+});
+
+test("no border radius off the core scale, and no color that is not a core token", () => {
+  const allowed = new Set(["0", "1px", "2px", "4px", "6px", "7px", "8px", "10px", "12px", "16px", "20px", "28px", "50%"]);
+  for (const m of src.matchAll(/border-radius:([^;}"]+)/g)) {
+    for (const v of m[1].trim().split(/\s+/)) assert.ok(allowed.has(v), "radius " + m[1]);
+  }
+  for (const m of src.matchAll(/#[0-9A-Fa-f]{6}\b/g)) assert.ok(TT.has(m[0].toUpperCase()), "color " + m[0]);
+  for (const m of src.matchAll(/rgb\((?!var)([^)]*)\)/g)) assert.match(m[1], /^(0 0 0|255 255 255|20 23 31)\//, "rgb(" + m[1] + ")");
+  assert.doesNotMatch(src, /--c-warm|--c-cool|brass|--c-settled/);
+  // A person's own hue is theirs, as core's avatars: the one color not on the palette.
+  assert.deepEqual([...src.matchAll(/.*oklch\(.*/g)].map((m) => m[0].trim().split(" =")[0]), ["person.disc.style.background"]);
+});
+
+test("words are set in Geist; Geist Mono is for figures only", () => {
+  for (const r of rules().filter((r) => /var\(--mono\)/.test(r.body))) {
+    assert.ok(/(score|count|timer-face|keys|kbd|\.mono|--mono:)/.test(r.sel + r.body), r.sel);
+  }
+  assert.match(src, /\.brk\{font-family:var\(--sans\)\}/);
+  assert.match(src, /\.step-mark\{[^}]*var\(--sans\)/);
+  assert.match(src, /--sans:"Geist",/);
+});
+
+test("each stage's hint is one short line, and a note's menu button says what it is in words", () => {
+  const { root, push } = load();
+  for (const stage of [0, 1, 2, 3]) {
+    push(session({ stage }));
+    const hint = shownHint(root)[0].textContent;
+    assert.ok(hint.length <= 90 && hint.split(". ").length === 1, hint);
+  }
+  push(session({ stage: 3, cards: [card("c1", "went-well", "one")] }));
+  const n = noteWith(root, "one");
+  assert.equal(one(n, "more").textContent, "Options");
+  assert.deepEqual(byClass(n, "rb").filter(visible).map((b) => b.className.split(" ")[1]), ["rate", "rate"], "on the note: the votes, and only the votes");
+});
+
+test("reading order is the order on screen: no CSS order, the hint in the header, and at Decide the actions before the lanes", () => {
+  assert.doesNotMatch(src, /[{;]order:-?[1-9]/, "nothing is moved by CSS order");
+  const { root, push } = load();
+  const kids = () => one(root, "main").children.map((c) => c.className);
+  for (const stage of [0, 1, 2]) {
+    push(session({ stage }));
+    assert.deepEqual(kids(), ["table", "aside"], "stage " + stage);
+  }
+  push(session({ stage: 3 }));
+  assert.deepEqual(kids(), ["aside", "table"]);
+  const board = one(root, "board");
+  assert.ok(board.children.indexOf(one(root, "top")) < board.children.indexOf(one(root, "main")));
+  assert.ok(all(one(root, "progress"), (n) => n === shownHint(root)[0]).length === 1, "the hint is read with the stage it explains");
+  push(session({ stage: 2 }));
+  assert.deepEqual(kids(), ["table", "aside"], "and back");
+});
+
+test("at Decide, Add action is the lead on its own row and nothing beside it is louder", () => {
+  assert.match(src, /\.action-form \.action-add\{flex:1 1 100%;align-self:stretch;min-height:40px\}/);
+  assert.match(src, /\.btn-ghost\{background:transparent;color:var\(--c-ink-soft\);/);
+  const { root, push } = load();
+  push(session({ stage: 3, revealed: true, actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: [] }] }, FACILITATOR));
+  const named = (re) => all(root, (n) => n.tagName === "BUTTON" && re.test(n.textContent))[0];
+  for (const re of [/^Copy action/, /^Hide authors again/]) assert.match(named(re).className, /\bbtn-ghost\b/, String(re));
+  const add = named(/^Add action$/);
+  assert.notEqual(add.getAttribute("data-lead"), null);
+  assert.equal(add.parentNode.children[add.parentNode.children.length - 1], add, "last in the form, its own row");
+});
+
+test("once every note has this viewer's vote, Vote on the next note is disabled as soon as the vote is taken", async () => {
+  const { root, push, acts } = load({ host: "new" });
+  push(session({ stage: 2, cards: [card("c1", "went-well", "one")] }, PARTICIPANT));
+  const lead = () => all(root, (n) => n.getAttribute("data-lead") !== null)[0];
+  assert.equal(lead().getAttribute("aria-disabled"), "false");
+  all(noteWith(root, "one"), (n) => /\brate up\b/.test(n.className))[0].click();
+  acts[0].answer({ ok: true });
+  await settled();
+  assert.equal(lead().getAttribute("aria-disabled"), "true", "no host push needed");
+});
+
+test("an empty open composer keeps focus when the table moves at a stage change", () => {
+  const { root, push, document } = load();
+  push(session({ stage: 3 }, FACILITATOR));
+  const first = byClass(root, "lane")[0];
+  one(first, "reopen").click();
+  const input = composer(root, "Went well");
+  same(document.activeElement, input);
+  // A browser cannot refocus a field that was hidden on the way, so the
+  // composer must never close during the move.
+  const row = one(first, "composer-row");
+  let closed = false;
+  let shown = row.hidden;
+  Object.defineProperty(row, "hidden", { get: () => shown, set: (v) => { if (v) closed = true; shown = v; } });
+  push(session({ stage: 2 }, FACILITATOR));
+  assert.equal(closed, false, "the composer stayed open through the move");
+  same(document.activeElement, input, "the move is not leaving the field");
+  assert.equal(visible(input), true);
+});
+
+test("an ended board has no lead, says it is read-only in the header, and hides every editing control", () => {
+  assert.match(src, /\[hidden\],\.room-ended \[data-room-edit\]\{display:none!important\}/);
+  for (const who of [FACILITATOR, PARTICIPANT]) {
+    for (const stage of [0, 2, 3]) {
+      const { root, push } = load();
+      push(session({ stage, cards: [card("c1", "went-well", "one")], actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c1"] }] }, { ...who, endedAt: "2026-12-10T15:00:00Z" }));
+      assert.deepEqual(all(root, (n) => n.getAttribute("data-lead") !== null).map((n) => n.textContent), [], "stage " + stage);
+      const head = one(root, "head-title");
+      assert.equal(one(head, "kicker").textContent, "Ended, read-only");
+      assert.equal(one(head, "ended-notice").hidden, false);
+      // Every editing control sits inside a [data-room-edit] wrapper the ended board hides.
+      for (const cls of ["stage-nav", "guest-nav", "timer-slot", "hints", "authorship", "action-form", "composer"]) {
+        for (const n of byClass(root, cls)) assert.notEqual(n.getAttribute("data-room-edit"), null, cls);
+      }
+    }
+  }
+});
+
+test("last retro's actions sit in the aside's card: quiet choices, the chosen one ringed, and none on an ended board", () => {
+  assert.match(src, /\.follow-up \.btn\[aria-pressed="true"\]\{background:var\(--c-surface\);color:var\(--c-ink\);box-shadow:inset 0 0 0 2px var\(--c-ink\)\}/);
+  assert.doesNotMatch(src, /\.follow-up[^{]*\{[^}]*background:var\(--c-ink\)/, "never an ink fill");
+  const row = { id: "p1", text: "Review the rollout", owner: "", status: "carry" };
+  const { root, push } = load();
+  push(session({ stage: 3, fromLastRetro: [row] }, FACILITATOR));
+  const section = one(root, "follow-ups");
+  assert.ok(all(one(root, "aside"), (n) => n === section).length === 1, "inside the aside");
+  for (const b of all(section, (n) => n.tagName === "BUTTON")) {
+    assert.match(b.className, /\bbtn-quiet\b/);
+    assert.equal(b.getAttribute("data-lead"), null);
+  }
+  const ended = load();
+  ended.push(session({ stage: 3, fromLastRetro: [row] }, { ...FACILITATOR, endedAt: "2026-12-10T15:00:00Z" }));
+  for (const b of all(one(ended.root, "follow-ups"), (n) => n.tagName === "BUTTON")) {
+    assert.ok(all(ended.root, (n) => n.getAttribute("data-room-edit") !== null && all(n, (m) => m === b).length > 0).length > 0, "hidden on an ended board");
+  }
+});
+
