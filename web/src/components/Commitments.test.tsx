@@ -43,7 +43,7 @@ describe("what a commitment row says", () => {
     await userEvent.click(screen.getByRole("button", { name: "Commitment actions" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByText("Deleting leaves no record of it.")).toBeTruthy();
-    expect(onNote).toHaveBeenLastCalledWith("Delete this commitment? Confirm or keep it.");
+    expect(onNote).toHaveBeenLastCalledWith("Delete this commitment? Deleting leaves no record of it. Confirm or keep it.");
     await userEvent.click(screen.getByRole("button", { name: "Delete it" }));
     await waitFor(() => expect(onNote).toHaveBeenLastCalledWith("Commitment deleted."));
   });

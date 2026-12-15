@@ -658,7 +658,7 @@ function CommitmentRow({
                     onClick={() => {
                       close();
                       setConfirming(true);
-                      onNote?.("Delete this commitment? Confirm or keep it.");
+                      onNote?.("Delete this commitment? Deleting leaves no record of it. Confirm or keep it.");
                     }}
                   >
                     Delete
