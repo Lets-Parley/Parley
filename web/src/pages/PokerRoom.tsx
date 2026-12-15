@@ -795,7 +795,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   });
   // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
   const verdictLeads = lead === "verdict" && status === "live";
-  const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
+  const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
@@ -838,7 +838,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="tt-badge tt-badge-go tt-badge-wrap tt-badge-lg">
+            {/* Text on its own line, not a chip in the button row: it confirms, it is not pressed (#1376). */}
+            <span data-saved="" className="order-first basis-full text-[14px] font-semibold">
               Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
             </span>
             {/* Nothing left to deal: ending the session is what is left to do. */}
@@ -857,7 +858,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               key="save"
               data-after-reveal=""
               data-lead={verdictLeads || undefined}
-              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonGo}
+              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonQuiet}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}

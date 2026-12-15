@@ -13,7 +13,7 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor" |
 /** Visible controls that wear the theme's piece edge, disabled, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
-  return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
+  return [...root.querySelectorAll<HTMLElement>("button, a, [data-lead]")].filter(
     (b) =>
       b.checkVisibility() &&
       !b.matches(".hand-card") &&
@@ -21,7 +21,9 @@ export function edgedControls(root: HTMLElement) {
   );
 }
 
-const isDisabled = (el: Element) => el.matches(':disabled, [aria-disabled="true"]');
+/** A lead that cannot be pressed: disabled, or aria-disabled while not pending or held pressed (DESIGN.md: a lead keeps its
+ *  edge while pending, pressed or focused). */
+const isDisabled = (el: Element) => el.matches(':disabled, [aria-disabled="true"]:not([data-pending], [data-pressed])');
 
 /** The amended One Edged Lead rule (DESIGN.md, 2026-12-14): the view's lead is the one `data-lead` control named `label`
  *  (in the open modal, if one is); it wears the edge only while it can be pressed, so a disabled lead leaves the view with

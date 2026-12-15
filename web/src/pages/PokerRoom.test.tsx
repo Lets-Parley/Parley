@@ -872,17 +872,15 @@ describe("PokerRoom saved estimate", () => {
     // The button used to read "Save 5 to story" after the save had landed.
     renderApp(<PokerRoom env={saved()} me={dana} />);
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
-    expect(screen.getByText((_, el) => el?.classList.contains("tt-badge") === true && el.textContent === "Saved 5 to PLAT-412")).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.hasAttribute("data-saved") === true && el.textContent === "Saved 5 to PLAT-412")).toBeTruthy();
   });
 
-  it("wears the success color, not the settled pink, and keeps the next title to one line", () => {
+  it("confirms the save as text on its own line, not a chip in the button row, and keeps the next title to one line", () => {
     renderApp(<PokerRoom env={saved()} me={dana} />);
-    const chip = screen.getByText((_, el) => el?.classList.contains("tt-badge") === true && el.textContent === "Saved 5 to PLAT-412");
-    expect(chip.className).toContain("tt-badge-go");
-    expect(chip.className).toContain("tt-badge-wrap");
-    expect(chip.className).toContain("tt-badge-lg");
-    expect(chip.className).not.toContain("settled");
-    expect(chip.className).not.toContain("font-mono");
+    // P26 (#1376): text, not a button-shaped chip, taken out of the action row.
+    const chip = screen.getByText((_, el) => el?.hasAttribute("data-saved") === true && el.textContent === "Saved 5 to PLAT-412");
+    expect(chip.tagName).toBe("SPAN");
+    expect(chip.className).toBe("order-first basis-full text-[14px] font-semibold");
     expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");
     const next = screen.getByRole("button", { name: /^Next story/ });
     expect(next.querySelector("span")?.className).toContain("truncate");

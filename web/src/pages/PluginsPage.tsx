@@ -125,10 +125,13 @@ export function PluginsPage() {
             <input className="tt-input touch-hit" type="search" placeholder="Find a plugin" aria-label="Find a plugin" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <span className="tt-sp" />
-          <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
-            <TtIcon name="catalog" size={16} />
-            Browse catalog
-          </Link>
+          {/* Nothing installed: the empty card's Browse catalog is the one way to the catalog (#1376). */}
+          {!(registry.data && installs.length === 0) && (
+            <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
+              <TtIcon name="catalog" size={16} />
+              Browse catalog
+            </Link>
+          )}
           <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} />
         </div>
       )}
@@ -462,7 +465,8 @@ function InstallPanel({
 
   return (
     <>
-      <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
+      {/* Quiet: never louder than a lead in view (#1376). */}
+      <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
         <TtIcon name="plus" size={16} />
         Install
       </button>

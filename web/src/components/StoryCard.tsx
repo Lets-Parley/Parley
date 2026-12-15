@@ -289,7 +289,8 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece tt-btn-flat"
+              // Quiet beside the room's lead: nothing in view is louder than it (#1376).
+              className="tt-btn tt-btn-quiet"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
               onClick={() => void saveEdit()}

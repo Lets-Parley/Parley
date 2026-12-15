@@ -157,8 +157,9 @@ const oneEdge = (label: RegExp): Story["play"] => async ({ canvasElement }) => {
   });
 };
 export const Gathering: Story = { args: { env: env("lobby") }, play: async (ctx) => { await noSidewaysScroll!(ctx); await oneEdge(/^Start round/)!(ctx); } };
-export const GatheringNobodyReady: Story = { args: { env: env("lobby", people.length, () => false) }, play: oneEdge(/I'm ready/) };
-export const GatheringOthersReady: Story = { args: { env: env("lobby", people.length, (i) => i === 1 || i === 2) }, play: oneEdge(/I'm ready/) };
+// The facilitator's Start round leads from gathering, whoever is ready; their own I'm ready stays quiet (#1376).
+export const GatheringNobodyReady: Story = { args: { env: env("lobby", people.length, () => false) }, play: oneEdge(/^Start round/) };
+export const GatheringOthersReady: Story = { args: { env: env("lobby", people.length, (i) => i === 1 || i === 2) }, play: oneEdge(/^Start round/) };
 export const Ended: Story = { args: { env: env("done") }, play: endedChart };
 // The speaking and round-complete states, both themes, 390 and 1440 (#1225).
 const wide = { viewport: { value: "wide1440", isRotated: false } };

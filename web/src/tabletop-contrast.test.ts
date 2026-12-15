@@ -212,10 +212,10 @@ it("pressed button-group segment keeps an ink edge, focused or not", () => {
   expect(decl('[data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)");
 });
 
-// Selected days are a flat ink fill: no piece edge beside the Save primary.
-it("selected day toggle is flat", () => {
-  expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-ink)");
-  expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("none");
+// Selected days wear the pressed ring every pressed toggle wears, never an ink fill (A9, #1376).
+it("selected day toggle wears the pressed ring", () => {
+  expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-surface)");
+  expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink)");
 });
 
 // A turn-bar button keeps focus while aria-disabled or held; the ring must win.
