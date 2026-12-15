@@ -182,7 +182,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		var err error
 		org, _, err = a.orgs.MembershipBySlug(r.Context(), body.Org, p.UserID)
 		if errors.Is(err, store.ErrNoOrg) || errors.Is(err, store.ErrNotOrgMember) {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 		if err != nil {
@@ -207,7 +207,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !member {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 	}
@@ -780,9 +780,19 @@ func (a *app) handleMintInviteHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only an eight-character code mints a handle that may enroll (#1395): a
+	// legacy six-character code and an open space still seat existing org
+	// members, and never add anyone to the org.
+	enrolls := len(sp.Passcode) == passcodeLength
 	plain, hash := store.NewToken()
-	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime)); err != nil {
+	ok, err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, sp.Passcode, hash, time.Now().Add(store.InviteHandleLifetime), enrolls)
+	if err != nil {
 		http.Error(w, `{"error":"could not prepare the invite"}`, http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		// The code changed after it was checked: the one presented is stale.
+		http.Error(w, passcodeMismatch, http.StatusForbidden)
 		return
 	}
 	// The only time the handle is ever readable: nothing stores it, and no

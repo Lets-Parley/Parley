@@ -14,6 +14,23 @@ export function inviteLink(org: string, slug: string, passcode: string): string 
   return passcode ? `${link}#c=${encodeURIComponent(passcode)}` : link;
 }
 
+/**
+ * A room's invite: the space invite plus the room, so the person lands in the
+ * room once they are in. The room id rides in the query string, which survives
+ * the sign-in round trip; the code stays in the fragment.
+ */
+export function roomInviteLink(org: string, slug: string, passcode: string, roomId: string): string {
+  const link = `${window.location.origin}${spacePath(org, slug)}?room=${encodeURIComponent(roomId)}`;
+  return passcode ? `${link}#c=${encodeURIComponent(passcode)}` : link;
+}
+
+/** The room an invite named, if it is a well-formed id. The room's own
+ *  membership check still decides whether it opens. */
+export function invitedRoom(search: string): string | undefined {
+  const id = new URLSearchParams(search).get("room") ?? "";
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : undefined;
+}
+
 /** Where an invite handle waits for the space page; see takeParkedInvite in SpacePage. */
 export const pendingInviteKey = "parley:pending-invite";
 

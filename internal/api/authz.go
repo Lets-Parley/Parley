@@ -217,7 +217,7 @@ func (a *app) requireOrgMember(next http.Handler) http.Handler {
 		}
 		org, role, err := a.orgs.MembershipBySlug(r.Context(), orgSlugFromRoute(r), p.UserID)
 		if errors.Is(err, store.ErrNoOrg) || errors.Is(err, store.ErrNotOrgMember) {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 		if err != nil {

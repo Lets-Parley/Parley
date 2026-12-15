@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  errorCode,
   errorText,
   type Deck,
   type Person,
@@ -33,7 +34,7 @@ import {
 import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
+import { invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -46,6 +47,7 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { EnrollDeadEnd, EnrollOffer } from "../components/EnrollOffer";
 import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
 import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
@@ -59,7 +61,8 @@ import { Pending } from "../components/Pending";
  * fragment, or a handle that waited out a sign-in round trip. Exactly one of
  * them is ever set, and the join door takes either.
  */
-type Invite = { passcode?: string; handle?: string };
+// typed: entered in the gate, not carried by a link, so a mismatch is a typo.
+type Invite = { passcode?: string; handle?: string; typed?: boolean };
 
 /**
  * The passcode an invite link carried, taken from the URL fragment.
@@ -236,6 +239,18 @@ export function SpacePage() {
   // One attempt only. A refused passcode must land on the gate with the error
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
+  // A signed-in person outside the org, holding an invite: asked before they
+  // are added to it, never enrolled on load. The org's name comes from the
+  // server's preview, which answers only once the invite checks out; the
+  // strings are the dead ends.
+  const [enrollOffer, setEnrollOffer] = useState<
+    { invite: Invite; orgName: string } | "refused" | "stale" | "expired" | null
+  >(null);
+  const [enrollError, setEnrollError] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const navigate = useNavigate();
+  // A room invite names its room; once in, that is where they land.
+  const room = invitedRoom(`?${params.toString()}`);
 
   const space = useQuery({
     queryKey: ["space", org, slug],
@@ -298,6 +313,9 @@ export function SpacePage() {
     if (!isMember) return;
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
   }, [org, slug, isMember]);
+  useEffect(() => {
+    if (isMember && room) void navigate(`/session/${room}`, { replace: true });
+  }, [isMember, room, navigate]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
   // the viewer is not already typing somewhere, and never out from under an
@@ -367,6 +385,14 @@ export function SpacePage() {
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
+      // Outside the org: the join door refuses before it looks at the code.
+      // Under a provider an invite may add them, so check the invite and ask
+      // first. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode === "oidc" && (invite.handle || invite.passcode)) {
+        setPending({});
+        void previewEnroll(invite);
+        return;
+      }
       setError(joinRefusal(e, !!invite.handle));
       // The Gate empties its cells and focuses the first, unless they already hold a newer code.
       setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
@@ -391,6 +417,66 @@ export function SpacePage() {
 
   const sp = space.data;
 
+  // The dead end a refused invite lands on, by the server's code; anything
+  // else (a throttle, a session that cannot use invites) is only reported.
+  function enrollDeadEnd(e: unknown): "refused" | "stale" | "expired" | null {
+    const code = errorCode(e);
+    if (code === "enroll_refused") return "refused";
+    if (code === "join_code_mismatch") return "stale";
+    if (code === "invite_expired") return "expired";
+    return null;
+  }
+
+  async function previewEnroll(invite: Invite) {
+    const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+    try {
+      const r = await api<{ org: { name: string } }>("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, preview: true });
+      setEnrollOffer({ invite, orgName: r.org.name });
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end === "stale" && invite.typed) {
+        // A typo, not a changed code: back to the gate with the join refusal.
+        setError(joinRefusal(e, false));
+        setRefusals((r) => ({ n: r.n + 1, code: invite.passcode }));
+      } else if (end) setEnrollOffer(end);
+      else setError(errorText(e));
+    }
+  }
+
+  async function enroll(invite: Invite, orgName: string) {
+    if (enrolling) return;
+    setEnrolling(true);
+    try {
+      const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+      await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
+      setEnrollOffer(null);
+      void qc.invalidateQueries({ queryKey: ["space", org, slug] });
+      say(`You're in ${orgName}`);
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end) setEnrollOffer(end);
+      else setEnrollError(errorText(e));
+    } finally {
+      setEnrolling(false);
+    }
+  }
+
+  if (typeof enrollOffer === "string") {
+    return <EnrollDeadEnd kind={enrollOffer} spaceName={sp.name} />;
+  }
+  if (enrollOffer && !isMember) {
+    const { invite: offer, orgName } = enrollOffer;
+    return (
+      <EnrollOffer
+        orgName={orgName}
+        spaceName={sp.name}
+        error={enrollError}
+        busy={enrolling}
+        onJoin={() => void enroll(offer, orgName)}
+      />
+    );
+  }
+
   // Members-only spaces don't leak their contents — the gate says so plainly
   // and points at the one way in.
   if (!isMember) {
@@ -403,7 +489,7 @@ export function SpacePage() {
           locked={sp.protected}
           authMode={authMode.data?.mode}
           error={error}
-          onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          onJoin={(passcode) => { void attemptJoin(passcode ? { passcode, typed: true } : {}); }}
           refusals={refusals}
           named={isFullAccount(me.data)}
           // A code found on Home or carried by a link is held, never shown: after the

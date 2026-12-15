@@ -236,6 +236,12 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 				if method != "BySlugInOrg" {
 					t.Errorf("%s: %s must use BySlugInOrg so a bad org and a bad slug cost the same one query", pos, fn)
 				}
+			// The enroll route is pre-membership like the two above, and its
+			// one query also returns the org it enrolls into.
+			case fn == "handleEnroll":
+				if method != "EnrollTargetBySlugs" {
+					t.Errorf("%s: handleEnroll must resolve org and space together with EnrollTargetBySlugs", pos)
+				}
 			case wantContextOrg[fn]:
 				if method != "BySlug" {
 					t.Errorf("%s: %s must resolve its space with BySlug against the context org", pos, fn)
@@ -349,6 +355,7 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/spaces/{slug}":                        "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}/visibility":           "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/invite":                "org-scoped",
+	"POST /api/orgs/{org}/spaces/{slug}/enroll":                "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}":                      "org-scoped",
 	"DELETE /api/orgs/{org}/spaces/{slug}":                     "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/join":                  "org-scoped",
@@ -410,6 +417,8 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/admin/audit":                     "org-scoped",
 	"GET /api/orgs/{org}/admin/audit/settings":            "org-scoped",
 	"PATCH /api/orgs/{org}/admin/audit/settings":          "org-scoped",
+	"GET /api/orgs/{org}/admin/invites/settings":          "org-scoped",
+	"PATCH /api/orgs/{org}/admin/invites/settings":        "org-scoped",
 
 	// The legacy space link. It carries a slug and no org — that is the whole
 	// point of it — so it is neither org-scoped nor a route with nothing to

@@ -284,7 +284,7 @@ func TestOrgRevokeRevokesTheICSToken(t *testing.T) {
 		"update org_members set role = 'admin' where org_id = $1 and user_id = $2", org.ID, adaMe["id"]); err != nil {
 		t.Fatal(err)
 	}
-	removed, blocked, err := (&custody.Store{Pool: pool}).RevokeOrgMember(ctx, custody.Scope{
+	removed, blocked, err := (&custody.Store{Pool: pool, NewPasscode: newPasscode}).RevokeOrgMember(ctx, custody.Scope{
 		OrgID: org.ID, OrgSlug: org.Slug, ActorID: adaMe["id"].(string),
 	}, bobMe["id"].(string))
 	if err != nil || len(blocked) != 0 || len(removed) != 1 {
