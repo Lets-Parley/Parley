@@ -568,7 +568,8 @@ func TestHandleMintRefusesAStaleCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, err := spaces.CreateInviteHandle(context.Background(), target.Space.ID, "STALE234", mustHash(t, "x"+randomSlugSuffix(t)), time.Now().Add(time.Minute), true)
+	_, hash := store.NewToken()
+	ok, err := spaces.CreateInviteHandle(context.Background(), target.Space.ID, "STALE234", hash, time.Now().Add(time.Minute), true)
 	if err != nil || ok {
 		t.Fatalf("mint against a code the space no longer holds = %v (%v), want refused", ok, err)
 	}
