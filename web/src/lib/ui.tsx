@@ -35,7 +35,9 @@ function readTheme(): Theme {
 }
 
 // Three states, and the control cycles through all of them: a two-state toggle
-// made "system" a door you could only walk out of once.
+// made "system" a door you could only walk out of once. Every switch cycles
+// system, then the theme the device is not on, then the one it is: the first
+// click from system always changes what you see.
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
@@ -75,8 +77,6 @@ export function useTheme() {
     setTheme(next);
     if (next !== theme) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: next }));
   };
-  // Every switch cycles system, then the theme the device is not on, then the
-  // one it is: the first click from system always changes what you see.
   const away: Theme = prefersDark ? "light" : "dark";
   const next: Theme = theme === "system" ? away : theme === away ? (prefersDark ? "dark" : "light") : "system";
   return { theme, isDark, next, cycle: () => set(next), set };
