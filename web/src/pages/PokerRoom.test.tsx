@@ -5104,10 +5104,10 @@ describe("PokerRoom Jira write", () => {
     it(`writes saved estimates from ${room}, and a conflict asks before replacing`, async () => {
       const spy = writeFetch();
       renderApp(<PokerRoom env={withSaved(endedAt)} me={dana} />);
-      await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-      await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" }));
-      expect(await screen.findByText("Replaced in PLAT-9")).toBeTruthy();
+      await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+      await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Replace with 8" }));
+      expect(await screen.findByText("Replaced")).toBeTruthy();
       expect(sent(spy)).toEqual([{ all: true }, { storyIds: ["story-9"], replace: ["story-9"] }]);
     });
   }
@@ -5117,19 +5117,21 @@ describe("PokerRoom Jira write", () => {
       ? { storyId: "story-9", outcome: "written", key: "PLAT-10" }
       : { storyId: "story-9", outcome: "needs_confirm", key: "PLAT-10", summary: "Moved issue", ref: "PLAT-9" }] }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write to Jira: 8 for PLAT-9" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Write 8 to PLAT-10 'Moved issue'?" }));
-    const done = await screen.findByText("Written to PLAT-10");
-    await waitFor(() => expect(document.activeElement).toBe(done));
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    expect(await screen.findByText("Moved issue")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-10" }));
+    // Jira answered with another key, so the row names it.
+    await screen.findByText("Written to PLAT-10");
+    await waitFor(() => expect(document.activeElement?.id).toBe("jira-result-story-9"));
     expect(sent(spy)[1]).toEqual({ storyIds: ["story-9"], confirm: [{ storyId: "story-9", key: "PLAT-9" }] });
   });
 
   it("names the missing field and links to the space's settings", async () => {
     writeFetch(() => [409, { error: "no field", reason: "noField" }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
     expect((await screen.findByRole("link", { name: "Space settings › Integrations" })).getAttribute("href")).toBe("/o/acme/s/platform-team/settings#integrations");
   });
 
@@ -5138,16 +5140,16 @@ describe("PokerRoom Jira write", () => {
     renderApp(<PokerRoom env={withSaved(null)} me={{ id: "carrie", name: "Carrie Lawson", avatarHue: 20 }} />);
     await screen.findByRole("complementary", { name: /Story queue/ });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText("Write to Jira", { selector: "summary" })).toBeNull();
+    expect(screen.queryByText("Write to Jira", { selector: "summary *" })).toBeNull();
     expect(sent(spy)).toEqual([]);
   });
 
   it("sends one request for a double click", async () => {
     const spy = writeFetch(conflictThenReplace, true);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.dblClick(screen.getByRole("button", { name: "Write saved estimates" }));
-    await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" });
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Write PLAT-9" }));
+    await screen.findByRole("button", { name: "Replace with 8" });
     expect(sent(spy)).toHaveLength(1);
   });
 });
