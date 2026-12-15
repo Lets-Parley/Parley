@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { TtThemeToggle } from "./TtThemeToggle";
 
 afterEach(() => {
@@ -32,5 +32,27 @@ describe("TtThemeToggle", () => {
     expect(button().getAttribute("aria-label")).toBe("Theme: system. Switch to dark theme");
     expect(localStorage.getItem("parley:theme")).toBeNull();
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+
+  // A dark device: the first click from system goes to light, the theme it is not on.
+  it("on a dark device cycles system, light, dark, system and shows each in use", async () => {
+    const real = window.matchMedia;
+    onTestFinished(() => void (window.matchMedia = real));
+    window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("min-width") || q.includes("prefers-color-scheme: dark") })) as typeof window.matchMedia;
+    render(<TtThemeToggle />);
+    const button = () => screen.getByRole("button");
+    const icon = () => button().querySelector("svg")!.getAttribute("data-icon");
+    const steps: Array<[string, string, string | null]> = [
+      ["Theme: system. Switch to light theme", "monitor", null],
+      ["Theme: light. Switch to dark theme", "sun", "light"],
+      ["Theme: dark. Switch to system theme", "moon", "dark"],
+      ["Theme: system. Switch to light theme", "monitor", null],
+    ];
+    for (const [i, [label, ic, attr]] of steps.entries()) {
+      if (i > 0) await userEvent.click(button());
+      expect(button().getAttribute("aria-label")).toBe(label);
+      expect(icon()).toBe(ic);
+      expect(document.documentElement.getAttribute("data-theme")).toBe(attr);
+    }
   });
 });

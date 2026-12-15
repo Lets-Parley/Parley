@@ -6,7 +6,7 @@ import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
 import { waitingSaves } from "../lib/notificationSettings";
 
-type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean };
+type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean; sounds?: boolean };
 
 /** A stub server: keeps what the writes store, fails the next N writes on request. */
 function serve(srv: Server) {
@@ -14,7 +14,7 @@ function serve(srv: Server) {
     const path = String(input);
     const method = init?.method ?? "GET";
     const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
-    const me = () => ({ id: "carrie", name: srv.name, avatarHue: 30, avatarIcon: srv.icon, linkSessionId: srv.link, announceThrows: false });
+    const me = () => ({ id: "carrie", name: srv.name, avatarHue: 30, avatarIcon: srv.icon, linkSessionId: srv.link, announceThrows: false, notificationSounds: srv.sounds ?? false });
     if (method !== "GET") {
       srv.calls.push(`${method} ${path}`);
       (srv.bodies ??= []).push(JSON.parse(init!.body as string));
@@ -35,7 +35,10 @@ function serve(srv: Server) {
       srv.name = JSON.parse(init!.body as string).name;
       return json(me());
     }
-    if (path === "/api/me/settings") return json({ ...me(), ...JSON.parse(init!.body as string) });
+    if (path === "/api/me/settings") {
+      srv.sounds = JSON.parse(init!.body as string).notificationSounds;
+      return json(me());
+    }
     if (path === "/api/me") return json(me());
     return json({});
   });
@@ -265,8 +268,11 @@ describe("/profile", () => {
 
   it("toasts a sound change once it is saved, since it applies at once", async () => {
     open({ icon: BO, name: "Carrie Whitfield", calls: [] });
-    await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
-    expect(await screen.findByText("Notification sounds on")).toBeTruthy();
+    const toggle = await screen.findByRole("switch", { name: "Notification sounds" });
+    await userEvent.click(toggle);
+    expect(await screen.findAllByText("Notification sounds on")).toHaveLength(1);
+    await userEvent.click(toggle);
+    await waitFor(() => expect(document.querySelector("[data-toast]")!.textContent).toBe("Notification sounds off"), { timeout: 3000 });
     expect(bar()).toBeUndefined();
   });
 
@@ -391,6 +397,18 @@ describe("/profile Jira section", () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
     expect(calls).toEqual(["POST acme/connect"]);
+  });
+
+  it("releases a held Connect once the face is saved", async () => {
+    openJira({ acme: off });
+    const s = await section();
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    const btn = s.getByRole("button", { name: "Connect Jira" });
+    expect(btn.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bar()).toBe("Profile saved"));
+    expect(btn.hasAttribute("aria-disabled")).toBe(false);
+    expect(s.queryByText("Save or discard your name and face first. Connecting leaves this page.")).toBeNull();
   });
 
   it("a failed Connect says so in client copy, without the admin copy", async () => {

@@ -109,6 +109,37 @@ it("the Theme icon shows the theme it switches to", () => {
   expect(container.querySelector("[title]")).toBeNull();
 });
 
+it("in the room header on a dark device, the first click leaves system for light", async () => {
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
+  const real = window.matchMedia;
+  window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("min-width") || q.includes("prefers-color-scheme: dark") })) as typeof window.matchMedia;
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  try {
+    render(
+      <RoomHeaderContext.Provider value={{ slot }}>
+        <RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={vi.fn()} />
+      </RoomHeaderContext.Provider>,
+    );
+    const names = ["Theme: system. Switch to light theme", "Theme: light. Switch to dark theme", "Theme: dark. Switch to system theme"];
+    const icons = ["M3.5 4.5h13v9h-13z", "M13.2 10a3.2", "M15.5 12.5A6"];
+    const attrs = [null, "light", "dark"];
+    for (const [i, name] of names.entries()) {
+      const b = screen.getByRole("button", { name });
+      expect(b.querySelector("path")!.getAttribute("d")!.startsWith(icons[i])).toBe(true);
+      expect(document.documentElement.getAttribute("data-theme")).toBe(attrs[i]);
+      await userEvent.click(b);
+    }
+    expect(screen.getByRole("button", { name: names[0] })).toBeTruthy();
+  } finally {
+    window.matchMedia = real;
+    slot.remove();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+  }
+});
+
 it("in the room header, the theme switch cycles system, light and dark", async () => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");

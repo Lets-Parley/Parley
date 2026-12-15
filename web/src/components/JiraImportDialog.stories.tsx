@@ -53,6 +53,9 @@ export const SelectAllPartial: Story = {
     const all = page.getByRole("checkbox", { name: "Select all" }) as HTMLInputElement;
     await expect(all.indeterminate).toBe(true);
     await expect(all).not.toBeChecked();
+    await userEvent.click(all);
+    await expect(all).toBeChecked();
+    await expect(page.getByRole("button", { name: /^Import \d+$/ })).toHaveTextContent(`Import ${page.getAllByRole("checkbox", { name: /PLAT-/ }).length}`);
   },
 };
 export const SelectAllPartialDark: Story = { ...SelectAllPartial, globals: { theme: "dark" } };
