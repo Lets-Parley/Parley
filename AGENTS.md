@@ -139,6 +139,7 @@ One-line refusals; mechanisms are in the linked anchors.
 47. [Action order](docs/agents/plugins.md#action-order): room line → slot → two-key lock; unlock before broadcast.
 48. [Module](docs/agents/plugins.md#module): `unuse` cached modules; compile under `Host.compiles`.
 49. [Broadcast](docs/agents/plugins.md#broadcast): `broadcastLocal` mutex; may skip.
+50. [Enroll](docs/agents/http.md#enroll): only `/invite` 8-char handles enroll; revoke rotates codes.
 
 Unnumbered: kind configs `DisallowUnknownFields`; `StateFunc` returns only
 client-safe data — [plugins.md#kinds](docs/agents/plugins.md#kinds).

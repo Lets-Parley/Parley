@@ -30,6 +30,7 @@ let meGate: Promise<void> | null = null;
 let auditRows: unknown[] | null = null;
 // The org's saved audit retention, in days; null is forever.
 let retention: number | null = null;
+let selfService = false;
 // A GET status to throw, keyed by path.
 let failGet: Record<string, number> = {};
 let spacesGate: Promise<void> | null = null;
@@ -68,6 +69,8 @@ vi.mock("../lib/api", async () => {
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
+      if (path === "/api/orgs/acme/admin/invites/settings")
+        return method === "GET" ? { invitesEnroll: false, selfService } : { ...(body as object), selfService };
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
       if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
       if (path === "/api/orgs/acme/admin/audit")
@@ -98,6 +101,7 @@ beforeEach(() => {
   meGate = null;
   auditRows = null;
   retention = null;
+  selfService = false;
   failGet = {};
   spacesGate = null;
   vi.mocked(api).mockClear();
@@ -314,6 +318,29 @@ describe("org admin hub", () => {
       expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45");
       // A short page is the end of the log.
       expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+    });
+
+    it("turns on invites that add people to a claimed org", async () => {
+      render("/o/acme/admin/members");
+      const select = (await screen.findByLabelText("Invite links add people to")) as HTMLSelectElement;
+      await vi.waitFor(() => expect(select.disabled).toBe(false));
+      expect(select.value).toBe("space");
+      await userEvent.selectOptions(select, "org");
+      await vi.waitFor(() => expect(calls).toContain("PATCH /api/orgs/acme/admin/invites/settings"));
+      expect(bodies).toEqual([{ invitesEnroll: true }]);
+    });
+
+    it("says what turning invites on does", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByLabelText("Invite links add people to");
+      expect(screen.getByText(/anyone signed in who has a space's join code or invite link becomes a member of this org/)).toBeTruthy();
+    });
+
+    it("explains instead of offering a choice in a self-service org", async () => {
+      selfService = true;
+      render("/o/acme/admin/members");
+      expect(await screen.findByText(/Invite links always add people to this org\. This can't be changed/)).toBeTruthy();
+      expect(screen.queryByLabelText("Invite links add people to")).toBeNull();
     });
 
     it("shortens retention only after a confirm that is not focused", async () => {

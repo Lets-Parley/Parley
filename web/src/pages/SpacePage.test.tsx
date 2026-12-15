@@ -9,7 +9,7 @@ import type { Deck, Kudo, Me, SpaceView } from "../lib/api";
 import { expectNoViolations } from "../test/axe";
 import { SpacePage } from "./SpacePage";
 import { rememberOpenSession } from "../lib/sessionMemory";
-import { inviteLink } from "../lib/invite";
+import { inviteLink, parkInviteHandle } from "../lib/invite";
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
 
@@ -201,6 +201,205 @@ describe("SpacePage join guidance", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       expect(await screen.findByText(/Your team account is required to join/)).toBeTruthy();
       expect(screen.queryByText(/no account needed/i)).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+});
+
+describe("SpacePage invites that enroll", () => {
+  const ROOM = "0b6f2a5e-8c1d-4e7a-9f3b-2d4c6e8a0b1c";
+  const stranger = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+  const refusal = (status: number, code: string, message = "refused") =>
+    new ApiError(status, message, undefined, undefined, { error: message, code });
+  // Signed in under a provider, outside the org: join answers not_org_member.
+  // The preview names the org; the real enroll answers whatever the case needs.
+  function outsider(enrollAnswer: () => unknown, preview: () => unknown = () => ({ org: { name: "Acme Corp" } })) {
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw refusal(404, "not_org_member", "no such org");
+      if (path.endsWith("/enroll")) return (body as { preview?: boolean }).preview ? preview() : enrollAnswer();
+      return original(method, path, body);
+    }) as typeof api);
+    return original;
+  }
+  const enrollCalls = () => vi.mocked(api).mock.calls.filter(([, p]) => String(p).endsWith("/enroll"));
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("asks before adding them to the org, by its name, and joins only on the button", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      const join = await screen.findByRole("button", { name: "Join Acme Corp" });
+      expect(screen.getByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
+      expect(screen.getByText(/makes you a member of Acme Corp\. You'll see its spaces listed for members, can enter any that has no join code, and can create spaces there/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/");
+      expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", preview: true }]]);
+      await userEvent.click(join);
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: false }),
+      );
+      expect(await findSessionsHeading()).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("lands a room invite on the room once they are in", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", `/o/acme/s/platform-team?room=${ROOM}#c=K7M2QXPA`);
+    try {
+      renderApp(
+        <Routes>
+          <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+          <Route path="/session/:id" element={<p>room page</p>} />
+        </Routes>,
+        { route: `/o/acme/s/platform-team?room=${ROOM}` },
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Join Acme Corp" }));
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: true }),
+      );
+      expect(await screen.findByText("room page")).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("sends an existing member of a room link straight to the room", async () => {
+    renderApp(
+      <Routes>
+        <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+        <Route path="/session/:id" element={<p>room page</p>} />
+      </Routes>,
+      { route: `/o/acme/s/platform-team?room=${ROOM}` },
+    );
+    expect(await screen.findByText("room page")).toBeTruthy();
+  });
+
+  it("offers nothing when join says the space is missing", async () => {
+    view = stranger;
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw new ApiError(404, "no such space");
+      return original(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await waitFor(() => expect(vi.mocked(api).mock.calls.some(([, p]) => String(p).endsWith("/join"))).toBe(true));
+      await act(async () => {});
+      expect(enrollCalls()).toEqual([]);
+      expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("says a link with a changed join code is out of date, not to ask an admin", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "join_code_mismatch");
+      },
+    );
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite link is out of date" })).toBeTruthy();
+      expect(screen.getByText(/Ask whoever invited you for a new link/)).toBeTruthy();
+      expect(screen.queryByText(/admin/)).toBeNull();
+      expect(screen.queryByText(/Acme Corp/)).toBeNull();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("keeps the gate for a mistyped code, says so, and takes the corrected one", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "join_code_mismatch", "that join code doesn't match this space");
+      },
+    );
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "WRNGCDEF");
+      await waitFor(() => expect(enrollCalls().length).toBe(1));
+      expect(await screen.findByText(/doesn.t match this space/)).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "This invite link is out of date" })).toBeNull();
+      outsider(() => undefined);
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      expect(await screen.findByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("dead-ends a refused enrollment without a join code prompt or the org's name", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(404, "enroll_refused", "no such org");
+      },
+    );
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite can't make you a member" })).toBeTruthy();
+      expect(screen.getByText(/Ask one of that org's admins to add you/)).toBeTruthy();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("asks them to open the link again when the handle expired over sign-in", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "invite_expired");
+      },
+    );
+    parkInviteHandle("acme", "platform-team", "h-expired");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite timed out" })).toBeTruthy();
+      expect(screen.getByText(/Open the invite link again/)).toBeTruthy();
+      expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { handle: "h-expired", preview: true }]]);
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("reports a session that cannot use invites without calling the code changed", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      throw refusal(403, "link_guest", "a guest joining by link cannot do that");
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.click(await screen.findByRole("button", { name: "Join Acme Corp" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      expect(screen.getByText("a guest joining by link cannot do that")).toBeTruthy();
+      expect(screen.queryByText(/out of date|has changed/)).toBeNull();
     } finally {
       vi.mocked(api).mockImplementation(original);
     }

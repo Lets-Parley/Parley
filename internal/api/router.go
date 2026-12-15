@@ -343,7 +343,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool},
+		Store: &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }},
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a
@@ -700,6 +700,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// link guest is refused: its capability is one room, and a handle
 			// on the space around it is not something it may mint.
 			r.With(rejectLinkPrincipal).Post("/spaces/{slug}/invite", a.handleMintInviteHandle)
+			// An invite enrolling its holder into the org (#1395). Outside
+			// requireOrgMember because the caller is not a member yet, so the
+			// handler never calls orgFrom. A link guest is refused at the
+			// door and again in SQL; an embedded session by the allow-list.
+			r.With(rejectLinkPrincipal, RequireUser).Post("/spaces/{slug}/enroll", a.handleEnroll)
 
 			// The caller's own Jira connection in this org. Off (404) unless
 			// configured; a link guest is refused, and an embedded session is

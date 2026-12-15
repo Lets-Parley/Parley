@@ -473,6 +473,53 @@ function RetentionSetting({ org }: { org: string }) {
   );
 }
 
+/**
+ * Whether a space or room invite also adds its holder to this org. A
+ * self-service org always does (it has no sign-in group to join by), so the
+ * control shows that and stays put; a claimed org or the default org starts
+ * off and an admin turns it on here.
+ */
+function InviteSetting({ org }: { org: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const url = `${adminApi(org)}/invites/settings`;
+  const key = ["admin", org, "invites", "settings"];
+  const saved = useQuery({ queryKey: key, queryFn: () => api<{ invitesEnroll: boolean; selfService: boolean }>("GET", url) });
+  const save = useMutation({
+    mutationFn: (on: boolean) => api("PATCH", url, { invitesEnroll: on }),
+    onSuccess: (_, on) => {
+      toast(on ? "Invites now add people to this org" : "Invites now add people to their space only");
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const selfService = !!saved.data?.selfService;
+  // Org policy, not a filter: a card of its own, shaped like Retention.
+  return (
+    <section aria-labelledby="invites" data-invite-row className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0 max-w-prose">
+        <h2 id="invites" className="tt-h2">Invites</h2>
+        <p data-invite-setting className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
+          {selfService
+            ? "Invite links always add people to this org. This can't be changed: nobody's sign-in puts them here, so an invite is how people join."
+            : "With “Their space and this org”, anyone signed in who has a space's join code or invite link becomes a member of this org."}
+        </p>
+      </div>
+      {!selfService && (
+        <Pick
+          label="Invite links add people to"
+          value={saved.data?.invitesEnroll ? "org" : "space"}
+          disabled={!saved.data || save.isPending}
+          onChange={(v) => save.mutate(v === "org")}
+          options={[["space", "Their space only"], ["org", "Their space and this org"]]}
+        />
+      )}
+      {(saved.error || save.error) && (
+        <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
+      )}
+    </section>
+  );
+}
+
 // The family filter is client-side over the pages loaded so far;
 // move it to a server param if a busy log makes "Load older" tedious.
 function AuditTable({
@@ -615,6 +662,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
+      <InviteSetting org={org} />
       <Toolbar>
         <Search label="Find a member" value={query} onChange={setQuery} />
         <Pick label="Role" value={role} onChange={setRole} options={[["", "Everyone"], ["admin", "Admins"], ["member", "Members"]]} />
