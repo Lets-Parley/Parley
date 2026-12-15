@@ -207,7 +207,7 @@ export function PresentView({
           {brand}
           <span className="tt-p-room">{env.title}</span>
           {live ? (
-            <span className="tt-p-live">{env.endedAt ? "Session ended" : "Live"}</span>
+            <span className="tt-p-live">{env.endedAt ? "Room ended" : "Live"}</span>
           ) : (
             <p role="status" className="tt-p-status">
               {status === "removed" || status === "kicked"

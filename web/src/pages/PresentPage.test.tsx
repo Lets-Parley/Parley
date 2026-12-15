@@ -108,7 +108,7 @@ describe("PresentPage", () => {
 
   it("marks a finished session on the shared display", () => {
     show({ ...poker(true), endedAt: "2026-10-23T12:00:00Z" });
-    expect(screen.getByText("Session ended")).toBeTruthy();
+    expect(screen.getByText("Room ended")).toBeTruthy();
   });
 
   it("shows values and the summary once the round is revealed", async () => {

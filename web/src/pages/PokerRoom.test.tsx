@@ -420,7 +420,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1ZebraNot dealt", "PLAT-2Already saved5", "PLAT-3AppleNot dealt"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1ZebraTo go", "PLAT-2Already saved5", "PLAT-3AppleTo go"]);
   });
 
   it("includes a story left mid-vote, even while it is still current", () => {
@@ -454,7 +454,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Saved first3", "PLAT-2Left on the tableUnestimated"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Saved first3", "PLAT-2Left on the tableNot estimated"]);
   });
 
   it("lists leftovers by missing estimate, not by status", () => {
@@ -485,7 +485,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Number saved, status still voting5", "PLAT-2No number, status already estimatedNot dealt"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Number saved, status still voting5", "PLAT-2No number, status already estimatedTo go"]);
   });
 
   it("shows a done state when every story was estimated, not an empty list", () => {
@@ -531,9 +531,9 @@ describe("PokerRoom ended session", () => {
       />,
     );
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
-    expect(screen.getByText("1 never dealt")).toBeTruthy();
+    expect(screen.getByText("1 to go")).toBeTruthy();
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1);
-    expect(rows.map((tr) => tr.textContent)).toEqual(["First5", "Second3", "ThirdNot dealt"]);
+    expect(rows.map((tr) => tr.textContent)).toEqual(["First5", "Second3", "ThirdTo go"]);
     expect(screen.getByText(/^Ended Aug 18, /)).toBeTruthy();
     // The way out comes after the summary, not between the heading and it.
     const back = screen.getByRole("link", { name: "Back to the space" });
@@ -730,7 +730,7 @@ describe("PokerRoom save offer", () => {
     // No card to save, so Vote again is the one way back — no second Reset
     // beside it, and none behind the menu either.
     await openRoomMenu();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Vote again" })).toHaveLength(1);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Vote again" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep votes" }));
@@ -740,7 +740,7 @@ describe("PokerRoom save offer", () => {
     renderApp(<PokerRoom env={revealed(3)} me={dana} />);
     expect(screen.getByRole("button", { name: "Save 3 to story" })).toBeTruthy();
     await openRoomMenu();
-    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
   });
 
   it("offers no save when the median is not a card in the deck", () => {
@@ -928,7 +928,7 @@ describe("PokerRoom save offer", () => {
     const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
     expect(screen.getByText("Saved 3 to")).toBeTruthy();
     // The quiet control follows the lead, as it does before the save.
-    const lead = screen.getByRole("button", { name: "End session" });
+    const lead = screen.getByRole("button", { name: "End room" });
     expect(lead.compareDocumentPosition(screen.getByRole("button", { name: "Change the saved value" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Change the saved value" }));
     const deck = screen.getByRole("group", { name: "Choose a different estimate" });
@@ -982,7 +982,7 @@ describe("PokerRoom no story on the table", () => {
   it("offers neither Reveal nor Reset when nothing is dealt", () => {
     renderApp(<PokerRoom env={idle()} me={dana} />);
     expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vote again" })).toBeNull();
     expect(screen.getByText("No story on the table")).toBeTruthy();
   });
 
@@ -1016,7 +1016,7 @@ describe("PokerRoom no story on the table", () => {
     await openRoomMenu();
     const rows = within(screen.getByRole("group", { name: "Round settings" })).getAllByRole("switch");
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
-    rows.push(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    rows.push(screen.getByRole("menuitemcheckbox", { name: "Table effects" }));
     for (const row of rows) {
       expect(row.querySelectorAll(".tt-switch")).toHaveLength(1);
       expect(row.lastElementChild?.className).toContain("tt-switch");
@@ -1028,8 +1028,8 @@ describe("PokerRoom no story on the table", () => {
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     const rows = screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent);
-    expect(rows.indexOf("Full celebrations") - rows.indexOf("Table antics")).toBe(1);
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    expect(rows.indexOf("Celebration animations") - rows.indexOf("Table effects")).toBe(1);
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table effects" }));
     expect(roomCalls(spy).some((c) => String(c[0]).endsWith("/actions/config") && String((c[1] as RequestInit).body) === '{"antics":true}')).toBe(true);
   });
 
@@ -1051,7 +1051,7 @@ describe("PokerRoom header actions", () => {
     const menu = await openRoomMenu();
     const round = within(menu).getByRole("group", { name: "This round" });
     expect(within(round).getByRole("button", { name: "Leave unestimated" })).toBeTruthy();
-    expect(within(round).queryByRole("button", { name: "End session" })).toBeNull();
+    expect(within(round).queryByRole("button", { name: "End room" })).toBeNull();
     await openRoomMenu("Room options");
     expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
   });
@@ -1115,7 +1115,7 @@ describe("PokerRoom end session", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
     await openRoomMenu("Room options");
     await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
-    await screen.findByText("End this session?");
+    await screen.findByText("End this room?");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep playing" }));
   });
 
@@ -1126,11 +1126,11 @@ describe("PokerRoom end session", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
     await openRoomMenu("Room options");
     await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
-    expect(await screen.findByText("End this session?")).toBeTruthy();
+    expect(await screen.findByText("End this room?")).toBeTruthy();
     expect(roomCalls(del).length).toBe(0);
     screen.getByRole("button", { name: "Keep playing" }).click();
     await waitFor(() =>
-      expect(screen.queryByText("End this session?")).toBeNull(),
+      expect(screen.queryByText("End this room?")).toBeNull(),
     );
     expect(roomCalls(del).length).toBe(0);
   });
@@ -1138,7 +1138,7 @@ describe("PokerRoom end session", () => {
   it("does not offer End session to a non-facilitator", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={me} />);
     expect(
-      screen.queryByRole("button", { name: "End session" }),
+      screen.queryByRole("button", { name: "End room" }),
     ).toBeNull();
   });
 
@@ -1150,7 +1150,7 @@ describe("PokerRoom end session", () => {
       />,
     );
     expect(
-      screen.queryByRole("button", { name: "End session" }),
+      screen.queryByRole("button", { name: "End room" }),
     ).toBeNull();
   });
 });
@@ -1280,7 +1280,7 @@ describe("PokerRoom link guest", () => {
     const guestMe: Me = { id: "guest-1", name: "Priya Raman", avatarHue: 200 };
     renderApp(<PokerRoom env={env} me={guestMe} guest />);
     expect(screen.queryByText("Export CSV")).toBeNull();
-    expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
     expect(screen.queryByRole("button", { name: /spectat/i })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Auto-reveal/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Wait for absent voters/ })).toBeNull();
@@ -1963,7 +1963,7 @@ it("groups unfinished children beneath context and names stale accepted estimate
   const row = (title: string) => within(table).getByTitle(title).closest("tr")!;
   expect(within(row("UI")).getByText("Needs review · previous 5")).toBeTruthy();
   expect(within(row("API")).getByText("3")).toBeTruthy();
-  expect(within(row("Remaining scope")).getByText("Unestimated")).toBeTruthy();
+  expect(within(row("Remaining scope")).getByText("Not estimated")).toBeTruthy();
   expect(within(row("Remaining scope")).getByText("Blocked by API · Planning dependency · Completion not checked")).toBeTruthy();
   expect(within(row("Remaining scope")).getByText("Blocked by Removed permissions · Needs review · blocker unavailable or changed")).toBeTruthy();
 });
@@ -2069,7 +2069,7 @@ describe("splitting the story on the table", () => {
     expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
     // The table is tucked and inert, so the round's own controls stay out.
     expect(screen.queryByRole("button", { name: "Round actions" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vote again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Leave unestimated" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Auto-reveal" })).toBeNull();
     expect(screen.queryByRole("group", { name: "This round" })).toBeNull();
@@ -2180,7 +2180,7 @@ describe("splitting the story on the table", () => {
     expect(within(ticket()).getByRole("heading", { name: "Rate-limit the join endpoint" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reveal" })).toBeTruthy();
     await openRoomMenu();
-    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Round actions" }));
     expect(screen.getByText("2 draft stories")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Stories in this split" })).toBeNull();
@@ -3644,7 +3644,7 @@ describe("estimating a committed split one story after another", () => {
       // The summary lays over the stage while the room still leaves.
       await waitFor(() => expect(document.querySelector("[data-summary][data-enter]")).toBeTruthy());
       expect(document.querySelector("[data-room-leaving]")).toBeTruthy();
-      expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("Not dealt");
+      expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("To go");
       expect(queue.querySelector('[aria-current="true"]')).toBeNull();
       expect(within(queue).queryByRole("button", { name: "Add story" })).toBeNull();
     });
@@ -4151,9 +4151,9 @@ describe("after the third QA gate", () => {
       expect(isRepeatIgnored(screen.getByRole("button", { name: /^Deal Alpha/ }))).toBe(true);
       expect(isRepeatIgnored(screen.getByRole("button", { name: "Deal Unrelated ticket" }))).toBe(true);
       await openRoomMenu();
-      expect(isRepeatIgnored(screen.getByRole("button", { name: "Reset" }))).toBe(true);
-      await userEvent.click(screen.getByRole("button", { name: "Reset" }));
-      expect(isRepeatIgnored(screen.getByRole("button", { name: "Reset votes" }))).toBe(true);
+      expect(isRepeatIgnored(screen.getByRole("button", { name: "Vote again" }))).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: "Vote again" }));
+      expect(isRepeatIgnored(screen.getByRole("button", { name: "Vote again" }))).toBe(true);
       await userEvent.click(screen.getByRole("button", { name: "Keep votes" }));
       await userEvent.click(screen.getByRole("button", { name: "Show the split" }));
       expect(isRepeatIgnored(screen.getByRole("button", { name: "More for Alpha" }))).toBe(true);
@@ -4174,7 +4174,7 @@ describe("after the third QA gate", () => {
       const reveal = screen.getByRole("button", { name: "Reveal votes for Beta" });
       fireEvent.click(reveal);
       fireEvent.click(reveal);
-      const reset = screen.getByRole("button", { name: "Reset" });
+      const reset = screen.getByRole("button", { name: "Vote again" });
       fireEvent.click(reset);
       fireEvent.click(reset);
       await waitFor(() => expect(server.sent.length).toBeGreaterThan(0));

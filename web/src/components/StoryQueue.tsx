@@ -189,7 +189,7 @@ export function StoryQueue({
   /** Lets the empty table open the same dialog; the queue keeps its own state when absent. */
   composing?: boolean;
   onComposingChange?: (composing: boolean) => void;
-  /** The room has ended: nothing is "to go" any more, it was never dealt. */
+  /** The room has ended: the tally drops "so far". */
   ended?: boolean;
   /** The room's org: Import from Jira uses the facilitator's connection there. */
   orgSlug?: string;
@@ -220,12 +220,12 @@ export function StoryQueue({
     isSettledStory(s) ? "done" : s.estimateNeedsReview ? "review" : s.id === currentStoryId ? "current" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
-  const todo = ended ? "Not dealt" : "To go";
+  const todo = "To go";
   const segLabel = [
     `${count("done")} estimated`,
     count("current") && "1 on the table",
     count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
-    count("skip") && `${count("skip")} left unestimated`,
+    count("skip") && `${count("skip")} not estimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
@@ -301,7 +301,7 @@ export function StoryQueue({
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
-            {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
+            {count("skip") > 0 && <span><i data-seg="skip" />Not estimated</span>}
             <span><i data-seg="todo" />{todo}</span>
           </div>
         </div>
@@ -390,7 +390,7 @@ export function StoryQueue({
               )}
               {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
                 // Dealt and then left: it has had a round, so it must not read as never-dealt.
-                <span className="tt-badge tt-badge-outline mt-0.5">Unestimated</span>
+                <span className="tt-badge tt-badge-outline mt-0.5">Not estimated</span>
               )}
               {s.estimateNeedsReview && (<span className="block text-xs text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
               )}

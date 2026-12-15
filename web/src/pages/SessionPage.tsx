@@ -240,7 +240,7 @@ function SessionRoom({ id }: { id: string }) {
       )}
     </>
   );
-  // The header keeps Invite, Full celebrations and the theme while no room toolbar is
+  // The header keeps Invite, Celebration animations and the theme while no room toolbar is
   // mounted: a plugin room, a switched-off ceremony, or a room still loading.
   // A plugin room has no room component to carry End and Hand off, so this
   // toolbar does. The server refuses both to anyone but the facilitator and

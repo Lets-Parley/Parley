@@ -192,7 +192,7 @@ export const KINDS: KindDef[] = [
       },
       {
         key: "antics",
-        label: "Table antics",
+        label: "Table effects",
         hint: "Decorative effects on the table, like a tumbleweed when nobody has voted.",
         default: false,
       },

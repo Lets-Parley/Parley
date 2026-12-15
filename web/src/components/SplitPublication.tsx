@@ -97,7 +97,7 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
  return <Modal title="Review GitHub publication" onClose={onClose} width="44rem" opaque>
   <div className="space-y-5 [overflow-wrap:anywhere]">
    <p>This optional handoff publishes ordinary independent GitHub issues. It sends only the reviewed titles and refinement. Parent text and votes are omitted.</p>
-   <p>GitHub has no conditional field update. Fresh preflight and readback bound the check; an upstream change can still race a write. Enabled automation can change fields later.</p>
+   <p>Parley checks GitHub right before each write and reads the result back. GitHub cannot make a write conditional, so a change made there in between can still collide. GitHub automation can change fields later.</p>
    {connection?.available===false&&<p role="status">Ask the operator to configure PLUGIN_SECRET_KEY for encrypted credentials. Manual export remains available.</p>}
    {connection?.binding&&<div>
     <p>Stored connection: {connection.binding.Destination}. Access is checked again before review and every write. {connection.writeConsent?"Write permission allowed after exact payload approval.":"Metadata reads only; replace this connection to permit reviewed writes."}</p>
@@ -111,8 +111,8 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
     finally{setConfig(c=>({...c,token:""}));}
    });}}>
     <h3 className="text-lg font-semibold">Connect this room and account</h3>
-    <p>Use a dedicated PAT scoped to the chosen repository and Project, with Issues read/write and Project write access. The token is stored encrypted for your account in this room; it is never returned. No remote issue text is imported.</p>
-    {([['owner','GitHub owner'],['repository','Repository'],['parentId','Native parent issue number'],['projectId','Project node ID'],['fieldId','NUMBER field node ID'],['token','Personal access token']] as const).map(([key,label])=><label key={key} className="block">{label}<input required className={`tt-input min-h-11 w-full`} type={key==='token'?'password':'text'} autoComplete="off" maxLength={key==='token'?4096:256} value={config[key]} onChange={e=>setConfig({...config,[key]:e.target.value})} /></label>)}
+    <p>Use a dedicated personal access token scoped to the chosen repository and Project, with Issues read/write and Project write access. The token is stored encrypted for your account in this room; it is never returned. No remote issue text is imported.</p>
+    {([['owner','GitHub owner'],['repository','Repository'],['parentId','Parent issue number'],['projectId','Project ID'],['fieldId','Estimate field ID'],['token','Personal access token']] as const).map(([key,label])=><label key={key} className="block">{label}<input required className={`tt-input min-h-11 w-full`} type={key==='token'?'password':'text'} autoComplete="off" maxLength={key==='token'?4096:256} value={config[key]} onChange={e=>setConfig({...config,[key]:e.target.value})} /></label>)}
     <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="tt-check" checked={config.readConsent} onChange={e=>setConfig({...config,readConsent:e.target.checked})} />I authorize metadata reads to verify this destination, parent, Project field and counting.</label>
     <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="tt-check" checked={config.writeConsent} onChange={e=>setConfig({...config,writeConsent:e.target.checked})} />Allow issue, parent, dependency, Project membership and estimate writes after exact payload approval.</label>
     <button type="submit" disabled={busy||!config.readConsent} data-lead="" className={`tt-btn tt-btn-piece ${target}`}>Verify and store connection</button>
@@ -127,7 +127,7 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
    </>}
    {review&&<section aria-label="Actual reviewed payload" className="space-y-3">
     <h3 className="text-lg font-semibold">Actual payload and destination</h3>
-    <dl><dt>Destination and type</dt><dd>{review.Binding.Destination} · {review.Binding.IssueType}</dd><dt>Native parent</dt><dd>Issue {review.Binding.ParentID}</dd><dt>Counting</dt><dd>Parent excluded by absence from Project membership. No rollup or parent estimate restore.</dd><dt>Project and field</dt><dd>{review.Binding.ProjectID} · NUMBER {review.Binding.FieldID}</dd><dt>Deck</dt><dd>{env.state.deck.name}: {env.state.deck.values.join(", ")}</dd><dt>Reviewed numeric mapping</dt><dd>{Object.entries(review.Binding.Mapping).map(([card,value])=>`${card} → ${value}`).join(', ')}. Blank remains unset; an unexpected default stays failed or verification-needed.</dd></dl>
+    <dl><dt>Destination and type</dt><dd>{review.Binding.Destination} · {review.Binding.IssueType}</dd><dt>Native parent</dt><dd>Issue {review.Binding.ParentID}</dd><dt>Counting</dt><dd>Parent excluded by absence from Project membership. No rollup or parent estimate restore.</dd><dt>Project and field</dt><dd>{review.Binding.ProjectID} · Number field {review.Binding.FieldID}</dd><dt>Deck</dt><dd>{env.state.deck.name}: {env.state.deck.values.join(", ")}</dd><dt>Reviewed numeric mapping</dt><dd>{Object.entries(review.Binding.Mapping).map(([card,value])=>`${card} → ${value}`).join(', ')}. Blank remains unset; an unexpected default stays failed or verification-needed.</dd></dl>
     {review.Steps.map(step=>{
      const receipt=review.receipts?.find(r=>r.key===step.key),confirmed=receipt?.state==='confirmed';
      return <div key={step.key} className="border-t border-[var(--tt-line)] pt-3">

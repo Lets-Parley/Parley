@@ -613,7 +613,7 @@ describe("SessionPage wiring", () => {
       );
       mockData = pluginRoom("dana", { endedAt: "2026-08-18T11:00:00.000Z" });
       const { unmount } = renderApp(<SessionPage />);
-      expect(await screen.findByText("This session has ended")).toBeTruthy();
+      expect(await screen.findByText("This room has ended")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Reopen it" })).toBeNull();
       unmount();
       mockData = pluginRoom("marcus", { endedAt: "2026-08-18T11:00:00.000Z" });
