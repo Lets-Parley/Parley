@@ -44,6 +44,7 @@ export function useSession(
 ) {
   const qc = useQueryClient();
   const transition = useRef(onTransition);
+  const retrySocket = useRef<(() => void) | null>(null);
   useEffect(() => {
     transition.current = onTransition;
   }, [onTransition]);
@@ -117,10 +118,11 @@ export function useSession(
     let reconnecting = false;
     resyncing.current = false;
     catchUp.current = null;
-    const stop = connectSession({
+    const connection = connectSession({
       sessionId: id,
-      onState: (frame) => {
-        const env = frame as Envelope;
+      onState: (env) => {
+        const current = qc.getQueryData<Envelope>(["session", id]);
+        if (current && current.version > env.version) return false;
         if (!previousFrame) {
           previousFrame = env;
         } else if (env.version > previousFrame.version) {
@@ -134,6 +136,7 @@ export function useSession(
         qc.setQueryData<Envelope>(["session", id], (prev) =>
           prev && prev.version > env.version ? prev : env,
         );
+        return true;
       },
       onEmote: feed.push,
       onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
@@ -155,8 +158,17 @@ export function useSession(
         }
       },
     });
-    return stop;
+    retrySocket.current = connection.retry;
+    return () => {
+      retrySocket.current = null;
+      connection.stop();
+    };
   }, [id, qc, active, identity.generation, feed]);
 
-  return { ...query, status, kickReason, kicked, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: feed as ReactionFeed };
+  function retryConnection() {
+    retrySocket.current?.();
+    void qc.invalidateQueries({ queryKey: ["session", id] });
+  }
+
+  return { ...query, status, kickReason, kicked, retryConnection, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: feed as ReactionFeed };
 }

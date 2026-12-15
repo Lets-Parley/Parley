@@ -349,6 +349,8 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/jira/connection":                      "org-scoped",
 	"DELETE /api/orgs/{org}/jira/connection":                   "org-scoped",
 	"PUT /api/orgs/{org}/jira/connection/site":                 "org-scoped",
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/":   "org-scoped",
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/":   "org-scoped",
 	"GET /api/orgs/{org}/spaces/{slug}":                        "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}/visibility":           "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/invite":                "org-scoped",

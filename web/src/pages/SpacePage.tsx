@@ -25,7 +25,6 @@ import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -54,6 +53,7 @@ import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
+import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
 import { Pending } from "../components/Pending";
 
 /**
@@ -1213,30 +1213,19 @@ export function RoomManageModal({
 
       <div className="my-4 h-px bg-(--tt-line)" />
 
-      {confirming ? (
-        <div>
-          <p className="text-[13px] text-(color:--tt-ink-soft) text-pretty">
-            This deletes {room.title} and everything estimated or said in it,
-            for everyone. It cannot be undone.
-          </p>
-          <div className="mt-3 flex justify-end gap-3">
-            <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button
-              data-lead=""
-              className={buttonDanger + " disabled:opacity-50"}
-              disabled={busy}
-              onClick={() => void destroy()}
-            >
-              {busy ? "Deleting…" : "Delete for everyone"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className={buttonDanger} onClick={() => setConfirming(true)}>
-          Delete this room
-        </button>
+      <button className={buttonQuiet} onClick={() => setConfirming(true)}>
+        Delete this room…
+      </button>
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete ${room.title}?`}
+          action="Delete for everyone"
+          blocked={busy}
+          onConfirm={() => void destroy()}
+          onCancel={() => setConfirming(false)}
+        >
+          <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
+        </ConfirmDialog>
       )}
     </Modal>
   );

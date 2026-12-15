@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
@@ -15,11 +15,11 @@ import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/
 import { TtIcon } from "../components/TtIcon";
 import { AdminFrame } from "../components/AdminFrame";
 import { ConsentDialog } from "../components/ConsentDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -538,20 +538,6 @@ function InstalledCard({
 }) {
   const [blocked, setBlocked] = useState("");
   const [confirming, setConfirming] = useState(false);
-  // The confirm lands where the arming click just was; held off briefly so a
-  // double-click cannot arm and fire in one gesture.
-  const [confirmReady, setConfirmReady] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!confirming) return;
-    // The armed button replaces the one clicked; land on the safe action.
-    cancelRef.current?.focus();
-    const t = setTimeout(() => setConfirmReady(true), 600);
-    return () => {
-      clearTimeout(t);
-      setConfirmReady(false);
-    };
-  }, [confirming]);
   const approveId = useId();
   // The tick is for this pending version and what it adds: a new pending
   // upgrade, or the same version asking for more, unticks it.
@@ -589,11 +575,8 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (rollingBack) confirmRef.current?.focus();
-  }, [rollingBack]);
   const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
+  const moving = rollbackTo.find((h) => h.digest === rollingBack);
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -631,53 +614,36 @@ function InstalledCard({
               : "Not in catalog — still runs from PLUGIN_DIR"}
           </p>
           {/* Two steps, like uninstall: the first click only asks. */}
+          {moving && (
+            <ConfirmDialog
+              title={`Move ${install.name} to ${moving.version}?`}
+              action={`${direction(moving.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} ${moving.version}`}
+              danger={direction(moving.version, install.version) !== "upgrade"}
+              blocked={rollback.isPending}
+              onConfirm={() => {
+                setRollingBack("");
+                rollback.mutate(moving);
+              }}
+              onCancel={() => setRollingBack("")}
+            >
+              {`It moves from ${install.version} to ${moving.version}.`}
+            </ConfirmDialog>
+          )}
           {rollbackTo.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {rollbackTo.map((h) =>
-                rollingBack === h.digest ? (
-                  <span
-                    key={`${h.digest}/${h.key_id}`}
-                    className="flex gap-2"
-                    onKeyDown={(e) => e.key === "Escape" && setRollingBack("")}
-                    onBlur={(e) => {
-                      // Only focus landing elsewhere disarms: a click that
-                      // does not focus (Safari) blurs with no related target.
-                      const to = e.relatedTarget as Node | null;
-                      if (to && !e.currentTarget.contains(to)) setRollingBack("");
-                    }}
-                  >
-                    <button
-                      ref={confirmRef}
-                      type="button"
-                      className={buttonDanger}
-                      disabled={rollback.isPending}
-                      onClick={() => rollback.mutate(h)}
-                    >
-                      {direction(h.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} {h.version}
-                    </button>
-                    <button type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    key={`${h.digest}/${h.key_id}`}
-                    type="button"
-                    className={buttonQuiet}
-                    disabled={rollback.isPending}
-                    onClick={() => setRollingBack(h.digest)}
-                  >
-                    {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
-                  </button>
-                ),
-              )}
+              {rollbackTo.map((h) => (
+                <button
+                  key={`${h.digest}/${h.key_id}`}
+                  type="button"
+                  className={buttonQuiet}
+                  disabled={rollback.isPending}
+                  onClick={() => setRollingBack(h.digest)}
+                >
+                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
+                </button>
+              ))}
             </div>
           )}
-          <p role="status" className="sr-only">
-            {rollingBack
-              ? `Confirm moving ${install.name} from ${install.version} to ${rollbackTo.find((h) => h.digest === rollingBack)?.version}, or cancel.`
-              : ""}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -688,34 +654,27 @@ function InstalledCard({
           >
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className={buttonDanger}
-                disabled={!confirmReady || uninstall.isPending}
-                onClick={() => uninstall.mutate()}
-              >
-                Uninstall for good
-              </button>
-              <button ref={cancelRef} type="button" className={buttonQuiet} onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
-              Uninstall…
-            </button>
-          )}
+          <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
+            Uninstall…
+          </button>
         </div>
       </div>
 
-      {confirming && !blocked && (
-        <p className="tt-alert mt-3 text-pretty">
+      {confirming && (
+        <ConfirmDialog
+          title={`Uninstall ${install.name}?`}
+          action="Uninstall for good"
+          blocked={uninstall.isPending}
+          onConfirm={() => {
+            setConfirming(false);
+            uninstall.mutate();
+          }}
+          onCancel={() => setConfirming(false)}
+        >
           Uninstalling destroys this plugin's stored data and its encrypted
           secrets. They cannot be recovered. Disabling it is reversible;
           this is not.
-        </p>
+        </ConfirmDialog>
       )}
       {blocked && (
         <p role="alert" className="tt-alert mt-3 text-pretty">

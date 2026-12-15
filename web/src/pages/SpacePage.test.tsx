@@ -1399,13 +1399,43 @@ describe("SpacePage room admin", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
-    // Destructive from the first click: the shared danger variant, not a quiet button.
-    expect(screen.getByRole("button", { name: "Delete this room" }).classList.contains("tt-btn-danger")).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Delete this room" }));
-    expect(screen.getByText(/for everyone. It cannot be undone/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Delete for everyone" }));
+    // The entry point is quiet; red waits for the confirming step.
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    expect(entry.classList.contains("tt-btn-danger")).toBe(false);
+    await userEvent.click(entry);
+    const confirm = screen.getByRole("dialog", { name: "Delete Pokerful planning?" });
+    expect(confirm.textContent).toMatch(/for everyone\. It cannot be undone/);
+    const go = within(confirm).getByRole("button", { name: "Delete for everyone" });
+    expect(go.classList.contains("tt-btn-danger")).toBe(true);
+    expect(calls()).not.toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
+    await userEvent.click(go);
 
     expect(calls()).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
+  });
+
+  it("hands focus back to Delete this room… when the confirm is canceled", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    await userEvent.click(entry);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Delete Pokerful planning?" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+  });
+
+  it("Escape on the delete confirm closes only the confirm", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    await userEvent.click(entry);
+    const confirm = screen.getByRole("dialog", { name: "Delete Pokerful planning?" });
+    confirm.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Pokerful planning?" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Rename or delete Pokerful planning" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(entry));
   });
 });
 

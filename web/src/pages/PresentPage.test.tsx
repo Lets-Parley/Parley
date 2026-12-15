@@ -385,6 +385,32 @@ describe("PresentPage", () => {
     expect(items.map((li) => li.textContent)).toEqual(["First5", "Second3"]);
   });
 
+  it.each([["M", "L"], ["5", "L"]])("counts %s and %s without a points total on the display", (first, second) => {
+    const env = poker(false);
+    env.endedAt = "2026-08-18T10:30:00.000Z";
+    const [story] = env.state.stories;
+    env.state.currentStoryId = null;
+    env.state.stories = [
+      { ...story, estimate: first, status: "estimated" },
+      { ...story, id: "second", estimate: second, status: "estimated" },
+    ];
+    show(env);
+    expect(screen.getByRole("heading", { name: "2 of 2 estimated" })).toBeTruthy();
+  });
+
+  it.each([
+    [["0"], "1 of 1 estimated · 0 points"],
+    [["0", "0.14", "0.14"], "3 of 3 estimated · 0.3 points"],
+  ])("totals the numeric estimates %j on the display", (estimates, heading) => {
+    const env = poker(false);
+    env.endedAt = "2026-08-18T10:30:00.000Z";
+    const [story] = env.state.stories;
+    env.state.currentStoryId = null;
+    env.state.stories = estimates.map((estimate, i) => ({ ...story, id: `n${i}`, estimate, status: "estimated" as const }));
+    show(env);
+    expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+  });
+
   it("shows the standup speaker and timer but no entry text", async () => {
     const { container } = show({
       ...base,

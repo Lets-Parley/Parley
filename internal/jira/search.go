@@ -35,6 +35,8 @@ var (
 type Issue struct {
 	Key     string `json:"key"`
 	Summary string `json:"summary"`
+	// CloudID is the site the issue was read from; kept server-side.
+	CloudID string `json:"-"`
 }
 
 // RateLimitedError is Jira's 429. RetryAfter is its header, passed through;
@@ -89,7 +91,7 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) 
 		if json.Unmarshal(resp, &one) != nil {
 			return nil, fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
 		}
-		issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary})
+		issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary, CloudID: cloudID})
 	}
 	return issues, nil
 }
@@ -135,7 +137,7 @@ func (s *Store) search(ctx context.Context, token, cloudID, jql, pageToken strin
 	}
 	issues := make([]Issue, 0, len(out.Issues))
 	for _, i := range out.Issues {
-		issues = append(issues, Issue{Key: i.Key, Summary: i.Fields.Summary})
+		issues = append(issues, Issue{Key: i.Key, Summary: i.Fields.Summary, CloudID: cloudID})
 	}
 	return issues, out.NextPageToken, nil
 }

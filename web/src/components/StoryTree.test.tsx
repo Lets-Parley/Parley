@@ -717,6 +717,8 @@ it("undoes a committed split from a quiet strip action, after saying what happen
   const onUndone = vi.fn();
   const view = renderApp(<FanHarness room={room} onUndone={onUndone} />);
   const cardBefore = cardOf("API");
+  // Reversible, so never dressed as destruction: no stop fill beside Reveal.
+  expect(undoTrigger()!.classList.contains("tt-btn-danger")).toBe(false);
   await user.click(undoTrigger()!);
   expect(action).not.toHaveBeenCalled();
   expect(

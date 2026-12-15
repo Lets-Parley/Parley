@@ -265,10 +265,10 @@ location / {
 }
 ```
 
-Set `BASE_URL=https://parley.example.com` to match. If the proxy is the only
-path to Parley, set both `TRUST_PROXY_HEADERS=true` and
-`TRUSTED_PROXY_CIDRS=127.0.0.1/32` for the same-host examples above. Use the
-actual proxy network instead when it connects from another address.
+Use the [proxy environment example](https://www.letsparley.io/operations/reverse-proxy/#configure-parley-for-the-proxy)
+to set `BASE_URL` and both trust settings. Docker can present a host proxy
+as the Compose bridge gateway. Use the address Parley sees, and keep the
+default `TRUST_PROXY_HEADERS=false` for direct access.
 
 Get this one the right way round, because it is wrong in both directions:
 
@@ -575,8 +575,10 @@ Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
 direction — Now, Next, Later, and what is still only being explored — and the
 [project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
 
-Next up is making session kinds a real extension point, so the ceremonies after
-poker and standup are code someone adds rather than surgery on the core.
+The session-kind extension point is in use. The retrospective ships as a
+WebAssembly plugin in a signed release bundle. See the
+[plugin installation guide](https://www.letsparley.io/operations/plugins/) for
+how operators verify and install it.
 
 ## Contributing
 
@@ -585,6 +587,9 @@ Questions and early designs belong in
 accepted, actionable work. Pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and the
 [Code of Conduct](CODE_OF_CONDUCT.md).
+
+For a first contribution, browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+A label can outlast a claim or pull request. Ask a maintainer to confirm an issue is available before starting.
 
 A few things that make review quick:
 

@@ -26,11 +26,20 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, limit int64, into any) e
 	return fmt.Errorf("request body contains more than one JSON document")
 }
 
-func WriteDecodeError(w http.ResponseWriter, err error, fallback string) {
+// DecodeError returns the public status and message for a bounded JSON decoder.
+func DecodeError(err error) (status int, message string) {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
-		http.Error(w, `{"error":"request body is too large"}`, http.StatusRequestEntityTooLarge)
-		return
+		return http.StatusRequestEntityTooLarge, "request body is too large"
 	}
-	http.Error(w, fallback, http.StatusBadRequest)
+	return http.StatusBadRequest, "invalid JSON body"
+}
+
+// WriteDecodeError preserves the legacy response media type for existing callers.
+func WriteDecodeError(w http.ResponseWriter, err error, fallback string) {
+	status, message := DecodeError(err)
+	if status == http.StatusRequestEntityTooLarge {
+		fallback = fmt.Sprintf(`{"error":%q}`, message)
+	}
+	http.Error(w, fallback, status)
 }

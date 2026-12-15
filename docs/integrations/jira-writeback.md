@@ -107,3 +107,5 @@ try a bulk delete
 (`POST /rest/api/3/bulk/issues/delete`) against a scratch issue and record
 whether it is refused.
 #766 closes only after this.
+
+A writer must match the space's saved `jira_cloud_id` against the site chosen on their own connection before writing; a mismatch is refused, never sent.

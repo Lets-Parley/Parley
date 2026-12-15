@@ -130,6 +130,7 @@ let mockData: Envelope | null = null;
 let mockSessionError = false;
 let mockSessionHasData = true;
 let mockStatus = "stale";
+const retryConnection = vi.fn();
 
 vi.mock("../lib/useSession", () => ({
   REACTION_TTL_MS: 3000,
@@ -147,6 +148,7 @@ vi.mock("../lib/useSession", () => ({
     isLoading: false,
     isError: mockSessionError,
     status: mockStatus,
+    retryConnection,
     refetch: () => {},
     reactions: [],
   })),
@@ -163,6 +165,7 @@ beforeEach(() => {
   mockSessionError = false;
   mockSessionHasData = true;
   mockStatus = "stale";
+  retryConnection.mockClear();
   apiMeResponse = me;
   localStorage.clear();
   sessionStorage.clear();
@@ -299,6 +302,12 @@ describe("SessionPage wiring", () => {
     } finally {
       lookup.mockRestore();
     }
+  });
+
+  it("starts a connection retry when the room is stale", async () => {
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry now" }));
+    expect(retryConnection).toHaveBeenCalledOnce();
   });
 
   it("plays classified transitions while the tab is hidden", async () => {

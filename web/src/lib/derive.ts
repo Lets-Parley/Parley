@@ -79,14 +79,41 @@ export function isPlanningStory(story: Story): boolean {
   return (!story.planningRole || story.planningRole === "planning") && !story.removedAt;
 }
 
-/** What an ended poker room got through, for the room and its presenter view. */
+export function isSettledStory(story: Story): boolean {
+  return Boolean(story.estimate) && !story.estimateNeedsReview;
+}
+
+/** Sum the decimal values before rounding. Decimal halves go toward positive
+ * infinity, matching the queue's Math.round policy, independent of row order. */
+function roundedStoryPoints(cards: number[]): number | null {
+  if (cards.length === 0 || !cards.every(Number.isFinite)) return null;
+  // Use each finite card's canonical decimal, including scientific notation.
+  // An integer coefficient and power of ten keep addition exact.
+  const decimalCards = cards.map((card) => {
+    const [mantissa, exponent = "0"] = String(card).split("e");
+    const [whole, fraction = ""] = mantissa.split(".");
+    return { coefficient: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length };
+  });
+  const scale = decimalCards.reduce((smallest, card) => Math.min(smallest, card.exponent), -1);
+  const sum = decimalCards.reduce(
+    (total, card) => total + card.coefficient * 10n ** BigInt(card.exponent - scale),
+    0n,
+  );
+  const perTenth = 10n ** BigInt(-1 - scale);
+  const remainder = sum % perTenth;
+  let tenths = sum / perTenth;
+  if (remainder * 2n >= perTenth) tenths += 1n;
+  if (remainder * 2n < -perTenth) tenths -= 1n;
+  const points = Number(`${tenths}e-1`);
+  return Number.isFinite(points) ? points : null;
+}
+
+/** A room has a points total only when all of its settled estimates are numeric. */
 export function sessionTally(stories: Story[]) {
   const planning = stories.filter(isPlanningStory);
-  const estimated = planning.filter((s) => s.estimate && !s.estimateNeedsReview);
-  // ponytail: non-numeric cards (?, coffee, T-shirt sizes) count as estimated but add no points.
-  const points = estimated.reduce((sum, s) => sum + (cardNumber(s.estimate as string) || 0), 0);
-  const line = `${estimated.length} of ${planning.length} estimated · ${points} ${points === 1 ? "point" : "points"}`;
-  return { planning, estimated, points, line };
+  const estimated = planning.filter(isSettledStory);
+  const points = roundedStoryPoints(estimated.map((story) => cardNumber(story.estimate!)));
+  return { planning, estimated, points };
 }
 
 export function estimateLabel(story: Story): string {
