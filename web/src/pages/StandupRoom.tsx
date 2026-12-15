@@ -1897,7 +1897,7 @@ export function StandupRoom({
                   <section className="tt-card tt-su-card" aria-labelledby="standup-kudos-h">
                     {/* Focusable for the one moment it is handed focus: when the note
                         an answer was being written on turns out to be withdrawn. */}
-                    <h3 id="standup-kudos-h" ref={kudosHeading} tabIndex={-1}>Thank somebody</h3>
+                    <h3 id="standup-kudos-h" ref={kudosHeading} tabIndex={-1}>Thank someone</h3>
                     {canGiveKudos && (
                       <form className="tt-su-kudo-form" onSubmit={(e) => void giveKudo(e)}>
                         <fieldset className="tt-su-thank">

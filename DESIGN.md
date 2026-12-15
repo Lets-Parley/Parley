@@ -270,7 +270,7 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 
 **Key Characteristics:**
 - Cool neutral chrome, felt only where there is a table, marigold as the single warm signal.
-- Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.
+- Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Hairline card edges; soft shadow only for floating layers. At most one control per view wears the raised edge: its lead, while it can be pressed.
 - 8px controls, 12px cards, 16px dialogs, 28px table; circles only for people.
 - One drawn 20px icon set at 1.75 stroke (`TtIcon`).
@@ -281,7 +281,7 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 - Every token is prefixed `--tt-` and declared only under `[data-world="tabletop"]` in `web/src/tabletop.css` (imported once from `tokens.css`). Every page root, the app shell (`AppShell`), the admin frame, the dead end and the name gate carry the attribute; the toast region takes it while a scoped page is on screen. Every component selector in `tabletop.css` leads with the scope (`tabletopScope.test.ts`).
 - Light/dark rides `<html data-theme>`: pinned `dark`, or the system preferring dark while `light` is not pinned. The two dark blocks must stay identical (`tokens.test.ts`). The preference (light | dark | system) lives in `useTheme()` (`web/src/lib/ui.tsx`, key `parley:theme`) and the control cycles all three.
 - Motion: `useMotionPreference()` (`web/src/lib/motionPreference.ts`) returns `reduced` (the OS setting; gate view-level animation on it) and `calm` (`reduced` or the in-app switch, key `parley:calm`; gate celebrations on it). The hook mirrors `reduced` onto `<html class="reduce">`, and `tabletop.css` clamps animation and transition durations to 1ms inside the scope under either signal.
-- Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.
+- Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Composite tokens (focus rings, felt rail, seat rings, the felt image) resolve at the scope root: overriding `--tt-focus` inside a component does not re-theme `--tt-focus-ring`; re-declare the composite.
 - The phone breakpoint is `max-width: 760px`, written literally because a custom property cannot sit in a media query.
 - The Maritime `--color-*` tokens stay declared in `tokens.css`. Seventeen are declared; the sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
@@ -291,9 +291,6 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 Each of these is a defect against the rules below, not precedent.
 - A disabled dialog lead keeps its edge (`tabletop.css:2641-2642`).
 - The signal, go and danger classes carry the edge by default (`tabletop.css:266,269,909`).
-- Marigold is on the poker kind icon (`TtIcon.tsx:83-84`) and on the queue's current story (`StoryQueue.tsx:352,376`).
-- The `[data-switch]` on-track is felt, and `RoundSwitch` is a third switch (`tabletop.css:476-486`, `PokerRoom.tsx:1887-1918`).
-- Tailwind `font-mono` is used in components and pages (for example `SpacePage.tsx:1368`).
 - Text sits under 12px (`tabletop.css:817,841,2277`, `KindChip.tsx:38`, `SpacePage.tsx:1368`).
 - Pills sit on things that are not people (`tabletop.css:944,1345,1698`).
 - "Session", "room code" and "passcode" appear in UI copy.
@@ -310,12 +307,12 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 ### Secondary
 - **Marigold** (`marigold`): your seat's ring, your self dot and "You" tag, your picked card's band, the speaker's turn ring and arc, the baton in flight, the take-your-seat and your-turn buttons, the focus ring on felt in both themes and on chrome in dark.
 - **Marigold Ink** (`marigold-ink`): marigold as text on light chrome (`--tt-signal-text`). In dark the text is marigold itself. Text on a marigold fill is always `ink` (`--tt-signal-on`).
-- **Marigold Hi** (`marigold-hi`) and **Marigold Wash** (`marigold-wash`, dark `dark-marigold-wash`): declared and contrast-tested, with no shipped use.
+- **Marigold Hi** (`marigold-hi`): declared and contrast-tested, with no shipped use. **Marigold Wash** (`marigold-wash`, dark `dark-marigold-wash`): the text selection, under ink text.
 
 ### Tertiary
 - **Stop Red** (`stop`, wash `stop-wash`): the confirming step of a destructive action, errors, stop text on a destructive row or link, danger-band edges. Dark uses `dark-stop` for text and edges, `dark-stop-solid` for fills, `dark-stop-wash` for washes.
 - **Link Blue** (`link`, dark `dark-link`): declared and contrast-tested, with no shipped use; inline links are ink with a Line Strong underline.
-- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo tile, and the dismiss chip on felt.
+- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo tile, and the dismiss chip on felt (a 6px rounded square, since round is for people).
 
 ### Neutral
 - **Ground** (`ground`), **Surface** (`surface`), **Raised** (`raised`, equal to Surface in light), **Sunken** (`sunken`), **Line** (`line`, hairlines only), **Line Strong** (`line-strong`, the 3:1 boundary of a control), **Ink Soft** (`ink-soft`), **Ink Mute** (`ink-mute`).
@@ -324,7 +321,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 - Avatar discs are a pastel of the person's hue (`hsl(h 52% 72%)`) with ink initials in both themes.
 
 ### Named Rules
-**The Marigold Means Me Rule.** Marigold marks you or now: your seat, your pick, your turn, the current speaker, focus on felt. It never marks the facilitator, a face-down card, the logo, a kind icon, a room's Join, or current location (rail, nav row, tab, queue row, current step), which are ink or neutral. The poker kind icon and the queue's current story are neutral.
+**The Marigold Means Me Rule.** Marigold marks you or now: your seat, your pick, your turn, the current speaker, focus on felt. It never marks the facilitator, a face-down card, the logo, a kind icon, a room's Join, or current location (rail, nav row, tab, queue row, current step), which are ink or neutral. The poker kind icon and the queue's current story are neutral. The 7px marigold dot means you alone; the speaker and your turn get the ring and the baton, never a dot.
 
 **The No Small Marigold On Felt Rule.** Marigold is never small text on felt. Use Felt Ink text plus a marigold dot or ring.
 
@@ -338,7 +335,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 **Body Font:** Geist Variable (with system-ui, -apple-system, Segoe UI)
 **Label/Mono Font:** Geist Mono Variable, for join codes, ticket refs, slugs, timers only
 
-**Character:** One family. Geist is chunky and tight at 700-800 on headings and card numerals, and stays plain and legible at 400-600 for body and labels. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.
+**Character:** One family. Geist is chunky and tight at 700-800 on headings and card numerals, and stays plain and legible at 400-600 for body and labels. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 
 ### Hierarchy
 - **Display** (700, 2.5rem/2.75rem, -0.03em): landing and the largest moments.
@@ -356,7 +353,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 
 **The No Eyebrow Rule.** No small label stacked above a heading, and labels are sentence case. A ticket ref sits inline before the title on the same line; context goes below the heading or into a presence line.
 
-**The Mono Is For Machines Rule.** Geist Mono is for codes, refs, slugs and timers; never decorative labels, never a person's name. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.
+**The Mono Is For Machines Rule.** Geist Mono is for codes, refs, slugs and timers; never decorative labels, never a person's name. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 
 ## Layout
 
@@ -413,7 +410,7 @@ Shared components each have a Storybook story (`web/.storybook`, `*.stories.tsx`
 Surface fill, 12px radius, hairline edge, 20px padding. A card that is a link gains a Line Strong edge on hover and a 2px ink edge when current. Notes are an 8px sunken strip. No nested cards.
 
 ### Inputs / Fields
-36px high in toolbars, 44px minimum in forms, 40px in settings rows; 8px radius, 1px Line Strong border, Raised fill, 12px padding. Label above in Small 600, hint in Ink Soft 400. Focus is a 2px outline in the focus color with an ink border. Errors are stop text with an icon. Checkboxes and radios are the native control at 18px tinted ink. Switches are one component: a 36x22 track, Line Strong when off, go when on, with a 16px thumb (white, or go-ink when checked).
+36px high in toolbars, 44px minimum in forms, 40px in settings rows; 8px radius, 1px Line Strong border, Raised fill, 12px padding. Label above in Small 600, hint in Ink Soft 400. Focus is a 2px outline in the focus color with an ink border. Errors are stop text with an icon. Checkboxes and radios are the native control at 18px tinted ink. Switches are one component: a 36x22 track, Line Strong when off, go when on, with a 16px thumb (white, or go-ink when checked); `.tt-switch` on a native checkbox, or trailing a menu row that carries `aria-checked`.
 
 ### Join code cells
 `CodeInput`: eight mono cells in two groups of four (`length` defaults to 8; `acceptLengths` lets a door take 6 or 8). Cells are fluid up to 46x54 (52px high on phones) so eight fit a 390px phone. Typing, backspace, arrows, and paste of a code or an invite link all work. Filled cells go sunken, an invalid cell takes a stop border, a recognized code takes a go border and tint. `JoinCodeBox` wraps it on the landing page.
@@ -429,7 +426,7 @@ Rail items are 56px wide with 12px labels; the current item has a sunken tile an
 - **Save bar** (`SaveBar`): sticky; while changes are pending its Save is the lead, ahead of the band rule.
 
 ### Badges and tables
-Badges are 22px high, 6px radius, Micro type, sunken with Ink Soft text; variants are go, stop, outline, wrapping, and a 28px large. Data tables have 44px Micro headers in Ink Mute, hairline row rules, a half-sunken hover, and right-aligned tabular numerals.
+Badges are 22px high, 6px radius, Micro type, sunken with Ink Soft text; variants are go, stop, outline, wrapping, and a 28px large. Data tables have 44px Micro headers in Ink Mute, hairline row rules, a half-sunken hover, and right-aligned tabular numerals. A revoked row is a stop badge in its Status cell, never a sunken row band. A destructive settings nav row is ink with a stop icon.
 
 ### Dialog footers, errors, saved and empty states
 - **Dialog footer:** actions right-aligned in one row on wide, Cancel left of the action; stacked on phone with the action on top. One footer per dialog.
@@ -484,4 +481,4 @@ One word per thing, in every view that shows it. API names and stored values kee
 - **Don't** fade, freeze, or time uniformly any motion that represents a physical thing.
 - **Don't** drop below 12px text or below AA contrast in either theme.
 - **Don't** dim with opacity; use the dim disc tokens.
-- **Don't** reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work, or Tailwind `font-mono`; use `--tt-font-mono`.
+- **Don't** reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work.

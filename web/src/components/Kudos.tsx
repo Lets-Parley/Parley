@@ -1480,7 +1480,7 @@ export function KudoAnswer({
             <button
               ref={withdrawRef}
               type="button"
-              className={`${quietAction} -mb-2`}
+              className={`${smallPill} -mb-2 -ml-2`}
               aria-label={`Withdraw answer to ${thanker}: ${opening}`}
               onKeyDown={noRepeat}
               onClick={() => {
@@ -1488,7 +1488,7 @@ export function KudoAnswer({
                 setFocus("keep");
               }}
             >
-              Withdraw answer
+              <span className={smallPillFace}>Withdraw answer</span>
             </button>
           ))}
       </span>,

@@ -1228,7 +1228,12 @@ describe("plugin settings", () => {
     expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#dev");
     expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe("slow");
     expect((screen.getByLabelText("Size") as HTMLInputElement).type).toBe("number");
-    expect((screen.getByLabelText("Loud") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("switch", { name: "Loud" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("switch", { name: "Loud" }).className).toContain("tt-switch");
+    expect(screen.getByLabelText("Mode").getAttribute("aria-required")).toBe("true");
+    const describedBy = screen.getByLabelText("Mode").getAttribute("aria-describedby")!.split(" ");
+    expect(describedBy.map((id) => document.getElementById(id)?.textContent)).toContain("Required");
+    expect(screen.getByLabelText("Channel").getAttribute("aria-required")).toBeNull();
     const secret = screen.getByLabelText(/API token/) as HTMLInputElement;
     expect(secret.type).toBe("password");
     expect(secret.value).toBe("");

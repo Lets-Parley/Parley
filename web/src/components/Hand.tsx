@@ -221,7 +221,7 @@ export function HandStrip({
       ref={ref}
       role="status"
       tabIndex={-1}
-      className="mx-auto w-full max-w-[780px] rounded-panel bg-(--tt-sunken) px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) shadow-well outline-none"
+      className="mx-auto w-full max-w-[780px] rounded-(--tt-r-control) bg-(--tt-sunken) px-4 py-3.5 text-center text-[13px] text-(color:--tt-ink-soft) outline-none"
     >
       {spectating
         ? "Watching this round"
