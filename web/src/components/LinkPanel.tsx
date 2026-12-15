@@ -51,7 +51,6 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
 
   const revoke = useMutation({
     mutationFn: (id: string) => api("DELETE", `/api/sessions/${sessionId}/links/${id}`),
-    onSettled: () => setRevoking(null),
     onSuccess: (_r, id) => {
       setError("");
       setMinted((current) => current.filter((link) => link.id !== id));
@@ -162,7 +161,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
         <RevokeLinkConfirm
           label={`link ${revoking.n}`}
           redemptions={revoking.link.redemptions}
-          onConfirm={() => revoke.mutate(revoking.link.id)}
+          onConfirm={() => {
+            setRevoking(null);
+            revoke.mutate(revoking.link.id);
+          }}
           onCancel={() => setRevoking(null)}
         />
       )}

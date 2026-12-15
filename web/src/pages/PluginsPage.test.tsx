@@ -704,7 +704,9 @@ describe("installing by digest", () => {
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     expect(calls.some(([, p]) => p.endsWith("/rollback"))).toBe(false);
     const confirm = screen.getByRole("button", { name: "Confirm rollback to 1.0.0" });
-    expect(document.activeElement).toBe(confirm);
+    // Focus lands on the safe choice, never the action.
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(confirm.classList.contains("tt-btn-danger")).toBe(true);
     expect(screen.getByText(/Confirm moving reporter from 2\.0\.0 to 1\.0\.0, or cancel\./)).toBeTruthy();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "Confirm rollback to 1.0.0" })).toBeNull();
@@ -712,7 +714,6 @@ describe("installing by digest", () => {
     await expectNoViolations(container);
     // Tab to Cancel keeps it armed; a blur with no new focus (a click that
     // does not focus, as in Safari) does not disarm it.
-    await user.tab();
     expect(document.activeElement?.textContent).toBe("Cancel");
     fireEvent.blur(document.activeElement as HTMLElement, { relatedTarget: null });
     await user.click(screen.getByRole("button", { name: "Confirm rollback to 1.0.0" }));
@@ -807,7 +808,8 @@ describe("installing by digest", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Upgrade to 0.1.1" }));
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" })).toBeTruthy();
+    // An upgrade is not destruction: no stop fill (A26).
+    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" }).classList.contains("tt-btn-danger")).toBe(false);
     expect(screen.getByText(/Confirm moving reporter from 0\.1\.0 to 0\.1\.1/)).toBeTruthy();
   });
 

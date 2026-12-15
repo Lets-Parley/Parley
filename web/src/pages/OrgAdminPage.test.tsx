@@ -467,6 +467,7 @@ describe("org admin hub", () => {
       expect(go.disabled).toBe(true);
       await userEvent.type(typed, "design crit");
       expect(go.disabled).toBe(true);
+      expect(c.getByText("Doesn't match yet")).toBeTruthy();
       await userEvent.click(go);
       expect(mutations()).toEqual([]);
       await userEvent.clear(typed);

@@ -1371,7 +1371,8 @@ describe("SpaceSettingsPage standup webhook, round 2", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "https://hooks.example.com/draft");
     await userEvent.click(screen.getByRole("button", { name: "Save, new secret…" }));
-    screen.getByRole("dialog", { name: "Make a new signing secret?" });
+    // Not a loss, so the neutral Impact row (A8).
+    expect(screen.getByRole("dialog", { name: "Make a new signing secret?" }).querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "to other" }));
     await screen.findByRole("heading", { name: "Other Team" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

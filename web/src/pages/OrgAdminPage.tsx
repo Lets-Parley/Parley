@@ -816,7 +816,10 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               action="Make admin"
               danger={false}
               blocked={busy}
-              onConfirm={() => act.mutate({ method: "POST", path: "/role", body: { role: "admin" }, done: `${member.name} is now an admin` })}
+              onConfirm={() => {
+                setConfirm("");
+                act.mutate({ method: "POST", path: "/role", body: { role: "admin" }, done: `${member.name} is now an admin` });
+              }}
               onCancel={() => setConfirm("")}
             >
               Admins manage every space, member and plugin in this org, including other admins.
@@ -994,7 +997,7 @@ function SpacePanel({
         <p className="mt-4 text-sm">
           Deleting removes every session in this space and its history too. This cannot be undone.
         </p>
-        <button type="button" className={`${quiet} mt-3 text-(color:--tt-stop)`} onClick={() => setConfirm("delete")}>
+        <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("delete")}>
           Delete this space…
         </button>
       </section>
@@ -1004,7 +1007,10 @@ function SpacePanel({
           action="Delete this space"
           word={space.name}
           blocked={busy}
-          onConfirm={() => act.mutate({ method: "DELETE", done: `${space.name} deleted` })}
+          onConfirm={() => {
+            setConfirm(null);
+            act.mutate({ method: "DELETE", done: `${space.name} deleted` });
+          }}
           onCancel={() => setConfirm(null)}
         >
           Deleting removes every session in this space and its history too. This cannot be undone.

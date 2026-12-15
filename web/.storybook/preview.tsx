@@ -84,8 +84,9 @@ const checkFocusRings: NonNullable<Preview["afterEach"]> = async ({ canvasElemen
   for (const el of canvasElement.ownerDocument.body.querySelectorAll<HTMLElement>(`[data-world="tabletop"] :is(${FOCUSABLE})`)) {
     // An inline box-shadow (a token specimen) cannot carry a :focus-visible state.
     if (!el.checkVisibility({ visibilityProperty: true }) || el.style.boxShadow) continue;
-    // Behind an open modal dialog a control is inert and cannot take focus.
-    const modal = document.querySelector("dialog:modal");
+    // Behind an open modal dialog a control is inert and cannot take focus;
+    // with dialogs stacked, only the last opened (topmost) one is live.
+    const modal = [...document.querySelectorAll("dialog:modal")].pop();
     if (modal && !modal.contains(el)) continue;
     const parts = [el, el.parentElement, el.firstElementChild];
     (document.activeElement as HTMLElement | null)?.blur();

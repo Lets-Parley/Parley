@@ -148,6 +148,21 @@ describe("LinkPanel", () => {
     expect(screen.getByText(/No guest links/i)).toBeTruthy();
   });
 
+  it("sends one revoke for a double click on the confirm", async () => {
+    const real = vi.mocked(apiModule.api).getMockImplementation()!;
+    let release = () => {};
+    vi.mocked(apiModule.api).mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === "DELETE") await new Promise<void>((r) => (release = r));
+      return real(method, path, body);
+    });
+    renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    await userEvent.dblClick(within(screen.getByRole("dialog", { name: "Revoke link 1?" })).getByRole("button", { name: "Revoke link" }));
+    expect(vi.mocked(apiModule.api).mock.calls.filter(([m]) => m === "DELETE")).toHaveLength(1);
+    release();
+    vi.mocked(apiModule.api).mockImplementation(real);
+  });
+
   // The server refuses to mint on an ended session, so the button must not
   // offer it.
   it("cannot mint once the session has ended", async () => {

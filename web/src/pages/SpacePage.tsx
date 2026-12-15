@@ -1098,20 +1098,6 @@ export function RoomManageModal({
     }
   }
 
-  // One dialog at a time: the confirm replaces the rename form.
-  if (confirming)
-    return (
-      <ConfirmDialog
-        title={`Delete ${room.title}?`}
-        action="Delete for everyone"
-        blocked={busy}
-        onConfirm={() => void destroy()}
-        onCancel={() => setConfirming(false)}
-      >
-        <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
-      </ConfirmDialog>
-    );
-
   return (
     <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
       <form onSubmit={rename} className="mt-2">
@@ -1130,7 +1116,7 @@ export function RoomManageModal({
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
-            data-lead=""
+            data-lead={!confirming || undefined}
             className={buttonPrimary}
             disabled={busy || !trimmed || trimmed === room.title}
           >
@@ -1141,9 +1127,20 @@ export function RoomManageModal({
 
       <div className="my-4 h-px bg-(--tt-line)" />
 
-      <button className={buttonQuiet + " text-(color:--tt-stop)"} onClick={() => setConfirming(true)}>
+      <button className={buttonQuiet} onClick={() => setConfirming(true)}>
         Delete this room…
       </button>
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete ${room.title}?`}
+          action="Delete for everyone"
+          blocked={busy}
+          onConfirm={() => void destroy()}
+          onCancel={() => setConfirming(false)}
+        >
+          <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
+        </ConfirmDialog>
+      )}
     </Modal>
   );
 }

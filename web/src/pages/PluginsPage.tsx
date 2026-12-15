@@ -576,9 +576,10 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const rollbackCancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (rollingBack) confirmRef.current?.focus();
+    // Land on the safe choice, never the action.
+    if (rollingBack) rollbackCancelRef.current?.focus();
   }, [rollingBack]);
   const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
   const uninstall = useMutation({
@@ -634,7 +635,6 @@ function InstalledCard({
                     }}
                   >
                     <button
-                      ref={confirmRef}
                       type="button"
                       className={direction(h.version, install.version) === "upgrade" ? buttonPrimary : buttonDanger}
                       disabled={rollback.isPending}
@@ -642,7 +642,7 @@ function InstalledCard({
                     >
                       {direction(h.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} {h.version}
                     </button>
-                    <button type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
+                    <button ref={rollbackCancelRef} type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
                       Cancel
                     </button>
                   </span>
@@ -675,7 +675,7 @@ function InstalledCard({
           >
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
-          <button type="button" className={`${buttonQuiet} text-(color:--tt-stop)`} onClick={() => setConfirming(true)}>
+          <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
             Uninstall…
           </button>
         </div>
