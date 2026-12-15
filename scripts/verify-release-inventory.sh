@@ -39,10 +39,15 @@ jq -e --arg tag "$tag" '(.tag_name == $tag) and (.draft == false) and (.prerelea
   fail "expected published stable release $tag"
 
 assets=("parley-$tag-compose.yml" "parley-$tag-kubernetes.yml")
-# These releases were published before the web notice archive was introduced.
+notice_asset="parley-$tag-web-notices.tar.gz"
+# These releases were published before the workflow produced the web notice archive.
 case "$tag" in
-  v0.27.0|v0.28.0|v0.29.0|v0.30.0) ;;
-  *) assets+=("parley-$tag-web-notices.tar.gz") ;;
+  v0.27.0|v0.28.0|v0.29.0|v0.30.0|v0.31.0)
+    if jq -e --arg name "$notice_asset" 'any(.assets[]; .name == $name)' "$metadata" >/dev/null; then
+      assets+=("$notice_asset")
+    fi
+    ;;
+  *) assets+=("$notice_asset") ;;
 esac
 for suffix in '' '-fips'; do
   for source in '' '-source'; do

@@ -195,7 +195,7 @@ printf '%s\n' '{"bomFormat":"CycloneDX","components":[{}]}' >"$test_asset"
 mv "$tmp/assets/retrospective-$version.parley" "$tmp/assets/retrospective-$version-UNSIGNED.parley"
 metadata
 expect_failure 'ambiguous plugin inventory'
-rm "$tmp/assets/parley-plugin-signing.pub"
+mv "$tmp/assets/parley-plugin-signing.pub" "$tmp/signing-key"
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF '**Unsigned plugin**' "$tmp/report"
@@ -203,15 +203,41 @@ if grep -qF 'Verified signed plugin' "$tmp/report"; then
   echo 'unsigned plugin reported as signed' >&2
   exit 1
 fi
-# The historical inventory still passes with 14 assets. A new release must
-# identify a valid notice archive even if the other artifacts all pass.
-old_tag=$tag
-tag=v0.31.0
-export FIXTURE_TAG=$tag
-for artifact in "$tmp/assets/parley-$old_tag".* "$tmp/assets/parley-$old_tag-"*; do
-  name=${artifact##*/}
-  mv "$artifact" "$tmp/assets/parley-$tag${name#"parley-$old_tag"}"
+retag_assets() {
+  local old_tag=$tag artifact name
+  tag=$1
+  export FIXTURE_TAG=$tag
+  for artifact in "$tmp/assets/parley-$old_tag".* "$tmp/assets/parley-$old_tag-"*; do
+    name=${artifact##*/}
+    mv "$artifact" "$tmp/assets/parley-$tag${name#"parley-$old_tag"}"
+  done
+}
+
+# v0.31.0 shipped the 14-asset signed inventory without a web notice archive.
+retag_assets v0.31.0
+mv "$tmp/assets/retrospective-$version-UNSIGNED.parley" "$tmp/assets/retrospective-$version.parley"
+mv "$tmp/signing-key" "$tmp/assets/parley-plugin-signing.pub"
+metadata
+jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
+run || { cat "$tmp/errors" >&2; exit 1; }
+grep -qF 'Verified signed plugin' "$tmp/report"
+for required in "$tmp/assets/"*; do
+  name=${required##*/}
+  mv "$required" "$tmp/missing-asset"
+  metadata
+  expect_failure "missing, empty, duplicate or unhashed asset: $name"
+  mv "$tmp/missing-asset" "$required"
 done
+
+# The historical exemption permits absence. An attached archive still has to validate.
+archive="$tmp/assets/parley-$tag-web-notices.tar.gz"
+printf '%s\n' 'not a tar.gz archive' >"$archive"
+metadata
+expect_failure 'web notices:'
+rm "$archive"
+
+# A future tag still needs a valid notice archive even with all other assets present.
+retag_assets v0.32.0
 archive="$tmp/assets/parley-$tag-web-notices.tar.gz"
 metadata
 expect_failure "missing, empty, duplicate or unhashed asset: ${archive##*/}"
