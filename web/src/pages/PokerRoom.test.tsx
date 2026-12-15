@@ -857,6 +857,35 @@ describe("PokerRoom save offer", () => {
     expect(screen.getByText(/^Saved 8 to/)).toBeTruthy();
   });
 
+  it("refreshes the room when an override save conflicts, and the next save closes the deck", async () => {
+    let saves = 0;
+    const env = revealed(3);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      if (url.includes("/jira/connection")) return Promise.resolve(new Response("", { status: 404 }));
+      if (url.includes("/actions/story")) {
+        saves++;
+        return Promise.resolve(saves === 1
+          ? new Response(JSON.stringify({ error: "story changed; review latest" }), { status: 409 })
+          : new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(env), { status: 200 }));
+    });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(roomCalls(fetchSpy).map(([, init]) => (init as RequestInit | undefined)?.method ?? "GET")).toEqual(["PATCH", "GET"]));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Choose a different estimate" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+  });
+
   it("does not offer a member a different value", () => {
     const env = revealed(3);
     renderApp(<PokerRoom env={env} me={me} />);
