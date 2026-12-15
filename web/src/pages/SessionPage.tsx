@@ -457,7 +457,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             onConfirm={() => {
               setConfirmEnd(false);
               void chair(() => api("DELETE", `/api/sessions/${env.id}`), "Could not end the room. Try again.").then(
-                (ok) => ok && toast("Session closed — members can still open the results"),
+                (ok) => ok && toast("Room closed — members can still open the results"),
               );
             }}
           >

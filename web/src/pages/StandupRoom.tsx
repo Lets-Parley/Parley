@@ -853,7 +853,7 @@ export function StandupRoom({
       try {
         await flush();
       } catch {
-        throw new Error("Your last changes could not be saved, so the session is still open. Try again.");
+        throw new Error("Your last changes could not be saved, so the room is still open. Try again.");
       }
       await api("DELETE", `/api/sessions/${env.id}`);
       if (closeGeneration.current === generation) setCloseAcknowledged(true);
@@ -1305,6 +1305,7 @@ export function StandupRoom({
     return { rest, text: after ? `Next: ${nameOf(after.userId)}` : ends ? "Last turn" : "" };
   });
 
+  const iAmWriting = waitingOn.some((p) => p.userId === me.id);
   const rosterLine =
     speakers.length === 0
       ? env.participants.some((p) => !p.spectator && env.presence.includes(p.userId))
@@ -1312,7 +1313,7 @@ export function StandupRoom({
         : "Waiting for people to join"
       : waitingOn.length === 0
         ? "Everyone is ready."
-        : `${listNames(waitingOn.map((p) => nameOf(p.userId)))} ${waitingOn.length === 1 ? "is" : "are"} still writing.`;
+        : `${listNames([...(iAmWriting ? ["You"] : []), ...waitingOn.filter((p) => p.userId !== me.id).map((p) => nameOf(p.userId))])} ${waitingOn.length === 1 && !iAmWriting ? "is" : "are"} still writing.`;
 
   // One felt, one friction: every card on it slides under the same mu.
   const CARD_MU = 2400;
@@ -1579,7 +1580,7 @@ export function StandupRoom({
         )}
         {failRow("chrome")}
         <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-[var(--tt-ink-soft)]" : "sr-only"}>
-          {closeAcknowledged && "Session closed — members can still open the results"}
+          {closeAcknowledged && "Room closed — members can still open the results"}
         </p>
         {ended && (
           <EndedBanner

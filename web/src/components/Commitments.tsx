@@ -66,7 +66,7 @@ const LET_GO_MS = 600;
  *  the same beat. */
 const LEAVING = "motion-safe:animate-[let-go_var(--dur-flip)_var(--ease-settle)_var(--dur-flip)_both]";
 
-/** "Done" is the go-green answer, as the Tabletop prototype draws it. */
+/** "Landed" is the go-green answer, as the Tabletop prototype draws it. */
 const buttonGo =
   "tt-btn tt-btn-go tt-btn-flat touch-hit min-h-11!";
 
@@ -315,14 +315,14 @@ export function Commitments({
 }
 
 /**
- * One row: the commitment as prose, the answer as three chips. Done is `go`,
+ * One row: the commitment as prose, the answer as three chips. Landed is `go`,
  * because landing something is a confirm that closes a state; Still on it and
  * Dropped stay transparent, because not landing something is not a failure and
  * must never be dressed as one.
  *
  * The answers resolve differently because the server treats them differently.
  * Still on it keeps the commitment open, so the row settles in place and offers a way back — the previous one-way No could only be undone by
- * reloading. Done and Dropped close it for good: `answer` only matches rows with
+ * reloading. Landed and Dropped close it for good: `answer` only matches rows with
  * `closed_at is null`, so nothing on the wire can reopen one. A "Change" there
  * would be a button that could only ever 404, so those paths say what
  * happened, holds still long enough to be read, and leaves.
@@ -373,7 +373,7 @@ function CommitmentRow({
   const busyRef = useRef(false);
   // A remove that succeeded leaves the row on screen until the broadcast drops
   // it. Nothing about the confirm changes in that gap, so the guard stays
-  // latched rather than arming a second Remove it that could only 404.
+  // latched rather than arming a second Delete it that could only 404.
   const latched = useRef(false);
   const li = useRef<HTMLLIElement>(null);
   // Focus is moved onto Keep it when the confirm opens, so the second step is a
@@ -448,10 +448,10 @@ function CommitmentRow({
         li.current?.focus();
         onNote?.(
           next === "landed"
-            ? "Marked as landed."
+            ? "Landed."
             : next === "dropped"
               ? "Dropped — it will not carry over."
-              : "Still open — it carries over to the next standup.",
+              : "Still on it — it carries over to the next standup.",
         );
       },
     );
@@ -521,7 +521,7 @@ function CommitmentRow({
                   onClick={() => answered("landed")}
                 >
                   <CheckGlyph />
-                  Done
+                  Landed
                 </button>
                 <button
                   type="button"
@@ -550,7 +550,7 @@ function CommitmentRow({
               <span className={`flex items-center gap-1 ${SETTLE}`}>
                 <span className="text-sm font-semibold text-[var(--tt-ink-soft)]">
                   {shownAnswer === "carried"
-                    ? "Not yet — it carries over."
+                    ? "Still on it — it carries over."
                     : shownAnswer === "dropped"
                       ? "Dropped."
                       : "Landed."}
@@ -628,12 +628,12 @@ function CommitmentRow({
                         return;
                       }
                       latched.current = true;
-                      onNote?.("Commitment removed.");
+                      onNote?.("Commitment deleted.");
                     },
                   )
                 }
               >
-                Remove it
+                Delete it
               </button>
             </span>
           ) : (
@@ -653,10 +653,10 @@ function CommitmentRow({
                     onClick={() => {
                       close();
                       setConfirming(true);
-                      onNote?.("Remove this commitment? Confirm or keep it.");
+                      onNote?.("Delete this commitment? Deleting leaves no record of it. Confirm or keep it.");
                     }}
                   >
-                    Remove
+                    Delete
                   </button>
                 )}
               </ActionMenu>
