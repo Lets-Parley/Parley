@@ -1530,16 +1530,16 @@ export const QueueEstimatedOnTableAt390 = queueAt("phone");
  * After a reveal the facilitator opens the deck inline to save a value other than the consensus (#1396).
  * The consensus save keeps the one edge; the inline deck and its confirm stay quiet.
  */
-function overrideEnv(deck?: string[]): Envelope {
+function overrideEnv(cards?: string[]): Envelope {
   const e = revealedEnv(7);
-  if (deck) e.state.deck = { ...e.state.deck, values: deck };
+  if (cards) e.state.deck = { ...e.state.deck, values: cards };
   Object.assign(e.state.stories[0].results!, { median: 5, average: 5 });
   return e;
 }
-const overrideOpen = (w: "phone" | "w1440", theme: "light" | "dark", deck?: string[]): Story => ({
+const overrideOpen = (w: "phone" | "w1440", theme: "light" | "dark", cards?: string[]): Story => ({
   decorators: [room],
   globals: { viewport: { value: w, isRotated: false }, theme },
-  args: { env: overrideEnv(deck) },
+  args: { env: overrideEnv(cards) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Save a different value" }));
