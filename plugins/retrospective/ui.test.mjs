@@ -440,6 +440,37 @@ test("an initially ended board shows the ended notice and its saved notes", () =
   same(ui.document.activeElement, ui.document.body, "initial render leaves focus alone");
 });
 
+test("the action panel shows prior actions and sends the selected follow-up decision by id", () => {
+  const ui = load();
+  const row = { id: "a1", text: "Review the rollout", owner: "Taylor", status: "open" };
+  ui.push(session({ fromLastRetro: [row] }, FACILITATOR));
+  const previous = one(ui.root, "follow-ups");
+  assert.ok(previous && previous.textContent.includes("Review the rollout"));
+  assert.match(previous.textContent, /Taylor/);
+  button(previous, "Carry again").click();
+  assert.deepEqual(ui.sent(), [{ action: "set-follow-up", payload: { actionId: "a1", status: "carry" } }]);
+  ui.push(session({ stage: 3, fromLastRetro: [{ ...row, status: "carry" }] }, FACILITATOR));
+  assert.match(previous.textContent, /Will carry again/);
+  button(previous, "Mark done").click();
+  assert.deepEqual(ui.sent()[1], { action: "set-follow-up", payload: { actionId: "a1", status: "done" } });
+  ui.push(session({ stage: 3, fromLastRetro: [{ ...row, status: "done" }] }, FACILITATOR));
+  assert.equal(button(previous, "Mark done").getAttribute("aria-pressed"), "true");
+  assert.match(previous.textContent, /Done/);
+});
+
+test("all restored follow-ups and the capacity recovery instructions stay visible", () => {
+  const ui = load();
+  const fromLastRetro = Array.from({ length: 31 }, (_, i) => ({
+    id: "a" + i, text: "Earlier action " + (i + 1), owner: "", status: i < 30 ? "carry" : "open",
+  }));
+  ui.push(session({ fromLastRetro, stage: 3 }, FACILITATOR));
+  const previous = one(ui.root, "follow-ups");
+  assert.match(previous.textContent, /All 31 actions are shown/);
+  assert.match(previous.textContent, /Mark a carried action done to free a slot/);
+  assert.equal(byClass(previous, "follow-up").length, 31);
+  assert.match(previous.textContent, /Earlier action 31/);
+});
+
 function select(root, text) {
   const box = pick(root, text);
   box.checked = !box.checked;
@@ -4975,11 +5006,11 @@ test("a group's menu and an action's menu are drawn the same way", () => {
   ui.press("Escape");
 
   labeled(ui.root, "Options for action: book the room").click();
-  assert.deepEqual(menuRows(ui.root), ["[book the room]", "Set an owner…", "--", "Delete action…"]);
+  assert.deepEqual(menuRows(ui.root), ["[book the room]", "Set an owner…", "Mark done", "--", "Delete action…"]);
   assert.ok(menuItem(ui.root, "Delete action").className.split(" ").includes("danger"));
   ui.press("Escape");
   labeled(ui.root, "Options for action: tell the team").click();
-  assert.deepEqual(menuRows(ui.root), ["[tell the team]", "Change owner…", "--", "Delete action…"]);
+  assert.deepEqual(menuRows(ui.root), ["[tell the team]", "Change owner…", "Mark done", "--", "Delete action…"]);
 });
 
 test("the reorder strip is a named group of four buttons that keep the menu open, and each sends what Alt and an arrow sends", () => {
