@@ -176,6 +176,21 @@ export const NotConnectedLeads = notConnected(undefined, /^Connect Jira$/);
 export const NotConnectedLeadsPhoneDark = notConnected(undefined, /^Connect Jira$/, { ...phone, theme: "dark" });
 export const NotConnectedBesideSave = notConnected("idle", /^Save$/);
 
+/** Unsaved name or face: Connect leaves the page for Atlassian, so it waits and says why. */
+const blockedBySave = (globals?: Story["globals"]): Story => ({
+  args: { blocked: "Save or discard your name and face first. Connecting leaves this page." },
+  parameters: { save: "idle" },
+  globals,
+  play: async ({ canvasElement }) => {
+    const connect = within(canvasElement).getByRole("button", { name: "Connect Jira" });
+    await expect(connect).toBeDisabled();
+    await expect(connect).toHaveAccessibleDescription("Save or discard your name and face first. Connecting leaves this page.");
+    await oneEdge(canvasElement, /^Save$/);
+  },
+});
+export const BlockedBySave = blockedBySave();
+export const BlockedBySavePhoneDark = blockedBySave({ ...phone, theme: "dark" });
+
 /** Connect Jira handing its lead to Save goes quiet in one step: fill and text snap together from rest to quiet, never a
  *  frame between, AA on every frame (#1325). */
 const quietHandoff = (globals?: Story["globals"]): Story => ({
