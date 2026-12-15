@@ -4883,7 +4883,7 @@ describe("PokerRoom Jira write", () => {
       const spy = writeFetch();
       renderApp(<PokerRoom env={withSaved(endedAt)} me={dana} />);
       await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
-      await userEvent.click(screen.getByRole("button", { name: "Write 1 estimate" }));
+      await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
       await userEvent.click(await screen.findByRole("button", { name: "Replace with 8" }));
       expect(await screen.findByText("Replaced")).toBeTruthy();
       expect(sent(spy)).toEqual([{ all: true }, { storyIds: ["story-9"], replace: ["story-9"] }]);
@@ -4896,7 +4896,7 @@ describe("PokerRoom Jira write", () => {
       : { storyId: "story-9", outcome: "needs_confirm", key: "PLAT-10", summary: "Moved issue", ref: "PLAT-9" }] }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
     await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write 1 estimate" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
     expect(await screen.findByText("Moved issue")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-10" }));
     // Jira answered with another key, so the row names it.
@@ -4909,7 +4909,7 @@ describe("PokerRoom Jira write", () => {
     writeFetch(() => [409, { error: "no field", reason: "noField" }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
     await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write 1 estimate" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
     expect((await screen.findByRole("link", { name: "Space settings › Integrations" })).getAttribute("href")).toBe("/o/acme/s/platform-team/settings#integrations");
   });
 
@@ -4926,7 +4926,7 @@ describe("PokerRoom Jira write", () => {
     const spy = writeFetch(conflictThenReplace, true);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
     await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
-    await userEvent.dblClick(screen.getByRole("button", { name: "Write 1 estimate" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Write PLAT-9" }));
     await screen.findByRole("button", { name: "Replace with 8" });
     expect(sent(spy)).toHaveLength(1);
   });
