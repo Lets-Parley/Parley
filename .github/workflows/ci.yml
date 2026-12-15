@@ -315,6 +315,7 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
+      - run: node --test scripts/check-internal-links.test.mjs
       - run: node --test scripts/roadmap.test.mjs
       - run: npm run build
       # npm audit cannot ignore an advisory, so high and critical findings are

@@ -301,6 +301,8 @@ kubectl create secret generic parley-oidc \
 Then set `auth.oidc.existingSecret: parley-oidc` and drop `publicClient`.
 Register `<baseURL>/auth/callback` with the provider.
 
+### Mounting a private CA
+
 `image.pullSecrets` renders as the Deployment's `imagePullSecrets`. The
 chart's `extraVolumes`/`extraVolumeMounts` mount the ConfigMap into the
 container, and `extraEnv` sets `SSL_CERT_FILE` for the OIDC leg. The same
