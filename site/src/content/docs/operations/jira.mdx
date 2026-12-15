@@ -5,7 +5,7 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
 **Profile → Jira**. A facilitator who is connected can then choose **Import
@@ -71,6 +71,26 @@ on their profile. It sends them back to Atlassian to consent to
 `read:jira-work write:issue:jira offline_access`. Once granted, the profile
 says they allowed it, and **Reconnect Jira** asks for the same grant again. If the person declines, or consent
 fails, their existing connection stays as it was.
+
+## Where imported stories came from
+
+An imported story records the Jira site (its cloud id) of the importer's
+connection and the issue key Jira returned. A story typed by hand, even one
+whose reference looks like a key, records neither until that key is later
+imported from Jira into the same room; the import reads the issue live, so it
+then records the site and key on the existing story. A story that already
+records a site keeps it: importing the same key from another site changes
+nothing and reports the key as skipped.
+
+## The space's estimate field
+
+A space owner picks the Jira number field this space's estimates belong in,
+under **Space settings → Integrations → Jira estimate field**. The list comes
+from the owner's own Jira connection, on the site chosen on their profile: the
+custom fields Jira types as numbers, each shown with its name and id. Parley
+saves the field id and that site's cloud id on the space. Only a space owner
+can see or change it; with no Jira connection there is nothing to pick. This
+release still writes nothing to Jira.
 
 ## Disconnecting
 

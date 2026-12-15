@@ -806,6 +806,16 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Delete("/", a.handleDeleteStandupWebhook)
 			})
 
+			// The Jira number field a space's estimates map to. Owner-only:
+			// the list is read through the owner's own connection, and
+			// nothing is written to Jira. Off (404) unless Jira is
+			// configured; a link guest is refused 403 before any lookup.
+			r.Route("/spaces/{slug}/jira-estimate-field", func(r chi.Router) {
+				r.Use(a.requireJira, rejectLinkPrincipal, RequireUser, a.requireOrgMember, a.requireSpaceOwner)
+				r.Get("/", a.handleGetJiraEstimateField)
+				r.Put("/", a.handlePutJiraEstimateField)
+			})
+
 			// Org custody. An org admin may manage any space in the org,
 			// including a private one they are not in, and may read nothing
 			// said inside it. The gate is three deep on purpose: RequireUser

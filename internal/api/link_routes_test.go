@@ -73,6 +73,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/orgs/{org}/jira/connection":      {status: http.StatusNotFound},
 	"DELETE /api/orgs/{org}/jira/connection":   {status: http.StatusNotFound},
 	"PUT /api/orgs/{org}/jira/connection/site": {status: http.StatusNotFound},
+	// Enabled, 403 (TestJiraEstimateFieldOwnerOnly).
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
 	// The socket is not an HTTP status, so it is exercised by the WebSocket
 	// tests instead: a guest connects to the bound room, and expiry and
 	// revocation both sever it.
