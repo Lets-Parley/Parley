@@ -56,9 +56,9 @@ async function settle() {
 export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | RegExp[] = true) {
   const lead = await waitFor(
     async () => {
-      const lead = await edgeOnLead(root, label);
+      const found = await edgeOnLead(root, label);
       await leadsKeepEdge(topDialog() ?? root, root);
-      return lead;
+      return found;
     },
     { timeout: 4000 },
   );
