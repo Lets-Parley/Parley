@@ -125,8 +125,7 @@ export function NameGate({
 
   if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} />;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit() {
     try {
       let me = await api<Me>("POST", "/api/me", { name });
       // The seat is taken first; a face that fails to save leaves initials,
@@ -154,7 +153,10 @@ export function NameGate({
   return (
     <div data-world="tabletop" className="contents">
     <Modal title={title} onClose={onCancel} opaque={opaque}>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void submit();
+      }} className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-(color:--tt-ink) text-pretty">{because}</p>}
         <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
           {lapsed ? (
