@@ -166,7 +166,7 @@ export function CatalogPage() {
         )}
       </div>
       <p className="tt-sub -mt-2 max-w-prose">
-        Signed plugin bundles this instance holds, for any org to install. Every bundle was verified against a key this instance trusts.
+        Plugins this server holds, for any org to install. Details shows who signed each version.
       </p>
       <div className="tt-toolbar">
         <div className="tt-search">
@@ -227,7 +227,7 @@ export function CatalogPage() {
                 <h2>The catalog is empty</h2>
                 <p>
                   {catalog.data.can_upload
-                    ? "Add the first signed bundle, and every org on this instance can install it."
+                    ? "Add the first signed bundle, and every org on this server can install it."
                     : "An admin of the default org adds bundles here. Once one does, your org can install it."}
                 </p>
                 {catalog.data.can_upload && (
@@ -437,11 +437,11 @@ function PluginCard({
           <TtIcon name="catalog" />
         </span>
         <h2 id={headId}>
-          {name} <span className="tt-badge">{latest.version}</span>
+          {provides.length === 1 ? provides[0] : name} <span className="tt-badge">{latest.version}</span>
         </h2>
       </div>
       <p className="tt-sub">
-        {latest.key_id ? `Signed by ${signer(latest.key_id)}` : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
+        {provides.length === 1 && `${name} · `}{latest.key_id ? "Signed" : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
         {sorted.length} {sorted.length === 1 ? "version" : "versions"}
       </p>
       {provides.length > 0 && (
@@ -564,7 +564,7 @@ function Install({
   const current = installsIn[selectedOrg.slug]?.find((p) => p.name === name);
   const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
   const move = current ? direction(selectedVersion.version, current.version) : "install";
-  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
+  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Switch" : "Install";
   const action = current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}`;
   if (consent)
     return (

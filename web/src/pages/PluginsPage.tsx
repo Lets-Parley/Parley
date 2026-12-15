@@ -97,7 +97,7 @@ export function PluginsPage() {
         <p className="tt-note">
           <TtIcon name="info" size={20} />
           <span>
-            No plugin host is running on this instance (<code>PLUGIN_DIR</code> is unset), so nothing here will execute and no health can be observed.
+            Plugins can't run on this server, so nothing here will run and no health shows. Whoever runs the server turns them on by setting <code>PLUGIN_DIR</code>.
           </span>
         </p>
       )}
@@ -478,7 +478,7 @@ function InstallPanel({
           )}
           {catalog.data && plugins.length === 0 && (
             <p className="tt-sub mt-2 text-pretty">
-              No plugins are available to install yet. An instance administrator adds them on the{" "}
+              No plugins are available to install yet. An admin of the default org adds them on the{" "}
               <Link to={catalogPath} className="tt-link">
                 plugin catalog
               </Link>{" "}
@@ -505,7 +505,7 @@ function InstallPanel({
                             <span className="tt-nm tabular-nums">{v.version}</span>
                             {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
                           </span>
-                          <span className="tt-sub">{v.key_id ? `Signed · key ${v.key_id.slice(0, 8)}` : "Unsigned"}</span>
+                          <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? "Signed" : "Unsigned"}</span>
                           <span className="tt-mono" title={v.digest}>
                             {v.digest.slice(0, 12)}
                           </span>
@@ -634,7 +634,7 @@ function InstalledCard({
           <p className="tt-sub mt-1">
             {install.bundle
               ? `Bundle ${install.bundle.digest.slice(0, 12)}`
-              : "Not in catalog — still runs from PLUGIN_DIR"}
+              : "Not in the catalog. It still runs from the server's plugin folder."}
           </p>
           {/* Two steps, like uninstall: the first click only asks. */}
           {moving && (

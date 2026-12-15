@@ -147,7 +147,7 @@ function SessionRoom({ id }: { id: string }) {
   if (left) {
     return (
       <DeadEnd
-        title="No seat at this table"
+        title="No seat in this room"
         home={false}
         why="You've left this room. The guest link is spent on this browser — ask whoever shared it for a new one if you need to come back."
       />
@@ -175,7 +175,7 @@ function SessionRoom({ id }: { id: string }) {
   if (!session.data || (!guest && !session.data.orgSlug) || !identity) {
     return (
       <DeadEnd
-        title="No seat at this table"
+        title="No seat in this room"
         home={!isLinkPrincipal}
         why={
           isLinkPrincipal

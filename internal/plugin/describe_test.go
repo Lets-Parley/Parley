@@ -209,3 +209,17 @@ func TestEventsCopy(t *testing.T) {
 		t.Errorf("scoped: %q, want %q", got, want)
 	}
 }
+
+// The consent screen is app copy, and the app's word for the place is "room".
+// "Session" is the API's word and stays out of the sentences an admin reads.
+func TestConsentCopySaysRoomNotSession(t *testing.T) {
+	for _, g := range []Grant{
+		{Capability: CapabilityFetch, Scope: "api.example.com"},
+		{Capability: CapabilitySessionRead, Scope: "room-42"},
+		{Capability: CapabilitySessionPatch, Scope: "room-42"},
+	} {
+		if permits := Describe(g).Permits; strings.Contains(permits, "session") {
+			t.Errorf("%s: the consent copy says \"session\": %q", g.Capability, permits)
+		}
+	}
+}

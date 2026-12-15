@@ -207,7 +207,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 function RetryButton({ onClick }: { onClick: () => void }) {
   return (
-    <button className="tt-link touch-hit mt-3" onClick={onClick}>
+    <button type="button" className="tt-btn tt-btn-quiet touch-hit mt-3" onClick={onClick}>
       Try again
     </button>
   );

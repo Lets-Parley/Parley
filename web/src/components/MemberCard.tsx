@@ -34,9 +34,9 @@ export function MemberCard({
       : "you"
     : at
       ? here
-        ? `at this table now`
+        ? `in this room now`
         : at.title
-      : "not in a session right now";
+      : "not in a room right now";
   const name = safeDisplayName(member.name);
 
   return (
@@ -61,11 +61,11 @@ export function MemberCard({
               navigate(`/session/${at.sessionId}`);
             }}
           >
-            Go to {at.title}
+            Join {at.title}
           </button>
         ) : (
           <p className="tt-note justify-center">
-            {isYou ? "That's you" : here ? "Already at this table" : "Nothing to join yet"}
+            {isYou ? "That's you" : here ? "Already in this room" : "Nothing to join yet"}
           </p>
         )}
         {onThank && (
@@ -73,11 +73,13 @@ export function MemberCard({
             Thank {name}
           </button>
         )}
-        <p className="tt-sub text-pretty">
-          {member.spectator
-            ? "At the rail this round — watching, no hand."
-            : "You can only open sessions in spaces you're a member of."}
-        </p>
+        {(member.spectator || (at && !here && !isYou)) && (
+          <p className="tt-sub text-pretty">
+            {member.spectator
+              ? "At the rail this round — watching, no hand."
+              : "You can only join rooms in spaces you're a member of."}
+          </p>
+        )}
       </div>
     </Modal>
   );

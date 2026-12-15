@@ -79,7 +79,7 @@ true`. Consent sentences are not written in the frontend; they come from
 
 Quoted from `Describe` in `internal/plugin/describe.go`:
 
-- **fetch** (scope is an allowlist host): "Can send anything it holds — including session data it has read — to " plus the expanded host summary.
+- **fetch** (scope is an allowlist host): "Can send anything it holds — including room data it has read — to " plus the expanded host summary.
 - **kv** (unscoped): "Can store and read back data of its own on this server, under any key. It cannot see what another plugin stored."
 - **kv** (scoped): "Can store and read back data of its own on this server, under keys beginning \<scope\>. It cannot see what another plugin stored."
 - **secrets** (unscoped): "Can store and read back every secret on this instance — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."

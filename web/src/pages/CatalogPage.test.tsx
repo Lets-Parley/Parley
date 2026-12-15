@@ -248,10 +248,10 @@ describe("CatalogPage", () => {
     ] as unknown as typeof catalog.plugins;
     try {
       const { container } = renderApp(<CatalogPage />);
-      const card = await screen.findByRole("region", { name: /^retro/ });
+      const card = await screen.findByRole("region", { name: /^Retrospective/ });
       expect(card.textContent).toContain("2 versions");
-      expect(within(card).getByRole("heading").textContent).toBe("retro 1.1.0");
-      expect(card.textContent).toContain("Retrospective");
+      expect(within(card).getByRole("heading").textContent).toBe("Retrospective 1.1.0");
+      expect(card.textContent).toContain("retro · Signed · Room kind");
       await expectNoViolations(container);
       await userEvent.click(within(card).getByRole("button", { name: "Details for retro" }));
       expect(screen.getAllByText("Copy written by the server.")).toHaveLength(1);
@@ -271,7 +271,7 @@ describe("CatalogPage", () => {
     ] as unknown as typeof catalog.plugins;
     try {
       renderApp(<CatalogPage />);
-      await screen.findByRole("heading", { name: /^standup/ });
+      await screen.findByRole("heading", { name: /^Standup/ });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Type" }), "kinds");
       expect(screen.queryByRole("heading", { name: /^retro/ })).toBeNull();
       expect(screen.getByRole("list", { name: "Available plugins (1)" })).toBeTruthy();

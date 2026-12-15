@@ -473,12 +473,12 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
         {space.name}
       </h1>
       <p className="mt-1.5 text-sm text-(color:--tt-ink-soft)">
-        The table you sat at last{orgName ? `, in ${orgName}` : ""}.
+        The space you were in last{orgName ? `, in ${orgName}` : ""}.
       </p>
       {space.kudoWaiting && <KudoWaitingCue className="mt-3" lead={false} />}
 
       {open.length > 0 && (
-        <ul aria-label="Rounds open now" className="mt-5 flex flex-col gap-2">
+        <ul aria-label="Rooms open now" className="mt-5 flex flex-col gap-2">
           {open.map((s, i) => (
             <li key={s.id}>
               <Link
@@ -503,7 +503,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                     waiting on you, so it does not get the accent's weight. */}
                 {/* The first open round is the view's one edged lead (#1183). */}
                 <span className={i === 0 ? "tt-btn tt-btn-piece shrink-0 pointer-events-none" : "shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-ink)" : "text-(color:--tt-ink-soft)")}>
-                  {s.here > 0 ? "Join" : "Open"}
+                  Join
                 </span>
               </Link>
             </li>
@@ -513,12 +513,12 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
       {detail.isSuccess && open.length === 0 && (
         <p className="mt-5 flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
           <SeatedCards here={0} />
-          No round open. The table is quiet until someone deals.
+          No room open right now.
         </p>
       )}
 
       <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonLead) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
-        Go to {space.name}
+        Open {space.name}
       </Link>
     </section>
   );
@@ -856,7 +856,7 @@ export function Landing() {
         {guestRoomId && (
           <p className="max-w-md text-(color:--tt-ink-soft) text-pretty">
             You're here as a guest, from a link — this page is for accounts, not
-            your table.{" "}
+            your room.{" "}
             <Link to={`/session/${guestRoomId}`} className="tt-link">
               Back to your room
             </Link>
@@ -938,7 +938,7 @@ export function Landing() {
               <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
                 Spaces live inside an org, and your account isn't in one. Ask an
                 administrator to add you — they map your identity provider's groups
-                onto the orgs on this instance.
+                onto the orgs on this server.
               </p>
             )}
             {creatingOrg && <CreateOrgDialog onClose={() => setCreatingOrg(false)} />}
@@ -1288,7 +1288,7 @@ export function Landing() {
                                       <span className="ml-auto flex h-6 shrink-0 items-center self-start">
                                         <SeatedCards here={(sp.here ?? 0) > 0 ? 1 : 0} />
                                         <span className="sr-only">
-                                          , round open
+                                          , room open
                                           {(sp.here ?? 0) > 0 ? `, ${sp.here} at the table` : ""}
                                         </span>
                                       </span>
@@ -1310,7 +1310,7 @@ export function Landing() {
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
                             !mine.isError && <p className="px-5 py-4 text-sm text-(color:--tt-ink-soft)">
-                              No tables of yours here yet.{" "}
+                              No spaces of yours here yet.{" "}
                               {org && !header ? (
                                 <Link
                                   to={orgPath(slug)}

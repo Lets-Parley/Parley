@@ -110,7 +110,7 @@ move is refused with 409 naming the fields.
 A name and version holds one signed bundle. An unsigned bundle is stored only
 when nothing holds that name and version, but a signed one is still accepted
 after it, so one version can have both. Moving an install to another bundle of
-the **same version** re-pins it. The one case that matters: moving a running
+the **same version** re-pins it; the dialog calls this **Switch bundle**. The one case that matters: moving a running
 signed install onto the unsigned bundle of the same version, which is possible
 only with `PLUGIN_ALLOW_UNSIGNED=true`. It lowers
 the trust the install runs under and today has no extra warning

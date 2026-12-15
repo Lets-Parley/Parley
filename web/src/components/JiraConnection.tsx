@@ -111,7 +111,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   useEffect(() => {
     if (!returning.current || !st) return;
     returning.current = false;
-    if (st.connected && !st.needsReconnect) announce(st.siteName ? `Connected to ${st.siteName}` : "Connected to Jira");
+    if (st.connected && !st.needsReconnect) announce(st.siteName ? `Connected to Jira site ${st.siteName}` : "Connected to Jira");
     else setError({ org, text: DIDNT_CONNECT });
   }, [st, org, announce]);
 
@@ -228,7 +228,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
           </div>
         )}
         {row(
-          name ? `Connected to ${name}` : "Connected. Choose a Jira site above.",
+          name ? `Connected to Jira site ${name}` : "Connected. Choose a Jira site above.",
           st.canWrite ? "You allowed Parley to set an estimate field on Jira issues, as you." : null,
           disconnectBtn(true),
           false,

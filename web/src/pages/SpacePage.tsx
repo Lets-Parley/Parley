@@ -401,7 +401,7 @@ export function SpacePage() {
   }
 
   if (space.isLoading) {
-    return <Pending>Finding the table…</Pending>;
+    return <Pending>Finding the space…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
   // running, a background refetch failure sets isError while the cached space
@@ -409,7 +409,7 @@ export function SpacePage() {
   // working page with an error on one flaky response.
   if (!space.data) {
     return (
-      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
+      <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />
     );
   }
 
@@ -623,13 +623,13 @@ export function SpacePage() {
 
           {all.length === 0 ? (
             <EmptyTable
-              heading="Nothing on the table yet"
-              body={`Share the link from Invite above, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              heading="No rooms yet"
+              body={`Share the link from Invite above, then start a room. Everyone in ${sp.name} can pull up a chair.`}
               actions={
                 <>
                   {offered.some((k) => k.id === "poker") && (
                     <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
-                      Start a poker round
+                      Start a poker room
                     </button>
                   )}
                   {offered.some((k) => k.id === "standup") && (
@@ -834,10 +834,12 @@ function Details({ s }: { s: SessionSummary }) {
   return p?.kind === "poker" && p.total > 0 ? <Agreement text={progressText(p)} part={p.settled} of={p.total} /> : null;
 }
 
-/** Minutes a room ran, from its creation to its close. */
+/** How long a room ran, from its creation to its close: minutes, then hours, then days. */
 function ranFor(s: SessionSummary): string {
   const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
-  return `${min} min`;
+  if (min < 90) return `${min} min`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
 /**
@@ -1162,7 +1164,7 @@ export function RoomManageModal({
     try {
       await api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed });
       onChanged();
-      say("Session renamed");
+      say("Room renamed");
       onClose();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not rename this room.");
@@ -1382,7 +1384,7 @@ export function NewSessionModal({
             in the tab order and its focus ring lands on the chip. */}
         {/* A legend's own top margin is not laid out inside its fieldset, so
             the fieldset carries the mt-4 the old "Kind" span had. */}
-        {/* Arriving from "Start a poker round", the kind is already the
+        {/* Arriving from "Start a poker room", the kind is already the
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">

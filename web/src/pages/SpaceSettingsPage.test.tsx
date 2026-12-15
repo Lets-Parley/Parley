@@ -263,7 +263,7 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText(/Only an owner can manage this space/)).toBe(null);
-    expect(screen.getByText("Finding the table…")).toBeTruthy();
+    expect(screen.getByText("Finding the space…")).toBeTruthy();
   });
 
   it("locks out the page rather than spinning forever when identity fails to load", async () => {
@@ -1143,7 +1143,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("titles a member's page for what it holds, with no index, and names at most two owners", async () => {
+  it("titles a member's page for what it holds, with no index, and names its owners", async () => {
     view = {
       ...base,
       members: [
@@ -1157,7 +1157,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Decks and schedule" })).toBeTruthy();
     expect(screen.getByText(/Only an owner can manage this space/).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy, and 2 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, and Ed. You can see the decks and the standup schedule here.",
     );
     expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
@@ -1207,7 +1207,7 @@ describe("SpaceSettingsPage round 2", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const door = await screen.findByRole("group", { name: "Anyone who visits can walk in" });
     expect(door.querySelector("p")?.textContent).toBe(
-      "This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
+      "This server has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
     );
     expect(screen.queryByText(/Anyone in/)).toBeNull();
   });
@@ -1219,11 +1219,11 @@ describe("SpaceSettingsPage round 2", () => {
     expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector(".tt-nm")?.firstChild?.textContent)).toEqual(["Ada", "Cy", "Bob", "Di"]);
   });
 
-  it("names two owners and counts the third", async () => {
-    view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
+  it("names five owners and counts the rest", async () => {
+    view = { ...base, members: [person("ada", "Ada", "member"), ...["Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"].map((n) => person(n.toLowerCase(), n, "owner"))] } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy, and 1 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, Ed, Flo, and 2 more. You can see the decks and the standup schedule here.",
     );
   });
 
@@ -1273,8 +1273,8 @@ describe("SpaceSettingsPage round 3", () => {
     view = { ...base, visibility: "org" } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await screen.findByRole("group", { name: "Behind a join code, and listed" });
-    await waitFor(() => expect(screen.getByText(/Every visitor to this instance can find it/)).toBeTruthy());
-    expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
+    await waitFor(() => expect(screen.getByText(/Every visitor to this server can find it/)).toBeTruthy());
+    expect(await removeCodeText()).toBe("Every visitor to this server can find it and join without a code. You can add one again any time.");
   });
 
   it("shows a guest link minted on the default room when the rooms arrive after mount", async () => {
@@ -1346,7 +1346,7 @@ describe("SpaceSettingsPage standup webhook", () => {
   it("says webhooks are off when the instance is not configured, with no form", async () => {
     webhookOff = true;
     open();
-    expect(await screen.findByText(/Webhooks are off on this instance/)).toBeTruthy();
+    expect(await screen.findByText(/Webhooks are off on this server/)).toBeTruthy();
     expect(screen.getByText(/PLUGIN_SECRET_KEY/)).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
   });

@@ -23,7 +23,7 @@ const fetchGrant: DescribedGrant = {
   capability: "fetch",
   scope: "*.example.com",
   permits:
-    "Can send anything it holds — including session data it has read — to any subdomain of example.com, however deep — but not example.com itself.",
+    "Can send anything it holds — including room data it has read — to any subdomain of example.com, however deep — but not example.com itself.",
   allows: ["api.example.com", "a.b.example.com"],
   refuses: ["example.com"],
 };
@@ -795,7 +795,7 @@ describe("installing by digest", () => {
     const { container } = render();
     const user = userEvent.setup();
     await manage("legacy");
-    expect(await screen.findByText(/Not in catalog/)).toBeTruthy();
+    expect(await screen.findByText(/Not in the catalog/)).toBeTruthy();
     await user.click(within(screen.getByRole("dialog", { name: "legacy" })).getByRole("button", { name: /close/i }));
     await manage("reporter");
     expect(await screen.findByText(/d2abcdef0123/)).toBeTruthy();
@@ -1074,7 +1074,7 @@ describe("installing by digest", () => {
     expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
-  it("offers a re-pin for the running version from another bundle, and for an unpinned install", async () => {
+  it("offers a bundle switch for the running version from another bundle, and for an unpinned install", async () => {
     registry.installs = [
       {
         id: "p1", name: "reporter", version: "1.0.0", enabled: true, grants: [], provides: [],
@@ -1086,7 +1086,7 @@ describe("installing by digest", () => {
     const user = userEvent.setup();
     await user.click(await chip(/^reporter 1\.0\.0,/));
     await user.click(await screen.findByRole("checkbox", { name: /I grant it/i }));
-    await user.click(screen.getByRole("button", { name: "Re-pin to this bundle" }));
+    await user.click(screen.getByRole("button", { name: "Switch to this bundle" }));
     expect(calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback")?.[2]).toEqual({
       digest: "d1",
       key_id: "k1",

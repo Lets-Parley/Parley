@@ -14,7 +14,7 @@ import (
 //
 //   - A grant is described by what it *permits in consequence*, not by what it
 //     is called. "fetch: api.example.com" tells an operator nothing; "can send
-//     anything it holds, including session data, to api.example.com" tells them
+//     anything it holds, including room data, to api.example.com" tells them
 //     what they are agreeing to.
 //   - An unscoped grant is never described in the singular. State.Allows treats
 //     an empty scope as "any", so a grant of session:read with no scope covers
@@ -56,7 +56,7 @@ func Describe(g Grant) DescribedGrant {
 	switch g.Capability {
 	case CapabilityFetch:
 		e := ExplainAllowPattern(g.Scope)
-		out.Permits = "Can send anything it holds — including session data it has read — to " + e.Summary + "."
+		out.Permits = "Can send anything it holds — including room data it has read — to " + e.Summary + "."
 		out.Allows, out.Refuses = e.Allows, e.Refuses
 	case CapabilityKV:
 		if g.Scope == "" {
@@ -76,7 +76,7 @@ func Describe(g Grant) DescribedGrant {
 		if g.Scope == "" {
 			out.Permits = "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a planning poker or standup room, or any other plugin's rooms."
 		} else {
-			out.Permits = fmt.Sprintf("Can read the live state of the %q session only, and then only if that room runs a ceremony this plugin provides: who is seated, which of them is looking at its panel, and whatever that ceremony records.", g.Scope)
+			out.Permits = fmt.Sprintf("Can read the live state of the %q room only, and then only if that room runs a ceremony this plugin provides: who is seated, which of them is looking at its panel, and whatever that ceremony records.", g.Scope)
 		}
 	case CapabilitySessionHistory:
 		out.Permits = "Can identify the last completed room of the same ceremony in the same space when a new room is created, and use data it holds from that room in the new one."
@@ -85,7 +85,7 @@ func Describe(g Grant) DescribedGrant {
 		if g.Scope == "" {
 			out.Permits = "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."
 		} else {
-			out.Permits = fmt.Sprintf("Can change the live state of the %q session only, and then only if that room runs a ceremony this plugin provides — move that room's phase, reveal or hide what it is showing everyone in it.", g.Scope)
+			out.Permits = fmt.Sprintf("Can change the live state of the %q room only, and then only if that room runs a ceremony this plugin provides — move that room's phase, reveal or hide what it is showing everyone in it.", g.Scope)
 		}
 	case CapabilitySessionAct:
 		// Coarse on purpose: there is no per-action grant, and the scope is not
