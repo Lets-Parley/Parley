@@ -183,8 +183,8 @@ const blockedBySave = (globals?: Story["globals"]): Story => ({
   globals,
   play: async ({ canvasElement }) => {
     const connect = within(canvasElement).getByRole("button", { name: "Connect Jira" });
-    await expect(connect).toBeDisabled();
-    await expect(connect).toHaveAccessibleDescription("Save or discard your name and face first. Connecting leaves this page.");
+    await expect(connect).toHaveAttribute("aria-disabled", "true");
+    await expect(connect).toHaveAccessibleDescription(/Connecting leaves this page\.$/);
     await oneEdge(canvasElement, /^Save$/);
   },
 });

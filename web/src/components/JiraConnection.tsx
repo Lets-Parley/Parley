@@ -148,8 +148,10 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
       <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--tt-s2)" }}>{controls}</span>
     </div>
   );
+  // Held, a Connect stays focusable and keeps its own hint; the reason it waits is read after it.
+  const described = blocked ? `${ids.hint} ${ids.blocked}` : ids.hint;
   const connectBtn = (label: string, tier: "read" | "write" = "read") => (
-    <button type="button" className="tt-btn tt-btn-go" data-lead={blocked ? undefined : ""} data-jira-primary="" disabled={busy || !!blocked} aria-describedby={blocked ? ids.blocked : ids.hint} onClick={() => void connect(tier)}>
+    <button type="button" className="tt-btn tt-btn-go" data-lead={blocked ? undefined : ""} data-jira-primary="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect(tier)}>
       {connecting ? "Connecting…" : label}
     </button>
   );
@@ -237,7 +239,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
             "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
             // Optional, so it never leads a healthy profile; it is not the
             // section's focus target either.
-            <button type="button" className="tt-btn" data-line="" disabled={busy || !!blocked} aria-describedby={blocked ? ids.blocked : ids.hint} onClick={() => void connect("write")}>
+            <button type="button" className="tt-btn" data-line="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect("write")}>
               {connecting ? "Connecting…" : "Allow writing estimates"}
             </button>,
           )}

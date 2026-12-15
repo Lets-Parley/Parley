@@ -429,6 +429,22 @@ describe("health", () => {
     expect(large.querySelector("details")?.open).toBe(false);
   });
 
+  it("tells an operator switch-off from the breaker giving up, in the table and on the card", async () => {
+    const off = (id: string, reason: string) => ({ id, name: id, version: "1.0.0", enabled: false, provides: [], health: { state: "disabled", reason }, grants: [] });
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [off("calm", "an operator switched it off"), off("flaky", "it failed repeatedly, so calls to it are being refused until the cooldown expires")],
+    } as unknown as PluginRegistry;
+    render();
+    const status = async (name: string) => (await screen.findByRole("cell", { name: new RegExp(`^${name}`) })).closest("tr")!.querySelectorAll("td")[2].textContent;
+    expect(await status("calm")).toBe("Disabled — an operator switched it off");
+    expect(await status("flaky")).toBe("Disabled — it failed repeatedly, so calls to it are being refused until the cooldown expires");
+    await userEvent.click(screen.getByRole("button", { name: "Manage flaky" }));
+    const card = (await screen.findByRole("heading", { name: /flaky/ })).closest("article") as HTMLElement;
+    expect(card.textContent).toContain("Disabled — it failed repeatedly");
+  });
+
   it("gives a switched-off plugin one quiet status in the table, not Disabled plus Off", async () => {
     registry = {
       hostRunning: true,
@@ -522,11 +538,35 @@ describe("themes", () => {
   // so the panel is tested on its own; the routes it calls stay.
   const renderPanel = () => renderApp(<ThemePanel org="acme" onSay={() => {}} />);
 
-  it("is not on the plugins page", async () => {
+  it("is not on the plugins page, and with no pack applied neither is a reset", async () => {
     render();
     await screen.findByRole("button", { name: "Install" });
     expect(screen.queryByRole("heading", { name: "Theme packs" })).toBeNull();
     expect(screen.queryByLabelText(/theme pack file/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(document.querySelector("[data-theme-reset]")).toBeNull();
+  });
+
+  it("keeps a literal-color reset on the page while a stored pack is applied in this browser", async () => {
+    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
+    render();
+    expect(await screen.findByText("A theme pack is applied in this browser.")).toBeTruthy();
+    const reset = screen.getByRole("button", { name: "Reset" });
+    const style = (reset.getAttribute("style") ?? "").toLowerCase();
+    expect(style).not.toContain("var(");
+    expect(style).toMatch(/background:\s*rgb\(255, 255, 255\)/);
+    expect(reset.className).toBe("");
+    await userEvent.setup().click(reset);
+    expect(localStorage.getItem("parley:theme-pack")).toBe(null);
+    expect(calls.some(([m, p]) => m === "DELETE" && p === "/api/orgs/acme/admin/plugins/themes")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  it("puts the theme file input in the same drop surface as the bundle upload", async () => {
+    renderPanel();
+    const input = (await screen.findByLabelText(/Theme pack file/)) as HTMLInputElement;
+    expect(input.closest(".tt-drop")).not.toBeNull();
+    expect(input.accept).toBe("application/json,.json");
   });
 
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {

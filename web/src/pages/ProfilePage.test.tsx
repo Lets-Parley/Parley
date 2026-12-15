@@ -363,11 +363,24 @@ describe("/profile Jira section", () => {
     const s = await section();
     await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
     const btn = s.getByRole("button", { name: "Connect Jira" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Save or discard your name and face first. Connecting leaves this page.");
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    // Held, not disabled: it keeps focus and says both what it does and why it waits.
     expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute("aria-disabled")).toBe("true");
+    expect(btn.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)).toEqual([
+      "Connect your own Jira Cloud account to this organization, so you can import Jira issues into a poker room as its facilitator.",
+      "Save or discard your name and face first. Connecting leaves this page.",
+    ]);
+    btn.focus();
+    expect(document.activeElement).toBe(btn);
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
     await userEvent.click(btn);
+    expect(calls).toEqual([]);
+    expect(go).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(btn.hasAttribute("aria-disabled")).toBe(false);
+    btn.focus();
+    await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
     expect(calls).toEqual(["POST acme/connect"]);
   });
