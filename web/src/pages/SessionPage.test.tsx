@@ -278,13 +278,13 @@ describe("SessionPage wiring", () => {
     await waitFor(() => expect(screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ }).getAttribute("aria-checked")).toBe("true"));
   });
 
-  it("hands a member the space invite link from inside the room", async () => {
+  it("hands a member the room's invite link, which lands on this room", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderApp(<SessionPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1`);
   });
 
   it("announces a room that is still loading its component", async () => {
@@ -1173,7 +1173,7 @@ describe("SessionPage guest-link panel", () => {
     expect(screen.getByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Guest links for outsiders/ })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1#c=TEAM49`);
 
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.click(screen.getByRole("button", { name: /Guest links for outsiders/ }));

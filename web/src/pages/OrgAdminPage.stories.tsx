@@ -5,6 +5,7 @@ import { expect, userEvent, within } from "storybook/test";
 import { OrgAdminPage } from "./OrgAdminPage";
 import { PluginsPage } from "./PluginsPage";
 import { ToastProvider } from "../lib/ui";
+import { oneEdge } from "../test/oneEdge";
 
 const members = [
   { userId: "carrie", name: "Carrie Lawson", role: "admin", revokedAt: null, spaceCount: 3, lastSeenAt: "2026-12-09T10:00:00Z" },
@@ -38,6 +39,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["admin", "acme", "spaces"], empty ? [] : spaces);
   qc.setQueryData(["admin", "acme", "audit"], { pageParams: [null], pages: [empty ? [] : audit] });
   qc.setQueryData(["admin", "acme", "audit", "settings"], { retentionDays: 365 });
+  qc.setQueryData(["admin", "acme", "invites", "settings"], parameters.invites ?? { invitesEnroll: false, selfService: false });
   qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: parameters.installs ?? [] });
   qc.setQueryData(["catalog"], { can_upload: false, plugins: [] });
   return (
@@ -78,6 +80,21 @@ export const Spaces: Story = { parameters: { route: "/o/acme/admin/spaces" } };
 export const Audit: Story = { parameters: { route: "/o/acme/admin/audit" } };
 export const Plugins: Story = { parameters: { route: "/o/acme/admin/plugins" } };
 
+/** Nothing installed: the empty card's Browse catalog is the one lead and the one way in, no Install picker beside it (A17, #1376). */
+const pluginsEmpty = (viewport: string): Story => ({
+  parameters: { route: "/o/acme/admin/plugins" },
+  globals: { viewport: { value: viewport, isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await c.findByRole("heading", { name: "Nothing is installed" });
+    await expect(c.queryByRole("button", { name: "Install" })).toBeNull();
+    await expect(c.getAllByRole("link", { name: /Browse catalog/ })).toHaveLength(1);
+    await oneEdge(canvasElement, /Browse catalog/);
+  },
+});
+export const PluginsEmptyOneEdge = pluginsEmpty("wide1440");
+export const PluginsEmptyOneEdgePhone = pluginsEmpty("phone");
+
 const install = (id: string, enabled: boolean, health: { state: string; reason: string }) => ({ id, name: id, version: "1.2.0", enabled, provides: [], health, grants: [] });
 /** One status column: a running plugin, one an operator switched off, one the breaker gave up on. */
 const pluginsDisabled = (globals?: Story["globals"]): Story => ({
@@ -106,6 +123,21 @@ export const Empty: Story = { parameters: { route: "/o/acme/admin/spaces", empty
 export const WideAudit: Story = { ...Audit, globals: wide };
 export const PhoneSpaces: Story = { ...Spaces, globals: phone };
 export const PhoneMembers: Story = { globals: phone };
+/** A claimed org that lets invites add people. */
+export const InvitesAddToOrg: Story = {
+  parameters: { invites: { invitesEnroll: true, selfService: false } },
+  play: async ({ canvasElement }) => {
+    // Org policy sits in its own row, never among the member filters.
+    const select = await within(canvasElement).findByLabelText("Invite links add people to");
+    await expect(select.closest(".tt-toolbar")).toBeNull();
+    await expect(select.closest("[data-invite-row]")).not.toBeNull();
+  },
+};
+/** A claimed org whose invites seat people in their space only. */
+export const InvitesSpaceOnly: Story = { parameters: { invites: { invitesEnroll: false, selfService: false } } };
+/** A self-service org: invites always add people, so there is nothing to choose. */
+export const InvitesSelfService: Story = { parameters: { invites: { invitesEnroll: false, selfService: true } } };
+export const PhoneInvitesAddToOrg: Story = { ...InvitesAddToOrg, globals: phone };
 
 /** When starts newest first and flips on a press; the header says which way it runs. */
 export const AuditSort: Story = {

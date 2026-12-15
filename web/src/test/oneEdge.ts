@@ -13,12 +13,36 @@ export function probe(root: HTMLElement, prop: "boxShadow" | "backgroundColor" |
 /** Visible controls that wear the theme's piece edge, disabled, inert or aria-disabled ones too: a painted edge is seen either way. Hand cards are pieces, not controls. */
 export function edgedControls(root: HTMLElement) {
   const edge = probe(root, "boxShadow", "var(--tt-edge-piece)");
-  return [...root.querySelectorAll<HTMLElement>("button, a")].filter(
+  return [...root.querySelectorAll<HTMLElement>("button, a, [data-lead]")].filter(
     (b) =>
       b.checkVisibility() &&
       !b.matches(".hand-card") &&
       getComputedStyle(b).boxShadow.startsWith(edge),
   );
+}
+
+/** A lead that cannot be pressed: disabled, or aria-disabled while not pending or held pressed (DESIGN.md: a lead keeps its
+ *  edge while pending, pressed or focused). */
+const isDisabled = (el: Element) => el.matches(':disabled, [aria-disabled="true"]:not([data-pending], [data-pressed])');
+
+/** The amended One Edged Lead rule (DESIGN.md, 2026-12-14): the view's lead is the one `data-lead` control named `label`
+ *  (in the open modal, if one is); it wears the edge only while it can be pressed, so a disabled lead leaves the view with
+ *  no edge at all; and nothing else in the view is louder than it: no other control wears the ink fill. */
+async function edgeOnLead(root: HTMLElement, label: RegExp) {
+  const scope = topDialog() ?? root;
+  const leads = [...scope.querySelectorAll<HTMLElement>("[data-lead]")].filter((b) => b.checkVisibility() && label.test(b.textContent ?? ""));
+  await expect(leads.map((b) => b.textContent), "the view's lead").toHaveLength(1);
+  const [lead] = leads;
+  const lit = edgedControls(root);
+  await expect(lit.map((b) => b.textContent), isDisabled(lead) ? "a disabled lead wears no edge" : "one edge, on the lead").toEqual(isDisabled(lead) ? [] : [lead.textContent]);
+  if (!isDisabled(lead)) await expect(lit[0]).toBe(lead);
+  // Louder than the lead: the ink fill on anything else in view (a flat primary, a selected segment, a pressed chip).
+  const ink = probe(root, "backgroundColor", "var(--tt-action)");
+  const louder = [...scope.querySelectorAll<HTMLElement>("button, a")].filter(
+    (b) => b !== lead && b.checkVisibility() && !b.closest("[inert]") && !b.matches(".hand-card") && getComputedStyle(b).backgroundColor === ink,
+  );
+  await expect(louder.map((b) => b.textContent), "nothing in view is louder than the lead").toEqual([]);
+  return lead;
 }
 
 /** Waits for motion to finish, so a box is read where it rests. */
@@ -28,16 +52,13 @@ async function settle() {
   );
 }
 
-/** Exactly one control per view wears the piece edge (#1151, #1225); at a phone width nothing of it is clipped. */
+/** One lead per view, edged only while it can be pressed, nothing louder beside it (#1151, #1225, #1376); at a phone width nothing of it is clipped. */
 export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | RegExp[] = true) {
   const lead = await waitFor(
     async () => {
-      const lit = edgedControls(root);
-      await expect(lit.map((b) => b.textContent)).toHaveLength(1);
-      await expect(lit[0].textContent).toMatch(label);
-      await expect(lit[0]).toHaveAttribute("data-lead");
+      const found = await edgeOnLead(root, label);
       await leadsKeepEdge(topDialog() ?? root, root);
-      return lit[0];
+      return found;
     },
     { timeout: 4000 },
   );
@@ -118,10 +139,7 @@ async function tabWalk(root: HTMLElement, label: RegExp, order: RegExp[] | null)
     await expect(landed.has(focused)).toBe(false);
     landed.add(focused);
     visited.push(stopName(focused));
-    const lit = edgedControls(root);
-    await expect(lit.map((b) => b.textContent)).toHaveLength(1);
-    await expect(lit[0].textContent).toMatch(label);
-    await expect(lit[0]).toHaveAttribute("data-lead");
+    await edgeOnLead(root, label);
     await leadsKeepEdge(scope, root);
     if (root.contains(focused) && focused.matches(".tt-btn:focus-visible")) await expect(getComputedStyle(focused).boxShadow.endsWith(ring)).toBe(true);
   }
@@ -314,7 +332,7 @@ export function dialogLeads(label: RegExp, open?: (body: HTMLElement) => Promise
       await expect(unoccluded(lead), "the lead or its edge is covered").toBe(true);
       if (!lead.matches(':disabled, [aria-disabled="true"]')) await expect(contrastOf(lead)).toBeGreaterThanOrEqual(4.5);
       // Without the walk (user-event cannot step past a <summary>), focus is checked on the lead itself.
-      if (!walk) await focusKeepsEdge(body, lead);
+      if (!walk && !isDisabled(lead)) await focusKeepsEdge(body, lead);
     },
   });
   return [at("phone"), at("wide1440")] as const;

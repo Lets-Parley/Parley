@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { flushSync } from "react-dom";
 import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
 import { safeDisplayName } from "../lib/displayName";
@@ -22,6 +23,7 @@ import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { KudoAnswer, KudoMessageField, KudoNote, type AnswerResult } from "../components/Kudos";
 import { AsyncDigest, type CommitmentChange, type ExpectedPerson } from "../components/AsyncDigest";
 import { AwayDays } from "../components/AwayDays";
+import { blockerCount, countedEntries, OUTCOME, roundTally, SEAT_LABEL } from "../lib/standupTally";
 import { RoomToolbar } from "../components/RoomToolbar";
 import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
@@ -953,7 +955,9 @@ export function StandupRoom({
       />
     ) : null;
 
-  const skipped = st.entries.filter((e) => e.skipped);
+  const counted = countedEntries(st.entries, env.participants);
+  const tally = roundTally(counted);
+  const { skipped } = tally;
   const closing = roundDone && isFacilitator && !env.endedAt;
 
   // The closing beat. Guests may neither send nor receive — the action refuses
@@ -1047,12 +1051,10 @@ export function StandupRoom({
 
   // One derivation, two renderings: rows for the screen, joined text for the
   // clipboard. They cannot drift because the string is built from the rows.
-  const blockerRows = st.entries
-    .filter((e) => e.blockers.trim() && !e.skipped)
+  const blockerRows = tally.blocked
     .map((e) => ({ userId: e.userId, name: nameOf(e.userId), text: e.blockers.trim() }));
   const blockersText = blockerRows.map((r) => `${r.name}: ${r.text}`).join("\n");
-  const updateRows = st.entries
-    .filter((e) => e.today.trim() && !e.skipped)
+  const updateRows = tally.updates
     .map((e) => ({ userId: e.userId, name: nameOf(e.userId), text: e.today.trim() }));
   const summaryText = [
     ...updateRows.map((r) => `${r.name}: ${r.text}`),
@@ -1118,6 +1120,18 @@ export function StandupRoom({
   // moves off me), so a press is answered at once, and rises on the catch.
   const mineCaught = speaking && !!caught && caughtId === me.id;
   const myTurn = mineCaught && st.currentSpeakerId === me.id;
+  // On your turn the form folds away, but only if it is at rest: never while
+  // you are typing in it or it holds words not yet saved.
+  // Away days hide by the same rule: never while focus is inside them.
+  const [collapsed, setCollapsed] = useState(false);
+  const [awayHidden, setAwayHidden] = useState(false);
+  const [wasMyTurn, setWasMyTurn] = useState(myTurn);
+  if (wasMyTurn !== myTurn) {
+    setWasMyTurn(myTurn);
+    const typing = !!document.activeElement?.closest(".tt-su-composer");
+    setCollapsed(myTurn && !typing && saveState !== "saving" && saveState !== "error");
+    setAwayHidden(myTurn && !document.activeElement?.closest(".tt-su-away"));
+  }
   const inFlight = caughtId !== st.currentSpeakerId;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
   // Label order: ending someone else's turn while viewing another seat names
@@ -1170,6 +1184,21 @@ export function StandupRoom({
   useLayoutEffect(() => {
     if (operable) operableAt.current = performance.now();
   }, [operable, turnBtnKey]);
+  // N moves the round on for the facilitator. It never fires from a field,
+  // a menu, a dialog, with a modifier, on repeat, or while the socket is down.
+  // Skip has no undo yet (#1417), so it has no key.
+  const nKey = operable && isFacilitator && status === "live";
+  useEffect(() => {
+    if (!nKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "n" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (document.querySelector("dialog[open], [role=dialog], [role=menu]")) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      turnActionRef.current("next", { detail: 0 });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [nKey]);
   // A bar that drops away with focus inside (Done was pressed) hands focus to
   // the heading, as a phase change does, rather than to <body>.
   const turnBarRef = useRef<HTMLDivElement>(null);
@@ -1211,7 +1240,10 @@ export function StandupRoom({
       root.style.scrollPaddingBottom = before;
     };
   }, [barShown]);
-  const focusComposer = () => document.getElementById(composerId)?.focus();
+  const focusComposer = () => {
+    flushSync(() => setCollapsed(false));
+    document.getElementById(composerId)?.focus();
+  };
   const personOf = (userId: string) => people.get(userId);
   const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 
@@ -1222,14 +1254,14 @@ export function StandupRoom({
   const seatState = (e: StandupEntry, i: number): Pick<CircleSeat, "state" | "label"> => {
     if (gatheringPhase) {
       const here = env.presence.includes(e.userId) || e.userId === me.id;
-      if (readyIds.has(e.userId)) return { state: "ready", label: here ? "Ready" : "Ready, not here" };
-      return here ? { state: "writing", label: "Writing" } : { state: "absent", label: "Not here yet" };
+      if (readyIds.has(e.userId)) return { state: "ready", label: here ? SEAT_LABEL.ready : SEAT_LABEL.readyAway };
+      return here ? { state: "writing", label: SEAT_LABEL.writing } : { state: "absent", label: SEAT_LABEL.absent };
     }
-    if (e.skipped) return { state: "skipped", label: "Skipped" };
+    if (e.skipped) return { state: "skipped", label: SEAT_LABEL.skipped };
     // The seats follow the piece, like the queue: the new speaker on the catch.
-    if (e.userId === caughtId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
-    if (i < caughtIndex) return { state: "spoken", label: "Spoke" };
-    return { state: "waiting", label: caughtNext?.userId === e.userId ? "Up next" : "" };
+    if (e.userId === caughtId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : SEAT_LABEL.speaking };
+    if (i < caughtIndex) return { state: "spoken", label: SEAT_LABEL.spoken };
+    return { state: "waiting", label: caughtNext?.userId === e.userId ? SEAT_LABEL.next : "" };
   };
   const circleSeats: CircleSeat[] = st.entries.flatMap((e, i) => {
     const p = personOf(e.userId);
@@ -1256,7 +1288,7 @@ export function StandupRoom({
         me: p.userId === me.id,
         facilitator: p.userId === env.facilitatorId,
         state: here ? "writing" : "absent",
-        label: here ? "Writing" : "Not here yet",
+        label: here ? SEAT_LABEL.writing : SEAT_LABEL.absent,
       });
     }
   }
@@ -1395,8 +1427,8 @@ export function StandupRoom({
           : env.phase === "speaking"
             ? "Round ended early"
             : "Updates on file";
-  // Ended counts the way the summary does: every seat not skipped spoke.
-  const spoke = st.entries.filter((e, i) => !e.skipped && (done || i < orderIndex));
+  // Ended counts the way the summary and Present do: every seat not skipped spoke.
+  const { spoke } = tally;
   const phaseSub = gatheringPhase
     ? isFacilitator
       ? "Updates are written before the round"
@@ -1404,15 +1436,15 @@ export function StandupRoom({
     : speaking
       ? `${caughtSpoken} of ${speakers.length} spoken · ${st.secondsPerPerson} seconds each`
       : !isAsync && done
-        ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
+        ? `${spoke.length} of ${counted.length} spoke · ${blockerCount(blockerRows.length)}`
         : "";
 
-  // One edged primary per gathering view (#1151): a claimable chair, else your
-  // own I'm ready, else Start round for a facilitator with nothing to ready.
+  // One edged primary per gathering view (#1151): a claimable chair, else Start
+  // round for a facilitator, whose own I'm ready stays quiet (#1376), else your I'm ready.
   // Readiness is actionable only for someone the round counts, not a spectator.
   const claimLeads = claimable;
-  const readyLeads = !claimLeads && hasReadyAction && !iAmReady;
-  const startLeads = !claimLeads && isFacilitator && (hasReadyAction ? iAmReady : true);
+  const readyLeads = !claimLeads && !isFacilitator && hasReadyAction && !iAmReady;
+  const startLeads = !claimLeads && isFacilitator;
   const readyButton = (
     <button
       ref={readyBtn}
@@ -1495,7 +1527,7 @@ export function StandupRoom({
                   one tone into another; the same node on the hide. My own
                   Done is shown live on arrival; a second press of the Next
                   that handed it to me, inside the lock, is still dropped. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-keyshortcuts={isFacilitator ? "N" : undefined} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
@@ -1525,6 +1557,7 @@ export function StandupRoom({
               canManage={isFacilitator && !ended}
               canExport={!guest}
               present={!ended && !isAsync}
+              menuFooter={nKey && !phone && <span data-testid="key-hint">Press N to move the round on</span>}
               onAction={(a) => {
                 if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
                 else if (a === "handoff") setHandoffOpen(true);
@@ -1753,7 +1786,7 @@ export function StandupRoom({
               <div className="tt-su-recap-tally">
                 <div className="tt-su-recap-row">
                   <span className="tt-su-baton tt-su-baton-rest" ref={restBaton} aria-hidden="true"><BatonArt /></span>
-                  <p className="tt-su-tally">{spoke.length} <small>of {st.entries.length} spoke</small></p>
+                  <p className="tt-su-tally">{spoke.length} <small>of {counted.length} spoke</small></p>
                 </div>
                 {skipped.length > 0 && (
                   <p data-testid="skipped-recap" className="tt-su-recap-line">
@@ -1764,13 +1797,13 @@ export function StandupRoom({
                 )}
               </div>
               <div className="tt-su-recap-seats" aria-hidden="true">
-                {st.entries.map((e) => {
+                {counted.map((e) => {
                   const p = personOf(e.userId);
                   if (!p) return null;
                   const didSpeak = spoke.includes(e);
                   return (
                     <div key={e.userId} className="tt-su-spot" data-st={didSpeak ? "spoken" : "skipped"}>
-                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : "Skipped"} />
+                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? SEAT_LABEL.spoken : SEAT_LABEL.skipped} />
                       {didSpeak && <i className="tt-su-mark"><svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></i>}
                     </div>
                   );
@@ -1998,7 +2031,8 @@ export function StandupRoom({
               </ol>
             </section>
           )}
-          {showComposer && (
+          {/* On your turn the update is on the felt: the form waits behind its Edit my update. */}
+          {showComposer && !(myTurn && collapsed) && (
             <section className="tt-su-aside-sec tt-su-composer">
               {entryForm}
               {hasReadyAction && !(phone && !isFacilitator) && readyButton}
@@ -2016,7 +2050,7 @@ export function StandupRoom({
             </section>
           )}
           {/* A link guest has no account to be away from. */}
-          {!guest && !done && <section className="tt-su-aside-sec"><AwayDays /></section>}
+          {!guest && !done && !(myTurn && awayHidden) && <section className="tt-su-aside-sec tt-su-away"><AwayDays /></section>}
         </aside>
       )}
 
@@ -2041,7 +2075,6 @@ export function StandupRoom({
 }
 
 const FIELD_LABELS = { yesterday: "Yesterday", today: "Today", blockers: "Blockers" } as const;
-const OUTCOME = { landed: "Landed", dropped: "Dropped", carried: "Still on it" } as const;
 
 const icon = (d: string) => () => (
   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

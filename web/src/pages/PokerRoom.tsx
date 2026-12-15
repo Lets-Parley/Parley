@@ -26,6 +26,7 @@ import { Felt } from "../components/Felt";
 import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
 import { useCardThrow } from "../lib/cardThrow";
 import { StoryQueue } from "../components/StoryQueue";
+import { TtIcon } from "../components/TtIcon";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
@@ -746,6 +747,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
   if (status === "kicked") return <><ShownTheDoor message={kickReason} env={env} guest={guest} />{exitTools}</>;
 
+  // The save's confirmation reads under the title, as text, never in the action row (P26, #1376).
+  const savedLine = env.revealed && acceptedThisRound && current?.estimate ? (
+    <p data-saved="" className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
+      <span className="text-(color:--tt-go)"><TtIcon name="check" size={16} /></span>
+      <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
+    </p>
+  ) : null;
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
       <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
@@ -757,6 +765,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       </h2>
       {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
       {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{[`Accepted ${faceOf(current.estimate)}`, provenanceText(current.estimateProvenance)].filter(Boolean).join(" · ")}</p>}
+      {savedLine}
       {current.notes && (
         <p className="mt-0.5 text-xs text-(color:--tt-ink-mute)">{current.notes}</p>
       )}
@@ -811,7 +820,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   });
   // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
   const verdictLeads = lead === "verdict" && status === "live";
-  const leadClass = (on: boolean) => (on ? buttonLead : buttonPrimary);
+  const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
@@ -854,9 +863,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="tt-badge tt-badge-go tt-badge-wrap tt-badge-lg">
-              Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}
-            </span>
             {/* Nothing left to deal: ending the session is what is left to do. */}
             {nextStoryButton || (!questionFan && (
               <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
@@ -874,7 +880,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               key="save"
               data-after-reveal=""
               data-lead={verdictLeads || undefined}
-              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonGo}
+              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonQuiet}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
               data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
@@ -1357,7 +1363,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           data-fan-origin=""
           className={"flex flex-wrap items-center gap-x-4 px-5 max-[760px]:flex-col max-[760px]:items-stretch " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
         >
-          {fan ? <SplitStrip fan={fan} /> : storyOnTable}
+          {fan ? <><SplitStrip fan={fan} />{savedLine}</> : storyOnTable}
 
           <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}

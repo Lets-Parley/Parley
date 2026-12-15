@@ -11,7 +11,8 @@ import { BatonArt } from "../components/StandupCircle";
 import { api, type Envelope } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { useDocumentTitle } from "../lib/ui";
-import type { StandupEntry } from "./StandupRoom";
+import { countedEntries, roundTally, SEAT_LABEL } from "../lib/standupTally";
+import type { SessionKudo, StandupEntry } from "./StandupRoom";
 
 /**
  * The read-only record of an ended standup: who spoke, the blockers, and every
@@ -51,7 +52,8 @@ export function StandupSummaryPage({ id }: { id: string }) {
     );
   }
 
-  const { entries } = env.state as unknown as { entries: StandupEntry[] };
+  const { entries: all, kudos = [] } = env.state as unknown as { entries: StandupEntry[]; kudos?: SessionKudo[] };
+  const entries = countedEntries(all, env.participants);
   const person = (e: StandupEntry) => env.participants.find((p) => p.userId === e.userId);
   const nameOf = (e: StandupEntry) => {
     const p = person(e);
@@ -61,9 +63,11 @@ export function StandupSummaryPage({ id }: { id: string }) {
   const face = (e: StandupEntry) => (
     <Avatar name={person(e)?.name || e.name || "Someone"} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} size="md" decorative />
   );
-  const spoke = entries.filter((e) => !e.skipped);
-  const skipped = entries.filter((e) => e.skipped);
-  const blockers = spoke.filter((e) => e.blockers?.trim());
+  const { spoke, skipped, blocked: blockers, updates } = roundTally(entries);
+  const nameOfId = (userId: string) => {
+    const p = env.participants.find((x) => x.userId === userId);
+    return p ? safeDisplayName(p.name) : "Someone";
+  };
 
   return (
     <main data-world="tabletop" className="tt-su-summary">
@@ -95,7 +99,7 @@ export function StandupSummaryPage({ id }: { id: string }) {
         <div className="tt-su-recap-seats" aria-hidden="true">
           {entries.map((e) => (
             <div key={e.userId} className="tt-su-spot" data-st={e.skipped ? "skipped" : "spoken"}>
-              <Seat name={nameOf(e).split(/\s+/)[0]} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? "Skipped" : "Spoke"} />
+              <Seat name={nameOf(e).split(/\s+/)[0]} hue={person(e)?.avatarHue ?? 0} icon={person(e)?.avatarIcon} offline={e.skipped} state={e.skipped ? SEAT_LABEL.skipped : SEAT_LABEL.spoken} />
             </div>
           ))}
         </div>
@@ -116,16 +120,16 @@ export function StandupSummaryPage({ id }: { id: string }) {
               ))}
             </ul>
           ) : (
-            <p className="tt-su-mute">No blockers were raised.</p>
+            <p className="tt-su-mute">{env.phase === "speaking" ? "No blockers were heard before the round ended." : "No blockers today. Nothing is in anyone's way."}</p>
           )}
         </section>
         <section className="tt-card tt-su-card" aria-labelledby="summary-updates">
           <div className="tt-su-sec-head">
             <h2 id="summary-updates">Updates</h2>
-            <span className="tt-su-mute">{spoke.length} on file</span>
+            <span className="tt-su-mute">{updates.length} on file</span>
           </div>
           <ul aria-labelledby="summary-updates" className="tt-su-list">
-            {spoke.map((e) => (
+            {updates.map((e) => (
               <li key={e.userId} className="tt-su-upd">
                 {face(e)}
                 <div className="tt-su-upd-name"><b>{nameOf(e)}</b></div>
@@ -135,6 +139,22 @@ export function StandupSummaryPage({ id }: { id: string }) {
             ))}
           </ul>
         </section>
+        {kudos.length > 0 && (
+          <section className="tt-card tt-su-card" aria-labelledby="summary-kudos">
+            <div className="tt-su-sec-head"><h2 id="summary-kudos">Kudos</h2></div>
+            <ul className="tt-su-kudos">
+              {kudos.map((k) => (
+                <li key={k.id} className="text-sm">
+                  <span className="text-[var(--tt-ink-soft)]">
+                    <b className="text-[var(--tt-ink)]">{nameOfId(k.fromUserId)}</b> thanked <b className="text-[var(--tt-ink)]">{nameOfId(k.toUserId)}</b>
+                  </span>
+                  <span className="mt-0.5 block break-words whitespace-pre-line">{k.text}</span>
+                  {k.answer && <span className="mt-0.5 block break-words text-[var(--tt-ink-soft)]">{k.answer}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       </>
       )}

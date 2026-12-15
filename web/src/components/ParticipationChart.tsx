@@ -35,7 +35,7 @@ export function ParticipationChart({ weeks }: { weeks: TrendWeek[] }) {
   const last = shown.at(-1);
   return (
     <section className="tt-trend" aria-labelledby={titleId}>
-      <h2 id={titleId}>Participation</h2>
+      <h3 id={titleId}>Standup rhythm</h3>
       <p className="tt-trend-hint">Share of the team who answered each week, to the nearest 10%.</p>
       {shown.length === 0 ? (
         <div className="tt-trend-empty">

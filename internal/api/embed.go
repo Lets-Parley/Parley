@@ -572,7 +572,7 @@ func gateEmbedded(routes chi.Routes) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if p, ok := PrincipalFrom(r.Context()); ok && p.Embedded && !embeddedMayReach(r.Method, matchedPattern(routes, r)) {
-				http.Error(w, `{"error":"`+embeddedRefusalMessage+`"}`, http.StatusForbidden)
+				http.Error(w, `{"error":"`+embeddedRefusalMessage+`","code":"embedded"}`, http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)

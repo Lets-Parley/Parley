@@ -41,6 +41,13 @@ export class NetworkError extends TypeError {}
  * so it is replaced here rather than rendered. Everything else keeps its own
  * message: the server writes those, and they are already written for a reader.
  */
+/** The stable `code` a refusal carries, for pages that branch on which one it was. */
+export function errorCode(e: unknown): string | undefined {
+  if (!(e instanceof ApiError) || typeof e.body !== "object" || e.body === null) return undefined;
+  const code = (e.body as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   if (e instanceof NetworkError) return "Can't reach the server — check your connection and try again.";

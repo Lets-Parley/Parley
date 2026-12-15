@@ -274,7 +274,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
 /* These rules draw their own box-shadow, which outranks the shared
    :focus-visible ring, so the ring is restated after their state layer. */
-[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-days] button:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
+[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-su-q[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
@@ -571,7 +572,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-shell][data-nav="closed"] { grid-template-columns: var(--tt-rail-w) 0 minmax(0, 1fr); }
 [data-world="tabletop"][data-shell][data-nav="closed"] > [data-space-nav] { display: none; }
 [data-world="tabletop"][data-shell][data-guest] { grid-template-columns: 0 0 minmax(0, 1fr); }
-[data-world="tabletop"][data-shell] > [data-skip]:focus { position: fixed; left: 12px; top: 12px; z-index: 50; padding: 8px 14px; border-radius: var(--tt-r-control); background: var(--tt-action); color: var(--tt-action-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"][data-shell] > [data-skip]:focus { position: fixed; left: 12px; top: 12px; z-index: 50; padding: 8px 14px; border-radius: var(--tt-r-control); background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 /* Rail */
 [data-world="tabletop"] [data-rail] {
   grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 0;
@@ -1274,7 +1275,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
-[data-world="tabletop"] .tt-su-circle { position: relative; flex: 1; min-height: clamp(540px, 62vh, 880px); display: grid; place-items: center; padding: var(--tt-s6); overflow: clip; color: var(--tt-felt-ink); }
+/* The floor is the round's own height (828px with a speaker and a card), so the felt does not grow when the round starts,
+   capped by the screen under the room's header (7.5rem) so a short laptop never scrolls to see the gathering. */
+[data-world="tabletop"] .tt-su-circle { position: relative; flex: 1; min-height: min(clamp(828px, 62vh, 880px), max(540px, calc(100dvh - 7.5rem))); display: grid; place-items: center; padding: var(--tt-s6); overflow: clip; color: var(--tt-felt-ink); }
 [data-world="tabletop"] .tt-su-ring { position: absolute; inset: 0; }
 [data-world="tabletop"] .tt-su-orbit { position: absolute; inset: 10% 8%; border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.13); pointer-events: none; }
 [data-world="tabletop"] .tt-su-spot { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; width: 152px; display: flex; justify-content: center; }
@@ -1350,7 +1353,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-aside-sec { display: flex; flex-direction: column; gap: var(--tt-s2); }
 [data-world="tabletop"] .tt-su-aside > * + * { padding-top: var(--tt-s4); border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] .tt-su-aside-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--tt-s2); }
-[data-world="tabletop"] .tt-su-aside-head h3, [data-world="tabletop"] .tt-trend h2 { font: 700 1rem/1.5rem var(--tt-font-display); }
+[data-world="tabletop"] .tt-su-aside-head h3, [data-world="tabletop"] .tt-trend h3 { font: 700 1rem/1.5rem var(--tt-font-display); }
 [data-world="tabletop"] .tt-su-mute { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-su-queue { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 [data-world="tabletop"] .tt-su-q { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 8px; border: 0; border-radius: var(--tt-r-control); background: none; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); text-align: left; cursor: pointer; }
@@ -1597,7 +1600,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-live-stack] > [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt) !important; }
 [data-world="tabletop"] [data-live-more] { margin-left: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"] [data-live-join] { pointer-events: none; }
-[data-world="tabletop"] [data-live-room]:hover [data-live-join] { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
+[data-world="tabletop"] [data-live-room]:hover [data-live-join]:not([data-lead]) { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 /* Idle rooms: one hairline card of rows. */
 [data-world="tabletop"] [data-idle-rows], [data-world="tabletop"] [data-logbook] {
   margin: 0; padding: 0; list-style: none; overflow: hidden; border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card);
@@ -2009,10 +2012,11 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-switch-row] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 [data-world="tabletop"] [data-switch-row] label { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-days] { display: flex; flex-wrap: wrap; gap: 6px; }
-[data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
-[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); box-shadow: none; }
+[data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: transparent; box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+/* Pressed takes the ring every pressed toggle wears ([data-btn-group]), never an ink fill (#1376). */
+[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
 /* Schedule off: the chosen days stay readable but stop looking pressed. */
-[data-world="tabletop"] [data-days][data-off] button { background: transparent; color: var(--tt-ink-mute); cursor: not-allowed; }
+[data-world="tabletop"] [data-days][data-off] button { background: transparent; box-shadow: none; color: var(--tt-ink-mute); cursor: not-allowed; }
 [data-world="tabletop"] [data-days][data-off] button[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
 [data-world="tabletop"] [data-sched] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tt-s3); }
 [data-world="tabletop"] [data-sched] .tt-input { height: 40px; width: 100%; min-width: 0; }
@@ -2181,7 +2185,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 @media (max-width: 1100px) {
   [data-world="tabletop"][data-present] { height: auto; min-height: 100dvh; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
-  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
+  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: break-word; }
   [data-world="tabletop"][data-present] .tt-p-hist { max-width: 100%; gap: 0.4em; padding-inline: 0.75em; }
   [data-world="tabletop"][data-present] .tt-p-center, [data-world="tabletop"][data-present] .tt-p-result-wrap { flex-direction: column; gap: 1.5em; }
   [data-world="tabletop"][data-present] .tt-p-head h1 { font-size: 2.75em; }
@@ -2211,7 +2215,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"][data-present] .tt-p-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 0.25em 1em; }
   [data-world="tabletop"][data-present] .tt-p-stats > div:first-child { grid-column: 1 / -1; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
-  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
+  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: break-word; }
   [data-world="tabletop"][data-present] .tt-p-room { white-space: normal; overflow-wrap: anywhere; }
   [data-world="tabletop"][data-present] .tt-p-result { gap: 1em; }
   [data-world="tabletop"][data-present] .tt-p-stats dd { font-size: 1.25em; }
@@ -2605,7 +2609,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] :is([data-poker-hand], [data-tuck]) { transition: none; }
 }
 /* The phone's Table | Queue switch: the shown pane reads as pressed. */
-[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-surface); }
+/* The selected segment is marked by the ring, never the lead's ink fill (#1376). */
+[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
+[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 @media (max-width: 760px) {
   /* A phone room gives the header to its name: the nav toggle and tab bar are the way out. */
   [data-world="tabletop"][data-shell][data-room] [data-crumbs] [data-back] { display: none; }
@@ -2652,10 +2658,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
    button marked data-lead, as a dialog's primary is); every other filled
    button is flat. The focus ring still draws. */
 [data-world="tabletop"] .tt-btn.tt-btn-flat:not([data-lead], :focus-visible) { box-shadow: none; }
-/* A dialog's primary waits on the sunken fill until it can act (a blocked confirm, an empty form), but keeps the
-   edge: the dialog's one lead is shown from the moment it opens. */
-[data-world="tabletop"] dialog[data-modal] .tt-btn[data-lead]:is(:disabled, [aria-disabled="true"]) { box-shadow: var(--tt-edge-piece); }
-[data-world="tabletop"] dialog[data-modal] .tt-btn[data-lead][aria-disabled="true"]:focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
+/* A lead that cannot act yet (a blocked confirm, an empty form) wears no edge (#1376); a dashed outline tells it
+   from an enabled quiet button such as Cancel, in dark too, where the sunken fills meet. */
+[data-world="tabletop"] .tt-btn[data-lead]:disabled, [data-world="tabletop"] .tt-btn[data-lead][aria-disabled="true"]:not([data-pending]):not([data-pressed]) { outline: 1px dashed var(--tt-line-strong); outline-offset: -1px; }
 /* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
    (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
 [data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }

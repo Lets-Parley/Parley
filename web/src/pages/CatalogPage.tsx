@@ -469,7 +469,7 @@ function PluginCard({
         <span className="flex-1" />
         {first && !settled && <span className="tt-sub">Checking…</span>}
         {first && settled && (
-          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${name}`}>
+          <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${name}`}>
             <TtIcon name={upgradable ? "refresh" : "download"} size={16} />
             {upgradable ? "Upgrade" : "Install"}
           </button>

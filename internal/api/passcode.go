@@ -83,14 +83,17 @@ func passcodeMatches(want, got string) bool {
 	return subtle.ConstantTimeCompare([]byte(want), []byte(normalizePasscode(got))) == 1
 }
 
+// passcodeMismatch is the door's one answer to a wrong code.
+const passcodeMismatch = `{"error":"that join code doesn't match this space. join codes are 8 characters, or 6 characters for older ones — check for a typo, or ask whoever invited you.","code":"join_code_mismatch"}`
+
 func (a *app) checkSpacePasscode(w http.ResponseWriter, r *http.Request, sp store.Space, passcode string) bool {
 	key := throttleKey(r) + "|" + sp.ID
 	if !a.passcodeAttempts.take(r.Context(), key) {
-		http.Error(w, `{"error":"too many tries — wait a minute, then enter the room code again"}`, http.StatusTooManyRequests)
+		http.Error(w, `{"error":"too many tries — wait a minute, then enter the join code again"}`, http.StatusTooManyRequests)
 		return false
 	}
 	if !passcodeMatches(sp.Passcode, passcode) {
-		http.Error(w, `{"error":"that room code doesn't match this space. room codes are 8 characters, or 6 characters for older ones — check for a typo, or ask whoever invited you."}`, http.StatusForbidden)
+		http.Error(w, passcodeMismatch, http.StatusForbidden)
 		return false
 	}
 	a.passcodeAttempts.refund(r.Context(), key)
