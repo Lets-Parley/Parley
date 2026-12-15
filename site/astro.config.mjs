@@ -39,11 +39,26 @@ export default defineConfig({
           details:
             "Parley is open source (MIT), one Go binary plus Postgres, run by the team that uses it; there is no hosted service. " +
             "Planning poker, daily standup and kudos are built in. The retrospective is a WebAssembly plugin: it is not in the image " +
-            "or chart, and an operator builds it and installs it into PLUGIN_DIR. There is no public plugin registry and no " +
-            "signature verification. Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
+            "or chart. Plugins are signed .parley bundles (Ed25519). The operator trusts a signer, an admin of the default org uploads " +
+            "bundles to the instance-wide catalog, and each org's admin installs them; every replica re-verifies a bundle against its " +
+            "own trust set. Unsigned bundles run only with PLUGIN_ALLOW_UNSIGNED=true; legacy unsigned .wasm files in PLUGIN_DIR are " +
+            "read, with a warning, only when no bundle is stored for that version. There is no public plugin registry. In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
+            "person connects their own account, and Parley does not write estimates back to Jira today. " +
+            "Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +
             "or parent/child orgs. The Google Meet add-on is deployed by the operator in their own Workspace and needs https.",
           promote: ["index*", "quickstart*", "features/**", "known-limitations*"],
+          // llms-small.txt is the product overview: what Parley does, how to
+          // run it, and its limits. The long reference, security and project
+          // pages stay in llms-full.txt and in the per-topic sets below, so an
+          // assistant can fetch one topic instead of the whole site.
+          exclude: ["reference/**", "security/**", "project/**", "operations/!(deployment|single-server)"],
+          customSets: [
+            { label: "Features", paths: ["index", "quickstart", "compare", "known-limitations", "features/**"], description: "what Parley does, how it compares, and what it does not do" },
+            { label: "Operations", paths: ["operations/**"], description: "deploying, configuring, scaling, backing up and upgrading a self-hosted instance" },
+            { label: "Security", paths: ["security/**"], description: "threat model, authentication, authorization, data handling, plugin sandbox and supply chain" },
+            { label: "Reference", paths: ["reference/**"], description: "configuration, HTTP API, database schema, CSV format, limits, and the plugin API and SDK" },
+          ],
         }),
       ],
       logo: { src: "./src/assets/logo.svg" },
