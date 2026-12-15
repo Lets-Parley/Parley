@@ -68,15 +68,40 @@ Input:
 | `kind` | string | Which of your kinds the room runs |
 | `phase` | string | The room's shared phase. Yours to define; set it with `parley_session_patch` |
 | `config` | JSON | The config document the room was created with, passed through unchanged |
+| `spaceHistory` | optional object | With `session:history`, carries `ended` and, if linked, `previousSession`. See [Same-space history](#same-space-history) |
 | `spaceKey` | string | An opaque key for the room's space: the same for every room in one space, different in every other space and for every other install of a plugin. It never reveals the space's id, slug or org. Use it to keep data per space |
 
-Output: any JSON document. It becomes `state` in the room envelope and is sent
-to **every participant**, so write only what all of them may see. Hide a card's
+Output without `spaceHistory`: any JSON document. It becomes the room's
+ordinary `state`, which every participant may see. Hide a card's
 author until reveal by leaving the field out, as `plugins/retrospective` does.
 An empty output is read as `{}`. Output that is not JSON fails the call.
 
-There is no `user` in this input: one state document is built and broadcast to
-the whole room, so it cannot differ per person.
+State is built for the room. The host can select a separate projection for
+space members, and neither call receives a user ID.
+
+### Same-space history
+
+A guest with the unscoped `session:history` grant can identify one predecessor.
+At room creation the host chooses the most recently ended room of the same
+kind, space, and install. Ties use the highest room ID. A predecessor can be
+linked to only one successor, even if two rooms are created together or the
+successor is later removed. A room that already existed when the grant was
+approved gets no new link. If the predecessor is deleted, its ID is no
+longer supplied.
+
+When present, `spaceHistory` is `{ ended: boolean, previousSession?: string }`.
+The host checks the active grant and install ownership on every hook. The
+object is absent from the input of an action taken with a signed room link.
+Do not use the action body to decide whether somebody is a space member.
+
+The host first calls `on_session_state` without `spaceHistory` for the
+ordinary projection. This is the only state ever sent to a signed-link guest,
+over HTTP and WebSocket. With the grant, a separate call receives the history
+context and may return `{ format: "space-member-state-v1", spaceMemberState }`.
+The member projection must be a JSON object. The host discards other replies
+from that call and serves the ordinary projection. CSV exports require space
+membership and use the member projection when available. The host does not
+copy plugin storage.
 
 ### `on_session_action`
 
@@ -100,6 +125,7 @@ Input:
 | `action` | string | The action name, one your manifest declares |
 | `user` | string | The id of the person who acted. It matches `userId` in the roster |
 | `body` | JSON | The request body; `{}` when the caller sent none. At most 1 MiB |
+| `spaceHistory` | optional object | The same history context, supplied only for an authorized space member |
 | `spaceKey` | string | The room's space key, as in `on_session_state`. It is not sent to your panel frame |
 
 By the time the hook runs, Parley has already refused an unknown action (404),
@@ -663,6 +689,7 @@ the exceptions: both need a scope, and a grant without one allows nothing.
 | `secrets` | `parley_secret_get` | The secret's name |
 | `session:read` | `parley_session_get`; state in the UI | One session id, for `parley_session_get`. The UI is sent state whatever the scope |
 | `session:patch` | `parley_session_patch` | One session id |
+| `session:history` | Predecessor linkage and a state projection for space members | Must be empty |
 | `session:act` | `parley.act` in the UI | Not used |
 | `fetch` | `parley_fetch` | One allowed hostname; required |
 | `jobs` | `parley_job_enqueue` | The job `kind` |
@@ -672,7 +699,7 @@ the exceptions: both need a scope, and a grant without one allows nothing.
 
 ### Handling secrets and personal data
 
-- `on_session_state` output goes to everyone in the room. Never put a secret or one person's private data in it.
+- Never put a secret or one person's private data in state. When you use the separate projections, keep data from another room out of the signed-link projection.
 - Keep secrets out of `parley_log` messages and `parley_emit` payloads. A log line is read by operators, and an event is delivered to every plugin in the same organization that holds a grant for its topic. Events never reach another organization's plugins.
 - A plugin that holds both a secret and a `fetch` grant can send that secret to the allowed host. Send it only where it is needed.
 - Treat an action's `body` as untrusted input from a participant.
