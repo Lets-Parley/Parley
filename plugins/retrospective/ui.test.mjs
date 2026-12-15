@@ -405,6 +405,41 @@ const toastOf = (root) => byClass(root, "toast")[0];
 const composer = (root, title) => all(lane(root, title), (n) => n.tagName === "TEXTAREA")[0];
 const ENTER = { key: "Enter", shiftKey: false };
 
+test("the host can end and reopen the board without losing its notes or drafts", () => {
+  const ui = load();
+  const state = { cards: [card("n1", "went-well", "Shipped the pilot")] };
+  const endedAt = "2026-12-10T15:00:00Z";
+  ui.push(session(state, { ...FACILITATOR, endedAt: null }));
+  const notice = one(ui.root, "ended-notice");
+  assert.ok(notice && notice.hidden);
+  const input = composer(ui.root, "Went well");
+  input.type("Put this in the next round");
+  input.focus();
+  ui.push(session(state, { ...FACILITATOR, endedAt }));
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /This retro has ended/);
+  assert.ok(one(ui.root, "board").classList.contains("room-ended"));
+  same(ui.document.activeElement, notice, "focus goes from the composer to the ended notice");
+  input.fire("keydown", ENTER);
+  const text = one(noteWith(ui.root, "Shipped the pilot"), "note-text");
+  text.fire("dblclick");
+  absent(one(ui.root, "note-edit"), "the note cannot open an editor");
+  assert.deepEqual(ui.sent(), []);
+  ui.push(session(state, { ...FACILITATOR, endedAt: null }));
+  assert.equal(notice.hidden, true);
+  same(ui.document.activeElement, input, "reopening restores the composer focus");
+  input.fire("keydown", ENTER);
+  assert.deepEqual(ui.sent(), [{ action: "add-card", payload: { columnId: "went-well", text: "Put this in the next round" } }]);
+});
+
+test("an initially ended board shows the ended notice and its saved notes", () => {
+  const ui = load();
+  ui.push(session({ cards: [card("n1", "went-well", "Shipped the pilot")] }, { ...PARTICIPANT, endedAt: "2026-12-10T15:00:00Z" }));
+  assert.equal(one(ui.root, "ended-notice").hidden, false);
+  assert.ok(noteWith(ui.root, "Shipped the pilot"));
+  same(ui.document.activeElement, ui.document.body, "initial render leaves focus alone");
+});
+
 function select(root, text) {
   const box = pick(root, text);
   box.checked = !box.checked;
