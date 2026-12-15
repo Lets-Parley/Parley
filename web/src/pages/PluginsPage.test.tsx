@@ -967,7 +967,11 @@ describe("installing by digest", () => {
       await user.click(screen.getByRole("button", { name: "Not now" }));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
       expect(container.querySelector("[data-consent]")).toBeNull();
-      expect(await screen.findByRole("dialog", { name: "Install from the catalog" })).toBeTruthy();
+      const picker = await screen.findByRole("dialog", { name: "Install from the catalog" });
+      // Its Cancel still hands focus back to Install, not to the page body.
+      await user.click(within(picker).getByRole("button", { name: "Cancel" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Install" }));
+      await user.click(screen.getByRole("button", { name: "Install" }));
       // Picking again by keyboard reopens it.
       screen.getByRole("button", { name: /^reporter 1\.0\.0,/ }).focus();
       await user.keyboard(" ");
