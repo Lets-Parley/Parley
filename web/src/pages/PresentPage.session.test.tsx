@@ -12,7 +12,7 @@ vi.mock("../lib/socket", () => ({
   connectSession: (h: { onState: (s: unknown) => void; onStatus: (s: ConnectionStatus) => void }) => {
     hub.onState = h.onState;
     hub.onStatus = h.onStatus;
-    return () => {};
+    return { stop: () => {}, retry: () => {} };
   },
 }));
 

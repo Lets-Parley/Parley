@@ -145,7 +145,7 @@ const manageRender = () => <RoomManageModal org="acme" slug="platform-team" room
 const manage = dialogLeads(/^Rename$/);
 export const ManageRoomPhone: Story = { render: manageRender, ...manage[0] };
 export const ManageRoomWide: Story = { render: manageRender, ...manage[1] };
-const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room" }))));
+const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room…" }))));
 export const DeleteRoomPhone: Story = { render: manageRender, ...deleting[0] };
 export const DeleteRoomWide: Story = { render: manageRender, ...deleting[1] };
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -57,14 +58,19 @@ func (a *app) dispatch(w http.ResponseWriter, r *http.Request, name string) {
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 		return
 	}
+	var observeVoteCommit func(time.Duration, error)
+	if a.metrics != nil {
+		observeVoteCommit = a.metrics.observeVoteCommit
+	}
 	act.Do(w, r, session.ActionCtx{
-		Presence:   a.presence,
-		Pool:       a.pool,
-		Hub:        a.hub,
-		Broadcast:  a.broadcastState,
-		Session:    sess,
-		UserID:     p.UserID,
-		StoryLimit: a.limits.StoriesPerSession,
-		KudoLimit:  a.limits.KudosPerSpace,
+		ObserveVoteCommit: observeVoteCommit,
+		Presence:          a.presence,
+		Pool:              a.pool,
+		Hub:               a.hub,
+		Broadcast:         a.broadcastState,
+		Session:           sess,
+		UserID:            p.UserID,
+		StoryLimit:        a.limits.StoriesPerSession,
+		KudoLimit:         a.limits.KudosPerSpace,
 	})
 }

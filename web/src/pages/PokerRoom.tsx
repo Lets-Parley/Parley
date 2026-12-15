@@ -91,10 +91,11 @@ import {
   estimateRequest,
   focusedParentId,
   hasParkedDrafts,
+  indexStoryRelationships,
   parkedDraftsOf,
   nextDeal,
   splitFanOf,
-  splitParents,
+  queueParts,
   undoneSentence,
   queueDealIds,
 } from "../lib/splitFan";
@@ -161,15 +162,18 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [reopenedQuestionParentId, setReopenedQuestionParentId] = useState<string | null>(null);
   const [lastTableStoryId, setLastTableStoryId] = useState<string | null>(liveEnv.state.currentStoryId ?? null);
   const [undoSlot, setUndoSlot] = useState<HTMLElement | null>(null);
+  const liveRelationships = indexStoryRelationships(liveEnv.state.stories);
   const room = useRefreshedEnvelope(
     liveEnv,
     status,
-    draftingParentId !== null || splitParents(liveEnv.state).length > 0,
+    draftingParentId !== null || liveRelationships.parents.length > 0,
     revokeReading,
   );
   const env = room.env;
   const st = env.state;
   const planningStories = st.stories.filter(isPlanningStory);
+  const relationships = st.stories === liveEnv.state.stories ? liveRelationships : indexStoryRelationships(st.stories);
+  const queue = queueParts(planningStories, relationships);
   const isFacilitator = !guest && env.facilitatorId === me.id;
   const current: Story | undefined = st.stories.find((s) => s.id === st.currentStoryId);
   const currentParent = st.stories.find(s => s.id === current?.parentId);
@@ -330,7 +334,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canPin = (parentId: string | null) =>
     isShowableSplit(parentId) && (!isSetAside(parentId) || hasRetainedDraft || parentId === continuingParentId);
   const pinnedParentId = [draftingParentId, peekedParentId].find(canPin) ?? null;
-  const focusedFan = splitFanOf(st, focusedParentId(st, pinnedParentId));
+  const focusedFan = splitFanOf(st, focusedParentId(st, pinnedParentId, relationships));
   const fan = focusedFan && focusedFan.parent.id !== undoneParentId ? focusedFan : null;
   useEffect(() => {
     if (!env.revealed || !verdictFocus.current) return;
@@ -518,7 +522,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // A phone shows the table or the queue, one at a time, so the felt and your
   // seat fit above the hand; the room's primary moves down into the hand dock.
   const phone = useMediaQuery("(max-width: 760px)");
-  const dealNext = isFacilitator && !ended && !overlap && status === "live" ? nextDeal(planningStories, st.stories, st.currentStoryId) : undefined;
+  const dealNext = isFacilitator && !ended && !overlap && status === "live" ? nextDeal(queue, st.currentStoryId) : undefined;
   const [pane, setPane] = useState<"table" | "queue">("table");
   const measureHand = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -1413,7 +1417,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(planningStories, st.stories, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(queue, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
               <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
                 Add a story
               </button>
@@ -1514,7 +1518,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}
-        allStories={st.stories}
+        queue={queue}
         currentStoryId={ended || overlap ? null : st.currentStoryId}
         leadDeal={lead === "deal" && (!phone || pane === "queue")}
         // With no Deal drawn, the queue's Add story leads; a desktop's empty table has its own.
