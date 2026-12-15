@@ -1,7 +1,7 @@
 import { NOTE_LIMIT, OR_STORE } from "../constants/board.js";
 import { el, setText } from "../utils/dom.js";
 import { idsOf, short } from "../utils/text.js";
-import { cardById, ui, view } from "../bridge/state.js";
+import { cardById, isEnded, ui, view } from "../bridge/state.js";
 import { arrive, clockNow, motionOn } from "../utils/motion.js";
 import { notify } from "../components/notices.js";
 import { forget, propose } from "../bridge/actions.js";
@@ -16,6 +16,7 @@ import { patchLanes } from "./render.js";
 let sending = null;
 
 export function addNote(lane) {
+  if (isEnded()) return;
   const text = lane.input.value.trim().slice(0, NOTE_LIMIT);
   if (!text) return;
   lane.input.value = "";
@@ -39,7 +40,7 @@ function buildGhost(lane, text) {
     retry: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Send again" }),
     discard: el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Discard" }),
   };
-  ghost.el = el("li", { class: "note ghost" }, [
+  ghost.el = el("li", { "data-room-edit": "", class: "note ghost" }, [
     el("span", { class: "pick", "aria-hidden": "true" }),
     el("p", { class: "note-text", dir: "auto", text: text }),
     el("div", { class: "ghost-foot" }, [ghost.words, ghost.retry, ghost.discard]),
@@ -132,7 +133,7 @@ export function loseGhosts(lane) {
 }
 
 export function sendNext() {
-  if (sending) return;
+  if (sending || isEnded()) return;
   let next = null;
   for (const id in view.lanes) {
     view.lanes[id].ghosts.forEach(function (ghost) {

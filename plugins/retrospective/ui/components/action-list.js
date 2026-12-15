@@ -5,7 +5,7 @@ import {
 } from "../constants/board.js";
 import { contains, el, icon, setText, sync } from "../utils/dom.js";
 import { idsOf, plural, short } from "../utils/text.js";
-import { cardById, groupById, ui, view } from "../bridge/state.js";
+import { cardById, groupById, isEnded, ui, view } from "../bridge/state.js";
 import { buildPerson, ownerOf, showPerson } from "./people.js";
 import { animate, GLIDE, motionOn, NUDGE } from "../utils/motion.js";
 import { closePop, openPop, toggles } from "./popover.js";
@@ -35,8 +35,8 @@ const actionEmpty = el("p", {
 export const actionText = el("input", { id: "action-text", class: "field", maxlength: NOTE_LIMIT, placeholder: "e.g. Move standup to 9:30", dir: "auto" });
 const actionOwner = el("input", { id: "action-owner", class: "field", maxlength: OWNER_LIMIT, placeholder: "Nobody yet", dir: "auto" });
 const actionAdd = el("button", { type: "button", class: "btn btn-primary", text: "Add action" });
-export const actionReopen = el("button", { type: "button", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
-export const actionForm = el("div", { class: "action-form" }, [
+export const actionReopen = el("button", { type: "button", "data-room-edit": "", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
+export const actionForm = el("div", { "data-room-edit": "", class: "action-form" }, [
   el("div", { class: "stack" }, [el("label", { class: "label", for: "action-text", text: "Action" }), actionText]),
   el("div", { class: "stack narrow" }, [el("label", { class: "label", for: "action-owner", text: "Owner (optional)" }), actionOwner]),
   actionAdd,
@@ -75,7 +75,7 @@ export function sourceOf(id) {
   const card = cardById(id);
   const group = groupById(id);
   if (card && view.notes[id]) return { el: view.notes[id].el, focus: leadOf(view.notes[id]), kind: "note", name: card.text, lane: card.columnId };
-  if (group && view.groups[id]) return { el: view.groups[id].el, focus: view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
+  if (group && view.groups[id]) return { el: view.groups[id].el, focus: isEnded() ? view.groups[id].title : view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
   return null;
 }
 
@@ -195,7 +195,7 @@ function buildAction(id) {
     owner: buildPerson(),
     sources: el("ul", { class: "sources", "aria-label": "From" }),
     unowned: el("p", { class: "unowned", text: "Unassigned" }),
-    menu: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    menu: el("button", { type: "button", "data-room-edit": "", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
     more: el("button", { type: "button", class: "src" }),
     chips: bag(),
     wide: false,

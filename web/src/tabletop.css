@@ -448,7 +448,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-hand-fan] {
   container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0 8px;
 }
-[data-world="tabletop"] [data-hand] [data-hand-fan] .hand-card {
+[data-world="tabletop"] :is([data-hand], [data-override-deck]) [data-hand-fan] .hand-card {
   --w: clamp(40px, (100cqi - (var(--n) - 1) * 8px) / var(--n), 64px);
   width: var(--w); height: calc(var(--w) * 64 / 46); min-width: 0; flex: none;
   border: 0; border-radius: calc(var(--w) * 0.17); background: var(--tt-card-face); color: var(--tt-card-ink);
@@ -467,6 +467,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   --lift: -14px; box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-hand-fan] .hand-card:focus-visible { box-shadow: var(--tt-focus-ring); }
+/* The inline deck after a reveal stays quieter than the lead: the pick is an ink ring outside the card (it inverts with the theme), no lift; the consensus a dashed outline. */
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card { --lift: 0px !important; }
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card[aria-pressed="true"]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink); }
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card[data-consensus] { outline: 2px dashed var(--tt-line-strong); outline-offset: 2px; }
 [data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-focus-ring); }
 /* The played card stays readable: an outline with its value, lowered 8px. */
 [data-world="tabletop"] [data-hand-fan] .hand-card[data-played] {
@@ -1036,9 +1040,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-th] [data-sw] { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
 /* The save bar: sticky, one primary. */
 [data-world="tabletop"] [data-savebar] { display: flex; align-items: center; justify-content: flex-end; gap: var(--tt-s3); flex-wrap: wrap; padding: var(--tt-s3) var(--tt-s4); background: var(--tt-raised); border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card), var(--tt-shadow-float); position: sticky; bottom: 16px; z-index: 10; }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line] { box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line]:disabled { box-shadow: none; }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line] { box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line]:disabled { box-shadow: none; }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-msg] { margin-right: auto; display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-msg="ok"] { color: var(--tt-go); }
 [data-world="tabletop"] [data-msg="bad"] { color: var(--tt-stop); }

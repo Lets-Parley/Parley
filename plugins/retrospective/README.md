@@ -12,7 +12,7 @@ CSV. This package is that guest, plus the iframe UI.
 ## Build, sign and install
 
 ```sh
-make test bundle                     # dist/retrospective-0.3.0.parley, unsigned
+make test bundle                     # dist/retrospective-0.3.1.parley, unsigned
 make bundle KEY=path/to/signing.key  # the same, signed
 ```
 
@@ -21,7 +21,7 @@ make bundle KEY=path/to/signing.key  # the same, signed
 `plugin.wasm`, and packs it with `manifest.json` and `ui.js`. Make a key with
 `node ../../sdk/plugin-sdk/src/cli.js keygen <prefix>` (or
 `parley plugin keygen`); check a bundle with
-`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.3.0.parley`.
+`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.3.1.parley`.
 
 To install, an admin of the default org uploads the `.parley` file on the
 **Plugin catalog** page (`/catalog`), then an
@@ -45,8 +45,8 @@ The grants it asks for:
 - `session:act` — so the iframe can propose the kind's actions
 
 `make dist` also writes the legacy `PLUGIN_DIR` files:
-`dist/retrospective-0.3.0.ui.js` and `dist/retrospective-0.3.0.slots.json`,
-which are committed, and `dist/retrospective-0.3.0.wasm`, which is build output
+`dist/retrospective-0.3.1.ui.js` and `dist/retrospective-0.3.1.slots.json`,
+which are committed, and `dist/retrospective-0.3.1.wasm`, which is build output
 and is not.
 
 ## The board UI
@@ -129,6 +129,10 @@ The frame's whole interface is `window.parley`:
   listeners are attached.
 
 Feature-detect each of these; never assume them.
+
+When the facilitator ends the room, the host sends `endedAt`. The board
+shows an ended notice and lets readers review notes, stickers, and saved
+actions. Editing controls return if the facilitator reopens the room.
 
 ### Patterns worth copying
 

@@ -1,7 +1,7 @@
 import { bag } from "../utils/bag.js";
 import { contains, setText } from "../utils/dom.js";
 import { short } from "../utils/text.js";
-import { cardById, columnTitle, groupById, ui, view } from "../bridge/state.js";
+import { cardById, columnTitle, groupById, isEnded, ui, view } from "../bridge/state.js";
 import { clockNow, GLIDE, motionOn, rectOf } from "../utils/motion.js";
 import { live } from "../components/notices.js";
 import { closePop } from "../components/popover.js";
@@ -113,6 +113,7 @@ export function unswallow() {
 // button is a press.
 export function drags(handle, kind, id) {
   handle.addEventListener("pointerdown", function (ev) {
+    if (isEnded()) return;
     const owner = (kind === "group" ? view.groups : view.notes)[id];
     if (ev.button || ui.drag || !owner) return;
     // A note whose words are being typed is not carried about.

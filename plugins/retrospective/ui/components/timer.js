@@ -1,7 +1,7 @@
 import { GLYPH } from "../assets/glyphs.js";
 import { MINUTE, PRESETS, STEPS } from "../constants/board.js";
 import { el, icon, setText } from "../utils/dom.js";
-import { ui } from "../bridge/state.js";
+import { isEnded, ui } from "../bridge/state.js";
 import { viewerRole } from "./people.js";
 import { animate, clockNow, motionOn, POP, tick } from "../utils/motion.js";
 import { live, notify } from "./notices.js";
@@ -30,7 +30,7 @@ const timerButton = el("button", { type: "button", class: "btn btn-quiet btn-sma
   icon(GLYPH.clock),
   timerWord,
 ]);
-export const timerSlot = el("div", { class: "timer-slot" }, [timerFace, timerButton]);
+export const timerSlot = el("div", { "data-room-edit": "", class: "timer-slot" }, [timerFace, timerButton]);
 let timerRev = null;
 let timerEnd = 0;
 let timerLoop = 0;
@@ -71,7 +71,7 @@ export function patchTimer() {
   timerButton.setAttribute("aria-label", t ? "Timer controls" : "Set a timer");
   timerFace.hidden = !t;
   clearTimeout(timerLoop);
-  if (!t) {
+  if (!t || isEnded()) {
     timerRev = null;
     return;
   }
