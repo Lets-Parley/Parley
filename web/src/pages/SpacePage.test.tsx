@@ -328,6 +328,28 @@ describe("SpacePage invites that enroll", () => {
     }
   });
 
+  it("keeps the gate for a mistyped code, says so, and takes the corrected one", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "join_code_mismatch", "that join code doesn't match this space");
+      },
+    );
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "WRNGCDEF");
+      await waitFor(() => expect(enrollCalls().length).toBe(1));
+      expect(await screen.findByText(/doesn.t match this space/)).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "This invite link is out of date" })).toBeNull();
+      outsider(() => undefined);
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      expect(await screen.findByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
   it("dead-ends a refused enrollment without a join code prompt or the org's name", async () => {
     view = stranger;
     const original = outsider(

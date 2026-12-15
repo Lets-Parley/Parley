@@ -61,7 +61,8 @@ import { Pending } from "../components/Pending";
  * fragment, or a handle that waited out a sign-in round trip. Exactly one of
  * them is ever set, and the join door takes either.
  */
-type Invite = { passcode?: string; handle?: string };
+// typed: entered in the gate, not carried by a link, so a mismatch is a typo.
+type Invite = { passcode?: string; handle?: string; typed?: boolean };
 
 /**
  * The passcode an invite link carried, taken from the URL fragment.
@@ -433,7 +434,11 @@ export function SpacePage() {
       setEnrollOffer({ invite, orgName: r.org.name });
     } catch (e) {
       const end = enrollDeadEnd(e);
-      if (end) setEnrollOffer(end);
+      if (end === "stale" && invite.typed) {
+        // A typo, not a changed code: back to the gate with the join refusal.
+        setError(joinRefusal(e, false));
+        setRefusals((r) => ({ n: r.n + 1, code: invite.passcode }));
+      } else if (end) setEnrollOffer(end);
       else setError(errorText(e));
     }
   }
@@ -484,7 +489,7 @@ export function SpacePage() {
           locked={sp.protected}
           authMode={authMode.data?.mode}
           error={error}
-          onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          onJoin={(passcode) => attemptJoin(passcode ? { passcode, typed: true } : {})}
           refusals={refusals}
           named={isFullAccount(me.data)}
           // A code found on Home or carried by a link is held, never shown: after the
