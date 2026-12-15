@@ -976,7 +976,6 @@ export const EdgedControlsCountsHidden: Story = {
     Object.assign(seat, { className: "tt-btn", textContent: "Held seat" });
     seat.setAttribute("data-seat-btn", "");
     seat.setAttribute("aria-disabled", "true");
-    seat.style.boxShadow = "var(--tt-edge-piece)";
     // A native-disabled control a regression paints with the edge is counted too (#1325).
     const off = document.createElement("button");
     Object.assign(off, { className: "tt-btn tt-btn-piece", textContent: "Disabled piece", disabled: true });

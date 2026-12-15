@@ -122,6 +122,11 @@ describe("the empty state", () => {
     expect(ways).toHaveLength(1);
     expect(ways[0].hasAttribute("data-lead")).toBe(true);
   });
+
+  it("still opens the install flow from a catalog ?install= link with nothing installed", async () => {
+    renderApp(routed, { route: "/o/acme/admin/plugins?install=d1/k1" });
+    expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
+  });
 });
 
 describe("plugin registry recovery", () => {

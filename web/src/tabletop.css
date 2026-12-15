@@ -1159,7 +1159,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-jhelp] { font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-jmsg] { display: flex; gap: 6px; align-items: flex-start; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); background: var(--tt-stop-wash); border-radius: 8px; padding: 8px 10px; }
 [data-world="tabletop"] [data-seat-btn] { width: 100%; height: 46px; font-size: 15px; }
-/* No name yet: it takes the disabled look and drops its edge, as any control that cannot act (L3, #1376); it stays focusable and pressing it explains. */
+/* No name yet: still marigold and focusable; pressing it explains. */
+[data-world="tabletop"] [data-seat-btn][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] [data-face-strip] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-pk] { display: flex; align-items: center; gap: var(--tt-s3); justify-content: center; }
 [data-world="tabletop"] [data-arrow] { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--tt-surface); box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink); display: grid; place-items: center; }
