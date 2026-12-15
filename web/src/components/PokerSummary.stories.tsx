@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { Envelope, Story as Row } from "../lib/api";
 import { PokerSummary } from "./PokerSummary";
@@ -28,7 +29,7 @@ const env = {
 
 const meta = {
   component: PokerSummary,
-  decorators: [(S) => <MemoryRouter><div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}><S /></div></MemoryRouter>],
+  decorators: [(S) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}><S /></div></MemoryRouter></QueryClientProvider>],
   args: { env, stories, guest: false, isFacilitator: true, onReopen: () => {} },
 } satisfies Meta<typeof PokerSummary>;
 export default meta;
