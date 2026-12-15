@@ -102,7 +102,7 @@ export function PokerSummary({
   return (
     <section ref={root} data-summary data-enter={enter || undefined} aria-labelledby="poker-summary-title" className="flex flex-col gap-6 pb-8">
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 basis-[280px] flex-col gap-1.5">
           <h1 id="poker-summary-title" ref={heading} tabIndex={-1} className="font-display text-[28px] leading-tight font-bold tracking-[-0.02em] wrap-anywhere">
             {env.title || "Planning poker"}
           </h1>

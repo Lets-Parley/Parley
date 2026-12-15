@@ -350,7 +350,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 - Playing-card numerals: Geist 800 at half the card width, -0.03em.
 
 ### Named Rules
-**The 12px Floor Rule.** No text under 12px anywhere, any view. `web/src/tokens.test.ts` holds it for every px and rem size in the source, with the badge and control radii and the No Eyebrow rule beside it.
+**The 12px Floor Rule.** No text under 12px anywhere, any view. `web/src/tokens.test.ts` fails on any literal px or rem size under 12px in `web/src` (Tailwind, CSS `font-size` and `font`, inline and SVG `fontSize`); em, clamp(), calc(), custom properties and zoom are not evaluated there and rest on the rendered stories.
 
 **The No Eyebrow Rule.** No small label stacked above a heading, and labels are sentence case. A ticket ref sits inline before the title on the same line; context goes below the heading or into a presence line.
 

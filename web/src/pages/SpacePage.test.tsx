@@ -2132,7 +2132,7 @@ describe("SpacePage deck chooser", () => {
       // The word still gets a gutter, and a one-character sample still holds
       // the 20px floor the shipped decks are drawn at. Two-character samples
       // (16, XS, XL) clear the floor at ~22.5px.
-      expect(classes).toContain("px-1");
+      expect(classes).toContain("px-[3px]");
       expect(classes).toContain("min-w-5");
       // And the row wraps forwards rather than overflowing the option.
       expect([...chip.parentElement!.classList]).toContain("flex-wrap");

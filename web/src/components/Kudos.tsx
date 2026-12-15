@@ -568,8 +568,7 @@ export function Kudos({
         <span className="font-semibold text-[var(--tt-ink)]">{nameOf(k.fromUserId)}</span>{" "}
         <span className="whitespace-nowrap">thanked <span className="font-semibold text-[var(--tt-ink)]">you</span></span>
       </span>
-      {/* ink-soft, not ink-faint: on the note in the
-          dark theme ink-faint measures only 4.59:1. */}
+      {/* ink-soft on the sunken note: 6.72:1 light, 10.21:1 dark. */}
       <time dateTime={k.createdAt} className="shrink-0 text-[12px] text-[var(--tt-ink-soft)]">
         {ago(k.createdAt)}
       </time>

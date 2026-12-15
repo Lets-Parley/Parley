@@ -61,7 +61,7 @@ function dropFrames(i: number): Keyframe[] {
 }
 
 import { spacePath } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import {
   TRAY_CLEARANCE_PX,
@@ -740,10 +740,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   ) : null;
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
-      <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
-        {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
-        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>Ad hoc</span>}
-      </p>
+      {(current.ref || (currentOrdinal >= 0 && currentFamily)) && (
+        <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
+          {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
+          {current.ref && <span className="tt-mono">{current.ref}</span>}
+        </p>
+      )}
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
@@ -1237,7 +1239,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           : // Deliberately not a live region: the cue line already announces
             // "n of m voted" on every change.
             waitingOn.length > 0 &&
-            `Waiting on ${waitingOn.length > 5 ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more` : waitingOn.join(", ")}${
+            `Waiting on ${listNames(waitingOn.length > 5 ? [...waitingOn.slice(0, 5), `${waitingOn.length - 5} more`] : waitingOn)}${
               tally.away > 0 ? ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}` : ""
             }`
       }

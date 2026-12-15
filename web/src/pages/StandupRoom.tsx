@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { flushSync } from "react-dom";
 import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
 import { useCountdown, useMediaQuery, useToast } from "../lib/ui";
 import { claimState } from "../lib/derive";
@@ -1245,7 +1245,6 @@ export function StandupRoom({
     document.getElementById(composerId)?.focus();
   };
   const personOf = (userId: string) => people.get(userId);
-  const listNames = (a: string[]) => new Intl.ListFormat("en-US").format(a);
 
   // Spoken means had a turn: a skipped seat ahead of the speaker did not.
   const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);

@@ -1137,7 +1137,7 @@ describe("PokerRoom waiting list", () => {
   it("leads with you while you have not voted", () => {
     const env = envelope({ presence: ["dana", "marcus"] });
     renderApp(<PokerRoom env={env} me={dana} />);
-    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Marcus Okonjo");
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you and Marcus Okonjo");
   });
 
   it("names you first and folds the rest past five", () => {
@@ -1147,7 +1147,7 @@ describe("PokerRoom waiting list", () => {
       presence: ["dana", ...names.map((_, i) => `u${i}`)],
     });
     renderApp(<PokerRoom env={env} me={dana} />);
-    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Ann Ash, Bo Birch, Cy Cedar, Di Dogwood and 2 more");
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Ann Ash, Bo Birch, Cy Cedar, Di Dogwood, and 2 more");
   });
 
   it("tells a member who has not voted only about themselves", () => {
@@ -4816,8 +4816,10 @@ it("sets the ad hoc header in sans, with no ticket line above it", () => {
     { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
   ] as unknown as Envelope["state"]["stories"];
   env.state.currentStoryId = "q";
-  renderApp(<PokerRoom env={env} me={me} />);
-  expect(screen.queryByText(/no ticket/)).toBeNull();
+  const { container } = renderApp(<PokerRoom env={env} me={me} />);
+  // No Eyebrow: nothing stacks above the title when there is no ticket.
+  expect(container.querySelector("[data-ticket-line]")).toBeNull();
+  expect(screen.queryByText(/no ticket/i)).toBeNull();
   expect(screen.getByRole("heading", { name: "ad hoc round" }).className).not.toMatch(/font-mono/);
 });
 

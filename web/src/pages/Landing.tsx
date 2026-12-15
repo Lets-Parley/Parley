@@ -42,7 +42,7 @@ import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
 import { buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
   CARD_HOP_MS,
@@ -367,7 +367,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
     if (shown.length === 1) return shown[0] === "You" ? "You are at the table" : `${shown[0]} at the table`;
     return `${shown[0]} and ${shown[1]} at the table`;
   }
-  return `${shown.join(", ")} and ${rest} other${rest === 1 ? "" : "s"} at the table`;
+  return `${listNames([...shown, `${rest} other${rest === 1 ? "" : "s"}`])} at the table`;
 }
 
 /**

@@ -7,7 +7,7 @@ import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
 import { focusedParentId, splitFanOf, storyName } from "../lib/splitFan";
 import { StoryTree } from "../components/StoryTree";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
 import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
@@ -72,7 +72,6 @@ function leave(to: string, navigate: (to: string) => unknown) {
 
 const NO_REACTIONS: ReceivedReaction[] = [];
 
-const listNames = (a: string[]) => new Intl.ListFormat("en-US").format(a);
 
 
 /**
