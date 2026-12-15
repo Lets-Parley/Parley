@@ -4,11 +4,14 @@ Vite + React + TypeScript. `npm run build` writes `dist/`, which `go:embed`
 compiles into the Parley binary — there is no second service in production, and
 a stale `dist/` means the binary serves a stale UI.
 
+Start with the [first build and tests](../CONTRIBUTING.md#first-build-and-tests)
+from the repository root. Use these commands in `web/` during frontend work.
+
 ```sh
-npm install
+npm ci
 npm run build     # required before `go build` / `go test ./...`
 npm run dev       # Vite dev server, proxies /api and /ws to :8080
-npm test          # Vitest
+npm test -- --maxWorkers=2   # Vitest
 npm run lint      # Oxlint
 ```
 
