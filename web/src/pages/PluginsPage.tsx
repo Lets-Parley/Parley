@@ -176,8 +176,7 @@ export function PluginsPage() {
                 <tr>
                   <th scope="col">Plugin</th>
                   <th scope="col" className="tt-hide-sm">Version</th>
-                  <th scope="col" className="tt-hide-sm">Health</th>
-                  <th scope="col">On</th>
+                  <th scope="col">Status</th>
                   <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -193,11 +192,9 @@ export function PluginsPage() {
                         </div>
                       </td>
                       <td className="tt-hide-sm tabular-nums">{p.version}</td>
-                      <td className="tt-hide-sm">
-                        <HealthBadge health={p.health} />
-                      </td>
                       <td>
-                        <span className={p.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{p.enabled ? "On" : "Off"}</span>
+                        {/* One status, as on the card: switched off is a plain Disabled, never a stop badge. */}
+                        <PluginStatus enabled={p.enabled} health={p.health} />
                       </td>
                       <td className="tt-act">
                         <button
@@ -215,7 +212,7 @@ export function PluginsPage() {
                     </tr>
                     {open.has(p.id) && (
                       <tr id={`manage-${p.id}`}>
-                        <td colSpan={5}>
+                        <td colSpan={4}>
                           <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
                         </td>
                       </tr>
@@ -231,9 +228,11 @@ export function PluginsPage() {
         </div>
       )}
 
-      {/* Theme packs run nothing and never reach the server's catalog, so
-          they keep their own card rather than rows in the table above. */}
-      {!refused && !registry.isLoading && <ThemePanel org={org} onSay={say} />}
+      {/* The theme-pack panel stays hidden: packs write only --color-* tokens,
+          most of which Tabletop never reads, and apply to this browser alone.
+          It comes back when packs target --tt-*. A pack stored earlier still
+          paints the page, so its reset stays reachable. */}
+      {!refused && !registry.isLoading && <ThemeReset org={org} onSay={say} />}
     </AdminFrame>
   );
 }
@@ -263,7 +262,27 @@ const escapeHatch: React.CSSProperties = {
   cursor: "pointer",
 };
 
-function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+/** Reset only: shown while a pack is applied in this browser, drawn in literal colors like the panel's own reset. */
+export function ThemeReset({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+  const [, redraw] = useState(0);
+  if (!installedThemePack()) return null;
+  return (
+    <section style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
+      <span style={{ fontWeight: 400 }}>A theme pack is applied in this browser.</span>
+      <button type="button" style={escapeHatch} onClick={() => (resetThemePack(org, onSay), redraw((n) => n + 1))}>
+        Reset
+      </button>
+    </section>
+  );
+}
+
+function resetThemePack(org: string, onSay: (m: string) => void) {
+  uninstallThemePack();
+  api("DELETE", `${pluginsApi(org)}/themes`).catch(() => {});
+  onSay("Back to the built-in palette.");
+}
+
+export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
   const fileId = useId();
   const ackId = useId();
   const [pack, setPack] = useState<ThemePack | null>(null);
@@ -310,9 +329,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
   }
 
   function reset() {
-    uninstallThemePack();
-    api("DELETE", `${base}/themes`).catch(() => {});
-    onSay("Back to the built-in palette.");
+    resetThemePack(org, onSay);
     redraw((n) => n + 1);
   }
 
@@ -510,7 +527,12 @@ function InstallPanel({
           org={org}
           bundle={active}
           installs={installs}
-          onClose={() => choose(null)}
+          onClose={() => {
+            // Not now from a picked version goes back to the picker, to compare another.
+            const fromPicker = chosen !== null;
+            choose(null);
+            setPicking(fromPicker);
+          }}
           onDone={(said) => {
             choose(null);
             onSay(said);
@@ -596,7 +618,7 @@ function InstalledCard({
           </h3>
           {/* One status: a switched-off plugin is Disabled whatever its last health. */}
           <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
-            {install.enabled ? <HealthBadge health={health} /> : <span className="tt-badge">Disabled</span>}
+            <PluginStatus enabled={install.enabled} health={health} />
           </p>
           {health.lastError && (
             <p className="tt-sub mt-1">
@@ -1016,6 +1038,17 @@ function SettingsEditor({
 // little noisy, but it is honest at the one place an operator's eye actually
 // lands — the card for the plugin they're looking at — without them having to
 // remember a banner they scrolled past.
+/** One status. Off is a quiet Disabled, and its reason says whether an operator or the breaker switched it off. */
+function PluginStatus({ enabled, health }: { enabled: boolean; health: InstalledPlugin["health"] }) {
+  if (enabled) return <HealthBadge health={health} />;
+  return (
+    <>
+      <span className="tt-badge">Disabled</span>
+      {health.reason && <> — {health.reason}</>}
+    </>
+  );
+}
+
 function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
   const word =
     health.state === "healthy"

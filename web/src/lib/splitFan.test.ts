@@ -325,11 +325,11 @@ describe("asking about the parent of a finished split", () => {
     expect(parentDeclineRequest(fan)).toEqual({ parentId: "parent", answer: "none", expectedSplitRevision: 2 });
   });
   it("names every provenance, including a total", () => {
-    expect(provenanceText("story-total")).toBe("Story total");
-    expect(provenanceText("poker")).toBe("Poker");
-    expect(provenanceText("facilitator-set")).toBe("Facilitator-set");
-    expect(provenanceText("historical")).toBe("Historical");
-    expect(provenanceText(null)).toBe("Historical");
+    expect(provenanceText("story-total")).toBe("Sum of parts");
+    expect(provenanceText("poker")).toBe("");
+    expect(provenanceText("facilitator-set")).toBe("Set by the facilitator");
+    expect(provenanceText("historical")).toBe("Earlier estimate");
+    expect(provenanceText(null)).toBe("Earlier estimate");
   });
 });
 

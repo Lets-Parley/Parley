@@ -61,3 +61,12 @@ describe("ConnectionBanner", () => {
     expect(out.getAttribute("href")).toBe("/");
   });
 });
+
+describe("ConnectionBanner dot (#1371)", () => {
+  it("never shows the go dot while reconnecting", () => {
+    render(<ConnectionBanner status="reconnecting" />);
+    const dot = screen.getByRole("status").querySelector(".rounded-full")!;
+    expect(dot.className.includes("--tt-go")).toBe(false);
+    expect(dot.className.includes("bg-(--tt-ink-mute)")).toBe(true);
+  });
+});

@@ -133,6 +133,25 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
 
   const atCap = chosen.size >= MAX;
   const shown = new Set((issues ?? []).map((i) => i.key));
+  const shownChosen = (issues ?? []).filter((i) => chosen.has(i.key)).length;
+  const allShown = !!issues?.length && shownChosen === issues.length;
+  const someShown = shownChosen > 0 && !allShown;
+  const all = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (all.current) all.current.indeterminate = someShown;
+  });
+  // Full: nothing listed can be added, so the header box waits and the count below says why.
+  const allFull = !allShown && atCap;
+  // Select all fills up to the cap in list order, completing a partial choice; only a full list clears.
+  const toggleAll = () => {
+    if (allFull) return;
+    setChosen((prev) => {
+      const s = new Map(prev);
+      if (allShown) for (const i of issues ?? []) s.delete(i.key);
+      else for (const i of issues ?? []) if (s.size < MAX) s.set(i.key, i.summary);
+      return s;
+    });
+  };
   const row = (i: Issue) => {
     const capped = atCap && !chosen.has(i.key);
     return (
@@ -192,6 +211,12 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
         <>
           <fieldset className="mt-2 flex max-h-64 flex-col gap-1 overflow-y-auto" aria-describedby={`${id}-sel`}>
             <legend className="sr-only">Issues to import</legend>
+            {issues && issues.length > 1 && (
+              <label className="flex min-h-[44px] items-center gap-2 border-b border-(--tt-line) text-[13px] font-semibold">
+                <input ref={all} type="checkbox" className="tt-check" checked={allShown} disabled={importing} aria-disabled={allFull || undefined} aria-describedby={`${id}-sel`} onChange={toggleAll} />
+                Select all
+              </label>
+            )}
             {[...chosen].filter(([k]) => !shown.has(k)).map(([key, summary]) => row({ key, summary }))}
             {(issues ?? []).map(row)}
             {next && query && <button type="button" className={buttonQuiet + " self-start"} disabled={busy} onClick={() => void search(query, true)}>Load more</button>}

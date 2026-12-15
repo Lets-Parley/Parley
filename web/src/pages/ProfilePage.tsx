@@ -86,6 +86,14 @@ function ProfileEditor({ me }: { me: Me }) {
     };
   }, []);
 
+  // A full-page leave (reload, close, a typed URL) asks first while edits are unsaved.
+  useEffect(() => {
+    if (!dirty) return;
+    const hold = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", hold);
+    return () => window.removeEventListener("beforeunload", hold);
+  }, [dirty]);
+
   useEffect(() => {
     if (lastFace.current === face) return;
     lastFace.current = face;
@@ -273,7 +281,7 @@ function ProfileEditor({ me }: { me: Me }) {
         </div>
       </section>
       <Preferences me={me} oidc={oidc} />
-      {oidc && <JiraSection announce={setLive} />}
+      {oidc && <JiraSection announce={setLive} blocked={dirty ? "Save or discard your name and face first. Connecting leaves this page." : undefined} />}
       <SaveBar state={shownState} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
       <p role="status" aria-live="polite" className="sr-only" data-profile-live="">
         {live}
@@ -283,9 +291,9 @@ function ProfileEditor({ me }: { me: Me }) {
 }
 
 /** Jira is OIDC-only; the org list is the one the frame already loads. */
-function JiraSection({ announce }: { announce: (text: string) => void }) {
+function JiraSection({ announce, blocked }: { announce: (text: string) => void; blocked?: string }) {
   const orgs = useQuery({ queryKey: ["my-orgs"], queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"), staleTime: 60_000, retry: false });
-  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} announce={announce} /> : null;
+  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} announce={announce} blocked={blocked} /> : null;
 }
 
 const THEMES = [
@@ -306,6 +314,7 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
   return (
     <section aria-labelledby={headId} data-profile-sec="">
       <h2 id={headId}>Preferences</h2>
+      <p data-hint="" data-profile-instant="" style={{ margin: 0 }}>Saves instantly. Save and Discard cover only your name and face.</p>
       <div data-profile-prefs="">
         <div data-profile-pref="">
           <span id={themeId} data-profile-pref-label="">
@@ -337,9 +346,10 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
                 // The save shows the choice and then what the server holds; nothing to roll back here.
-                saveNotificationSounds(qc, on, me.id).catch((err) => {
-                  say(errorText(err));
-                });
+                saveNotificationSounds(qc, on, me.id).then(
+                  () => say(on ? "Notification sounds on" : "Notification sounds off"),
+                  (err) => say(errorText(err)),
+                );
               }}
             />
         </div>

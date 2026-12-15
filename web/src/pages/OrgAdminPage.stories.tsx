@@ -39,7 +39,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["admin", "acme", "audit"], { pageParams: [null], pages: [empty ? [] : audit] });
   qc.setQueryData(["admin", "acme", "audit", "settings"], { retentionDays: 365 });
   qc.setQueryData(["admin", "acme", "invites", "settings"], parameters.invites ?? { invitesEnroll: false, selfService: false });
-  qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: [] });
+  qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: parameters.installs ?? [] });
   qc.setQueryData(["catalog"], { can_upload: false, plugins: [] });
   return (
     <QueryClientProvider client={qc}>
@@ -78,6 +78,31 @@ export const Members: Story = {};
 export const Spaces: Story = { parameters: { route: "/o/acme/admin/spaces" } };
 export const Audit: Story = { parameters: { route: "/o/acme/admin/audit" } };
 export const Plugins: Story = { parameters: { route: "/o/acme/admin/plugins" } };
+
+const install = (id: string, enabled: boolean, health: { state: string; reason: string }) => ({ id, name: id, version: "1.2.0", enabled, provides: [], health, grants: [] });
+/** One status column: a running plugin, one an operator switched off, one the breaker gave up on. */
+const pluginsDisabled = (globals?: Story["globals"]): Story => ({
+  parameters: {
+    route: "/o/acme/admin/plugins",
+    installs: [
+      install("retro-board", true, { state: "healthy", reason: "" }),
+      install("sprint-digest", false, { state: "disabled", reason: "an operator switched it off" }),
+      install("jira-sync", false, { state: "disabled", reason: "it failed repeatedly, so calls to it are being refused until the cooldown expires" }),
+    ],
+  },
+  globals,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const status = async (name: string) => (await c.findByRole("cell", { name: new RegExp(`^${name}`) })).closest("tr")!.querySelectorAll("td")[2];
+    await expect(await status("sprint-digest")).toHaveTextContent("Disabled — an operator switched it off");
+    await expect(await status("jira-sync")).toHaveTextContent(/^Disabled — it failed repeatedly/);
+  },
+});
+export const PluginsDisabled = pluginsDisabled();
+export const PluginsDisabledDark = pluginsDisabled({ theme: "dark" });
+export const PluginsDisabledPhone = pluginsDisabled(phone);
+export const PluginsDisabledPhoneDark = pluginsDisabled({ ...phone, theme: "dark" });
+
 export const Empty: Story = { parameters: { route: "/o/acme/admin/spaces", empty: true } };
 export const WideAudit: Story = { ...Audit, globals: wide };
 export const PhoneSpaces: Story = { ...Spaces, globals: phone };

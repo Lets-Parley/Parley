@@ -68,8 +68,8 @@ const waits = dialogLeads(/^Install$/);
 const loading = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (() => new Promise<Response>(() => {})) as typeof fetch) };
 export const LeadLoadingPhone: Story = { ...loading, ...waits[0] };
 export const LeadLoadingWide: Story = { ...loading, ...waits[1] };
-/** A failed preview leaves Close the only action, and it leads. */
-const fails = dialogLeads(/^Close$/, async (body) => void (await within(body).findByRole("alert")));
+/** A failed preview says why and leads with Try again; Close stays quiet. */
+const fails = dialogLeads(/^Try again$/, async (body) => void (await within(body).findByRole("alert")));
 const failing = { parameters: { preview: undefined }, beforeEach: () => void (window.fetch = (async () => new Response(JSON.stringify({ error: "preview refused" }), { status: 500, headers: { "Content-Type": "application/json" } })) as typeof fetch) };
 export const LeadFailedPhone: Story = { ...failing, ...fails[0] };
 export const LeadFailedWide: Story = { ...failing, ...fails[1] };

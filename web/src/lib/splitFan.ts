@@ -285,14 +285,15 @@ export function canDealWithoutReview(story: Story): boolean {
   return story.votedUserIds.length === 0;
 }
 
+// Plain words. A team vote is the ordinary case, so it says nothing ("").
 const PROVENANCE_TEXT: Record<string, string> = {
-  "facilitator-set": "Facilitator-set",
-  poker: "Poker",
-  "story-total": "Story total",
+  "facilitator-set": "Set by the facilitator",
+  poker: "",
+  "story-total": "Sum of parts",
 };
 
 export function provenanceText(provenance: Story["estimateProvenance"]): string {
-  return PROVENANCE_TEXT[provenance ?? ""] ?? "Historical";
+  return PROVENANCE_TEXT[provenance ?? ""] ?? "Earlier estimate";
 }
 
 export function hasCurrentEstimate(story: Story): boolean {

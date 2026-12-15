@@ -1,12 +1,25 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, errorText } from "../lib/api";
+import { ApiError, api, errorText } from "../lib/api";
 import type { BundleRef, InstalledPlugin, PluginPreview } from "../lib/plugins";
 import { direction, normalizePluginPreview, outcome } from "../lib/plugins";
 import { pluginsApi } from "../lib/paths";
 import { GrantList } from "./GrantList";
 import { Modal, buttonPrimary, buttonQuiet } from "./Modal";
 import { TtIcon } from "./TtIcon";
+
+/** Why the server would not describe the plugin, in words an admin can act on. */
+function previewProblem(e: unknown): string {
+  const why =
+    e instanceof ApiError && e.status >= 500
+      ? "The server had a problem checking it."
+      : e instanceof ApiError && e.status === 403
+        ? "Only an org admin can install plugins here."
+        : e instanceof ApiError && e.status === 404
+          ? "This bundle is no longer in the catalog."
+          : errorText(e);
+  return `Couldn't check what this plugin may do. ${why} Nothing was installed.`;
+}
 
 /**
  * The one install and upgrade consent, scoped to one org. Every capability
@@ -92,8 +105,8 @@ export function ConsentDialog({
       <div data-consent="">
         {preview.isPending && <p className="tt-sub mt-2">Asking the server what it may do…</p>}
         {preview.error && (
-          <p role="alert" className="tt-alert mt-2">
-            {errorText(preview.error)}
+          <p key={preview.errorUpdateCount} role="alert" className="tt-alert mt-2 text-pretty">
+            {previewProblem(preview.error)}
           </p>
         )}
         {p && (
@@ -155,10 +168,15 @@ export function ConsentDialog({
           </>
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2.5">
-          {/* A failed preview leaves Close the only action, so it leads. */}
-          <button type="button" data-lead={preview.error ? "" : undefined} className={preview.error ? buttonPrimary : buttonQuiet} data-autofocus onClick={onClose}>
+          <button type="button" className={buttonQuiet} data-autofocus onClick={onClose}>
             {!p || move === "same" ? "Close" : "Not now"}
           </button>
+          {/* A failed preview leads with asking again. */}
+          {preview.error && !preview.isFetching && (
+            <button type="button" data-lead="" className={buttonPrimary} onClick={() => void preview.refetch()}>
+              Try again
+            </button>
+          )}
           {/* While the preview loads, the primary already holds the lead, waiting disabled. */}
           {(preview.isPending || (p && move !== "same")) && (
             <button

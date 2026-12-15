@@ -18,7 +18,7 @@ function Round({ seats = team }: { seats?: CircleSeat[] }) {
   const [i, setI] = useState(1);
   return (
     <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s4)", minHeight: "100vh" }}>
-      <StandupCircle seats={seats} holder={seats[i]?.id ?? null} footer={<span>Next: {seats[(i + 1) % seats.length]?.name}</span>}>
+      <StandupCircle seats={seats} holder={seats[i]?.id ?? null} footer={seats.length > 0 && <span>Next: {seats[(i + 1) % seats.length]?.name}</span>}>
         <button type="button" className="tt-btn" onClick={() => setI((n) => (n + 1) % seats.length)}>Next</button>
       </StandupCircle>
     </div>
