@@ -130,7 +130,7 @@ export function LinkPage() {
               </span>
             </p>
           </Felt>
-          <form onSubmit={submit} noValidate data-jc-body="">
+          <form onSubmit={(e) => void submit(e)} noValidate data-jc-body="">
             {/* Name first: the face is chosen around it. */}
             <div data-field="">
               <label htmlFor={fieldId}>Your name</label>
