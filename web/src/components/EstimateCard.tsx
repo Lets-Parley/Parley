@@ -37,12 +37,10 @@ export function StandingWords({ story, isOnTable }: { story: Story; isOnTable: b
         </b>
       )}
       {standing === "needs-review" && (
-        <>
-          <b>
-            Needs review<span className="sr-only">, previous estimate {face}</span>
-          </b>
-          <span aria-hidden="true">was {face}</span>
-        </>
+        <b>
+          Needs review<span className="sr-only">, previous estimate {face}</span>
+          <span data-was="" aria-hidden="true">{` · was ${face}`}</span>
+        </b>
       )}
       {standing === "on-table" && <b>On the table</b>}
       {standing === "not-estimated" && <b>Not estimated</b>}

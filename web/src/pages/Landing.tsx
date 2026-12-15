@@ -42,7 +42,7 @@ import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
 import { buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
   CARD_HOP_MS,
@@ -367,7 +367,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
     if (shown.length === 1) return shown[0] === "You" ? "You are at the table" : `${shown[0]} at the table`;
     return `${shown[0]} and ${shown[1]} at the table`;
   }
-  return `${shown.join(", ")} and ${rest} other${rest === 1 ? "" : "s"} at the table`;
+  return `${listNames([...shown, `${rest} other${rest === 1 ? "" : "s"}`])} at the table`;
 }
 
 /**
@@ -404,7 +404,7 @@ function SeatedCards({ here }: { here: number }) {
         </span>
       ))}
       {here > handCap && (
-        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
+        <span className="ml-1.5 font-mono text-xs tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
       )}
     </span>
   );
@@ -1296,7 +1296,7 @@ export function Landing() {
                                     {sp.protected && mixedLocks && (
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-display text-[11px] font-normal">
+                                        <span className="font-display text-xs font-normal">
                                           <span className="sr-only">, </span>join code
                                         </span>
                                       </span>

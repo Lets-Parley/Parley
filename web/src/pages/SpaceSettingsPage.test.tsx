@@ -1152,7 +1152,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Decks and schedule" })).toBeTruthy();
     expect(screen.getByText(/Only an owner can manage this space/).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 2 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, and 2 more. You can see the decks and the standup schedule here.",
     );
     expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
@@ -1218,7 +1218,7 @@ describe("SpaceSettingsPage round 2", () => {
     view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 1 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, and 1 more. You can see the decks and the standup schedule here.",
     );
   });
 

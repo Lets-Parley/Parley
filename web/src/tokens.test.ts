@@ -101,18 +101,157 @@ describe("speaker entrance", () => {
   });
 });
 
+/**
+ * Text sizes under the 12px floor in one source file. Reads literal px and rem
+ * (any case) in Tailwind `text-[…]`/`text-[length:…]`, CSS `font-size` and the
+ * `font` shorthand, inline and SVG `fontSize` (unitless means px), quoted sizes
+ * in a computed `fontSize`, and the x-small/xx-small/smaller keywords. It does
+ * not evaluate em, clamp(), calc(), custom properties or zoom; the rendered
+ * stories hold those.
+ */
+function floorViolations(src: string): string[] {
+  const bad: string[] = [];
+  const toPx = (n: string, unit = "px") => Number(n) * (unit.toLowerCase() === "rem" ? 16 : 1);
+  const sized =
+    /(?:text-\[(?:length:)?|font-size:\s*|\bfont:\s*["'`]?(?:(?:italic|oblique|normal|bold|bolder|lighter|small-caps|\d{3})\s+)*)(\d*\.?\d+)(px|rem)\b/gi;
+  for (const m of src.matchAll(sized)) if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  for (const m of src.matchAll(/fontSize\s*[:=]\s*\{?\s*["'`]?(\d*\.?\d+)(px|rem)?["'`]?\s*[,}\s>/]/gi))
+    if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  // A computed fontSize ("a ? '.6rem' : '1rem'") hides its sizes in quotes.
+  for (const line of src.split("\n").filter((l) => /fontSize/i.test(l)))
+    for (const m of line.matchAll(/["'](\d*\.?\d+)(px|rem)["']/gi)) if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  for (const m of src.matchAll(/(?:font-size|\bfont|fontSize)\s*[:=][^;\n]*\b(xx-small|x-small|smaller)\b/gi)) bad.push(m[0]);
+  return [...new Set(bad)];
+}
+
 describe("type floor", () => {
-  it("has no 9px or 10px text anywhere in web/src", () => {
-    const here = __dirname;
+  it.each([
+    "font-size: 11px;",
+    "font-size: 9PX;",
+    "font-size:.6rem;",
+    "font: 600 10px/1 x;",
+    "font: italic 600 10px/1 x;",
+    "font-size: x-small;",
+    "style={{ fontSize: 11.5 }}",
+    "style={{ fontSize: 11 }}",
+    'style={{ fontSize: "11px" }}',
+    'style={{ font: "italic 600 10px var(--f)" }}',
+    'className="text-[10px]"',
+    'className="text-[length:10px]"',
+    'className="text-[0.6rem]"',
+    '<text fontSize="9">',
+    "<text fontSize={9}>",
+    'fontSize: v.length > 5 ? ".6rem" : "1rem",',
+  ])("catches %s", (src) => {
+    expect(floorViolations(src)).not.toEqual([]);
+  });
+
+  it.each(["font-size: 12px;", "font: 600 var(--tt-t-micro) var(--f);", 'className="text-xs"', "fontSize: Math.max(12, n)", "<text fontSize={12}>"])(
+    "passes %s",
+    (src) => {
+      expect(floorViolations(src)).toEqual([]);
+    },
+  );
+
+  it("has no literal size under 12px in web/src", () => {
     const bad: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, f.name);
         if (f.isDirectory()) walk(p);
-        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name) && /text-\[(9|10)px\]/.test(readFileSync(p, "utf8"))) bad.push(p);
+        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name))
+          for (const v of floorViolations(readFileSync(p, "utf8"))) bad.push(`${path.relative(__dirname, p)}: ${v}`);
       }
     };
-    walk(here);
+    walk(__dirname);
+    expect(bad).toEqual([]);
+  });
+});
+
+/** Every source file under web/src that ships (no tests, no stories). */
+function shippedSources(dir: string, out: string[] = []): string[] {
+  for (const f of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) shippedSources(p, out);
+    else if (/\.(tsx|css)$/.test(f.name) && !/\.(test|stories)\./.test(f.name)) out.push(p);
+  }
+  return out;
+}
+
+// DESIGN.md: round is for people. Badges take 6px, controls 8px.
+describe("shape rules", () => {
+  const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+  /** The declarations of every rule whose selector matches. */
+  const rulesFor = (sel: RegExp) =>
+    [...tt.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => `${m[1].trim()} => ${m[2]}`);
+
+  it("defines a 6px badge radius", () => {
+    expect(tt).toMatch(/--tt-r-badge:\s*6px;/);
+  });
+
+  it("gives every badge the badge radius", () => {
+    // Any selector naming a badge (.tt-badge-go, .tt-badge:is(…), [data-x-badge]).
+    // Present mode scales every length in em, so its badge is left out.
+    const rules = rulesFor(/badge/).filter((r) => !/data-present/.test(r.split(" => ")[0]) && /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThanOrEqual(4);
+    expect(rules.filter((r) => !/border-radius:\s*var\(--tt-r-badge\)/.test(r))).toEqual([]);
+    const chip = readFileSync(path.resolve(__dirname, "./components/KindChip.tsx"), "utf-8");
+    // The unregistered-kind chip; the round token below it stays round.
+    expect(chip).toMatch(/title=\{name\}\s*className="[^"]*rounded-\(--tt-r-badge\)/);
+  });
+
+  it.each(["[data-nav-thank]", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
+    // Every rule naming it, states and pseudo-classes included.
+    const rules = rulesFor(new RegExp(sel.replace(/[\\[\].]/g, "\\$&"))).filter((r) => /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const r of rules) expect(r).toMatch(/border-radius:\s*var\(--tt-r-control\)/);
+  });
+});
+
+// DESIGN.md No Eyebrow rule: no uppercase tracked labels.
+/** Uppercase labels in one source file: tracked class lists in either order, inline textTransform, CSS rules. */
+function eyebrows(src: string): string[] {
+  const bad: string[] = [];
+  for (const m of src.matchAll(/className=(?:"[^"]*"|\{[^>]*?\})/g))
+    if (/\buppercase\b/.test(m[0]) && /\btracking-/.test(m[0])) bad.push(m[0].slice(0, 80));
+  for (const m of src.matchAll(/textTransform:\s*["'`]uppercase/g)) bad.push(m[0]);
+  // CSS: only a ::first-letter (sentence case for alerts) may uppercase.
+  for (const m of src.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*text-transform:\s*uppercase[^{}]*\}/g))
+    if (m[1].split(",").some((sel) => !/::first-letter\s*$/.test(sel.trim()))) bad.push(m[1].trim());
+  return bad;
+}
+
+describe("no eyebrows", () => {
+  it.each([
+    '<p className="uppercase tracking-wide">',
+    '<p className="tracking-[0.08em] uppercase">',
+    '<p className={cx("uppercase", "tracking-wide")}>',
+    '<p style={{ textTransform: "uppercase", letterSpacing: 1 }}>',
+    ".label { text-transform: uppercase; letter-spacing: .08em; }",
+  ])("catches %s", (src) => {
+    expect(eyebrows(src)).not.toEqual([]);
+  });
+
+  it.each(['<input className="font-mono uppercase">', "[role=alert]::first-letter { text-transform: uppercase; }"])("passes %s", (src) => {
+    expect(eyebrows(src)).toEqual([]);
+  });
+
+  it("has no uppercase labels in shipped code", () => {
+    const bad = shippedSources(__dirname).flatMap((p) => eyebrows(readFileSync(p, "utf8")).map((e) => `${path.relative(__dirname, p)}: ${e}`));
+    expect(bad).toEqual([]);
+  });
+});
+
+// US English: lists and dates format as en-US, never hand-joined prose.
+describe("en-US formatting", () => {
+  it("has no en-GB locale and no hand-joined \"a, b and c\" lists", () => {
+    const bad = shippedSources(__dirname).filter((p) => /\.tsx$/.test(p)).flatMap((p) => {
+      const src = readFileSync(p, "utf8");
+      // Lists go through listNames (lib/displayName.ts), the one Intl.ListFormat("en-US").
+      return [/["']en-GB["']/, /Intl\.ListFormat/, /join\(", "\)\} and /, /\}, \$\{[^}]*\} and /]
+        .filter((re) => re.test(src))
+        .map((re) => `${path.relative(__dirname, p)}: ${re}`);
+    });
     expect(bad).toEqual([]);
   });
 });

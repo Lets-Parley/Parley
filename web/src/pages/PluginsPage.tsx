@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
@@ -71,14 +71,10 @@ export function PluginsPage() {
   const refused = registry.error instanceof ApiError && registry.error.status === 403;
 
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (id: string) =>
-    setOpen((was) => {
-      const next = new Set(was);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  // One plugin at a time, in the side panel the Spaces and Members tabs use.
+  const [openId, setOpenId] = useState<string | null>(null);
   const installs = registry.data?.installs ?? [];
+  const opened = installs.find((p) => p.id === openId);
   const q = query.trim().toLowerCase();
   const rows = installs.filter((p) => !q || p.name.toLowerCase().includes(q));
 
@@ -186,8 +182,7 @@ export function PluginsPage() {
               </thead>
               <tbody>
                 {rows.map((p) => (
-                  <Fragment key={p.id}>
-                    <tr aria-current={open.has(p.id) || undefined}>
+                    <tr key={p.id} aria-current={openId === p.id || undefined}>
                       <td>
                         <div className="tt-nm">{p.name}</div>
                         {p.provides.length > 0 && <div className="tt-sub">Provides {p.provides.join(", ")}</div>}
@@ -203,25 +198,17 @@ export function PluginsPage() {
                       <td className="tt-act">
                         <button
                           type="button"
+                          data-row-open
                           className={buttonQuiet + " inline-flex items-center gap-1.5"}
-                          aria-expanded={open.has(p.id)}
-                          aria-controls={`manage-${p.id}`}
+                          aria-haspopup="dialog"
                           aria-label={`Manage ${p.name}`}
-                          onClick={() => toggle(p.id)}
+                          onClick={() => setOpenId(p.id)}
                         >
                           <TtIcon name="sliders" size={16} />
                           Manage
                         </button>
                       </td>
                     </tr>
-                    {open.has(p.id) && (
-                      <tr id={`manage-${p.id}`}>
-                        <td colSpan={4}>
-                          <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -230,6 +217,12 @@ export function PluginsPage() {
             {rows.length === installs.length ? `${installs.length} installed` : `${rows.length} of ${installs.length} installed`}
           </div>
         </div>
+      )}
+
+      {opened && (
+        <Modal title={opened.name} onClose={() => setOpenId(null)} anchor="side" width="24rem" passThrough>
+          <InstalledCard install={opened} base={base} onDone={refresh} onSay={say} />
+        </Modal>
       )}
 
       {/* The theme-pack panel stays hidden: packs write only --color-* tokens,
@@ -258,7 +251,7 @@ const escapeHatch: React.CSSProperties = {
   background: "#ffffff",
   color: "#111111",
   border: "1px solid #111111",
-  borderRadius: "999px",
+  borderRadius: "8px",
   padding: "0.5rem 1.15rem",
   fontWeight: 700,
   fontSize: "14px",
@@ -622,9 +615,8 @@ function InstalledCard({
     <article className="p-1">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="tt-h2 flex flex-wrap items-center gap-2">
-            {install.name} <span className="tt-badge">{install.version}</span>
-          </h3>
+          {/* The side panel's title names the plugin; the version sits under it. */}
+          <span className="tt-badge">{install.version}</span>
           {/* One status: a switched-off plugin is Disabled whatever its last health. */}
           <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
             <PluginStatus enabled={install.enabled} health={health} />

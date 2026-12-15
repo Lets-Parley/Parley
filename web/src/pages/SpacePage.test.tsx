@@ -494,7 +494,7 @@ describe("SpacePage live, open and logbook groups", () => {
     await screen.findAllByText("Refinement");
 
     const live = card("Refinement");
-    expect(within(live).getByText("Dana, Bojan and Jalynn are in")).toBeTruthy();
+    expect(within(live).getByText("Dana, Bojan, and Jalynn are in")).toBeTruthy();
     const faces = live.querySelector("[data-live-stack]")!;
     expect(faces).toBeTruthy();
     const discs = Array.from(faces.querySelectorAll("[data-avatar-disc]"));
@@ -521,7 +521,7 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Crowded");
 
-    expect(within(card("Crowded")).getByText("Dana, Bojan and 3 more are in")).toBeTruthy();
+    expect(within(card("Crowded")).getByText("Dana, Bojan, and 3 more are in")).toBeTruthy();
     expect(within(card("Crowded")).queryAllByText(/Jalynn/)).toEqual([]);
     expect(within(card("Alone")).getByText("Jalynn is in")).toBeTruthy();
     const guests = card("Guests only");
@@ -2132,7 +2132,7 @@ describe("SpacePage deck chooser", () => {
       // The word still gets a gutter, and a one-character sample still holds
       // the 20px floor the shipped decks are drawn at. Two-character samples
       // (16, XS, XL) clear the floor at ~22.5px.
-      expect(classes).toContain("px-1");
+      expect(classes).toContain("px-[3px]");
       expect(classes).toContain("min-w-5");
       // And the row wraps forwards rather than overflowing the option.
       expect([...chip.parentElement!.classList]).toContain("flex-wrap");
