@@ -21,7 +21,7 @@ export const BASE_STYLES = [
   "html{background:var(--c-felt);font-size:16px}",
   "body{background:var(--c-felt);color:var(--c-ink);font:15px/22px var(--sans);-webkit-font-smoothing:antialiased}",
   // Prose is the host's 16px. Controls, notes and rows are its 14px, as in the story queue and the kudos wall.
-  ".progress,.table-foot,.aside,.lane,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
+  ".progress,.aside,.lane,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
   "::selection{background:var(--c-accent-soft);color:var(--c-ink)}",
   "::placeholder{color:var(--c-ink-faint);opacity:1}",
   ":focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
@@ -54,6 +54,7 @@ export const BASE_STYLES = [
   // A filled button is a flat piece: the ink fill, no edge.
   ".btn-primary{background:var(--c-accent);color:var(--c-accent-ink)}",
   ".btn-primary:hover{background:color-mix(in srgb,var(--c-accent) 88%,var(--c-felt))}",
+  ".btn-ghost{background:transparent;color:var(--c-ink-soft);padding-inline:8px;margin-inline:-8px}.btn-ghost:hover{color:var(--c-ink)}",
   ".btn-quiet{background:var(--c-felt-deep);color:var(--c-ink)}",
   ".btn-quiet:hover{background:color-mix(in srgb,var(--c-felt-deep) 92%,var(--c-line-strong))}",
   ".btn-small{min-height:32px;padding:0 12px}",

@@ -22,10 +22,12 @@ export const ACTION_STYLES = [
   ".action-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--c-line)}",
   ".action-foot>.btn{margin-top:12px}",
   ".action-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}",
+  // Add action is the lead: its own row, the width of the fields.
+  ".action-form .action-add{flex:1 1 100%;align-self:stretch;min-height:40px}",
   ".stack{display:flex;flex-direction:column;gap:4px;flex:1 1 12rem;min-width:0}",
   ".stack.narrow{flex:0 1 11rem}",
   // In the aside the form is a column, as the poker room's queue form.
-  "@media (min-width:1200px){.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn{align-self:flex-start}}",
+  "@media (min-width:1200px){.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn:not(.action-add){align-self:flex-start}}",
 
   ".dock{position:fixed;z-index:2;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px 12px;pointer-events:none}",
   ".toast,.select-bar{pointer-events:auto}",

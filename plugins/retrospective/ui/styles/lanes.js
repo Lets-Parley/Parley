@@ -4,11 +4,10 @@ export const LANE_STYLES = [
   // foot. The lanes are regions of one felt, not boxes of their own.
   ".main{display:contents}",
   ".table{min-width:0;border-radius:28px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line);overflow:hidden}",
-  ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:14px;border-radius:28px 28px 0 0;color:var(--c-ink);background-color:var(--table);background-image:radial-gradient(farthest-corner at 50% 42%,transparent 52%,rgb(0 0 0/.22) 100%),radial-gradient(closest-side,var(--table-hi),transparent);box-shadow:inset 0 1.5px 0 rgb(255 255 255/.16),inset 0 -1px 0 rgb(0 0 0/.3),inset 0 0 0 10px var(--table-deep),inset 0 0 2px 11px rgb(0 0 0/.32),inset 0 22px 30px -8px rgb(0 0 0/.3)}",
+  ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:14px;border-radius:28px;color:var(--c-ink);background-color:var(--table);background-image:radial-gradient(farthest-corner at 50% 42%,transparent 52%,rgb(0 0 0/.22) 100%),radial-gradient(closest-side,var(--table-hi),transparent);box-shadow:inset 0 1.5px 0 rgb(255 255 255/.16),inset 0 -1px 0 rgb(0 0 0/.3),inset 0 0 0 10px var(--table-deep),inset 0 0 2px 11px rgb(0 0 0/.32),inset 0 22px 30px -8px rgb(0 0 0/.3)}",
   "@media (min-width:860px){.lanes{grid-template-columns:repeat(3,minmax(0,1fr))}}",
   ".lanes .lane{border-radius:0;background:transparent;box-shadow:none}",
   ".lanes .lane-glyph{color:var(--table-ink);background:rgb(255 255 255/.16)}",
-  ".table-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:56px;padding:12px 24px}",
   // The aside: one card, 340px, beside both, as the poker room's queue.
   ".aside{display:flex;flex-direction:column;gap:16px;min-width:0;padding:20px 16px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
   ".aside>.panel{border-radius:0;background:transparent;box-shadow:none}",

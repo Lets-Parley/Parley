@@ -20,7 +20,7 @@ import { forgetMissing } from "../features/render.js";
 const actionCount = el("span", { class: "count", "aria-hidden": "true" });
 const actionList = el("ul", { class: "action-list" });
 const actionDone = el("p", { class: "fine" });
-const actionCopy = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Copy actions" });
+const actionCopy = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Copy actions" });
 // The plugin frame may not write to the clipboard, so the fallback is the
 // text itself, selected, for the reader's own copy key.
 const actionBox = el("textarea", { class: "field", readonly: "", rows: 4, "aria-label": "Actions, to copy" });

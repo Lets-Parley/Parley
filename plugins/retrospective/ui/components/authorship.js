@@ -15,7 +15,7 @@ const revealButton = el("button", { type: "button", class: "btn btn-quiet btn-sm
 export const revealConfirm = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Reveal to everyone" });
 const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
 const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
-const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
+const concealButton = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Hide authors again" });
 export const authorship = el("section", { class: "authorship panel", "aria-label": "Authorship" }, [
   el("div", { class: "auth-text" }, [authTitle, authLine]),
   revealButton,

@@ -40,7 +40,7 @@ import {
 export const topRow = el("div", { class: "top" }, [
   el("section", { class: "progress", "aria-label": "Stage" }, [
     el("div", { class: "head" }, [
-      el("div", { class: "head-title" }, [stageKicker, stageTitle]),
+      el("div", { class: "head-title" }, [stageKicker, stageTitle, hintRow]),
       el("div", { class: "head-controls" }, [timerSlot, stageNav, guestNav]),
     ]),
     el("div", { class: "steps-wrap" }, [
@@ -55,10 +55,19 @@ export const topRow = el("div", { class: "top" }, [
     ]),
   ]),
 ]);
-export const mainRow = el("div", { class: "main" }, [
-  el("div", { class: "table" }, [lanes, el("div", { class: "table-foot" }, [hintRow])]),
-  el("aside", { class: "aside" }, [authorship, actions]),
-]);
+const table = el("div", { class: "table" }, [lanes]);
+const aside = el("aside", { class: "aside" }, [authorship, actions]);
+export const mainRow = el("div", { class: "main" }, [table, aside]);
+// Reading order is visual order on every width: at Decide the actions, and
+// their lead, come before the lanes; before that the lanes come first. The
+// wide grid places the aside in its own column either way.
+function placeAside() {
+  const first = ui.board.stage === 3 ? aside : table;
+  if (mainRow.children[0] === first) return;
+  const held = document.activeElement;
+  mainRow.insertBefore(first, mainRow.children[0]);
+  if (held && held !== document.activeElement && held.focus) held.focus();
+}
 export const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
   topRow,
   mainRow,
@@ -142,6 +151,7 @@ export function onState(next) {
   const orphaned = ui.editing && !cardById(ui.editing.id) ? (before.cards.filter(function (c) { return c.id === ui.editing.id; })[0] || {}).columnId : null;
   if (ui.drawn && before.revealed && !ui.board.revealed) ui.hiddenAgain = true;
   patchProgress();
+  placeAside();
   patchNotes();
   patchStamps();
   patchLanes();

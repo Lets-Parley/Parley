@@ -7,7 +7,6 @@ import { animate, GLIDE, motionOn, rectOf } from "../utils/motion.js";
 import { propose } from "../bridge/actions.js";
 import { main } from "../main.js";
 import { view } from "../bridge/state.js";
-import { leadOf } from "./note.js";
 import { actionAdd } from "./action-list.js";
 import { revealConfirm } from "./authorship.js";
 
@@ -33,7 +32,10 @@ export const stepViews = STEPS.map(function (name, i) {
 // The header's title: the stage, and where it sits in the four.
 export const stageKicker = el("p", { class: "kicker" });
 export const stageTitle = el("p", { class: "room-title" });
-// A participant's lead, the thing to do now: write, then vote.
+// A participant's lead, the thing to do now: write, then vote. Grouping
+// has no one button (it is dragging), so at Group a participant has no
+// lead and the hint under the title says what to do, as a core member
+// who is waiting has none.
 const guestLeadWord = el("span");
 const guestLead = el("button", { type: "button", class: "btn btn-primary guest-lead" }, [guestLeadWord]);
 const stageNextWord = el("span");
@@ -162,12 +164,12 @@ function unvoted() {
 export function patchLead() {
   const stage = ui.board.stage;
   const guest = viewerRole() === "participant";
-  guestNav.hidden = !guest || stage === STEPS.length - 1;
+  guestNav.hidden = !guest || stage === 1 || stage === STEPS.length - 1;
   if (!guestNav.hidden) {
-    setText(guestLeadWord, stage === 2 ? "Next to vote" : "Add a note");
+    setText(guestLeadWord, stage === 2 ? "Vote on the next note" : "Add a note");
     guestLead.setAttribute("aria-disabled", stage === 2 && !unvoted().length ? "true" : "false");
   }
-  const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? guestLead : stageNext;
+  const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? (guestNav.hidden ? null : guestLead) : stageNext;
   [revealConfirm, actionAdd, guestLead, stageNext].forEach(function (btn) {
     if (btn === lead) btn.setAttribute("data-lead", "");
     else btn.removeAttribute("data-lead");
@@ -178,7 +180,7 @@ guestLead.addEventListener("click", function () {
   if (guestLead.getAttribute("aria-disabled") === "true") return;
   if (ui.board.stage === 2) {
     const next = unvoted()[0];
-    if (next) leadOf(view.notes[next.id]).focus();
+    if (next) view.notes[next.id].up.btn.focus();
     return;
   }
   const first = ui.board.columns[0];

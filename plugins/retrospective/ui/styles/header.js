@@ -1,7 +1,7 @@
 export const HEADER_STYLES = [
   // The header card, as the poker room's: the stage as the title, the lead
   // and its quiet companions on the right, and the stages under it as a
-  // segmented control. Nothing in it moves when the stage or the timer does.
+  // progress line, not a control: nothing in it can be pressed. Nothing in it moves when the stage or the timer does.
   ".top{min-width:0}",
   ".progress{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 20px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
   ".head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}",
@@ -12,9 +12,9 @@ export const HEADER_STYLES = [
   ".stage-nav,.guest-nav{flex-wrap:nowrap;justify-content:flex-end}",
   ".stage-next{gap:6px}",
   ".stage-back{gap:0;white-space:pre}",
-  // The stages: a sunken track; the current one is a raised segment with a
-  // 2px inset ink ring, never an ink fill and never an edge.
-  ".steps-wrap{position:relative;align-self:flex-start;max-width:100%;padding:2px;border-radius:8px;background:var(--c-felt-deep)}",
+  // The stages: plain labels on the card; the current one is ringed with
+  // 2px of ink, never an ink fill and never an edge.
+  ".steps-wrap{position:relative;align-self:flex-start;max-width:100%}",
   ".steps{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}",
   ".thumb{position:absolute;border-radius:8px;background:var(--c-surface);box-shadow:inset 0 0 0 2px var(--c-ink);transform-origin:0 0}",
   ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;font-weight:600;color:var(--c-ink-soft);white-space:nowrap}",
@@ -35,11 +35,11 @@ export const HEADER_STYLES = [
   ".timer-paused{font-family:var(--sans)}",
   ".timer-text{display:inline-block}",
   ".timer-open{padding:0 10px}",
-  // The stage's hint is the table's foot, as "Your hand" is the poker
-  // room's: one line, never cut off.
+  // The stage's hint is the header's helper line, under the title, where
+  // it is read at the moment of need; it wraps rather than being cut.
   ".hints{display:grid;min-width:0}",
   ".hint-more{display:none}",
-  ".hint{grid-area:1/1;max-width:65ch;color:var(--c-ink-soft);text-wrap:pretty;visibility:hidden}",
+  ".hints{margin-top:4px}.hint{grid-area:1/1;max-width:65ch;color:var(--c-ink-soft);text-wrap:pretty;visibility:hidden}",
   ".hint.shown{visibility:visible}",
   // Authorship is the aside's first section, said in a line and a quiet
   // button.

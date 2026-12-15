@@ -1,6 +1,6 @@
 export const RESPONSIVE_STYLES = [
   // A fingertip: every control is at least 44px each way (--tt-tap).
-  "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.step,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail{min-height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
+  "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field{min-height:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
     '.st::after{content:"";position:absolute;inset:-1px}.brk{opacity:1}}',
 
   // A phone. The header card keeps its title, the four stages by name, and
@@ -10,8 +10,9 @@ export const RESPONSIVE_STYLES = [
   "@media (max-width:600px){",
   ".progress{padding:12px 14px;gap:10px}",
   ".room-title{font-size:22px;line-height:26px}",
+  // At most two rows of controls: the timer, then the stage buttons together.
   ".head-controls{flex:1 1 100%;justify-content:flex-start}",
-  ".stage-nav,.guest-nav{flex:1 1 auto;justify-content:flex-start}",
+  ".stage-nav,.guest-nav{flex:1 1 auto;flex-wrap:nowrap;justify-content:flex-end}",
   ".back-to{display:none}",
   ".steps-wrap{align-self:stretch}",
   ".step{flex:1 1 0;justify-content:center;gap:4px;padding:0 6px}",
@@ -20,10 +21,7 @@ export const RESPONSIVE_STYLES = [
   ".timer-paused{display:none}",
   ".timer-open>span{display:none}",
   ".table{border-radius:20px}",
-  ".lanes{padding:10px;border-radius:0 0 20px 20px}",
-  // The hint is read before the lanes, not under the last of them.
-  ".table{display:flex;flex-direction:column}.table-foot{order:-1;padding:12px 16px;border-bottom:1px solid var(--c-line)}",
-  ".board.stage-3 .aside{order:-1}.top{order:-2}",
+  ".lanes{padding:10px;border-radius:20px}",
   ".auth-text{flex:1 1 6rem}",
   ".authorship:not(.armed) .fine{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}",
   "}",

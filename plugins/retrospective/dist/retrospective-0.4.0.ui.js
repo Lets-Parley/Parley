@@ -361,7 +361,7 @@ const RETRO_FONTS = [
     "html{background:var(--c-felt);font-size:16px}",
     "body{background:var(--c-felt);color:var(--c-ink);font:15px/22px var(--sans);-webkit-font-smoothing:antialiased}",
     // Prose is the host's 16px. Controls, notes and rows are its 14px, as in the story queue and the kudos wall.
-    ".progress,.table-foot,.aside,.lane,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
+    ".progress,.aside,.lane,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
     "::selection{background:var(--c-accent-soft);color:var(--c-ink)}",
     "::placeholder{color:var(--c-ink-faint);opacity:1}",
     ":focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
@@ -394,6 +394,7 @@ const RETRO_FONTS = [
     // A filled button is a flat piece: the ink fill, no edge.
     ".btn-primary{background:var(--c-accent);color:var(--c-accent-ink)}",
     ".btn-primary:hover{background:color-mix(in srgb,var(--c-accent) 88%,var(--c-felt))}",
+    ".btn-ghost{background:transparent;color:var(--c-ink-soft);padding-inline:8px;margin-inline:-8px}.btn-ghost:hover{color:var(--c-ink)}",
     ".btn-quiet{background:var(--c-felt-deep);color:var(--c-ink)}",
     ".btn-quiet:hover{background:color-mix(in srgb,var(--c-felt-deep) 92%,var(--c-line-strong))}",
     ".btn-small{min-height:32px;padding:0 12px}",
@@ -421,7 +422,7 @@ const RETRO_FONTS = [
   const HEADER_STYLES = [
     // The header card, as the poker room's: the stage as the title, the lead
     // and its quiet companions on the right, and the stages under it as a
-    // segmented control. Nothing in it moves when the stage or the timer does.
+    // progress line, not a control: nothing in it can be pressed. Nothing in it moves when the stage or the timer does.
     ".top{min-width:0}",
     ".progress{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 20px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
     ".head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}",
@@ -432,9 +433,9 @@ const RETRO_FONTS = [
     ".stage-nav,.guest-nav{flex-wrap:nowrap;justify-content:flex-end}",
     ".stage-next{gap:6px}",
     ".stage-back{gap:0;white-space:pre}",
-    // The stages: a sunken track; the current one is a raised segment with a
-    // 2px inset ink ring, never an ink fill and never an edge.
-    ".steps-wrap{position:relative;align-self:flex-start;max-width:100%;padding:2px;border-radius:8px;background:var(--c-felt-deep)}",
+    // The stages: plain labels on the card; the current one is ringed with
+    // 2px of ink, never an ink fill and never an edge.
+    ".steps-wrap{position:relative;align-self:flex-start;max-width:100%}",
     ".steps{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}",
     ".thumb{position:absolute;border-radius:8px;background:var(--c-surface);box-shadow:inset 0 0 0 2px var(--c-ink);transform-origin:0 0}",
     ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;font-weight:600;color:var(--c-ink-soft);white-space:nowrap}",
@@ -455,11 +456,11 @@ const RETRO_FONTS = [
     ".timer-paused{font-family:var(--sans)}",
     ".timer-text{display:inline-block}",
     ".timer-open{padding:0 10px}",
-    // The stage's hint is the table's foot, as "Your hand" is the poker
-    // room's: one line, never cut off.
+    // The stage's hint is the header's helper line, under the title, where
+    // it is read at the moment of need; it wraps rather than being cut.
     ".hints{display:grid;min-width:0}",
     ".hint-more{display:none}",
-    ".hint{grid-area:1/1;max-width:65ch;color:var(--c-ink-soft);text-wrap:pretty;visibility:hidden}",
+    ".hints{margin-top:4px}.hint{grid-area:1/1;max-width:65ch;color:var(--c-ink-soft);text-wrap:pretty;visibility:hidden}",
     ".hint.shown{visibility:visible}",
     // Authorship is the aside's first section, said in a line and a quiet
     // button.
@@ -474,11 +475,10 @@ const RETRO_FONTS = [
     // foot. The lanes are regions of one felt, not boxes of their own.
     ".main{display:contents}",
     ".table{min-width:0;border-radius:28px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line);overflow:hidden}",
-    ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:14px;border-radius:28px 28px 0 0;color:var(--c-ink);background-color:var(--table);background-image:radial-gradient(farthest-corner at 50% 42%,transparent 52%,rgb(0 0 0/.22) 100%),radial-gradient(closest-side,var(--table-hi),transparent);box-shadow:inset 0 1.5px 0 rgb(255 255 255/.16),inset 0 -1px 0 rgb(0 0 0/.3),inset 0 0 0 10px var(--table-deep),inset 0 0 2px 11px rgb(0 0 0/.32),inset 0 22px 30px -8px rgb(0 0 0/.3)}",
+    ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:14px;border-radius:28px;color:var(--c-ink);background-color:var(--table);background-image:radial-gradient(farthest-corner at 50% 42%,transparent 52%,rgb(0 0 0/.22) 100%),radial-gradient(closest-side,var(--table-hi),transparent);box-shadow:inset 0 1.5px 0 rgb(255 255 255/.16),inset 0 -1px 0 rgb(0 0 0/.3),inset 0 0 0 10px var(--table-deep),inset 0 0 2px 11px rgb(0 0 0/.32),inset 0 22px 30px -8px rgb(0 0 0/.3)}",
     "@media (min-width:860px){.lanes{grid-template-columns:repeat(3,minmax(0,1fr))}}",
     ".lanes .lane{border-radius:0;background:transparent;box-shadow:none}",
     ".lanes .lane-glyph{color:var(--table-ink);background:rgb(255 255 255/.16)}",
-    ".table-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:56px;padding:12px 24px}",
     // The aside: one card, 340px, beside both, as the poker room's queue.
     ".aside{display:flex;flex-direction:column;gap:16px;min-width:0;padding:20px 16px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
     ".aside>.panel{border-radius:0;background:transparent;box-shadow:none}",
@@ -713,10 +713,12 @@ const RETRO_FONTS = [
     ".action-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--c-line)}",
     ".action-foot>.btn{margin-top:12px}",
     ".action-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}",
+    // Add action is the lead: its own row, the width of the fields.
+    ".action-form .action-add{flex:1 1 100%;align-self:stretch;min-height:40px}",
     ".stack{display:flex;flex-direction:column;gap:4px;flex:1 1 12rem;min-width:0}",
     ".stack.narrow{flex:0 1 11rem}",
     // In the aside the form is a column, as the poker room's queue form.
-    "@media (min-width:1200px){.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn{align-self:flex-start}}",
+    "@media (min-width:1200px){.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn:not(.action-add){align-self:flex-start}}",
 
     ".dock{position:fixed;z-index:2;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px 12px;pointer-events:none}",
     ".toast,.select-bar{pointer-events:auto}",
@@ -806,7 +808,7 @@ const RETRO_FONTS = [
 
   const RESPONSIVE_STYLES = [
     // A fingertip: every control is at least 44px each way (--tt-tap).
-    "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.step,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail{min-height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
+    "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field{min-height:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
       '.st::after{content:"";position:absolute;inset:-1px}.brk{opacity:1}}',
 
     // A phone. The header card keeps its title, the four stages by name, and
@@ -816,8 +818,9 @@ const RETRO_FONTS = [
     "@media (max-width:600px){",
     ".progress{padding:12px 14px;gap:10px}",
     ".room-title{font-size:22px;line-height:26px}",
+    // At most two rows of controls: the timer, then the stage buttons together.
     ".head-controls{flex:1 1 100%;justify-content:flex-start}",
-    ".stage-nav,.guest-nav{flex:1 1 auto;justify-content:flex-start}",
+    ".stage-nav,.guest-nav{flex:1 1 auto;flex-wrap:nowrap;justify-content:flex-end}",
     ".back-to{display:none}",
     ".steps-wrap{align-self:stretch}",
     ".step{flex:1 1 0;justify-content:center;gap:4px;padding:0 6px}",
@@ -826,10 +829,7 @@ const RETRO_FONTS = [
     ".timer-paused{display:none}",
     ".timer-open>span{display:none}",
     ".table{border-radius:20px}",
-    ".lanes{padding:10px;border-radius:0 0 20px 20px}",
-    // The hint is read before the lanes, not under the last of them.
-    ".table{display:flex;flex-direction:column}.table-foot{order:-1;padding:12px 16px;border-bottom:1px solid var(--c-line)}",
-    ".board.stage-3 .aside{order:-1}.top{order:-2}",
+    ".lanes{padding:10px;border-radius:20px}",
     ".auth-text{flex:1 1 6rem}",
     ".authorship:not(.armed) .fine{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}",
     "}",
@@ -1978,7 +1978,10 @@ const RETRO_FONTS = [
   // The header's title: the stage, and where it sits in the four.
   const stageKicker = el("p", { class: "kicker" });
   const stageTitle = el("p", { class: "room-title" });
-  // A participant's lead, the thing to do now: write, then vote.
+  // A participant's lead, the thing to do now: write, then vote. Grouping
+  // has no one button (it is dragging), so at Group a participant has no
+  // lead and the hint under the title says what to do, as a core member
+  // who is waiting has none.
   const guestLeadWord = el("span");
   const guestLead = el("button", { type: "button", class: "btn btn-primary guest-lead" }, [guestLeadWord]);
   const stageNextWord = el("span");
@@ -2107,12 +2110,12 @@ const RETRO_FONTS = [
   function patchLead() {
     const stage = ui.board.stage;
     const guest = viewerRole() === "participant";
-    guestNav.hidden = !guest || stage === STEPS.length - 1;
+    guestNav.hidden = !guest || stage === 1 || stage === STEPS.length - 1;
     if (!guestNav.hidden) {
-      setText(guestLeadWord, stage === 2 ? "Next to vote" : "Add a note");
+      setText(guestLeadWord, stage === 2 ? "Vote on the next note" : "Add a note");
       guestLead.setAttribute("aria-disabled", stage === 2 && !unvoted().length ? "true" : "false");
     }
-    const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? guestLead : stageNext;
+    const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? (guestNav.hidden ? null : guestLead) : stageNext;
     [revealConfirm, actionAdd, guestLead, stageNext].forEach(function (btn) {
       if (btn === lead) btn.setAttribute("data-lead", "");
       else btn.removeAttribute("data-lead");
@@ -2123,7 +2126,7 @@ const RETRO_FONTS = [
     if (guestLead.getAttribute("aria-disabled") === "true") return;
     if (ui.board.stage === 2) {
       const next = unvoted()[0];
-      if (next) leadOf(view.notes[next.id]).focus();
+      if (next) view.notes[next.id].up.btn.focus();
       return;
     }
     const first = ui.board.columns[0];
@@ -2317,7 +2320,7 @@ const RETRO_FONTS = [
   const revealConfirm = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Reveal to everyone" });
   const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
   const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
-  const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
+  const concealButton = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Hide authors again" });
   const authorship = el("section", { class: "authorship panel", "aria-label": "Authorship" }, [
     el("div", { class: "auth-text" }, [authTitle, authLine]),
     revealButton,
@@ -5788,7 +5791,7 @@ const RETRO_FONTS = [
   const actionCount = el("span", { class: "count", "aria-hidden": "true" });
   const actionList = el("ul", { class: "action-list" });
   const actionDone = el("p", { class: "fine" });
-  const actionCopy = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Copy actions" });
+  const actionCopy = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Copy actions" });
   // The plugin frame may not write to the clipboard, so the fallback is the
   // text itself, selected, for the reader's own copy key.
   const actionBox = el("textarea", { class: "field", readonly: "", rows: 4, "aria-label": "Actions, to copy" });
@@ -6267,7 +6270,7 @@ const RETRO_FONTS = [
   const topRow = el("div", { class: "top" }, [
     el("section", { class: "progress", "aria-label": "Stage" }, [
       el("div", { class: "head" }, [
-        el("div", { class: "head-title" }, [stageKicker, stageTitle]),
+        el("div", { class: "head-title" }, [stageKicker, stageTitle, hintRow]),
         el("div", { class: "head-controls" }, [timerSlot, stageNav, guestNav]),
       ]),
       el("div", { class: "steps-wrap" }, [
@@ -6282,10 +6285,19 @@ const RETRO_FONTS = [
       ]),
     ]),
   ]);
-  const mainRow = el("div", { class: "main" }, [
-    el("div", { class: "table" }, [lanes, el("div", { class: "table-foot" }, [hintRow])]),
-    el("aside", { class: "aside" }, [authorship, actions]),
-  ]);
+  const table = el("div", { class: "table" }, [lanes]);
+  const aside = el("aside", { class: "aside" }, [authorship, actions]);
+  const mainRow = el("div", { class: "main" }, [table, aside]);
+  // Reading order is visual order on every width: at Decide the actions, and
+  // their lead, come before the lanes; before that the lanes come first. The
+  // wide grid places the aside in its own column either way.
+  function placeAside() {
+    const first = ui.board.stage === 3 ? aside : table;
+    if (mainRow.children[0] === first) return;
+    const held = document.activeElement;
+    mainRow.insertBefore(first, mainRow.children[0]);
+    if (held && held !== document.activeElement && held.focus) held.focus();
+  }
   const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
     topRow,
     mainRow,
@@ -6369,6 +6381,7 @@ const RETRO_FONTS = [
     const orphaned = ui.editing && !cardById(ui.editing.id) ? (before.cards.filter(function (c) { return c.id === ui.editing.id; })[0] || {}).columnId : null;
     if (ui.drawn && before.revealed && !ui.board.revealed) ui.hiddenAgain = true;
     patchProgress();
+    placeAside();
     patchNotes();
     patchStamps();
     patchLanes();
