@@ -126,6 +126,56 @@ describe("type floor", () => {
   });
 });
 
+/** Every source file under web/src that ships (no tests, no stories). */
+function shippedSources(dir: string, out: string[] = []): string[] {
+  for (const f of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) shippedSources(p, out);
+    else if (/\.(tsx|css)$/.test(f.name) && !/\.(test|stories)\./.test(f.name)) out.push(p);
+  }
+  return out;
+}
+
+// DESIGN.md: round is for people. Badges take 6px, controls 8px.
+describe("shape rules", () => {
+  const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+  /** The declarations of every rule whose selector matches. */
+  const rulesFor = (sel: RegExp) =>
+    [...tt.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => `${m[1].trim()} => ${m[2]}`);
+
+  it("defines a 6px badge radius", () => {
+    expect(tt).toMatch(/--tt-r-badge:\s*6px;/);
+  });
+
+  it("gives every badge the badge radius", () => {
+    // Present mode scales every length in em, so its badge is left out.
+    const rules = rulesFor(/^(?![^{]*data-present)[^{]*badge\]?\s*$/).filter((r) => /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThanOrEqual(3);
+    expect(rules.filter((r) => !/border-radius:\s*var\(--tt-r-badge\)/.test(r))).toEqual([]);
+    const chip = readFileSync(path.resolve(__dirname, "./components/KindChip.tsx"), "utf-8");
+    expect(chip).toContain("rounded-(--tt-r-badge)");
+    expect(chip).not.toContain("rounded-full");
+  });
+
+  it.each(["[data-nav-thank]", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
+    const rules = rulesFor(new RegExp(`${sel.replace(/[[\].]/g, "\\$&")}\\s*$`)).filter((r) => /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const r of rules) expect(r).toMatch(/border-radius:\s*var\(--tt-r-control\)/);
+  });
+});
+
+// DESIGN.md No Eyebrow rule: no uppercase tracked labels.
+describe("no eyebrows", () => {
+  it("has no uppercase tracked class lists in shipped code", () => {
+    const bad = shippedSources(__dirname).flatMap((p) =>
+      [...readFileSync(p, "utf8").matchAll(/className=[^>]*?\buppercase\b[^>]*?\btracking-[^>]*?>/g)].map(
+        (m) => `${path.relative(__dirname, p)}: ${m[0].slice(0, 80)}`,
+      ),
+    );
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("responsive tokens", () => {
   it("limits hand-card lift to fine pointers", () => {
     expect(css).toMatch(/@media \(hover: hover\) and \(pointer: fine\)/);
