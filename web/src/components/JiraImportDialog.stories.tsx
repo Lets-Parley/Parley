@@ -45,6 +45,17 @@ export const Results: Story = {
   },
 };
 export const ResultsDark: Story = { ...Results, globals: { theme: "dark" } };
+/** The header box: one row chosen of several shows the mixed mark; a press completes the list. */
+export const SelectAllPartial: Story = {
+  play: async ({ canvasElement }) => {
+    const page = await search(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole("checkbox", { name: /PLAT-412/ }));
+    const all = page.getByRole("checkbox", { name: "Select all" }) as HTMLInputElement;
+    await expect(all.indeterminate).toBe(true);
+    await expect(all).not.toBeChecked();
+  },
+};
+export const SelectAllPartialDark: Story = { ...SelectAllPartial, globals: { theme: "dark" } };
 export const Reconnect: Story = {
   parameters: { fetch: answer(401, { error: "reconnect Jira", reconnect: true }) },
   play: async ({ canvasElement }) => {

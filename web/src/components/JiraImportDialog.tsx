@@ -140,13 +140,18 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
   useEffect(() => {
     if (all.current) all.current.indeterminate = someShown;
   });
-  // Select all fills up to the cap in list order; any choice made clears only the listed ones.
-  const toggleAll = () => setChosen((prev) => {
-    const s = new Map(prev);
-    if (allShown || someShown) for (const i of issues ?? []) s.delete(i.key);
-    else for (const i of issues ?? []) if (s.size < MAX) s.set(i.key, i.summary);
-    return s;
-  });
+  // Full: nothing listed can be added, so the header box waits and the count below says why.
+  const allFull = !allShown && atCap;
+  // Select all fills up to the cap in list order, completing a partial choice; only a full list clears.
+  const toggleAll = () => {
+    if (allFull) return;
+    setChosen((prev) => {
+      const s = new Map(prev);
+      if (allShown) for (const i of issues ?? []) s.delete(i.key);
+      else for (const i of issues ?? []) if (s.size < MAX) s.set(i.key, i.summary);
+      return s;
+    });
+  };
   const row = (i: Issue) => {
     const capped = atCap && !chosen.has(i.key);
     return (
@@ -208,7 +213,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
             <legend className="sr-only">Issues to import</legend>
             {issues && issues.length > 1 && (
               <label className="flex min-h-[44px] items-center gap-2 border-b border-(--tt-line) text-[13px] font-semibold">
-                <input ref={all} type="checkbox" className="tt-check" checked={allShown} disabled={importing} onChange={toggleAll} />
+                <input ref={all} type="checkbox" className="tt-check" checked={allShown} disabled={importing} aria-disabled={allFull || undefined} aria-describedby={`${id}-sel`} onChange={toggleAll} />
                 Select all
               </label>
             )}

@@ -72,14 +72,29 @@ describe("JiraImportDialog", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /PLAT-2/ }));
     expect(all.indeterminate).toBe(true);
 
-    // A partial choice clears first, the way a mail client's header box does.
+    // A partial choice completes; only a full list clears.
     all.focus();
-    await userEvent.keyboard(" ");
-    expect(screen.getByText(/^0 selected/)).toBeTruthy();
     await userEvent.keyboard(" ");
     expect(all.checked).toBe(true);
     expect(all.indeterminate).toBe(false);
     expect(screen.getByRole("button", { name: "Import 3" })).toBeTruthy();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText(/^0 selected/)).toBeTruthy();
+  });
+
+  it("holds Select all with its reason once the cap leaves no room", async () => {
+    stub((_u, b) => [200, b.nextPageToken ? { issues: issues(2, 51), nextPageToken: "" } : { issues: issues(50), nextPageToken: "p2" }]);
+    renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+    await find("project = PLAT");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("52 issues found");
+    const all = screen.getByRole("checkbox", { name: "Select all" }) as HTMLInputElement;
+    expect(all.getAttribute("aria-disabled")).toBe("true");
+    expect(all.indeterminate).toBe(true);
+    expect(document.getElementById(all.getAttribute("aria-describedby")!)!.textContent).toBe("50 selected (max 50). Import these, then search again for more.");
+    await userEvent.click(all);
+    expect(screen.getByRole("button", { name: "Import 50" })).toBeTruthy();
   });
 
   it("stops Select all at the 50 cap", async () => {
