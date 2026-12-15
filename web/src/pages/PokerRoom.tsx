@@ -750,6 +750,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
     </p>
   ) : null;
+  const splitThis = current && canSplitCurrent && parkedDraftCount === 0 && (
+    <button
+      ref={splitEntry}
+      type="button"
+      data-neutral-control=""
+      className="tt-btn tt-btn-ghost tt-btn-sm touch-hit -ml-2.5 mt-1"
+      onClick={() => setDraftingParentId(current.id)}
+    >
+      Split this story
+    </button>
+  );
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
       {(current.ref || (currentOrdinal >= 0 && currentFamily)) && (
@@ -790,17 +801,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
         </p>
       )}
-      {canSplitCurrent && parkedDraftCount === 0 && (
-        <button
-          ref={splitEntry}
-          type="button"
-          data-neutral-control=""
-          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit -ml-2.5 mt-1"
-          onClick={() => setDraftingParentId(current.id)}
-        >
-          Split this story
-        </button>
-      )}
+      {!phone && splitThis}
     </div>
   ) : ended ? null : (
     <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
@@ -1005,6 +1006,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // the menu until the drafts are parked or adopted.
   const isRoundMenuOpen = isFacilitator && !ended && !isDraftingOnTable;
   const roundItems: ReactNode[] = [];
+  // A phone has one row for the story's controls, so Split rides in the round menu.
+  if (phone && current && canSplitCurrent && parkedDraftCount === 0) {
+    roundItems.push(<button key="split" className={menuItem + " min-h-[44px]"} onClick={() => setDraftingParentId(current.id)}>Split this story</button>);
+  }
   if (isRoundMenuOpen && current) {
     if (current.parentId) {
       roundItems.push(
@@ -1608,7 +1613,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
       </div>
 
-      <div className="contents" hidden={phone && !ended && pane === "table"}>
+      {/* An ended phone room reads its stories once, in the summary above. */}
+      <div className="contents" hidden={phone && (ended || pane === "table")}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}
