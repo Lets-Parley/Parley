@@ -191,7 +191,7 @@ export function PokerSummary({
         </div>
       )}
 
-      {isFacilitator && !guest && <JiraWrite sessionId={env.id} orgSlug={env.orgSlug} stories={stories} />}
+      {isFacilitator && !guest && <JiraWrite sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
 
       {(attendees.length > 0 || gone > 0) && (
         <div>

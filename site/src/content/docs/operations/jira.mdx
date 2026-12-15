@@ -110,14 +110,19 @@ at once. Nothing is written on save; each write is a press of the button.
   site; and the story was imported from that site. Each failed gate is named.
   A story whose reference looks like a key but was never imported is first
   looked up on the facilitator's site, and written only after they confirm
-  "Write 8 to KEY 'summary'?", which records the site and key on the story.
-  A free-text reference is never written.
-- **Conflicts.** Parley reads the field first. If Jira already holds a
-  different number that Parley did not send, it asks "Replace Jira's 5 with
-  8?" before writing. After writing, Parley reads the field back; if Jira did
-  not keep the value, the story says so.
-- **Limits.** At most 50 stories per press, one at a time. If Jira rate
-  limits a write, that story and the rest are marked to try again.
+  "Write 8 to KEY 'summary'?", which records the site and the key Jira
+  answered on the story. A free-text reference is never written. Changing a
+  story's reference to a different key drops what it recorded.
+- **Conflicts.** Parley checks Jira's value just before writing. If it holds
+  a different number that Parley did not send, Parley asks "Replace Jira's 5
+  with 8?" first. Jira has no compare-and-set, so a change made in Jira in the
+  instant between that check and the write can be overwritten. After writing,
+  Parley reads the field back and shows the key written; if Jira did not keep
+  the value, the story says what Jira holds.
+- **Limits.** At most 50 stories per press, one at a time, within about 20
+  seconds. Stories past either limit are shown as not written yet, with
+  **Write the rest**. If Jira rate limits a write, that story and the rest are
+  marked to try again.
 - **Watchers are notified.** Parley does not turn off Jira's notifications,
   so each write emails the issue's watchers as Jira normally does for an
   edit by the facilitator.

@@ -4856,14 +4856,17 @@ describe("PokerRoom Jira import", () => {
 
 describe("PokerRoom Jira write", () => {
   const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 10 };
-  function writeFetch() {
-    return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+  type Answer = (body: Record<string, unknown>) => [number, unknown];
+  const conflictThenReplace: Answer = (body) => [200, { results: [{ storyId: "story-9", outcome: body.replace ? "replaced" : "conflict", current: 5, key: "PLAT-9" }] }];
+  function writeFetch(answer: Answer = conflictThenReplace, slow = false) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      const json = (v: unknown) => Promise.resolve(new Response(JSON.stringify(v), { status: 200 }));
+      const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
       if (url.includes("/jira/connection")) return json({ connected: true, sites: [], needsReconnect: false });
       if (url.endsWith("/jira/write")) {
-        const body = JSON.parse(String(init!.body));
-        return json({ results: [{ storyId: "story-9", outcome: body.replace ? "replaced" : "conflict", current: 5 }] });
+        if (slow) await new Promise((r) => setTimeout(r, 50));
+        const [status, v] = answer(JSON.parse(String(init!.body)));
+        return json(v, status);
       }
       return json([]);
     });
@@ -4883,10 +4886,49 @@ describe("PokerRoom Jira write", () => {
       await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
       await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
       await userEvent.click(await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" }));
-      expect(await screen.findByText("Replaced in Jira")).toBeTruthy();
+      expect(await screen.findByText("Replaced in PLAT-9")).toBeTruthy();
       expect(sent(spy)).toEqual([{ all: true }, { storyIds: ["story-9"], replace: ["story-9"] }]);
     });
   }
+
+  it("asks before writing a legacy story, confirms by its ref, and moves focus to the result", async () => {
+    const spy = writeFetch((body) => [200, { results: [body.confirm
+      ? { storyId: "story-9", outcome: "written", key: "PLAT-10" }
+      : { storyId: "story-9", outcome: "needs_confirm", key: "PLAT-10", summary: "Moved issue", ref: "PLAT-9" }] }]);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write to Jira: 8 for PLAT-9" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Write 8 to PLAT-10 'Moved issue'?" }));
+    const done = await screen.findByText("Written to PLAT-10");
+    await waitFor(() => expect(document.activeElement).toBe(done));
+    expect(sent(spy)[1]).toEqual({ storyIds: ["story-9"], confirm: [{ storyId: "story-9", key: "PLAT-9" }] });
+  });
+
+  it("names the missing field and links to the space's settings", async () => {
+    writeFetch(() => [409, { error: "no field", reason: "noField" }]);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
+    expect((await screen.findByRole("link", { name: "Space settings › Integrations" })).getAttribute("href")).toBe("/o/acme/s/platform-team/settings#integrations");
+  });
+
+  it("is the facilitator's alone", async () => {
+    const spy = writeFetch();
+    renderApp(<PokerRoom env={withSaved(null)} me={{ id: "carrie", name: "Carrie Lawson", avatarHue: 20 }} />);
+    await screen.findByRole("complementary", { name: /Story queue/ });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("Write to Jira", { selector: "summary" })).toBeNull();
+    expect(sent(spy)).toEqual([]);
+  });
+
+  it("sends one request for a double click", async () => {
+    const spy = writeFetch(conflictThenReplace, true);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Write saved estimates" }));
+    await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" });
+    expect(sent(spy)).toHaveLength(1);
+  });
 });
 
 it("retries a failed Jira status check instead of hiding Import for the session", async () => {

@@ -162,6 +162,7 @@ export function StoryQueue({
   onComposingChange,
   ended = false,
   orgSlug,
+  spaceSlug,
 }: {
   sessionId: string;
   stories: Story[];
@@ -189,6 +190,8 @@ export function StoryQueue({
   ended?: boolean;
   /** The room's org: Import from Jira uses the facilitator's connection there. */
   orgSlug?: string;
+  /** The room's space: Write to Jira links to its settings. */
+  spaceSlug?: string;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -291,7 +294,7 @@ export function StoryQueue({
         </div>
       )}
 
-      {isFacilitator && jira.data?.connected && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} stories={stories} />}
+      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
 
       {fail && (
         <ErrorRow

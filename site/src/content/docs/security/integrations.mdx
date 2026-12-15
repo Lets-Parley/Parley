@@ -219,10 +219,16 @@ estimates to Jira. Evidence against the criteria above:
   is only read (key and summary) until the facilitator confirms it, which
   stamps its provenance (`TestJiraWriteLegacyConfirm`). It sends only
   `PUT /rest/api/3/issue/{key}` with the one field, reads the field before
-  and after, asks before replacing a value Parley did not send, and reports
-  a readback mismatch (`TestJiraWriteOutcomesInEndedRoom`). It stores the
-  last value sent on the story. A 429 stops the run
-  (`TestJiraWriteRateLimitStops`). Jira's bodies are never shown, logged or
+  and after, and reports a readback mismatch
+  (`TestJiraWriteOutcomesInEndedRoom`). It checks Jira's value just before
+  writing and asks before replacing a value Parley did not send; Jira has no
+  compare-and-set, so a change in that instant can be overwritten. It stores
+  the last value sent only once the readback confirms it, and a failed
+  readback is try again (`TestJiraWriteReadbackError`). A 429 stops the run
+  (`TestJiraWriteRateLimitStops`); one request has a 20-second budget and 50
+  stories (`TestJiraWriteLimitAndDeadline`). A story from another room is
+  refused, and changing a story's ref to another key drops its provenance
+  (`TestJiraWriteForeignStoryAndRefEdit`). Jira's bodies are never shown, logged or
   forwarded. `notifyUsers` is not sent, so the issue's watchers get Jira's
   usual email.
 - **Operator duties.** Register your own Atlassian app with the callback

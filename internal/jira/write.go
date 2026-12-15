@@ -29,6 +29,9 @@ var (
 	fieldRE    = regexp.MustCompile(`^customfield_[0-9]+$`)
 )
 
+// WritableKey reports whether key is one Parley may write to.
+func WritableKey(key string) bool { return writeKeyRE.MatchString(key) }
+
 // Field is one number-typed custom field on a site.
 type Field struct {
 	ID   string `json:"id"`

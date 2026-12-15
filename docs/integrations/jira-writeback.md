@@ -113,13 +113,16 @@ whether it is refused.
 Shipped as a manual write (#768, plan section 13, PR B): the facilitator
 presses **Write to Jira** for one story or every saved estimate, in a live or
 ended room (`POST /api/sessions/{id}/jira/write`, `internal/api/jira_write.go`).
-It is synchronous and sequential, at most 50 stories per request, and a 429
-stops it with `try_again` for the rest. Each story answers `written`,
+It is synchronous and sequential, at most 50 stories and 20 seconds per
+request (the rest answer `later`), and a 429 stops it with `try_again` for the
+rest. Each story answers `written`,
 `replaced`, `conflict` (with Jira's current value), `needs_confirm` (key and
 summary of a legacy story), `refused` (with a reason), `try_again`, or
 `not_applied` when the readback differs. `stories.jira_last_sent` (migration
-0073) holds the last value sent, so only a value set in Jira asks before it is
-replaced. There is no queue and no write on save; `grant_generation` stamping
+0073) holds the last value Jira was read back holding, so only a value set in
+Jira asks before it is replaced. The check is a read just before the write;
+Jira has no compare-and-set (#769 is parked), so a change in that instant can
+be overwritten. There is no queue and no write on save; `grant_generation` stamping
 and auto-on-save stay with PR C. The live check above is still manual.
 
 A writer must match the space's saved `jira_cloud_id` against the site chosen on their own connection before writing; a mismatch is refused, never sent.

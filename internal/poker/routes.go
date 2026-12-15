@@ -362,7 +362,10 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 					return errStoryUnidentified
 				}
 				if _, err := tx.Exec(r.Context(),
-					"update stories set title = $2, ref = $3 where id = $1", storyID, haveTitle, haveRef); err != nil {
+					// A new ref is a new ticket: Jira provenance goes with the old one.
+					`update stories set title = $2, ref = $3,
+						jira_cloud_id = case when upper(jira_key) = upper($3) then jira_cloud_id end,
+						jira_key = case when upper(jira_key) = upper($3) then jira_key end where id = $1`, storyID, haveTitle, haveRef); err != nil {
 					return err
 				}
 			}

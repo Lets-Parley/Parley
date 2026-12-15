@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/jira"
@@ -20,7 +21,14 @@ type jiraWriteResult struct {
 	Key     string   `json:"key,omitempty"`
 	Summary string   `json:"summary,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
+	// Ref is the story's own ref, echoed with needs_confirm: a confirm
+	// names it, while Key is the issue Jira answers with today.
+	Ref string `json:"ref,omitempty"`
 }
+
+// JiraWriteDeadline bounds one write request under the server's 30s write
+// timeout. A variable so tests can shorten it.
+var JiraWriteDeadline = 20 * time.Second
 
 type jiraWriteStory struct {
 	id, ref      string
@@ -112,12 +120,21 @@ func (a *app) handleJiraWrite(w http.ResponseWriter, r *http.Request) {
 	for _, c := range body.Confirm {
 		confirmed[c.StoryID] = c.Key
 	}
+	// Sequential and synchronous under one deadline, at most 50 stories.
+	// What is not reached answers later, so the caller sends it next.
+	ctx, cancel := context.WithTimeout(ctx, JiraWriteDeadline)
+	defer cancel()
 	stop := false
 	for i, s := range stories {
-		// Sequential and synchronous, at most 50 per request; the rest
-		// of an "all" answer try_again so the caller sends them next.
-		if stop || i >= jira.PageSize {
+		switch {
+		case i >= jira.PageSize:
+			results = append(results, jiraWriteResult{StoryID: s.id, Outcome: "later", Reason: "limit"})
+			continue
+		case stop:
 			results = append(results, jiraWriteResult{StoryID: s.id, Outcome: "try_again"})
+			continue
+		case ctx.Err() != nil:
+			results = append(results, jiraWriteResult{StoryID: s.id, Outcome: "later", Reason: "time"})
 			continue
 		}
 		res := a.writeOne(ctx, orgID, p.UserID, *site, *field, s, confirmed[s.id], slices.Contains(body.Replace, s.id))
@@ -151,13 +168,8 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, site, field string, s
 		key = *s.key
 	case !jira.KeyRE.MatchString(s.ref):
 		return out("refused", "not imported from Jira")
-	case confirmKey == s.ref:
-		// Confirmed: the story is stamped as this issue on this site, then written.
-		if _, err := a.pool.Exec(ctx, "update stories set jira_cloud_id = $2, jira_key = $3 where id = $1 and jira_cloud_id is null", s.id, site, s.ref); err != nil {
-			return out("try_again", "")
-		}
-		key = s.ref
 	default:
+		// No provenance: Jira is asked which issue the ref names today.
 		issues, err := a.jira.Fetch(ctx, orgID, userID, []string{s.ref})
 		if err != nil {
 			return jiraWriteFailed(s.id, err)
@@ -165,9 +177,21 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, site, field string, s
 		if len(issues) == 0 {
 			return out("refused", "issue not found on your Jira site")
 		}
-		r := out("needs_confirm", "")
-		r.Key, r.Summary = issues[0].Key, jiraTitle(issues[0].Summary, issues[0].Key)
-		return r
+		key = issues[0].Key
+		if !jira.WritableKey(key) {
+			return out("refused", "not a Jira issue key")
+		}
+		if confirmKey != s.ref {
+			r := out("needs_confirm", "")
+			r.Key, r.Summary, r.Ref = key, jiraTitle(issues[0].Summary, key), s.ref
+			return r
+		}
+		// Confirmed: stamped with the key Jira answered, so a moved issue
+		// is confirmed once, then written.
+		tag, err := a.pool.Exec(ctx, "update stories set jira_cloud_id = $2, jira_key = $3 where id = $1 and jira_cloud_id is null", s.id, site, key)
+		if err != nil || tag.RowsAffected() != 1 {
+			return out("refused", "error")
+		}
 	}
 	cur, err := a.jira.ReadNumber(ctx, orgID, userID, site, key, field)
 	if err != nil {
@@ -183,19 +207,26 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, site, field string, s
 	if err := a.jira.WriteNumber(ctx, orgID, userID, site, key, field, v); err != nil {
 		return jiraWriteFailed(s.id, err)
 	}
-	if _, err := a.pool.Exec(ctx, "update stories set jira_last_sent = $2 where id = $1", s.id, v); err != nil {
-		slog.Error("jira write: last sent value not stored", "story_id", s.id, "error", err)
-	}
 	back, err := a.jira.ReadNumber(ctx, orgID, userID, site, key, field)
-	if err != nil || back == nil || *back != v {
+	if err != nil {
+		return jiraWriteFailed(s.id, err)
+	}
+	if back == nil || *back != v {
 		r := out("not_applied", "Jira did not keep the value")
-		r.Current = back
+		r.Current, r.Key = back, key
 		return r
 	}
-	if changes {
-		return out("replaced", "")
+	// Only a value Jira is seen to hold counts as Parley's own.
+	if _, err := a.pool.Exec(ctx, "update stories set jira_last_sent = $2 where id = $1", s.id, v); err != nil {
+		slog.Error("jira write: last sent value not stored", "story_id", s.id, "error", err)
+		return out("refused", "error")
 	}
-	return out("written", "")
+	r := out("written", "")
+	if changes {
+		r.Outcome = "replaced"
+	}
+	r.Key = key
+	return r
 }
 
 // jiraWriteFailed names an upstream failure by its kind alone.
