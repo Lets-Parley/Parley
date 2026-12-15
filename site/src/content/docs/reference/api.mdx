@@ -576,8 +576,11 @@ and, in the same transaction, that round's votes and recorded roster are
 deleted, selection is cleared and the round version advances, so a later round
 on the story cannot reveal a vote cast before the override. This holds for flat
 stories as well as children. Once the round is revealed no acknowledgment is
-needed and the round stays on the table, as before. Clearing an estimate and
-estimating a story that is not on the table are unaffected.
+needed and the round stays on the table, as before. A facilitator-set estimate
+saved over that revealed round records the round in `acceptedRoundVersion`, as
+a Poker acceptance does, so every client reads it as that round's save and a
+later round on the story is unsaved again. A facilitator-set estimate on a story
+that is not on the table records no round. Clearing an estimate is unaffected.
 
 Actual title/notes changes on split-related stories advance `scopeRevision`.
 For the active story they additionally require `scopeRestart: true` and the
