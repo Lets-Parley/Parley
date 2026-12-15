@@ -48,6 +48,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"POST /api/sessions/{id}/publication/approve":                    embedRefused,
 	"POST /api/sessions/{id}/jira/search":                            embedRefused,
 	"POST /api/sessions/{id}/jira/import":                            embedRefused,
+	"POST /api/sessions/{id}/jira/write":                             embedRefused,
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": embedRefused,
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     embedRefused,
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  embedRefused,

@@ -8,6 +8,7 @@ import { resultStats, tally } from "../lib/tally";
 import { Avatar } from "./Avatar";
 import { endedAtText } from "./EndedBanner";
 import { Felt } from "./Felt";
+import { JiraWrite } from "./JiraWrite";
 import { buttonLead, buttonPrimary, buttonQuiet } from "./Modal";
 import { PlayingCard } from "./PlayingCard";
 import { TtIcon } from "./TtIcon";
@@ -189,6 +190,8 @@ export function PokerSummary({
           </div>
         </div>
       )}
+
+      {isFacilitator && !guest && <JiraWrite sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
 
       {(attendees.length > 0 || gone > 0) && (
         <div>

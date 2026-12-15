@@ -50,6 +50,9 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
 			return fakeJiraSearch(r)
 		}
+		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok && (r.Method == "PUT" || strings.Contains(key, "?fields=customfield_")) {
+			return fakeJiraField(r, strings.SplitN(key, "?", 2)[0])
+		}
 		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok {
 			key = strings.TrimSuffix(key, "?fields=summary")
 			if strings.HasPrefix(key, "SLOW") {
