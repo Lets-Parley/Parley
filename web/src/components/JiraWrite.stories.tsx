@@ -88,6 +88,19 @@ export const OneStory: Story = {
     await expect(page.queryAllByRole("button")).toHaveLength(0);
   },
 };
+/** Jira busy for a lone story: one button to retry, not two. */
+export const OneStoryTryAgain: Story = {
+  args: { stories: [row("s1", "PLAT-412", "8")] },
+  parameters: { result: { outcome: "try_again" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write PLAT-412" }));
+    await expect(await page.findByText("Jira was busy")).toBeTruthy();
+    await expect(page.getAllByRole("button")).toHaveLength(1);
+    await expect(page.getByRole("button", { name: "Write PLAT-412" })).toBeTruthy();
+  },
+};
 export const Written: Story = {
   parameters: { result: { outcome: "written", key: "PLAT-412" } },
   play: async (ctx) => {
@@ -136,6 +149,7 @@ export const NeedsConfirm: Story = {
   parameters: { result: { outcome: "needs_confirm", key: "PLAT-412", summary: "Rate-limit the join endpoint" } },
   play: async (ctx) => {
     await outcome("Rate-limit the join endpoint")!(ctx as never);
+    await expect(within(ctx.canvasElement).getByText("Confirm")).toBeTruthy();
     await expect(within(ctx.canvasElement).getByRole("button", { name: "Write 8 to PLAT-412" })).toBeTruthy();
   },
 };

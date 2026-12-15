@@ -28,8 +28,8 @@ const note = "text-xs font-medium text-(color:--tt-ink-soft)";
 const mute = "text-xs font-medium text-(color:--tt-ink-mute)";
 const ok = "text-(color:--tt-go)";
 const mono = "font-(family-name:--tt-font-mono)";
-/** The server's test (poker.CardValue): ½, or a finite decimal. */
-const numeric = (v: string | null | undefined) => v === "\u00bd" || (!!v && v.trim() === v && Number.isFinite(Number(v)));
+/** The server's test (poker.CardValue): ½, or a finite decimal. Go has no 0x/0b/0o integers. */
+const numeric = (v: string | null | undefined) => v === "\u00bd" || (!!v && v.trim() === v && !/^[+-]?0[xbo]/i.test(v) && Number.isFinite(Number(v)));
 const warn = "text-(color:--tt-stop)";
 const link = "underline underline-offset-2";
 
@@ -136,8 +136,9 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
         return mark("check", r.key && r.key !== s.ref ? `Replaced in ${r.key}` : "Replaced", ok);
       case "conflict":
         return mark("alert", `Jira has ${r.current}`, warn);
+      // A word, not nothing: focus lands here after the batch.
       case "needs_confirm":
-        return null;
+        return <span className={mute}>Confirm</span>;
       case "refused":
         return mark("alert", r.reason ? `Not written: ${r.reason}` : "Not written", warn);
       case "not_applied":
@@ -166,8 +167,9 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
             </button>
           </>
         );
+      // A lone story retries from the batch button: no second button for it.
       case "try_again":
-        return (
+        return !many ? null : (
           <button {...line} className={quiet + " gap-1.5 self-start"} aria-disabled={busy || undefined} onClick={() => void send({ storyIds: [s.id] }, s.id)}>
             <TtIcon name="refresh" size={16} />
             Try again
