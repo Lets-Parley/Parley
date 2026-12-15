@@ -22,6 +22,7 @@ import { Pending } from "../components/Pending";
 
 const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
   ["access", "Access", "lock"],
+  ["guests", "Guest links", "link"],
   ["people", "People", "users"],
   ["rooms", "Rooms", "shuffle"],
   ["integrations", "Integrations", "plug"],
@@ -442,6 +443,7 @@ function AccessBand({
   }
 
   return (
+    <>
     <Band id="access" title="Access" purpose="Two separate controls. The join code decides who gets in; listing decides who can find the space.">
       <div className="tt-card">
         <div data-door="" role="group" aria-labelledby="h-door">
@@ -515,7 +517,6 @@ function AccessBand({
             )}
           </div>
         </div>
-        <GuestLinks rooms={rooms} live={live} onError={onError} />
       </div>
       {asking === "rotate" && (
         <ConfirmDialog
@@ -551,6 +552,12 @@ function AccessBand({
         </ConfirmDialog>
       )}
     </Band>
+    <Band id="guests" title="Guest links" purpose={`One room each. A link seats whoever opens it in that room only, never as facilitator. It expires in 24 hours, after up to ${LINK_REDEMPTION_CAP} joins.`}>
+      <div className="tt-card">
+        <GuestLinks rooms={rooms} live={live} onError={onError} />
+      </div>
+    </Band>
+    </>
   );
 }
 
@@ -757,12 +764,6 @@ function GuestLinks({
   return (
     <>
       <div data-row="">
-        <div data-row-head="">
-          <h3 id="h-guests">Guest links</h3>
-          <p className="tt-hint">
-            One room each. Seats whoever opens it in that room only, never as facilitator. Expires in 24 hours, up to {LINK_REDEMPTION_CAP} joins.
-          </p>
-        </div>
         <div data-row-body="">
           <div data-rowline="">
             <label className="tt-field" htmlFor={roomId}>

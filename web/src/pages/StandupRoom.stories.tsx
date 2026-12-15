@@ -46,6 +46,9 @@ const providers: Decorator = (Story, { globals }) => {
     { weekStart: "2026-10-19", ratio: 0.8 }, { weekStart: "2026-10-26", ratio: 0.8 }, { weekStart: "2026-11-02", ratio: 0.7 },
     { weekStart: "2026-11-09", suppressed: true }, { weekStart: "2026-11-16", ratio: 0.9 }, { weekStart: "2026-11-23", ratio: 1 },
   ] });
+  // The async view's private asks and the space roster its picker offers.
+  qc.setQueryData(["standup-mentions", "sess-1", "carrie"], { needsYou: ["kyle"], asked: ["derek"], revision: 1 });
+  qc.setQueryData(["space", "acme", "platform"], { members: people });
   return (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -161,6 +164,23 @@ export const Gathering: Story = { args: { env: env("lobby") }, play: async (ctx)
 export const GatheringNobodyReady: Story = { args: { env: env("lobby", people.length, () => false) }, play: oneEdge(/^Start round/) };
 export const GatheringOthersReady: Story = { args: { env: env("lobby", people.length, (i) => i === 1 || i === 2) }, play: oneEdge(/^Start round/) };
 export const Ended: Story = { args: { env: env("done") }, play: endedChart };
+/** Async: what is addressed to you and the blockers come before your own form; the picker stays folded (#1379). */
+const asyncEnv = (): Envelope => {
+  const e = env("lobby");
+  return { ...e, phase: "", state: { ...e.state, mode: "async", mentionsRevision: 1 } as unknown as Envelope["state"] };
+};
+export const Async: Story = {
+  args: { env: asyncEnv() },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const [needs, form] = [page.getByRole("region", { name: "Needs you" }), page.getByLabelText("today")];
+    await expect(needs.getBoundingClientRect().bottom).toBeLessThanOrEqual(form.getBoundingClientRect().top);
+    await expect(page.getByRole("checkbox", { name: "Derek Holt" })).not.toBeVisible();
+    await userEvent.click(page.getByText("Who do you need? · 1 asked"));
+    await expect(page.getByRole("checkbox", { name: "Derek Holt" })).toBeChecked();
+  },
+};
+export const AsyncPhone: Story = { ...Async, globals: { viewport: { value: "phone", isRotated: false } } };
 // The speaking and round-complete states, both themes, 390 and 1440 (#1225).
 const wide = { viewport: { value: "wide1440", isRotated: false } };
 const phone = { viewport: { value: "phone", isRotated: false } };

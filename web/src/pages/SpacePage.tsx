@@ -7,6 +7,7 @@ import {
   api,
   errorCode,
   errorText,
+  isLiveRoom,
   type Deck,
   type Person,
   type SessionSummary,
@@ -529,8 +530,8 @@ export function SpacePage() {
   const q = query.trim().toLowerCase();
   const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
   // Ended beats any count: a room that has ended is never live.
-  const live = open.filter((s) => s.here > 0);
-  const idle = open.filter((s) => s.here === 0);
+  const live = open.filter(isLiveRoom);
+  const idle = open.filter((s) => !isLiveRoom(s));
   const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.

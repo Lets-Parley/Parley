@@ -505,6 +505,25 @@ describe("SessionPage wiring", () => {
     expect(screen.queryByText("Live")).toBeNull();
   });
 
+  // The space list is cached and may not have heard: the room's own word wins.
+  it("files an ended room under History in the nav, even while the space list still calls it open", async () => {
+    mockStatus = "live";
+    mockData = { ...envelope, phase: "done", endedAt: "2026-08-18T10:30:00.000Z" } as Envelope;
+    mockSpaceExtra = {
+      sessions: [
+        { id: "sess-1", kind: "standup", title: "Daily", endedAt: null, here: 2 },
+        { id: "sess-9", kind: "poker", title: "Sprint 34 planning", endedAt: null, here: 0 },
+      ],
+    };
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav.getByRole("link", { name: /^Sprint 34 planning/ })).toBeTruthy());
+    expect(nav.queryByRole("link", { name: /^Daily/ })).toBeNull();
+    expect(nav.queryByText("Live now")).toBeNull();
+    expect(nav.getAllByRole("link", { current: "page" }).map((a) => a.textContent)).toEqual(["History1"]);
+  });
+
   it("renders no room at all for a kind it does not know", async () => {
     mockKind = "acme.retro";
     renderApp(<SessionPage />);

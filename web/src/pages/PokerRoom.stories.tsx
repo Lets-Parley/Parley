@@ -702,8 +702,20 @@ export const ConfirmVoteAgainPhone = confirms("again", "phone", "light", /^Vote 
 export const ConfirmVoteAgainPhoneDark = confirms("again", "phone", "dark", /^Vote again$/, /^Vote again$/);
 export const LeadReveal = at("voting", "wide1440", "light");
 export const LeadRevealDark = at("voting", "wide1440", "dark");
-export const LeadRevealPhone = at("voting", "phone", "light");
-export const LeadRevealPhoneDark = at("voting", "phone", "dark");
+/** A phone keeps the facilitator's story controls on one row under the title (#1379). */
+const oneActionRow = (theme: string): Story => ({
+  ...at("voting", "phone", theme),
+  play: async (ctx) => {
+    await at("voting", "phone", theme).play!(ctx);
+    const c = within(ctx.canvasElement);
+    // Round and the room tools share the row; Split rides in the round menu.
+    const mid = (el: Element) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    await expect(c.queryByRole("button", { name: "Split this story" })).toBeNull();
+    await expect(mid(ctx.canvasElement.querySelector("[data-room-tools]")!)).toBe(mid(c.getByRole("button", { name: "Round actions" })));
+  },
+});
+export const LeadRevealPhone = oneActionRow("light");
+export const LeadRevealPhoneDark = oneActionRow("dark");
 export const LeadSave = at("revealed", "wide1440", "light");
 export const LeadSaveDark = at("revealed", "wide1440", "dark");
 export const LeadSavePhone = at("revealed", "phone", "light");
@@ -1040,7 +1052,9 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
   args: { env: tableEnv("voting") },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const split = await c.findByRole("button", { name: "Split this story" });
+    // A phone keeps Split in the round menu (#1379).
+    if (viewport === "phone") await userEvent.click(await c.findByRole("button", { name: "Round actions" }));
+    const split = await within(document.body).findByRole("button", { name: "Split this story" });
     // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
     const painted = firstFrame(canvasElement, async () => {});
     // It still rises in: a pop-in fails.

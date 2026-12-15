@@ -200,7 +200,12 @@ describe("shape rules", () => {
     expect(chip).toMatch(/title=\{name\}\s*className="[^"]*rounded-\(--tt-r-badge\)/);
   });
 
-  it.each(["[data-nav-thank]", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
+  it("draws Thank on the member card as a shared button", () => {
+    const card = readFileSync(path.resolve(__dirname, "./components/MemberCard.tsx"), "utf-8");
+    expect(card).toMatch(/className="tt-btn tt-btn-quiet touch-hit"[^\n]*>\s*Thank \{name\}/);
+  });
+
+  it.each([".tt-btn", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
     // Every rule naming it, states and pseudo-classes included.
     const rules = rulesFor(new RegExp(sel.replace(/[\\[\].]/g, "\\$&"))).filter((r) => /border-radius/.test(r));
     expect(rules.length).toBeGreaterThan(0);

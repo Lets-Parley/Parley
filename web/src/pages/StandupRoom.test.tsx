@@ -3946,6 +3946,11 @@ describe("StandupRoom async follow-through and mentions", () => {
     const needs = await screen.findByRole("region", { name: "Needs you" });
     expect(needs.textContent).toContain("Dana Whitfield");
     expect(needs.textContent).toContain("need the staging keys");
+    // What is addressed to you, then the blockers, then your own form, then the room's updates.
+    const order = [needs, screen.getByRole("region", { name: "Blockers" }), screen.getByLabelText("today"), screen.getByRole("region", { name: "Updates" })];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `item ${i}`).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
     expect(f.mock.calls.some((c) => String(c[0]) === "/api/sessions/sess-1/mentions")).toBe(true);
   });
 
@@ -4024,7 +4029,10 @@ describe("StandupRoom async follow-through and mentions", () => {
     const f = serveRoom();
     const user = userEvent.setup();
     renderApp(<StandupRoom env={asyncRoom()} me={me} />);
-    const picker = await screen.findByRole("group", { name: /who do you need/i });
+    const picker = await screen.findByRole("group", { name: /who do you need/i }) as HTMLDetailsElement;
+    // Folded until asked for, and it says how many you have asked while folded.
+    expect(picker.open).toBe(false);
+    await waitFor(() => expect(picker.querySelector("summary")!.textContent).toBe("Who do you need? · 1 asked"));
     // Every member of the space, including one who has not opened the room —
     // and never yourself.
     const boxes = await within(picker).findAllByRole("checkbox");
