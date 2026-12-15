@@ -434,7 +434,7 @@ export function StoryQueue({
                   data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
-                  onClick={() => paused ? undefined : onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
+                  onClick={() => { if (!paused) void (onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))); }}
                 >
                   Deal
                 </button>

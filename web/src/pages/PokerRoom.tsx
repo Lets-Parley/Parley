@@ -1376,7 +1376,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <ErrorRow
             fail={fail}
             onDismiss={() => setFail(null)}
-            onRetry={fail.retry && (() => run(fail.retry!, { where: fail.where, retry: true, what: fail.what }))}
+            onRetry={fail.retry && (() => { void run(fail.retry!, { where: fail.where, retry: true, what: fail.what }); })}
           />
         )}
 
