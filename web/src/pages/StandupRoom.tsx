@@ -1439,12 +1439,12 @@ export function StandupRoom({
         ? `${spoke.length} of ${counted.length} spoke · ${blockerCount(blockerRows.length)}`
         : "";
 
-  // One edged primary per gathering view (#1151): a claimable chair, else your
-  // own I'm ready, else Start round for a facilitator with nothing to ready.
+  // One edged primary per gathering view (#1151): a claimable chair, else Start
+  // round for a facilitator, whose own I'm ready stays quiet (#1376), else your I'm ready.
   // Readiness is actionable only for someone the round counts, not a spectator.
   const claimLeads = claimable;
-  const readyLeads = !claimLeads && hasReadyAction && !iAmReady;
-  const startLeads = !claimLeads && isFacilitator && (hasReadyAction ? iAmReady : true);
+  const readyLeads = !claimLeads && !isFacilitator && hasReadyAction && !iAmReady;
+  const startLeads = !claimLeads && isFacilitator;
   const readyButton = (
     <button
       ref={readyBtn}

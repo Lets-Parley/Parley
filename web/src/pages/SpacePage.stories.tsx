@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, within } from "storybook/test";
 import { SpacePage } from "./SpacePage";
 import { ToastProvider } from "../lib/ui";
+import { oneEdge } from "../test/oneEdge";
 import type { SessionSummary, SpaceView } from "../lib/api";
 
 const members = [
@@ -77,6 +78,20 @@ const phone = { viewport: { value: "phone", isRotated: false } };
 
 export const Default: Story = {};
 export const Empty: Story = { parameters: { sessions: [] } };
+
+/** A live room's Join is the view's one lead; New room is quiet (E08, #1376). Without a live room, New room leads. */
+const leads = (globals: Story["globals"], live: boolean): Story => ({
+  globals,
+  parameters: live ? {} : { sessions: sessions.map((s) => ({ ...s, here: 0 })) },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "New room" });
+    // No tab walk: the page's own focus order is not under test here.
+    await oneEdge(canvasElement, live ? /^Join/ : /New room/, false);
+  },
+});
+export const LeadLiveJoin = leads({}, true);
+export const LeadLiveJoinPhone = leads(phone, true);
+export const LeadNewRoomNoLive = leads({}, false);
 export const Wide: Story = { globals: wide };
 export const Phone: Story = { globals: phone };
 export const History: Story = { parameters: { route: "/o/acme/s/platform?state=history" } };

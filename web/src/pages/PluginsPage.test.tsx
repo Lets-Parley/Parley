@@ -107,6 +107,28 @@ beforeEach(() => {
   };
 });
 
+// With nothing installed the picker has no trigger (A17), so tests that drive it install one bystander first.
+const bystander = { id: "bystander", name: "bystander", version: "1.0.0", enabled: true, provides: [], health: { state: "healthy", reason: "" }, grants: [] };
+const withBystander = () => beforeEach(() => {
+  registry = { ...registry, installs: [bystander] } as typeof registry;
+});
+
+describe("the empty state", () => {
+  it("offers one install entry point: the empty card's Browse catalog lead (A17)", async () => {
+    render();
+    await screen.findByRole("heading", { name: "Nothing is installed" });
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    const ways = screen.getAllByRole("link", { name: /Browse catalog/ });
+    expect(ways).toHaveLength(1);
+    expect(ways[0].hasAttribute("data-lead")).toBe(true);
+  });
+
+  it("still opens the install flow from a catalog ?install= link with nothing installed", async () => {
+    renderApp(routed, { route: "/o/acme/admin/plugins?install=d1/k1" });
+    expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
+  });
+});
+
 describe("plugin registry recovery", () => {
   it("retries a failed registry load", async () => {
     const original = vi.mocked(api).getMockImplementation()!;
@@ -128,6 +150,7 @@ describe("plugin registry recovery", () => {
 });
 
 describe("the consent conversation", () => {
+  withBystander();
   it("names what a capability permits in consequence and expands the wildcard in full", async () => {
     render();
     const user = userEvent.setup();
@@ -540,7 +563,7 @@ describe("themes", () => {
 
   it("is not on the plugins page, and with no pack applied neither is a reset", async () => {
     render();
-    await screen.findByRole("button", { name: "Install" });
+    await screen.findByRole("heading", { name: "Nothing is installed" });
     expect(screen.queryByRole("heading", { name: "Theme packs" })).toBeNull();
     expect(screen.queryByLabelText(/theme pack file/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
@@ -614,6 +637,7 @@ describe("themes", () => {
 });
 
 describe("a payload shaped like the real API response", () => {
+  withBystander();
   // The type says provides/added/removed are string[]/DescribedGrant[], so a
   // fixture built by hand from the type is free to lie about what the server
   // actually sends. The Go handler used to marshal an unset slice as JSON
@@ -736,6 +760,7 @@ it("has no accessibility violations", async () => {
 });
 
 describe("installing by digest", () => {
+  withBystander();
   it("installs a catalog version by its digest and key id", async () => {
     render();
     const user = userEvent.setup();
@@ -1336,7 +1361,7 @@ describe("the upgrade consent", () => {
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
-    await screen.findByRole("button", { name: "Install" });
+    await screen.findByRole("heading", { name: "Nothing is installed" });
     // The same hub header as the other admin tabs.
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");

@@ -607,8 +607,10 @@ export function SpacePage() {
             {offered.length > 0 && (
               <button
                 type="button"
-                // A populated space leads with New room; an empty one with its own start (#1183).
-                className={all.length > 0 ? buttonLead : "tt-btn tt-btn-quiet"}
+                // A populated space leads with New room, unless a room is live: then its Join leads (#1376).
+                // An empty space leads with its own start (#1183).
+                data-lead={(all.length > 0 && live.length === 0) || undefined}
+                className={all.length > 0 && live.length === 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
                   setStartKind(undefined);
                   setStartTitle(undefined);
@@ -647,7 +649,7 @@ export function SpacePage() {
                 <section aria-labelledby="live-now" data-space-section="">
                   <h2 id="live-now">Live now</h2>
                   <ul data-live-grid="">
-                    {live.map((s) => <LiveRoom key={s.id} s={s} members={sp.members ?? []} onManage={canManage ? setManaging : undefined} />)}
+                    {live.map((s, i) => <LiveRoom key={s.id} s={s} lead={i === 0} members={sp.members ?? []} onManage={canManage ? setManaging : undefined} />)}
                   </ul>
                 </section>
               )}
@@ -755,7 +757,7 @@ function KindGlyph({ s }: { s: SessionSummary }) {
  * A live room: a felt card the whole of which is the link in, with what is
  * happening, who is there and a signal Join.
  */
-function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person[]; onManage?: (s: SessionSummary) => void }) {
+function LiveRoom({ s, members, lead, onManage }: { s: SessionSummary; members: Person[]; lead: boolean; onManage?: (s: SessionSummary) => void }) {
   const progress = progressText(s.progress);
   const who = whoIsIn(s);
   const more = s.here - s.present.length;
@@ -778,7 +780,7 @@ function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person
             {more > 0 && <span data-live-more="">{`+${more}`}</span>}
           </span>
           {who && <span className="sr-only">{who}</span>}
-          <span className="tt-btn tt-btn-quiet" data-live-join="">
+          <span className={lead ? "tt-btn tt-btn-piece" : "tt-btn tt-btn-quiet"} data-live-join="" data-lead={lead || undefined}>
             Join
             <TtIcon name="arrow-r" size={16} />
           </span>

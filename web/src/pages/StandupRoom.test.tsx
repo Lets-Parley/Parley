@@ -4583,17 +4583,10 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(document.documentElement.style.scrollPaddingBottom).toMatch(/8rem/);
   });
 
-  it("D-041: I'm ready is the filled primary and Start waits for a ready signal", () => {
+  it("S08: for the facilitator Start leads from gathering and their own I'm ready is quiet", () => {
     renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus" })} me={me} />);
-    expect(screen.getByRole("button", { name: "I'm ready" }).className).toMatch(/tt-btn-piece/);
-    expect(startButton().className).not.toMatch(/tt-btn-piece/);
-  });
-
-  it("D-041: Start fills once someone is ready", () => {
-    renderApp(
-      <StandupRoom env={gathering({ facilitatorId: "dana" }, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }])} me={dana} />,
-    );
-    expect(startButton().className).toMatch(/tt-btn-piece/);
+    expect(screen.getByRole("button", { name: "I'm ready" }).className).toBe("tt-btn tt-btn-quiet touch-hit tt-su-ready");
+    expect(startButton().className).toBe("tt-btn tt-btn-piece touch-hit");
   });
 
   // The edge rides on an enabled piece or signal that is not flattened
@@ -4606,14 +4599,24 @@ describe("StandupRoom audit polish (#879)", () => {
     makePerson({ userId: "priya", name: "Priya Raman" }),
   ];
   it.each([
-    ["speaking facilitator, nobody ready", false, [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }], ["I'm ready"]],
-    ["speaking facilitator, others ready", false, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }], ["I'm ready"]],
+    // The facilitator's Start round leads from gathering; their own I'm ready is quiet (#1376).
+    ["speaking facilitator, nobody ready", false, [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }], ["Start round · 0 of 2 ready"]],
+    ["speaking facilitator, others ready", false, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }], ["Start round · 1 of 2 ready"]],
     ["speaking facilitator, self ready", false, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }], ["Start round · 2 of 2 ready"]],
     ["spectating facilitator, a speaker ready", true, [{ userId: "dana", position: 1, ready: true }, { userId: "priya", position: 2 }], ["Start round · 1 of 2 ready"]],
     ["spectating facilitator with a stale ready row", true, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2, ready: true }, { userId: "priya", position: 3 }], ["Start round · 1 of 2 ready"]],
     ["spectating facilitator, nobody ready", true, [{ userId: "dana", position: 1 }, { userId: "priya", position: 2 }], ["Start round · 0 of 2 ready"]],
   ])("gathering keeps exactly one edged primary: %s", (_, spectator, entries, want) => {
     renderApp(<StandupRoom env={gathering({ facilitatorId: "marcus", participants: people(spectator) }, entries)} me={me} />);
+    expect(edged()).toEqual(want);
+  });
+
+  // A member's own I'm ready leads until they are ready; then their view has no lead to press.
+  it.each([
+    ["member, not ready", [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2 }], ["I'm ready"]],
+    ["member, ready", [{ userId: "dana", position: 1 }, { userId: "marcus", position: 2, ready: true }], []],
+  ])("gathering leads a member with their own ready: %s", (_, entries, want) => {
+    renderApp(<StandupRoom env={gathering({ facilitatorId: "dana", participants: people(false) }, entries)} me={me} />);
     expect(edged()).toEqual(want);
   });
 

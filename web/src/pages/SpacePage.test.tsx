@@ -565,11 +565,25 @@ describe("SpacePage live, open and logbook groups", () => {
     expect(field.value).toBe("a/b");
   });
 
-  it("leads a populated space with New room as its one edged action", async () => {
+  // The lead follows the view (#1376): a live room's Join, else New room.
+  const leads = () => {
+    // A piece-edged control that is not the marked lead is a second edge: none may exist.
+    const unmarked = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal, .tt-btn-go):not(.tt-btn-flat, :disabled, [data-lead])")];
+    expect(unmarked.map((e) => e.textContent?.trim())).toEqual([]);
+    return [...document.querySelectorAll("[data-lead]")].map((e) => [e.textContent?.trim(), e.className]);
+  };
+  it("leads with the first live room's Join while a room is live, New room quiet", async () => {
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    expect((await screen.findByRole("button", { name: "New room" })).className).toBe("tt-btn tt-btn-quiet");
+    expect(leads()).toEqual([["Join", "tt-btn tt-btn-piece"]]);
+    expect(within(document.querySelector<HTMLElement>("[data-lead]")!.closest("a")!).getByText("Sprint 12 grooming")).toBeTruthy();
+  });
+
+  it("leads a populated space with no live room with New room", async () => {
+    view = { ...space, sessions: space.sessions!.map((s) => ({ ...s, here: 0 })) } as unknown as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findByRole("button", { name: "New room" });
-    const edged = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)")];
-    expect(edged.map((e) => e.textContent?.trim())).toEqual(["New room"]);
+    expect(leads()).toEqual([["New room", "tt-btn tt-btn-piece touch-hit"]]);
   });
 
   it("does not steal / from a field in an open dialog", async () => {
