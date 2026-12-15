@@ -157,7 +157,7 @@ export const LiveLabelsAt390: Story = {
     // Every element holding text of its own, however many nodes it has (the away count is several).
     const own = (el: Element) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
     const labels = [...canvasElement.querySelectorAll<HTMLElement>("*")].filter((el) => own(el) && el.checkVisibility());
-    await expect(labels.map(own)).toEqual(expect.arrayContaining(["voted", "spectators", expect.stringMatching(/away/)]));
+    await expect(labels.map(own)).toEqual(expect.arrayContaining(["voted", "Spectators", expect.stringMatching(/away/)]));
     for (const l of labels) await expect(parseFloat(getComputedStyle(l).fontSize), `${l.textContent}`).toBeGreaterThanOrEqual(12);
     // Initials at the floor still fit their disc.
     for (const disc of canvasElement.querySelectorAll<HTMLElement>("[data-avatar-disc]"))

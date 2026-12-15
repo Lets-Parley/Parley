@@ -358,7 +358,9 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
       <h1 className={title}>{env.title}</h1>
       {session.status !== "live" && (
         <div role="status" className="tt-note flex-col items-start">
-          {session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
+          {env.kind !== "poker"
+            ? session.status === "stale" ? "Connection lost — showing the last saved room state." : "Reconnecting…"
+            : session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
           {session.status === "stale" && <button type="button" className={buttonQuiet} onClick={() => void session.refetch()}>Retry now</button>}
         </div>
       )}
@@ -393,7 +395,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  if (env.endedAt) return <p role="status">This session has ended. <a className="tt-link" href={`/session/${encodeURIComponent(env.id)}`} target="_blank" rel="noreferrer">Open the results in Parley</a>.</p>;
+  if (env.endedAt) return <p role="status">This room has ended. <a className="tt-link" href={`/session/${encodeURIComponent(env.id)}`} target="_blank" rel="noreferrer">Open the results in Parley</a>.</p>;
   if (env.participants.find((participant) => participant.userId === myId)?.spectator) return <p role="status">You are watching this round. Rejoin in Parley to vote.</p>;
   if (!story) return <p>Waiting for the facilitator to pick a story.</p>;
   // The envelope exposes who voted, not the caller's own value pre-reveal

@@ -235,7 +235,7 @@ export const AllowWriting: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByRole("button", { name: "Allow writing estimates" })).toBeTruthy();
-    await expect(c.getByText("Connected to acme")).toBeTruthy();
+    await expect(c.getByText("Connected to Jira site acme")).toBeTruthy();
   },
 };
 export const AllowWritingNarrow: Story = { ...AllowWriting, globals: phone };

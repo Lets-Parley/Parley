@@ -83,10 +83,11 @@ export function ConsentDialog({
       onDone(
         outcome(
           view,
-          move === "rollback" ? "Rolled back." : move === "repin" ? "Re-pinned." : move === "upgrade" ? "Upgraded." : "Installed.",
+          move === "rollback" ? "Rolled back." : move === "repin" ? "Switched bundle." : move === "upgrade" ? "Upgraded." : "Installed.",
         ),
       ),
   });
+  // The dialog names the plugin by its id: a display name is the author's text and is not unique.
   const title = !p
     ? "Install a plugin"
     : move === "upgrade"
@@ -94,12 +95,12 @@ export function ConsentDialog({
       : move === "rollback"
         ? `Roll ${p.name} back to ${p.version}?`
         : move === "repin"
-          ? `Re-pin ${p.name} ${p.version}?`
+          ? `Switch ${p.name} ${p.version} to this bundle?`
           : move === "same"
             ? `${p.name} ${p.version}`
             : `Install ${p.name} ${p.version}?`;
   const action =
-    move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "repin" ? "Re-pin" : "Install";
+    move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "repin" ? "Switch bundle" : "Install";
   return (
     <Modal title={title} onClose={onClose} width="30rem">
       <div data-consent="">
@@ -183,7 +184,7 @@ export function ConsentDialog({
               type="button"
               data-lead=""
               className={buttonPrimary + " inline-flex items-center gap-1.5"}
-              aria-label={!p ? undefined : move === "repin" ? "Re-pin to this bundle" : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
+              aria-label={!p ? undefined : move === "repin" ? `Switch ${p.name} ${p.version} to this bundle` : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
               disabled={!p || !ack || install.isPending}
               onClick={() => install.mutate()}
             >

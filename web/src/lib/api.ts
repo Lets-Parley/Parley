@@ -48,8 +48,33 @@ export function errorCode(e: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/**
+ * "Session", "this instance" and "room code" are the API's words; the app says
+ * room, this server and join code. Whole sentences only, so a message that
+ * merely contains one of those words passes through as the server wrote it.
+ */
+const APP_WORDS: Record<string, string> = {
+  "this session has ended": "This room has ended",
+  "could not update the room code": "could not update the join code",
+  "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted":
+    "standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted",
+  "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS":
+    "that host is not on this server's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS",
+  "this instance has no accounts, so every visitor would be in the org — org-visible spaces need sign-in configured":
+    "this server has no accounts, so every visitor would be in the org — org-visible spaces need sign-in configured",
+  "you have created as many orgs as this instance allows": "you have created as many orgs as this server allows",
+  "the plugin catalog is not available on this instance": "the plugin catalog is not available on this server",
+  "the bundle is not signed by a key this instance trusts": "the bundle is not signed by a key this server trusts",
+  "bundle is signed by a key this instance does not trust": "bundle is signed by a key this server does not trust",
+  "the stored bundle for this name and version is not trusted by this instance": "the stored bundle for this name and version is not trusted by this server",
+  "that session kind name is already taken on this instance": "that room kind name is already taken on this server",
+  "plugins are not enabled on this instance": "plugins are not enabled on this server",
+  "no plugin host is running on this instance": "no plugin host is running on this server",
+};
+export const appWords = (message: string) => APP_WORDS[message] ?? message;
+
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
+  if (e instanceof ApiError) return appWords(e.message);
   if (e instanceof NetworkError) return "Can't reach the server — check your connection and try again.";
   return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
 }
@@ -337,6 +362,9 @@ export type OrgMembership = {
   name: string;
   role: "admin" | "member";
 };
+/** Live means open with somebody in it: the one definition the space page and the nav share. */
+export const isLiveRoom = (s: Pick<SessionSummary, "endedAt" | "here">) => !s.endedAt && s.here > 0;
+
 export type SessionSummary = {
   id: string;
   kind: string;

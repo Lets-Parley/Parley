@@ -291,7 +291,7 @@ describe("Landing, signed in with spaces", () => {
 
   // spaces[0] is the hero and the likeliest to hold the letter, so the table
   // you sat at last says it too, in the same words and still without a number.
-  it("says a thank-you is waiting on the table you sat at last, only when one is", async () => {
+  it("says a thank-you is waiting on the space you were in last, only when one is", async () => {
     mySpaces = [
       { slug: "platform-team", name: "Platform Team", orgSlug: "acme", protected: false, kudoWaiting: true },
     ];
@@ -1261,7 +1261,7 @@ describe("Landing across orgs", () => {
     const browse = await screen.findByRole("link", { name: /browse acme/i });
     expect(browse.getAttribute("href")).toBe("/o/acme");
     // No header bar for an unnamed, empty panel: the door is in the copy.
-    expect(browse.closest("p")?.textContent).toMatch(/^No tables of yours here yet\. Browse to find/);
+    expect(browse.closest("p")?.textContent).toMatch(/^No spaces of yours here yet\. Browse to find/);
   });
 
   it("offers a directory door for every org, and narrows with the switcher", async () => {
@@ -1337,13 +1337,13 @@ describe("Landing, coming back to the table", () => {
 
   // The list is most-recently-active first, so its head is the table this
   // person last sat at — and it is the page's heading, not a row among rows.
-  it("leads with the table you sat at last", async () => {
+  it("leads with the space you were in last", async () => {
     renderApp(<Landing />);
 
     const h1 = await screen.findByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Platform Team");
     expect(
-      screen.getByRole("link", { name: "Go to Platform Team" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Open Platform Team" }).getAttribute("href"),
     ).toBe("/o/acme/s/platform-team");
   });
 
@@ -1364,19 +1364,19 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const open = within(await screen.findByRole("list", { name: "Rounds open now" }));
+    const open = within(await screen.findByRole("list", { name: "Rooms open now" }));
     const join = open.getByRole("link");
     expect(join.getAttribute("href")).toBe("/session/s1");
     // Two named from the roster; the third socket is a link guest the roster
     // does not carry, counted rather than dropped.
-    expect(within(join).getByText("Ben Alvarez, Nina Kowalski and 1 other at the table")).toBeTruthy();
+    expect(within(join).getByText("Ben Alvarez, Nina Kowalski, and 1 other at the table")).toBeTruthy();
     expect(open.queryByText("Monday")).toBeNull();
   });
 
   it("says the table is quiet when no round is open", async () => {
     renderApp(<Landing />);
-    expect(await screen.findByText(/No round open/)).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Rounds open now" })).toBeNull();
+    expect(await screen.findByText(/No room open/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Rooms open now" })).toBeNull();
   });
 
   // `data ?? []` read a list still in flight as "no spaces", so every signed-in
@@ -1450,11 +1450,11 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const open = within(await screen.findByRole("list", { name: "Rounds open now" }));
+    const open = within(await screen.findByRole("list", { name: "Rooms open now" }));
     const [busy, empty] = open.getAllByRole("link");
     expect(within(busy).getByText("Join")).toBeTruthy();
-    expect(within(empty).getByText("Open")).toBeTruthy();
-    expect(within(empty).queryByText("Join")).toBeNull();
+    expect(within(empty).getByText("Join")).toBeTruthy();
+    expect(within(empty).queryByText("Open")).toBeNull();
     expect(empty.getAttribute("href")).toBe("/session/s2");
   });
 
@@ -1549,7 +1549,7 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const row = within(await screen.findByRole("list", { name: "Rounds open now" })).getByRole("link");
+    const row = within(await screen.findByRole("list", { name: "Rooms open now" })).getByRole("link");
     const small = row.querySelector<HTMLElement>(".sm\\:hidden")!;
     expect(within(small).getByRole("img", { name: "Standup" })).toBeTruthy();
   });
@@ -1616,7 +1616,7 @@ describe("Landing, coming back to the table", () => {
     await screen.findByRole("region", { name: "Acme" });
     expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(screen.queryByText(/Self-hosted: one binary/)).toBeNull();
-    expect(screen.queryByText(/No tables of yours/)).toBeNull();
+    expect(screen.queryByText(/No spaces of yours/)).toBeNull();
   });
 
   // One unbroken name used to widen the grid past a 390px viewport.
@@ -1629,7 +1629,7 @@ describe("Landing, coming back to the table", () => {
     expect(h1.className).toContain("[overflow-wrap:anywhere]");
     const row = within(screen.getByRole("list", { name: /your spaces/i })).getByText(long);
     expect(row.className).toContain("[overflow-wrap:anywhere]");
-    expect(screen.getByRole("link", { name: `Go to ${long}` }).className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("link", { name: `Open ${long}` }).className).toContain("[overflow-wrap:anywhere]");
     expect(container.querySelector("main .grid")!.className).toContain("grid-cols-[minmax(0,1fr)]");
   });
 
@@ -1653,9 +1653,9 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
 
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
-    const busy = list.getByRole("link", { name: /^Platform Team, round open, 3 at the table\W+join code$/ });
+    const busy = list.getByRole("link", { name: /^Platform Team, room open, 3 at the table\W+join code$/ });
     expect(busy.querySelector(".bg-\\(--tt-card-back\\)")).not.toBeNull();
-    const empty = list.getByRole("link", { name: "Design Guild, round open" });
+    const empty = list.getByRole("link", { name: "Design Guild, room open" });
     expect(empty.querySelector(".border-dashed")).not.toBeNull();
     expect(empty.querySelector(".bg-\\(--tt-card-back\\)")).toBeNull();
     const quiet = list.getByRole("link", { name: "Research" });
@@ -1680,7 +1680,7 @@ describe("Landing, coming back to the table", () => {
       };
       localStorage.setItem("parley:theme", theme);
       const { container } = renderApp(<Landing />);
-      await screen.findByRole("list", { name: "Rounds open now" });
+      await screen.findByRole("list", { name: "Rooms open now" });
       await expectNoViolations(container);
     });
   }
@@ -1806,7 +1806,7 @@ describe("Landing, first-run and onboarding polish", () => {
       };
       renderApp(<Landing />);
 
-      expect(await screen.findByText("You, Ben Alvarez and 1 other at the table")).toBeTruthy();
+      expect(await screen.findByText("You, Ben Alvarez, and 1 other at the table")).toBeTruthy();
     });
 
     it("says you are at the table when nobody else is", async () => {
@@ -1834,8 +1834,8 @@ describe("Landing, first-run and onboarding polish", () => {
       };
       renderApp(<Landing />);
 
-      await screen.findByRole("list", { name: "Rounds open now" });
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).not.toContain("tt-btn-piece");
+      await screen.findByRole("list", { name: "Rooms open now" });
+      expect(screen.getByRole("link", { name: "Open Platform Team" }).className).not.toContain("tt-btn-piece");
       // Exactly one edged lead: the open round's own Join (#1183).
       const edged = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)")];
       expect(edged.map((e) => e.textContent)).toEqual(["Join"]);
@@ -1844,8 +1844,8 @@ describe("Landing, first-run and onboarding polish", () => {
     it("keeps Go to as the main door when no round is open", async () => {
       renderApp(<Landing />);
 
-      await screen.findByText(/No round open/);
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).toContain("tt-btn-piece");
+      await screen.findByText(/No room open/);
+      expect(screen.getByRole("link", { name: "Open Platform Team" }).className).toContain("tt-btn-piece");
     });
 
     it("shows no org name on a one-org instance for a member, and shows it to an admin", async () => {

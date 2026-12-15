@@ -621,7 +621,7 @@ function tableEnv(round: Round): Envelope {
 const leads: Record<Round, RegExp> = {
   voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/, again: /^Vote again$/,
   undo: /^Undo split$/, question: /^Use the total: 13$/, questionQueued: /^Use the total: 13$/, questionUndo: /^Undo split$/,
-  undoRefused: /^Close$/, draft: /^Deal$/, last: /^End session$/,
+  undoRefused: /^Close$/, draft: /^Deal$/, last: /^End room$/,
 };
 // The split queue row's name/label mismatch predates #1225 and is out of its scope.
 const splitA11y = { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } };
@@ -670,7 +670,10 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
   play: async ({ canvasElement }) => {
     await oneEdge(canvasElement, leads[round], false);
     // The dialog's action has its edge at full strength on the first frame: it does not fade in with the dialog (#1315).
-    await oneLeadPainted(await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open }))), action);
+    const frame = await firstFrame(document.body, () => userEvent.click(within(canvasElement).getByRole("button", { name: open })));
+    await oneLeadPainted(frame, action);
+    // The opener and the action can share a name (Vote again): the edge is the one in the dialog.
+    await expect(frame[0].inDialog).toBe(true);
     await within(document.body).findByRole("dialog");
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
     // The dialog still enters with motion, not a pop-in.
@@ -684,23 +687,35 @@ export const DismissEndSession: Story = {
   globals: { viewport: { value: "wide1440", isRotated: false }, theme: "light" },
   args: { env: tableEnv("last") },
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End session$/ }));
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End room$/ }));
     await within(document.body).findByRole("dialog");
-    await expect(await edgesAfterDismiss(() => pressEscape())).toEqual(["End session"]);
+    await expect(await edgesAfterDismiss(() => pressEscape())).toEqual(["End room"]);
   },
 };
-export const ConfirmEndSession = confirms("last", "wide1440", "light", /^End session$/, /^End session$/);
-export const ConfirmEndSessionDark = confirms("last", "wide1440", "dark", /^End session$/, /^End session$/);
-export const ConfirmEndSessionPhone = confirms("last", "phone", "light", /^End session$/, /^End session$/);
-export const ConfirmEndSessionPhoneDark = confirms("last", "phone", "dark", /^End session$/, /^End session$/);
-export const ConfirmVoteAgain = confirms("again", "wide1440", "light", /^Vote again$/, /^Reset votes$/);
-export const ConfirmVoteAgainDark = confirms("again", "wide1440", "dark", /^Vote again$/, /^Reset votes$/);
-export const ConfirmVoteAgainPhone = confirms("again", "phone", "light", /^Vote again$/, /^Reset votes$/);
-export const ConfirmVoteAgainPhoneDark = confirms("again", "phone", "dark", /^Vote again$/, /^Reset votes$/);
+export const ConfirmEndSession = confirms("last", "wide1440", "light", /^End room$/, /^End room$/);
+export const ConfirmEndSessionDark = confirms("last", "wide1440", "dark", /^End room$/, /^End room$/);
+export const ConfirmEndSessionPhone = confirms("last", "phone", "light", /^End room$/, /^End room$/);
+export const ConfirmEndSessionPhoneDark = confirms("last", "phone", "dark", /^End room$/, /^End room$/);
+export const ConfirmVoteAgain = confirms("again", "wide1440", "light", /^Vote again$/, /^Vote again$/);
+export const ConfirmVoteAgainDark = confirms("again", "wide1440", "dark", /^Vote again$/, /^Vote again$/);
+export const ConfirmVoteAgainPhone = confirms("again", "phone", "light", /^Vote again$/, /^Vote again$/);
+export const ConfirmVoteAgainPhoneDark = confirms("again", "phone", "dark", /^Vote again$/, /^Vote again$/);
 export const LeadReveal = at("voting", "wide1440", "light");
 export const LeadRevealDark = at("voting", "wide1440", "dark");
-export const LeadRevealPhone = at("voting", "phone", "light");
-export const LeadRevealPhoneDark = at("voting", "phone", "dark");
+/** A phone keeps the facilitator's story controls on one row under the title (#1379). */
+const oneActionRow = (theme: string): Story => ({
+  ...at("voting", "phone", theme),
+  play: async (ctx) => {
+    await at("voting", "phone", theme).play!(ctx);
+    const c = within(ctx.canvasElement);
+    // Round and the room tools share the row; Split rides in the round menu.
+    const mid = (el: Element) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    await expect(c.queryByRole("button", { name: "Split this story" })).toBeNull();
+    await expect(mid(ctx.canvasElement.querySelector("[data-room-tools]")!)).toBe(mid(c.getByRole("button", { name: "Round actions" })));
+  },
+});
+export const LeadRevealPhone = oneActionRow("light");
+export const LeadRevealPhoneDark = oneActionRow("dark");
 export const LeadSave = at("revealed", "wide1440", "light");
 export const LeadSaveDark = at("revealed", "wide1440", "dark");
 export const LeadSavePhone = at("revealed", "phone", "light");
@@ -1037,7 +1052,9 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
   args: { env: tableEnv("voting") },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const split = await c.findByRole("button", { name: "Split this story" });
+    // A phone keeps Split in the round menu (#1379).
+    if (viewport === "phone") await userEvent.click(await c.findByRole("button", { name: "Round actions" }));
+    const split = await within(document.body).findByRole("button", { name: "Split this story" });
     // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
     const painted = firstFrame(canvasElement, async () => {});
     // It still rises in: a pop-in fails.
@@ -1209,10 +1226,10 @@ export const LeadEndElsewhereDialogOpen: Story = {
   args: { env: tableEnv("last") },
   render: (args) => <EndsLater {...args} />,
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End session$/ }));
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /^End room$/ }));
     await within(document.body).findByRole("dialog");
     const frames = await framesAfter(() => (window as unknown as { endRoom: () => void }).endRoom(), 400);
-    for (const f of frames) if (f.dialog) await expect(f.dialog.map((p) => p.name)).toEqual(["End session"]);
+    for (const f of frames) if (f.dialog) await expect(f.dialog.map((p) => p.name)).toEqual(["End room"]);
     await expect(document.querySelector("dialog[open]")).toBeNull();
     await oneEdge(canvasElement, /Download CSV$/, false);
     // The summary rises in; the focus check reads it once it rests.
@@ -1378,13 +1395,13 @@ export const ExitWithComposerOpen = exitFrames("wide1440", () => tableEnv("votin
   await oneEdge(c, /^Add$/, false);
 });
 export const ExitFromEndSession = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
-  await oneEdge(c, /^End session$/, false);
+  await oneEdge(c, /^End room$/, false);
 });
 export const ExitFromRevealPhone = exitFrames("phone", () => tableEnv("voting"), async (c) => {
   (await oneEdge(c, /^Reveal$/, false)).scrollIntoView({ block: "nearest" });
 });
 export const ExitReducedMotion = exitFrames("wide1440", () => tableEnv("last"), async (c) => {
-  await oneEdge(c, /^End session$/, false);
+  await oneEdge(c, /^End room$/, false);
 }, true);
 
 /** The fresh-round review closes when the room ends under it: the view is never left with no edge (#1325). */
@@ -1453,7 +1470,7 @@ export const LeadAddStoryPhone = addStory[0];
 export const LeadAddStoryWide = addStory[1];
 
 /** The ended room at 390, as the page lays it out: the five played cards share one row, and every 12px caption
- *  ("estimated", "needs review", "unestimated", "not dealt") stays inside its card column. */
+ *  ("estimated", "needs review", "not estimated", "to go") stays inside its card column. */
 export const SummaryCaptionsPhone: Story = {
   globals: { viewport: { value: "phone", isRotated: false } },
   args: {
@@ -1484,7 +1501,7 @@ export const SummaryCaptionsPhone: Story = {
         const [r, c] = [span.getBoundingClientRect(), card.getBoundingClientRect()];
         await expect(r.left >= c.left - 0.5 && r.right <= c.right + 0.5, `${span.textContent} [${r.left}-${r.right}] fits its card [${c.left}-${c.right}]`).toBe(true);
       }
-    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "unestimated", "not dealt"]));
+    await expect(captions).toEqual(expect.arrayContaining(["estimated", "needs review", "not estimated", "to go"]));
     const right = Math.max(...cards.map((c) => c.getBoundingClientRect().right));
     await expect(right).toBeLessThanOrEqual(window.innerWidth);
   },
@@ -1620,7 +1637,7 @@ const switchesTrail = (viewport: string, theme: "light" | "dark"): Story => ({
     for (const name of ["Auto-reveal", "Wait for absent voters"])
       await expect(trails(await within(body).findByRole("switch", { name }))).toBe(12);
     await userEvent.click(within(body).getByRole("button", { name: "Room options" }));
-    await expect(trails(await within(body).findByRole("menuitemcheckbox", { name: "Table antics" }))).toBe(12);
+    await expect(trails(await within(body).findByRole("menuitemcheckbox", { name: "Table effects" }))).toBe(12);
   },
 });
 export const MenuSwitchesTrailAt1440 = switchesTrail("w1440", "light");

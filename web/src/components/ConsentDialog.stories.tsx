@@ -8,7 +8,7 @@ const log = { capability: "log", scope: "", permits: "Can write to the server lo
 const fetchGrant = {
   capability: "fetch",
   scope: "*.example.com",
-  permits: "Can send anything it holds to these addresses.",
+  permits: "Can send anything it holds — including room data it has read — to these addresses.",
   allows: ["api.example.com"],
   refuses: ["example.org"],
 };

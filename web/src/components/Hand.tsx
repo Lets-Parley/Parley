@@ -86,7 +86,7 @@ export function Hand({
       style={{ paddingBottom: "calc(1.5rem + var(--safe-bottom))" }}
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={headingId} className="text-[11px] uppercase tracking-[0.06em] text-(color:--tt-ink-mute)">
+        <h2 id={headingId} className="text-xs text-(color:--tt-ink-mute)">
           Your hand{" "}
           <span data-hand-deck className="normal-case">
             · {deckLabel(deckName)}
@@ -177,7 +177,7 @@ export function Hand({
                 }
                 style={
                   {
-                    fontSize: v.length > 5 ? ".6rem" : v.length > 3 ? ".85rem" : v.length > 2 ? "1.1rem" : v.length > 1 ? "1.4rem" : "1.9rem",
+                    fontSize: v.length > 5 ? ".75rem" : v.length > 3 ? ".85rem" : v.length > 2 ? "1.1rem" : v.length > 1 ? "1.4rem" : "1.9rem",
                     "--rot": fan ? `${fan.cards[i].rot.toFixed(2)}deg` : `${((i - mid) * 1.6).toFixed(1)}deg`,
                     ...(fan && { "--x": `${fan.cards[i].x.toFixed(1)}px`, "--dy": `${fan.cards[i].dy.toFixed(1)}px` }),
                   } as CSSProperties
