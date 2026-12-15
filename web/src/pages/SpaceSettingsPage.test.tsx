@@ -276,6 +276,8 @@ describe("SpaceSettingsPage", () => {
     expect(writes()).toEqual([]);
     const dialog = screen.getByRole("dialog", { name: "Make a new join code?" });
     expect(dialog.textContent).toMatch(/the old code stops working at once/i);
+    // Not a loss, so not the stop wash that deleting the space wears.
+    expect(dialog.querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
     // The safe choice takes focus, so a stray Enter backs out.
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "New join code" }));

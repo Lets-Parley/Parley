@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
+import * as apiModule from "../lib/api";
 import type { SessionLink } from "../lib/links";
 import { LinkPanel } from "./LinkPanel";
 
@@ -134,9 +135,14 @@ describe("LinkPanel", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/could not copy/i);
   });
 
-  it("drops the row when a link is revoked", async () => {
+  it("asks before revoking, then drops the row", async () => {
     renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
     await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    // One click only asks, as Settings does: the same act, the same guard.
+    const dialog = screen.getByRole("dialog", { name: "Revoke link 1?" });
+    expect(dialog.textContent).toMatch(/anyone using it right now is removed from the room\. It has been used 3 times\./);
+    expect(vi.mocked(apiModule.api).mock.calls.some(([m]) => m === "DELETE")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke link 1" })).toBe(null));
     expect(screen.getByText(/No guest links/i)).toBeTruthy();

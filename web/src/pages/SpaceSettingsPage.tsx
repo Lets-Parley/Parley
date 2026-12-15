@@ -7,6 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { Avatar } from "../components/Avatar";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
+import { RevokeLinkConfirm } from "../components/RevokeLinkConfirm";
 import { TtIcon, type TtIconName } from "../components/TtIcon";
 import { DecksPanel } from "../components/DecksPanel";
 import { StandupSchedulePanel } from "../components/StandupSchedulePanel";
@@ -523,7 +524,7 @@ function AccessBand({
           onConfirm={() => void setCode(false, "New join code, the old one stops working")}
           onCancel={() => setAsking(null)}
         >
-          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old code stops working at once. People who already joined keep their seat; anyone still holding the old code is locked out." }]} />
+          <Impact rows={[{ icon: "refresh", text: "The old code stops working at once. People who already joined keep their seat; anyone still holding the old code is locked out." }]} />
         </ConfirmDialog>
       )}
       {asking === "remove" && (
@@ -827,23 +828,12 @@ function GuestLinks({
         )}
       </div>
       {revoking && (
-        <ConfirmDialog
-          title={`Revoke the ${revoking.title} guest link?`}
-          action="Revoke link"
+        <RevokeLinkConfirm
+          label={`the ${revoking.title} guest link`}
+          redemptions={revoking.link.redemptions}
           onConfirm={() => void revoke(revoking.link)}
           onCancel={() => setRevoking(null)}
-        >
-          <Impact
-            rows={[{
-              icon: "key",
-              tone: "warn",
-              text: revoking.link.redemptions
-                // The server ends every session the link seated; the count is lifetime use.
-                ? `It stops working now, and anyone using it right now is removed from the room. It has been used ${revoking.link.redemptions} ${revoking.link.redemptions === 1 ? "time" : "times"}.`
-                : "It stops working now. Nobody has used it yet.",
-            }]}
-          />
-        </ConfirmDialog>
+        />
       )}
     </>
   );
@@ -986,7 +976,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
       </div>
       {asking === "rotate" && (
         <ConfirmDialog title="Make a new signing secret?" action="Save, new secret" danger={false} onConfirm={() => void save()} onCancel={() => setAsking(null)}>
-          <Impact rows={[{ icon: "refresh", tone: "warn", text: "The old secret stops working. A delivery already on its way may still be signed with it; after that, deliveries fail the receiver's check until it has the new one." }]} />
+          <Impact rows={[{ icon: "refresh", text: "The old secret stops working. A delivery already on its way may still be signed with it; after that, deliveries fail the receiver's check until it has the new one." }]} />
         </ConfirmDialog>
       )}
       {asking === "remove" && (

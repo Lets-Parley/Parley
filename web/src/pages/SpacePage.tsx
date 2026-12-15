@@ -24,7 +24,6 @@ import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -52,6 +51,7 @@ import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
+import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
 import { Pending } from "../components/Pending";
 
 /**
@@ -1098,6 +1098,20 @@ export function RoomManageModal({
     }
   }
 
+  // One dialog at a time: the confirm replaces the rename form.
+  if (confirming)
+    return (
+      <ConfirmDialog
+        title={`Delete ${room.title}?`}
+        action="Delete for everyone"
+        blocked={busy}
+        onConfirm={() => void destroy()}
+        onCancel={() => setConfirming(false)}
+      >
+        <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
+      </ConfirmDialog>
+    );
+
   return (
     <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
       <form onSubmit={rename} className="mt-2">
@@ -1116,7 +1130,7 @@ export function RoomManageModal({
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
-            data-lead={!confirming || undefined}
+            data-lead=""
             className={buttonPrimary}
             disabled={busy || !trimmed || trimmed === room.title}
           >
@@ -1127,31 +1141,9 @@ export function RoomManageModal({
 
       <div className="my-4 h-px bg-(--tt-line)" />
 
-      {confirming ? (
-        <div>
-          <p className="text-[13px] text-(color:--tt-ink-soft) text-pretty">
-            This deletes {room.title} and everything estimated or said in it,
-            for everyone. It cannot be undone.
-          </p>
-          <div className="mt-3 flex justify-end gap-3">
-            <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button
-              data-lead=""
-              className={buttonDanger + " disabled:opacity-50"}
-              disabled={busy}
-              onClick={() => void destroy()}
-            >
-              {busy ? "Deleting…" : "Delete for everyone"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className={buttonDanger} onClick={() => setConfirming(true)}>
-          Delete this room
-        </button>
-      )}
+      <button className={buttonQuiet + " text-(color:--tt-stop)"} onClick={() => setConfirming(true)}>
+        Delete this room…
+      </button>
     </Modal>
   );
 }

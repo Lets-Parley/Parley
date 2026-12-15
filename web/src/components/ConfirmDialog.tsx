@@ -43,7 +43,7 @@ export function ConfirmDialog({
       {word && (
         <>
           <label htmlFor={fieldId} className={labelClass} data-label="">
-            Type <b className="select-all font-bold normal-case tracking-normal text-(color:--tt-ink)">{word}</b> to confirm
+            Type <code className="select-all whitespace-pre-wrap rounded-[6px] bg-(--tt-sunken) px-1.5 py-0.5 font-(family-name:--tt-font-mono) font-medium normal-case tracking-normal text-(color:--tt-ink)">{word}</code> to confirm
           </label>
           <input
             id={fieldId}

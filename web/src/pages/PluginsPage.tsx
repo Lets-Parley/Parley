@@ -15,6 +15,7 @@ import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/
 import { TtIcon } from "../components/TtIcon";
 import { AdminFrame } from "../components/AdminFrame";
 import { ConsentDialog } from "../components/ConsentDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
@@ -538,20 +539,6 @@ function InstalledCard({
 }) {
   const [blocked, setBlocked] = useState("");
   const [confirming, setConfirming] = useState(false);
-  // The confirm lands where the arming click just was; held off briefly so a
-  // double-click cannot arm and fire in one gesture.
-  const [confirmReady, setConfirmReady] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!confirming) return;
-    // The armed button replaces the one clicked; land on the safe action.
-    cancelRef.current?.focus();
-    const t = setTimeout(() => setConfirmReady(true), 600);
-    return () => {
-      clearTimeout(t);
-      setConfirmReady(false);
-    };
-  }, [confirming]);
   const approveId = useId();
   // The tick is for this pending version and what it adds: a new pending
   // upgrade, or the same version asking for more, unticks it.
@@ -649,7 +636,7 @@ function InstalledCard({
                     <button
                       ref={confirmRef}
                       type="button"
-                      className={buttonDanger}
+                      className={direction(h.version, install.version) === "upgrade" ? buttonPrimary : buttonDanger}
                       disabled={rollback.isPending}
                       onClick={() => rollback.mutate(h)}
                     >
@@ -688,34 +675,27 @@ function InstalledCard({
           >
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className={buttonDanger}
-                disabled={!confirmReady || uninstall.isPending}
-                onClick={() => uninstall.mutate()}
-              >
-                Uninstall for good
-              </button>
-              <button ref={cancelRef} type="button" className={buttonQuiet} onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
-              Uninstall…
-            </button>
-          )}
+          <button type="button" className={`${buttonQuiet} text-(color:--tt-stop)`} onClick={() => setConfirming(true)}>
+            Uninstall…
+          </button>
         </div>
       </div>
 
-      {confirming && !blocked && (
-        <p className="tt-alert mt-3 text-pretty">
+      {confirming && (
+        <ConfirmDialog
+          title={`Uninstall ${install.name}?`}
+          action="Uninstall for good"
+          blocked={uninstall.isPending}
+          onConfirm={() => {
+            setConfirming(false);
+            uninstall.mutate();
+          }}
+          onCancel={() => setConfirming(false)}
+        >
           Uninstalling destroys this plugin's stored data and its encrypted
           secrets. They cannot be recovered. Disabling it is reversible;
           this is not.
-        </p>
+        </ConfirmDialog>
       )}
       {blocked && (
         <p role="alert" className="tt-alert mt-3 text-pretty">

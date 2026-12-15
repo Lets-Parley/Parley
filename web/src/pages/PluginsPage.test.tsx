@@ -345,12 +345,11 @@ describe("health", () => {
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
       );
     });
-    const confirm = screen.getByRole("button", { name: /uninstall for good/i });
-    // Armed at the spot the first click landed, so it holds off a double-click.
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
-    // Focus lands on the safe action, never the confirm.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    // The one destructive confirm: a dialog, focus on the safe action.
+    const dialog = screen.getByRole("dialog", { name: "Uninstall retro?" });
+    const confirm = within(dialog).getByRole("button", { name: /uninstall for good/i });
+    expect(confirm.classList.contains("tt-btn-danger")).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await user.click(confirm);
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
   });
