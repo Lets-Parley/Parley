@@ -493,12 +493,12 @@ describe("PresentPage", () => {
       mockEnv = turn("marcus", "2026-08-18T10:00:30.000Z");
       view.rerender(<PresentPage />);
       // Mid-flight: every cue still names Dana's turn.
-      expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "speaking", next: "Next: Marcus Okonjo · 1 of 2" });
+      expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "Speaking", next: "Next: Marcus Okonjo · 1 of 2" });
       // Landed: Marcus's 90s turn, 2s of it gone.
       act(() => {
         vi.advanceTimersByTime(2000);
       });
-      expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "done", next: "Last turn · 2 of 2" });
+      expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "Spoke", next: "Last turn · 2 of 2" });
     } finally {
       proto.animate = had;
       vi.useRealTimers();
@@ -509,7 +509,7 @@ describe("PresentPage", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round complete" })).toBeTruthy();
-    expect(screen.getByText("0 skipped · 2 reported blockers")).toBeTruthy();
+    expect(screen.getByText("0 skipped · 2 blockers")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("2 of 2");
   });
 
@@ -519,7 +519,7 @@ describe("PresentPage", () => {
     show(env);
     expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "still writing: Marcus Okonjo")).toBeTruthy();
     expect(screen.getByText("ready to start · away: Rafael Diaz")).toBeTruthy();
-    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
+    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("Not here yet");
   });
 
   it("shows only counts for an ended standup, never entry text", () => {
@@ -529,7 +529,7 @@ describe("PresentPage", () => {
     const { container } = show(env);
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round ended early" })).toBeTruthy();
-    expect(screen.getByText("1 skipped · 1 reported a blocker")).toBeTruthy();
+    expect(screen.getByText("1 skipped · 1 blocker")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("1 of 2");
     expect(container.textContent).not.toMatch(/Each turn is/);
   });
@@ -546,7 +546,7 @@ describe("PresentPage", () => {
   it("counts a round where everyone skipped as no updates", () => {
     show(standupEnv("done", { entries: rows.map((e) => ({ ...e, skipped: true })) }));
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("0 of 2");
-    expect(screen.getByText("2 skipped · 0 reported blockers")).toBeTruthy();
+    expect(screen.getByText("2 skipped · no blockers")).toBeTruthy();
   });
 
   it("shows updates on file when the standup ends before the first turn", () => {
@@ -1125,7 +1125,7 @@ describe("PresentPage shared screen", () => {
     } as unknown as Envelope;
     renderApp(<PresentPage id="sess-1" />);
     const state = (id: string) => document.querySelector(`[data-seat-user="${id}"] [data-seat-state]`)?.textContent;
-    expect([state("dana"), state("marcus"), state("levi")]).toEqual(["done", "speaking", "up next"]);
+    expect([state("dana"), state("marcus"), state("levi")]).toEqual(["Spoke", "Speaking", "Up next"]);
     expect(document.querySelector('[data-seat-user="marcus"]')?.hasAttribute("data-now")).toBe(true);
     expect(document.querySelector('[data-seat-user="dana"]')?.hasAttribute("data-now")).toBe(false);
   });
