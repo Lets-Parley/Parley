@@ -4,12 +4,14 @@ import starlight from "@astrojs/starlight";
 import starlightLlmsTxt from "starlight-llms-txt";
 import { mdastVersion } from "./src/mdast-version.mjs";
 import { DESCRIPTION } from "./src/description.mjs";
+import { syncRoadmap } from "./scripts/roadmap.mjs";
 
 const description = DESCRIPTION;
 
 export default defineConfig({
   site: "https://www.letsparley.io",
   integrations: [
+    { name: "parley-roadmap", hooks: { "astro:config:setup": () => syncRoadmap() } },
     // Substitutes %VERSION% in page content. Pushed onto Astro's own markdown
     // processor rather than constructing one: astro and starlight resolve
     // different @astrojs/markdown-satteri copies, and a processor built from
