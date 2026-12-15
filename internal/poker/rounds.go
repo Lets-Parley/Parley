@@ -2,7 +2,9 @@ package poker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
@@ -81,4 +83,43 @@ func clearStoryRound(ctx context.Context, tx pgx.Tx, storyID string) error {
 	}
 	_, err := tx.Exec(ctx, `delete from round_voters where story_id=$1`, storyID)
 	return err
+}
+
+func revealRound(ctx context.Context, tx pgx.Tx, sess store.Session, b voteBody) error {
+	if err := checkRound(ctx, tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "update sessions set revealed = true, version = version + 1 where id = $1", sess.ID)
+	return err
+}
+
+func resetRound(ctx context.Context, tx pgx.Tx, sess store.Session, b voteBody) error {
+	if err := checkRound(ctx, tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx,
+		"delete from votes where story_id = (select current_story_id from sessions where id = $1)", sess.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "update sessions set revealed = false, poker_round_version = poker_round_version + 1, version = version + 1 where id = $1", sess.ID); err != nil {
+		return err
+	}
+	var cfg Config
+	if err := json.Unmarshal(sess.Config, &cfg); err != nil {
+		return fmt.Errorf("reading poker config: %w", err)
+	}
+	if !cfg.OpenVoting {
+		// A closed round's denominator is who is connected, and it has
+		// no roster: recording one here would change that quietly.
+		return nil
+	}
+	var storyID string
+	if err := tx.QueryRow(ctx,
+		"select coalesce(current_story_id::text,'') from sessions where id = $1", sess.ID).Scan(&storyID); err != nil {
+		return err
+	}
+	if storyID == "" {
+		return nil
+	}
+	return snapshotVoters(ctx, tx, sess, storyID)
 }
