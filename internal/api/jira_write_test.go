@@ -389,24 +389,31 @@ func TestJiraWriteForeignStoryAndRefEdit(t *testing.T) {
 	mine := e.story(t, id, "ABC-2", "3", jiraSite)
 	prov := func() string {
 		var p string
-		_ = e.pool.QueryRow(context.Background(), "select coalesce(jira_cloud_id, '') || coalesce(jira_key, '') from stories where id = $1", mine).Scan(&p)
+		_ = e.pool.QueryRow(context.Background(), "select coalesce(jira_cloud_id, '') || coalesce(jira_key, '') || '/' || coalesce(jira_last_sent::text, '') from stories where id = $1", mine).Scan(&p)
 		return p
 	}
-	edit := func(ref string) {
+	patch := func(field, value string) {
 		t.Helper()
 		var rev int
 		_ = e.pool.QueryRow(context.Background(), "select content_revision from stories where id = $1", mine).Scan(&rev)
-		if resp, body := doJSON(t, e.srv, "PATCH", "/api/sessions/"+id+"/actions/story", fmt.Sprintf(`{"storyId":%q,"ref":%q,"expectedRevision":%d}`, mine, ref, rev), ada); resp.StatusCode >= 300 {
-			t.Fatalf("edit ref: %d %v", resp.StatusCode, body)
+		if resp, body := doJSON(t, e.srv, "PATCH", "/api/sessions/"+id+"/actions/story", fmt.Sprintf(`{"storyId":%q,%q:%q,"expectedRevision":%d}`, mine, field, value, rev), ada); resp.StatusCode >= 300 {
+			t.Fatalf("patch %s: %d %v", field, resp.StatusCode, body)
 		}
 	}
-	edit("abc-2")
-	if prov() != jiraSite+"ABC-2" {
+	e.exec(t, "update stories set jira_last_sent = 3 where id = $1", mine)
+	patch("ref", "abc-2")
+	if prov() != jiraSite+"ABC-2/3" {
 		t.Fatalf("a case-only edit dropped provenance: %q", prov())
 	}
-	edit("ABC-3")
-	if prov() != "" {
-		t.Fatalf("a new ref kept provenance: %q", prov())
+	// A confirmed moved issue: the ref names PLAT-9, Jira answered PLAT-10.
+	e.exec(t, "update stories set ref = 'PLAT-9', jira_key = 'PLAT-10' where id = $1", mine)
+	patch("title", "Renamed")
+	if prov() != jiraSite+"PLAT-10/3" {
+		t.Fatalf("a title-only edit touched provenance: %q", prov())
+	}
+	patch("ref", "PLAT-11")
+	if prov() != "/" {
+		t.Fatalf("a new ref kept provenance or last sent: %q", prov())
 	}
 }
 
