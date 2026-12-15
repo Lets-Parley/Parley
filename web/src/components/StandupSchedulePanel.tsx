@@ -48,14 +48,15 @@ export function supportedZones(): string[] {
 const ZONES = supportedZones();
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 
-/** "11:30 AM" for an HH:MM open time plus a window, or "" while either is unusable. */
-function closesAt(openTime: string, windowMinutes: number): string {
-  const m = /^(\d{2}):(\d{2})$/.exec(openTime);
-  if (!m || !Number.isInteger(windowMinutes) || windowMinutes < 1) return "";
-  const total = (Number(m[1]) * 60 + Number(m[2]) + windowMinutes) % 1440;
+/** "11:30 AM" for an HH:MM time plus `add` minutes, or "" while either is unusable. */
+function clock(time: string, add = 0): string {
+  const m = /^(\d{2}):(\d{2})/.exec(time);
+  if (!m || !Number.isInteger(add) || add < 0) return "";
+  const total = (Number(m[1]) * 60 + Number(m[2]) + add) % 1440;
   const h = Math.floor(total / 60);
   return `${h % 12 || 12}:${String(total % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
+const closesAt = (openTime: string, windowMinutes: number) => (windowMinutes >= 1 ? clock(openTime, windowMinutes) : "");
 
 /**
  * When the space's scheduled async standups open, and for how long.
@@ -105,7 +106,7 @@ export function StandupSchedulePanel({
             <dt>Days</dt>
             <dd>{DAYS.filter((d) => current.weekdays.includes(d.n)).map((d) => d.name).join(", ")}</dd>
             <dt>Opens</dt>
-            <dd>{current.openTime} {current.timezone}</dd>
+            <dd>{clock(current.openTime) || current.openTime} {current.timezone}</dd>
             <dt>Window</dt>
             <dd>{current.windowMinutes} minutes</dd>
             <dt>Status</dt>
@@ -202,7 +203,8 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
           <input type="checkbox" role="switch" className="tt-switch" disabled={busy} checked={enabled} onChange={(e) => edit("enabled", e.target.checked)} />
           Start an async standup on schedule
         </label>
-        <span aria-live="polite" className="tt-badge">{saved ? (saved.enabled ? "Active" : "Paused") : "Not saved"}</span>
+        {/* What the server holds, named as such, so it never reads as the switch's echo. */}
+        <span aria-live="polite" className="tt-badge">{saved ? (saved.enabled ? "Saved: Active" : "Saved: Paused") : "Not saved"}</span>
       </div>
       <div className="tt-field">
         <span id={`${id}-days`}>Days</span>
@@ -264,6 +266,7 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
         <button type="submit" className="tt-btn tt-btn-piece" data-lead="" aria-busy={busy || undefined} disabled={!dirty}>
           {busy ? "Saving schedule…" : "Save schedule"}
         </button>
+        {dirty && !busy && <span className="tt-hint" data-unsaved="" style={{ marginLeft: "var(--tt-s3)" }}>Unsaved changes</span>}
       </div>
     </form>
   );

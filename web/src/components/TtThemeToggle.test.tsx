@@ -9,24 +9,27 @@ afterEach(() => {
 });
 
 describe("TtThemeToggle", () => {
-  it("cycles system, light, dark and back to system", async () => {
+  // The test setup's matchMedia answers false: the device is on light.
+  it("shows the theme in use and never spends the first click on a look already on screen", async () => {
     render(<TtThemeToggle />);
     const button = () => screen.getByRole("button");
-    expect(button().getAttribute("aria-label")).toBe("Theme: system. Switch to light theme");
+    const icon = () => button().querySelector("svg")!.getAttribute("data-icon");
+    expect(button().getAttribute("aria-label")).toBe("Theme: system. Switch to dark theme");
+    expect(icon()).toBe("monitor");
     expect(localStorage.getItem("parley:theme")).toBeNull();
 
     await userEvent.click(button());
-    expect(button().getAttribute("aria-label")).toBe("Theme: light. Switch to dark theme");
-    expect(localStorage.getItem("parley:theme")).toBe("light");
-    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-
-    await userEvent.click(button());
-    expect(button().getAttribute("aria-label")).toBe("Theme: dark. Switch to system theme");
-    expect(localStorage.getItem("parley:theme")).toBe("dark");
+    expect(button().getAttribute("aria-label")).toBe("Theme: dark. Switch to light theme");
+    expect(icon()).toBe("moon");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
 
     await userEvent.click(button());
-    expect(button().getAttribute("aria-label")).toBe("Theme: system. Switch to light theme");
+    expect(button().getAttribute("aria-label")).toBe("Theme: light. Switch to system theme");
+    expect(icon()).toBe("sun");
+    expect(localStorage.getItem("parley:theme")).toBe("light");
+
+    await userEvent.click(button());
+    expect(button().getAttribute("aria-label")).toBe("Theme: system. Switch to dark theme");
     expect(localStorage.getItem("parley:theme")).toBeNull();
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });

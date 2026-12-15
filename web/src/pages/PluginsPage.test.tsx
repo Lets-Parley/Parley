@@ -6,7 +6,7 @@ import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import type { Catalog, DescribedGrant, PluginPreview, PluginRegistry, PluginSettings } from "../lib/plugins";
 import { api, ApiError } from "../lib/api";
-import { PluginsPage } from "./PluginsPage";
+import { PluginsPage, ThemePanel } from "./PluginsPage";
 import { noOrgMemberships } from "../test/queryFixtures";
 import { guardUndefinedQueries } from "../test/queryDiagnostics";
 
@@ -429,6 +429,19 @@ describe("health", () => {
     expect(large.querySelector("details")?.open).toBe(false);
   });
 
+  it("gives a switched-off plugin one quiet status in the table, not Disabled plus Off", async () => {
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [{ id: "large", name: "large", version: "1.0.0", enabled: false, provides: [], health: { state: "disabled", reason: "" }, grants: [] }],
+    } as unknown as PluginRegistry;
+    render();
+    const row = (await screen.findByRole("cell", { name: /^large/ })).closest("tr") as HTMLElement;
+    expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["large1.0.0", "1.0.0", "Disabled", "Manage"]);
+    expect(row.querySelector(".tt-badge-stop")).toBeNull();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Plugin", "Version", "Status", "Actions"]);
+  });
+
   it("keeps the approval checkbox in one group with the button it gates", async () => {
     registry = {
       hostRunning: true,
@@ -505,8 +518,19 @@ describe("themes", () => {
     },
   };
 
-  it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
+  // Hidden from the page (packs write --color-*, which Tabletop never reads),
+  // so the panel is tested on its own; the routes it calls stay.
+  const renderPanel = () => renderApp(<ThemePanel org="acme" onSay={() => {}} />);
+
+  it("is not on the plugins page", async () => {
     render();
+    await screen.findByRole("button", { name: "Install" });
+    expect(screen.queryByRole("heading", { name: "Theme packs" })).toBeNull();
+    expect(screen.queryByLabelText(/theme pack file/i)).toBeNull();
+  });
+
+  it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
+    renderPanel();
     const user = userEvent.setup();
     await user.upload(
       await screen.findByLabelText(/theme pack file/i),
@@ -528,7 +552,7 @@ describe("themes", () => {
 
   it("offers a reset drawn in literal colors, so a hostile pack cannot hide it", async () => {
     localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
-    render();
+    renderPanel();
     const reset = await screen.findByRole("button", { name: /reset to the built-in palette/i });
     // Not a single themeable token: a control painted in --color-accent on
     // --color-surface is exactly what a hostile pack turns invisible.
@@ -892,19 +916,20 @@ describe("installing by digest", () => {
       expect(screen.queryByRole("button", { name: /^(Install|Upgrade to|Roll back to) reporter/ })).toBeNull();
     });
 
-    it("closes the picker on a pick and returns to nothing chosen on Not now", async () => {
+    it("closes the picker on a pick and returns to the picker on Not now", async () => {
       const { container } = render();
       const user = userEvent.setup();
       expect(container.querySelector("[data-consent]")).toBeNull();
       await user.click(await chip(/^reporter 1\.0\.0,/));
       expect(screen.queryByRole("dialog", { name: "Install from the catalog" })).toBeNull();
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-      // The consent is modal, so the way out is Not now.
+      // The consent is modal, so the way out is Not now, and it leads back to the versions.
       await user.click(screen.getByRole("button", { name: "Not now" }));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
       expect(container.querySelector("[data-consent]")).toBeNull();
+      expect(await screen.findByRole("dialog", { name: "Install from the catalog" })).toBeTruthy();
       // Picking again by keyboard reopens it.
-      (await chip(/^reporter 1\.0\.0,/)).focus();
+      screen.getByRole("button", { name: /^reporter 1\.0\.0,/ }).focus();
       await user.keyboard(" ");
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
     });
@@ -1229,12 +1254,9 @@ describe("the upgrade consent", () => {
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
-    await screen.findByRole("heading", { name: "Theme packs", level: 2 });
+    await screen.findByRole("button", { name: "Install" });
     // The same hub header as the other admin tabs.
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
-    // The theme file input sits in the same drop surface as the bundle upload.
-    expect(screen.getByLabelText(/Theme pack file/).closest(".tt-drop")).not.toBeNull();
-    expect((screen.getByLabelText(/Theme pack file/) as HTMLInputElement).accept).toBe("application/json,.json");
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("link", { name: "Back to Admin" }).getAttribute("href")).toBe("/o/acme/admin/spaces");

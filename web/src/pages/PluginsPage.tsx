@@ -176,8 +176,7 @@ export function PluginsPage() {
                 <tr>
                   <th scope="col">Plugin</th>
                   <th scope="col" className="tt-hide-sm">Version</th>
-                  <th scope="col" className="tt-hide-sm">Health</th>
-                  <th scope="col">On</th>
+                  <th scope="col">Status</th>
                   <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -193,11 +192,9 @@ export function PluginsPage() {
                         </div>
                       </td>
                       <td className="tt-hide-sm tabular-nums">{p.version}</td>
-                      <td className="tt-hide-sm">
-                        <HealthBadge health={p.health} />
-                      </td>
                       <td>
-                        <span className={p.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{p.enabled ? "On" : "Off"}</span>
+                        {/* One status, as on the card: switched off is a plain Disabled, never a stop badge. */}
+                        {p.enabled ? <HealthBadge health={p.health} /> : <span className="tt-badge">Disabled</span>}
                       </td>
                       <td className="tt-act">
                         <button
@@ -215,7 +212,7 @@ export function PluginsPage() {
                     </tr>
                     {open.has(p.id) && (
                       <tr id={`manage-${p.id}`}>
-                        <td colSpan={5}>
+                        <td colSpan={4}>
                           <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
                         </td>
                       </tr>
@@ -231,9 +228,9 @@ export function PluginsPage() {
         </div>
       )}
 
-      {/* Theme packs run nothing and never reach the server's catalog, so
-          they keep their own card rather than rows in the table above. */}
-      {!refused && !registry.isLoading && <ThemePanel org={org} onSay={say} />}
+      {/* The theme-pack panel stays hidden: packs write only --color-* tokens,
+          which Tabletop never reads, and apply to this browser alone. It comes
+          back when packs target --tt-*. The install and reset routes stay. */}
     </AdminFrame>
   );
 }
@@ -263,7 +260,7 @@ const escapeHatch: React.CSSProperties = {
   cursor: "pointer",
 };
 
-function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
   const fileId = useId();
   const ackId = useId();
   const [pack, setPack] = useState<ThemePack | null>(null);
@@ -510,7 +507,12 @@ function InstallPanel({
           org={org}
           bundle={active}
           installs={installs}
-          onClose={() => choose(null)}
+          onClose={() => {
+            // Not now from a picked version goes back to the picker, to compare another.
+            const fromPicker = chosen !== null;
+            choose(null);
+            setPicking(fromPicker);
+          }}
           onDone={(said) => {
             choose(null);
             onSay(said);

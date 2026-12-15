@@ -68,12 +68,12 @@ describe("/profile", () => {
     expect(await screen.findByText("the room")).toBeTruthy();
   });
 
-  it("shows no save bar until something changes, then Not saved yet", async () => {
+  it("shows no save bar until something changes, then names what it holds", async () => {
     open({ icon: BO, name: "Carrie Whitfield", calls: [] });
     await screen.findByRole("radio", { name: "Wren" });
     expect(bar()).toBeUndefined();
     await userEvent.click(screen.getByRole("radio", { name: "Wren" }));
-    expect(bar()).toBe("Not saved yet");
+    expect(bar()).toBe("Name and face not saved yet");
     expect(live()).toBe("Wren portrait selected");
   });
 
@@ -256,6 +256,26 @@ describe("/profile", () => {
     expect(bar()).toBeUndefined();
   });
 
+  it("says Preferences save instantly and sit outside Save and Discard", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    const prefs = within(await screen.findByRole("region", { name: "Preferences" }));
+    expect(prefs.getByText("Saves instantly. Save and Discard cover only your name and face.")).toBeTruthy();
+  });
+
+  it("asks before a full-page leave only while name or face is unsaved", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    const leave = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    expect(leave()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bar()).toBe("Profile saved"));
+    expect(leave()).toBe(false);
+  });
+
   it("keeps a legacy portrait in its own Current face cell", async () => {
     open({ icon: "bo", name: "Carrie Whitfield", calls: [] });
     expect((await screen.findByRole("radio", { name: "Current face" })).getAttribute("aria-checked")).toBe("true");
@@ -334,6 +354,22 @@ describe("/profile Jira section", () => {
     expect(btn.disabled).toBe(true);
     expect(calls).toEqual(["POST acme/connect"]);
     expect(JSON.parse(sessionStorage.getItem("parley:jira-connect-org")!).org).toBe("acme");
+  });
+
+  it("holds Connect while the face is unsaved, since Atlassian is a full-page leave", async () => {
+    const go = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign: go });
+    const calls = openJira({ acme: off });
+    const s = await section();
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    const btn = s.getByRole("button", { name: "Connect Jira" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)!.textContent).toBe("Save or discard your name and face first. Connecting leaves this page.");
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(btn.disabled).toBe(false);
+    await userEvent.click(btn);
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+    expect(calls).toEqual(["POST acme/connect"]);
   });
 
   it("a failed Connect says so in client copy, without the admin copy", async () => {

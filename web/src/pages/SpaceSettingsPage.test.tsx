@@ -224,9 +224,12 @@ describe("SpaceSettingsPage", () => {
     const card = await screen.findByRole("group", { name: "Who can find it" });
     expect(card.textContent).toMatch("Hidden from the directory.");
     expect(card.textContent).toMatch(/a space with a join code still asks for it/i);
+    // An instant row says so, unlike the schedule beside it that waits for Save.
+    expect(card.textContent).toMatch("Saves instantly.");
     expect(within(card).getByRole("button", { name: "Unlisted" }).getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(within(card).getByRole("button", { name: "Listed" }));
+    expect(await screen.findByText("Listed. Everyone in your org can find this space")).toBeTruthy();
     expect(writes()).toEqual([
       ["PATCH", "/api/orgs/acme/spaces/platform-team/visibility", { visibility: "org" }],
     ]);
@@ -802,10 +805,15 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(p.getByText("Not saved")).toBeTruthy();
     expect(on(enabled)).toBe(false);
     expect(save.disabled).toBe(true);
+    expect(p.queryByText("Unsaved changes")).toBeNull();
     await userEvent.click(enabled);
     expect(save.disabled).toBe(false);
+    // The badge names the saved state; the draft says it is unsaved beside Save.
+    expect(p.getByText("Not saved")).toBeTruthy();
+    expect(p.getByText("Unsaved changes")).toBeTruthy();
     await userEvent.click(save);
-    expect(await p.findByText("Active")).toBeTruthy();
+    expect(await p.findByText("Saved: Active")).toBeTruthy();
+    expect(p.queryByText("Unsaved changes")).toBeNull();
     expect(save.disabled).toBe(true);
     expect(puts()).toHaveLength(1);
   });
@@ -817,7 +825,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     const save = await p.findByRole("button", { name: "Save schedule" }) as HTMLButtonElement;
     const key = ["standup-schedule", "acme", "platform-team"];
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false } });
-    await p.findByText("Paused");
+    await p.findByText("Saved: Paused");
     expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(false);
     expect(save.disabled).toBe(true);
 
@@ -1013,8 +1021,8 @@ describe("SpaceSettingsPage standup schedule", () => {
     const p = await panel();
 
     expect(await p.findByText("Mon, Wed, Fri")).toBeTruthy();
-    expect(p.getByText(/09:30/)).toBeTruthy();
-    expect(p.getByText(/Europe\/Berlin/)).toBeTruthy();
+    // The same clock the owner's form uses for Closes at.
+    expect(p.getByText("9:30 AM Europe/Berlin")).toBeTruthy();
     expect(p.getByText(/120 minutes/)).toBeTruthy();
     expect(p.queryByRole("button", { name: "Save schedule" })).toBe(null);
     expect(p.queryAllByRole("switch")).toEqual([]);

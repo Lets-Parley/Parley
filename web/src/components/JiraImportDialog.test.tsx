@@ -55,23 +55,53 @@ describe("JiraImportDialog", () => {
     stub(() => [200, { issues: issues(51), nextPageToken: "" }]);
     renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
     await find("project = PLAT");
-    const boxes = await screen.findAllByRole("checkbox");
+    const boxes = await screen.findAllByRole("checkbox", { name: /-\d/ });
     for (const b of boxes.slice(0, 50)) await userEvent.click(b);
     expect((boxes[50] as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/50 selected \(max 50\)\. Import these, then search again/)).toBeTruthy();
+  });
+
+  it("selects all listed issues from one labelled, keyboard-operable header box that shows a partial choice", async () => {
+    stub(() => [200, { issues: issues(3), nextPageToken: "" }]);
+    renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+    await find("project = PLAT");
+    const all = (await screen.findByRole("checkbox", { name: "Select all" })) as HTMLInputElement;
+    expect(all.checked).toBe(false);
+    expect(all.indeterminate).toBe(false);
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /PLAT-2/ }));
+    expect(all.indeterminate).toBe(true);
+
+    // A partial choice clears first, the way a mail client's header box does.
+    all.focus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText(/^0 selected/)).toBeTruthy();
+    await userEvent.keyboard(" ");
+    expect(all.checked).toBe(true);
+    expect(all.indeterminate).toBe(false);
+    expect(screen.getByRole("button", { name: "Import 3" })).toBeTruthy();
+  });
+
+  it("stops Select all at the 50 cap", async () => {
+    stub(() => [200, { issues: issues(51), nextPageToken: "" }]);
+    renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+    await find("project = PLAT");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
+    expect(screen.getByRole("button", { name: "Import 50" })).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: /^PLAT-51Issue/ }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("names how many fit when the room's limit refuses the batch", async () => {
     stub((u) => (u.endsWith("/import") ? [409, { error: "only 1 more stories fit in this session", fit: 1 }] : [200, { issues: issues(2), nextPageToken: "" }]));
     renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
     await find("project = PLAT");
-    for (const b of await screen.findAllByRole("checkbox")) await userEvent.click(b);
+    for (const b of await screen.findAllByRole("checkbox", { name: /-\d/ })) await userEvent.click(b);
     await userEvent.click(screen.getByRole("button", { name: "Import 2" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Only 1 more story fits in this room. Choose fewer issues.");
     const importButton = () => screen.getByRole("button", { name: /^Import/ }) as HTMLButtonElement;
     expect(importButton().disabled).toBe(true);
     expect(screen.getByText(/Unselect 1 to continue/)).toBeTruthy();
-    await userEvent.click(screen.getAllByRole("checkbox")[0]);
+    await userEvent.click(screen.getAllByRole("checkbox", { name: /-\d/ })[0]);
     expect(importButton().disabled).toBe(false);
   });
 
@@ -80,7 +110,7 @@ describe("JiraImportDialog", () => {
     stub((u) => (u.endsWith("/import") ? [200, { imported: 1, skipped: ["PLAT-2"], missing: ["PLAT-3"] }] : [200, { issues: issues(3), nextPageToken: "" }]));
     renderApp(<JiraImportDialog sessionId="s" onClose={onClose} />);
     await find("project = PLAT");
-    for (const b of await screen.findAllByRole("checkbox")) await userEvent.click(b);
+    for (const b of await screen.findAllByRole("checkbox", { name: /-\d/ })) await userEvent.click(b);
     await userEvent.click(screen.getByRole("button", { name: "Import 3" }));
     expect(await screen.findByText("PLAT-2")).toBeTruthy();
     expect(screen.getByText("PLAT-3")).toBeTruthy();
@@ -202,12 +232,12 @@ describe("JiraImportDialog", () => {
       const box = screen.getByLabelText("Find issues");
       await user.type(box, "first");
       await pause();
-      await user.click((await screen.findAllByRole("checkbox"))[0]);
+      await user.click((await screen.findAllByRole("checkbox", { name: /-\d/ }))[0]);
       await user.clear(box);
       await user.type(box, "other");
       await pause();
       await screen.findByText("Issue 7");
-      const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+      const boxes = screen.getAllByRole("checkbox", { name: /-\d/ }) as HTMLInputElement[];
       expect(boxes).toHaveLength(2);
       expect(boxes[0].checked).toBe(true);
       expect(screen.getByText("Issue 1")).toBeTruthy();
@@ -229,7 +259,7 @@ describe("JiraImportDialog", () => {
       await user.type(box, "fast");
       await pause();
       await screen.findByText("2 issues found");
-      await user.click(screen.getAllByRole("checkbox")[0]);
+      await user.click(screen.getAllByRole("checkbox", { name: /-\d/ })[0]);
       slow();
       await pause(50);
       expect(screen.getByText("2 issues found")).toBeTruthy();
@@ -243,10 +273,10 @@ describe("JiraImportDialog", () => {
       renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
       await user.type(screen.getByLabelText("Find issues"), "ab");
       await pause();
-      await user.click((await screen.findAllByRole("checkbox"))[0]);
+      await user.click((await screen.findAllByRole("checkbox", { name: /-\d/ }))[0]);
       await user.type(screen.getByLabelText("Find issues"), "c");
       await pause();
-      await waitFor(() => expect((screen.getAllByRole("checkbox")[0] as HTMLInputElement).checked).toBe(true));
+      await waitFor(() => expect((screen.getAllByRole("checkbox", { name: /-\d/ })[0] as HTMLInputElement).checked).toBe(true));
     });
 
     it("runs JQL only on submit", async () => {

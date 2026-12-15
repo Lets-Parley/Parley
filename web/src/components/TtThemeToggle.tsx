@@ -1,27 +1,29 @@
-import { useTheme } from "../lib/ui";
+import { useMediaQuery, useTheme } from "../lib/ui";
 import { TtIcon } from "./TtIcon";
 
-const NEXT_THEME = { system: "light", light: "dark", dark: "system" } as const;
 const ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
 
 /**
- * The Tabletop theme switch: one ghost icon button showing the theme it
- * switches to. It cycles system, light, dark, so "follow my device" is never
- * a door you can only walk out of.
+ * The Tabletop theme switch: one ghost icon button showing the theme in use,
+ * the same way Profile's control does. It cycles system, then the theme your
+ * device is not on, then the one it is, so the first click always changes
+ * what you see and "follow my device" is never a door you can only walk out of.
  */
 export function TtThemeToggle() {
-  const { theme, cycle } = useTheme();
-  const next = NEXT_THEME[theme];
+  const { theme, set } = useTheme();
+  const osDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const away = osDark ? "light" : "dark";
+  const next = theme === "system" ? away : theme === away ? (osDark ? "dark" : "light") : "system";
   return (
     <button
       type="button"
       className="tt-btn tt-btn-ghost tt-btn-icon"
       data-theme-toggle=""
-      data-tip={`Switch to ${next} theme`}
+      data-tip={`Theme: ${theme}. Switch to ${next}`}
       aria-label={`Theme: ${theme}. Switch to ${next} theme`}
-      onClick={cycle}
+      onClick={() => set(next)}
     >
-      <TtIcon name={ICON[next]} />
+      <TtIcon name={ICON[theme]} />
     </button>
   );
 }

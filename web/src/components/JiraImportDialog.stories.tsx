@@ -65,7 +65,7 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `PLAT-${
 const route = (found: unknown, imported: [number, unknown]) => (input: RequestInfo | URL) =>
   String(input).endsWith("/import") ? answer(imported[0], imported[1])() : answer(200, found)();
 const chooseAll = async (page: ReturnType<typeof within>) => {
-  for (const b of await page.findAllByRole("checkbox")) if (!(b as HTMLInputElement).disabled) await userEvent.click(b);
+  for (const b of await page.findAllByRole("checkbox", { name: /PLAT-/ })) if (!(b as HTMLInputElement).disabled) await userEvent.click(b);
 };
 
 export const NoResults: Story = {
