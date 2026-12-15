@@ -98,7 +98,8 @@ describe("KindChip", () => {
     expect(el.querySelector("svg")).toBe(null);
     const cls = classes(el);
     expect(cls).toContain("border-(color:--tt-line)");
-    expect(cls).toContain("text-[11px]");
+    expect(cls).toContain("text-xs");
+    expect(cls).toContain("rounded-(--tt-r-badge)");
     expect(cls).not.toContain("font-mono");
     expect(cls).not.toContain("border-(color:--tt-line-strong)");
   });

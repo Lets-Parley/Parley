@@ -72,7 +72,7 @@ function leave(to: string, navigate: (to: string) => unknown) {
 
 const NO_REACTIONS: ReceivedReaction[] = [];
 
-const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+const listNames = (a: string[]) => new Intl.ListFormat("en-US").format(a);
 
 
 /**

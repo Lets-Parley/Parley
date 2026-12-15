@@ -114,7 +114,13 @@ describe("type floor", () => {
         const p = path.join(dir, f.name);
         if (f.isDirectory()) walk(p);
         else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name)) {
-          for (const m of readFileSync(p, "utf8").matchAll(sizeRe)) {
+          const src = readFileSync(p, "utf8");
+          // A computed fontSize ("a ? '.6rem' : '1rem'") hides its sizes in quotes.
+          const quoted = src
+            .split("\n")
+            .filter((l) => l.includes("fontSize"))
+            .flatMap((l) => [...l.matchAll(/["'](\d*\.?\d+)(px|rem)["']/g)]);
+          for (const m of [...src.matchAll(sizeRe), ...quoted]) {
             const px = m[3] ? Number(m[3]) : Number(m[1]) * (m[2] === "px" ? 1 : 16);
             if (px < 12) bad.push(`${path.relative(__dirname, p)}: ${m[0]}`);
           }
@@ -153,8 +159,8 @@ describe("shape rules", () => {
     expect(rules.length).toBeGreaterThanOrEqual(3);
     expect(rules.filter((r) => !/border-radius:\s*var\(--tt-r-badge\)/.test(r))).toEqual([]);
     const chip = readFileSync(path.resolve(__dirname, "./components/KindChip.tsx"), "utf-8");
-    expect(chip).toContain("rounded-(--tt-r-badge)");
-    expect(chip).not.toContain("rounded-full");
+    // The unregistered-kind chip; the round token below it stays round.
+    expect(chip).toMatch(/title=\{name\}\s*className="[^"]*rounded-\(--tt-r-badge\)/);
   });
 
   it.each(["[data-nav-thank]", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
@@ -172,6 +178,19 @@ describe("no eyebrows", () => {
         (m) => `${path.relative(__dirname, p)}: ${m[0].slice(0, 80)}`,
       ),
     );
+    expect(bad).toEqual([]);
+  });
+});
+
+// US English: lists and dates format as en-US, never hand-joined prose.
+describe("en-US formatting", () => {
+  it("has no en-GB locale and no hand-joined \"a, b and c\" lists", () => {
+    const bad = shippedSources(__dirname).filter((p) => /\.tsx$/.test(p)).flatMap((p) => {
+      const src = readFileSync(p, "utf8");
+      return [/["']en-GB["']/, /slice\(0, -1\)\.join\(", "\)/]
+        .filter((re) => re.test(src))
+        .map((re) => `${path.relative(__dirname, p)}: ${re}`);
+    });
     expect(bad).toEqual([]);
   });
 });

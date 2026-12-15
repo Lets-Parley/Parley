@@ -316,7 +316,7 @@ export function Timer({
       {overtime && (
         <span
           aria-hidden="true"
-          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold uppercase tracking-[0.08em] text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
+          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
         >
           Time
         </span>
@@ -1245,7 +1245,7 @@ export function StandupRoom({
     document.getElementById(composerId)?.focus();
   };
   const personOf = (userId: string) => people.get(userId);
-  const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
+  const listNames = (a: string[]) => new Intl.ListFormat("en-US").format(a);
 
   // Spoken means had a turn: a skipped seat ahead of the speaker did not.
   const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);

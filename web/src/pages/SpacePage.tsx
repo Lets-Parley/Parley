@@ -176,17 +176,16 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// British English only for the serial comma: "Dana, Bojan and Jalynn", which
-// is how the page has always joined a list of names.
-const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
+// US English, serial comma included: "Dana, Bojan, and Jalynn".
+const names = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
 
 /** The day a session was made: the time if that was today, the date otherwise. */
 function sessionDate(iso: string): string {
   const d = new Date(iso);
   if (daysAgo(iso) === 0) {
-    return `Today · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `Today · ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
   }
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
 
@@ -1299,7 +1298,7 @@ export function NewSessionModal({
   });
 
   // What a session is called when nobody typed anything: the kind and the day.
-  const defaultTitle = `${kind.label} ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const defaultTitle = `${kind.label} ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1474,7 +1473,7 @@ export function NewSessionModal({
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-xs"
                       >
                         {v}
                       </span>

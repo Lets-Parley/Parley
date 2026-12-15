@@ -494,7 +494,7 @@ describe("SpacePage live, open and logbook groups", () => {
     await screen.findAllByText("Refinement");
 
     const live = card("Refinement");
-    expect(within(live).getByText("Dana, Bojan and Jalynn are in")).toBeTruthy();
+    expect(within(live).getByText("Dana, Bojan, and Jalynn are in")).toBeTruthy();
     const faces = live.querySelector("[data-live-stack]")!;
     expect(faces).toBeTruthy();
     const discs = Array.from(faces.querySelectorAll("[data-avatar-disc]"));
@@ -521,7 +521,7 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Crowded");
 
-    expect(within(card("Crowded")).getByText("Dana, Bojan and 3 more are in")).toBeTruthy();
+    expect(within(card("Crowded")).getByText("Dana, Bojan, and 3 more are in")).toBeTruthy();
     expect(within(card("Crowded")).queryAllByText(/Jalynn/)).toEqual([]);
     expect(within(card("Alone")).getByText("Jalynn is in")).toBeTruthy();
     const guests = card("Guests only");

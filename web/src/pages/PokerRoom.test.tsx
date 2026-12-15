@@ -4810,14 +4810,15 @@ describe("a phone poker room", () => {
   });
 });
 
-it("sets the ad hoc header in sans, not the ticket mono", () => {
+it("sets the ad hoc header in sans, with no ticket line above it", () => {
   const env = envelope({ facilitatorId: me.id });
   env.state.stories = [
     { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
   ] as unknown as Envelope["state"]["stories"];
   env.state.currentStoryId = "q";
   renderApp(<PokerRoom env={env} me={me} />);
-  expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
+  expect(screen.queryByText(/no ticket/)).toBeNull();
+  expect(screen.getByRole("heading", { name: "ad hoc round" }).className).not.toMatch(/font-mono/);
 });
 
 describe("PokerRoom Jira import", () => {

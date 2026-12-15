@@ -404,7 +404,7 @@ function SeatedCards({ here }: { here: number }) {
         </span>
       ))}
       {here > handCap && (
-        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
+        <span className="ml-1.5 font-mono text-xs tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
       )}
     </span>
   );
@@ -1296,7 +1296,7 @@ export function Landing() {
                                     {sp.protected && mixedLocks && (
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-display text-[11px] font-normal">
+                                        <span className="font-display text-xs font-normal">
                                           <span className="sr-only">, </span>join code
                                         </span>
                                       </span>

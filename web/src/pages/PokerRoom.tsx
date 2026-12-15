@@ -742,7 +742,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
       <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
         {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
-        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>ad hoc · no ticket</span>}
+        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>Ad hoc</span>}
       </p>
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
@@ -781,7 +781,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ref={splitEntry}
           type="button"
           data-neutral-control=""
-          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit mt-1"
+          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit -ml-2.5 mt-1"
           onClick={() => setDraftingParentId(current.id)}
         >
           Split this story
@@ -1313,7 +1313,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </div>
         </header>
         )}
-        {ended && toolbar}
 
         {fan && !ended && (
           <StoryTree
@@ -1397,6 +1396,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             enter={exit !== "none"}
             ready={!exiting}
             lead={lead === "summary"}
+            tools={ended ? toolbar : undefined}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
           </div>
@@ -1695,7 +1695,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             placeholder="Wrong room — see you in the retro"
             className="tt-input tt-textarea"
           />
-          <p className="mt-1 text-right font-mono text-[11px] text-(color:--tt-ink-mute)">
+          <p className="mt-1 text-right font-mono text-xs text-(color:--tt-ink-mute)">
             {removeMessage.length}/80
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
