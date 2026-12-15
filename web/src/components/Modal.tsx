@@ -125,7 +125,7 @@ export function Modal({
       data-modal={opaque ? "opaque" : ""}
       data-anchor={anchor}
       className={
-        "relative rounded-(--tt-r-dialog) border border-(color:--tt-line) bg-(color:--tt-raised) text-(color:--tt-ink) shadow-(--tt-shadow-float) " +
+        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-(color:--tt-ink) shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
         (anchor === "top"
           ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] overflow-y-auto "

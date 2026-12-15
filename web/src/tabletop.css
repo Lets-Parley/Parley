@@ -237,6 +237,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] dialog[data-modal]:is([data-anchor="center"], [data-anchor="top"]) {
   border: 0; border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float);
 }
+/* Side panels and bottom sheets keep their edge but take the dialog radius and float shadow, not Maritime's. */
+[data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float); }
+@media (max-width: 767px) { [data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } }
 [data-world="tabletop"] dialog[data-modal]::backdrop { background: rgb(10 12 16 / 0.45); backdrop-filter: none; }
 [data-world="tabletop"] dialog[data-modal="opaque"]::backdrop { background: var(--tt-ground, #F3F4F6); }
 /* The side panel's sticky header paints itself; match the panel. */
