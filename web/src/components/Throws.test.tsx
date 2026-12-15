@@ -108,6 +108,77 @@ describe("throws on the stage", () => {
     }
   });
 
+  // The top bar ends at 56, a strip over the table at 196, and the felt starts at 226 (rail 8).
+  it.each([
+    ["under the strip over the table", true, 1024, "inset(196px "],
+    ["at the window's top with no chrome", false, 1024, "inset(0px "],
+    ["at the felt's rail on a phone", true, 390, "inset(234px "],
+  ] as const)("the front stage clips flights %s", (_, chrome, width, start) => {
+    const was = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const box = (top: number, bottom: number) => ({ left: 0, top, width: 600, height: bottom - top, right: 600, bottom, x: 0, y: top }) as DOMRect;
+      if (this.hasAttribute("data-top")) return box(0, 56);
+      if (this.hasAttribute("data-strip")) return box(100, 196);
+      if (this.hasAttribute("data-felt")) return box(226, 626);
+      return base.call(this);
+    });
+    const Page = ({ reactions }: { reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        {chrome && <div data-top="" />}
+        {chrome && <header data-strip="" />}
+        {/* Two boxes deep, as a page header sits over a table's own wrappers. */}
+        <div>
+          <div>
+            <div data-felt="" style={{ ["--tt-rail" as string]: "8px" }}>
+              {PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}
+            </div>
+          </div>
+        </div>
+      </ThrowsProvider>
+    );
+    try {
+      const { rerender } = render(<Page reactions={[]} />);
+      rerender(<Page reactions={[ev("a", "kyle")]} />);
+      tick();
+      const front = document.querySelector<HTMLElement>('[data-reaction-stage="front"]')!;
+      expect(front.style.clipPath.startsWith(start), front.style.clipPath).toBe(true);
+    } finally {
+      if (was) Object.defineProperty(window, "innerWidth", was);
+    }
+  });
+
+  it("the front stage clips flights under a room header that is not the felt's nearest sibling (the standup)", () => {
+    // Measured in the standup at 1024: the heading ends at 106, its line at 126, the button at 119; an empty live region (75..76) sits right before the felt at 142.
+    const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const box = (top: number, bottom: number) => ({ left: 0, top, width: 600, height: bottom - top, right: 600, bottom, x: 0, y: top }) as DOMRect;
+      const at: Record<string, [number, number]> = { top: [0, 56], h: [76, 106], line: [108, 126], go: [83, 119], live: [75, 76], felt: [142, 772] };
+      const k = this.dataset.k ?? (this.hasAttribute("data-top") ? "top" : this.hasAttribute("data-felt") ? "felt" : "");
+      return at[k] ? box(...at[k]) : base.call(this);
+    });
+    const Page = ({ reactions }: { reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        <div data-top="" />
+        <div>
+          <h2 data-k="h">Gathering</h2>
+          <p data-k="line">Updates are written before the round</p>
+          <button type="button" data-k="go">Start round</button>
+          <p data-k="live" aria-live="polite" />
+          <div data-felt="" style={{ ["--tt-rail" as string]: "8px" }}>
+            {PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}
+          </div>
+        </div>
+      </ThrowsProvider>
+    );
+    const { rerender } = render(<Page reactions={[]} />);
+    rerender(<Page reactions={[ev("a", "kyle")]} />);
+    tick();
+    const front = document.querySelector<HTMLElement>('[data-reaction-stage="front"]')!;
+    expect(front.style.clipPath.startsWith("inset(126px "), front.style.clipPath).toBe(true);
+  });
+
   it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
     const { rerender, container } = render(<Some ids={["carrie"]} reactions={[]} />);
     // The emote lands before the roster that seats both people commits.
