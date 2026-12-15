@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -94,5 +95,188 @@ describe("JiraImportDialog", () => {
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener");
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Your Jira connection expired. Reconnect it in your profile"));
+  });
+
+  describe("search as you type", () => {
+    afterEach(() => vi.useRealTimers());
+    const setup = () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      return userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    };
+    const pause = (ms = 400) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it("issues one text search after the pause, not one per keystroke, and treats in/is as words", async () => {
+      const user = setup();
+      const spy = stub(() => [200, { issues: issues(1), nextPageToken: "" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      await user.type(screen.getByLabelText("Find issues"), "bug in login is broken");
+      expect(bodies(spy, "/search")).toHaveLength(0);
+      await pause();
+      await screen.findByText("1 issue found");
+      expect(bodies(spy, "/search")).toEqual([{ jql: 'text ~ "bug in login is broken*" ORDER BY updated DESC', nextPageToken: "" }]);
+    });
+
+    it("strips reserved characters and skips a search with nothing left", async () => {
+      const user = setup();
+      const spy = stub(() => [200, { issues: issues(1), nextPageToken: "" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, '?* "');
+      await pause(1000);
+      expect(bodies(spy, "/search")).toHaveLength(0);
+      await user.clear(box);
+      await user.type(box, 'a?b* "c\\d"');
+      await pause();
+      await screen.findByText("1 issue found");
+      expect(bodies(spy, "/search")).toEqual([{ jql: 'text ~ "a b c d*" ORDER BY updated DESC', nextPageToken: "" }]);
+    });
+
+    it("keeps a submitted search alive through later keystrokes", async () => {
+      const user = setup();
+      const resolvers: Array<() => void> = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        new Promise((res) => { resolvers.push(() => res(new Response(JSON.stringify({ issues: issues(1), nextPageToken: "" })))); }));
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      await user.type(screen.getByLabelText("Find issues"), "project = PLAT{Enter}");
+      await user.type(screen.getByLabelText("Find issues"), " ");
+      resolvers[0]();
+      await screen.findByText("1 issue found");
+    });
+
+    it("lets only the latest request end Searching", async () => {
+      const user = setup();
+      const resolvers: Array<() => void> = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        new Promise((res) => { resolvers.push(() => res(new Response(JSON.stringify({ issues: issues(1), nextPageToken: "" })))); }));
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "ab");
+      await pause();
+      await user.type(box, "c");
+      await pause();
+      expect(resolvers).toHaveLength(2);
+      resolvers[0]();
+      await pause(50);
+      expect(screen.getByRole("button", { name: "Searching…" })).toBeTruthy();
+      resolvers[1]();
+      await screen.findByRole("button", { name: "Search" });
+    });
+
+    it("locks Import and Cancel while a search is in flight", async () => {
+      const user = setup();
+      let search = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+        search++;
+        return search === 1 ? Promise.resolve(new Response(JSON.stringify({ issues: issues(1), nextPageToken: "" }))) : new Promise(() => {});
+      });
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "ab");
+      await pause();
+      await user.click(await screen.findByRole("checkbox"));
+      await user.type(box, "c");
+      await pause();
+      await screen.findByRole("button", { name: "Searching…" });
+      expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: /^Import/ }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("disables the input and starts no live search while importing", async () => {
+      const user = setup();
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        String(input).endsWith("/import") ? new Promise(() => {}) : Promise.resolve(new Response(JSON.stringify({ issues: issues(1), nextPageToken: "" }))));
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      await user.type(screen.getByLabelText("Find issues"), "ab");
+      await pause();
+      await user.click(await screen.findByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "Import 1" }));
+      expect((screen.getByLabelText("Find issues") as HTMLInputElement).disabled).toBe(true);
+      await pause(1000);
+      expect(spy.mock.calls.filter((c) => String(c[0]).endsWith("/search"))).toHaveLength(1);
+    });
+
+    it("shows selected issues missing from the current results above them, so they can be unchecked", async () => {
+      const user = setup();
+      stub((_u, b) => [200, { issues: String(b.jql).includes("first") ? issues(2) : issues(1, 7), nextPageToken: "" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "first");
+      await pause();
+      await user.click((await screen.findAllByRole("checkbox"))[0]);
+      await user.clear(box);
+      await user.type(box, "other");
+      await pause();
+      await screen.findByText("Issue 7");
+      const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0].checked).toBe(true);
+      expect(screen.getByText("Issue 1")).toBeTruthy();
+      await user.click(boxes[0]);
+      expect(screen.getByText("0 selected (max 50)")).toBeTruthy();
+    });
+
+    it("ignores a slow earlier response and keeps the selection", async () => {
+      const user = setup();
+      let slow!: () => void;
+      const reply = (n: number, from: number) => new Response(JSON.stringify({ issues: issues(n, from), nextPageToken: "" }));
+      vi.spyOn(globalThis, "fetch").mockImplementation((_i, init) =>
+        String(init?.body).includes("slow") ? new Promise((res) => { slow = () => res(reply(1, 90)); }) : Promise.resolve(reply(2, 1)));
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "slow");
+      await pause();
+      await user.clear(box);
+      await user.type(box, "fast");
+      await pause();
+      await screen.findByText("2 issues found");
+      await user.click(screen.getAllByRole("checkbox")[0]);
+      slow();
+      await pause(50);
+      expect(screen.getByText("2 issues found")).toBeTruthy();
+      expect(screen.queryByText("PLAT-90")).toBeNull();
+      expect(screen.getByText("1 selected (max 50)")).toBeTruthy();
+    });
+
+    it("keeps the selection when newer results arrive", async () => {
+      const user = setup();
+      stub(() => [200, { issues: issues(2), nextPageToken: "" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      await user.type(screen.getByLabelText("Find issues"), "ab");
+      await pause();
+      await user.click((await screen.findAllByRole("checkbox"))[0]);
+      await user.type(screen.getByLabelText("Find issues"), "c");
+      await pause();
+      await waitFor(() => expect((screen.getAllByRole("checkbox")[0] as HTMLInputElement).checked).toBe(true));
+    });
+
+    it("runs JQL only on submit", async () => {
+      const user = setup();
+      const spy = stub(() => [200, { issues: issues(1), nextPageToken: "" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      await user.type(screen.getByLabelText("Find issues"), "project = PLAT AND status in (Open)");
+      await pause(1000);
+      expect(bodies(spy, "/search")).toHaveLength(0);
+      await user.keyboard("{Enter}");
+      await screen.findByText("1 issue found");
+      expect(bodies(spy, "/search")[0].jql).toBe("project = PLAT AND status in (Open)");
+    });
+
+    it("waits for two characters and stops live search after a 429 until submit", async () => {
+      const user = setup();
+      const spy = stub(() => [429, { error: "slow down" }, { "Retry-After": "5" }]);
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "a");
+      await pause(1000);
+      expect(bodies(spy, "/search")).toHaveLength(0);
+      await user.type(box, "b");
+      await pause();
+      expect((await screen.findByRole("alert")).textContent).toContain("Jira is busy");
+      await user.type(box, "c");
+      await pause(1000);
+      expect(bodies(spy, "/search")).toHaveLength(1);
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(bodies(spy, "/search")).toHaveLength(2));
+    });
   });
 });

@@ -69,7 +69,7 @@ grep -Fq 'release_commit: ${{ steps.release.outputs.release_commit }}' "$workflo
 # out some other ref leaves the count untouched. chart deliberately checks out
 # the tag, so a blanket per-job assertion would need an allow-list.
 checkout_count=$(grep -Fc 'ref: ${{ needs.validate.outputs.release_commit }}' "$workflow")
-test "$checkout_count" -eq 9
+test "$checkout_count" -eq 10
 tag_resolution_count=$(grep -Fc 'git rev-parse "$TAG^{commit}"' "$workflow")
 test "$tag_resolution_count" -eq 3
 grep -Fq 'STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}' "$workflow"
@@ -314,6 +314,15 @@ require_needs attestation-assets publish
 # waits on it, so a failed bundle job is not hidden behind a green receipt.
 require_needs retrospective-bundle validate
 require_needs publish-receipt retrospective-bundle
+for dependency in sbom-assets sbom-assets-fips web-notice-assets publish-receipt; do
+  require_needs verify-release-inventory "$dependency"
+done
+for dependency in validate publish publish-fips; do
+  require_needs web-notice-assets "$dependency"
+done
+job_block web-notice-assets | grep -F 'scripts/package-release-notices.sh' >/dev/null
+job_block verify-release-inventory | grep -F 'ref: ${{ needs.validate.outputs.release_commit }}' >/dev/null
+
 
 printf '%s\n' "$attestation_assets_block" | grep -v '^[[:space:]]*#' \
   | grep -Fq 'parley-$TAG.sigstore.json' \

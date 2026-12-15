@@ -1,6 +1,13 @@
 ---
 title: Daily standup
 description: Round-robin with a per-person timer, or async with a blockers-first digest; carry-forward, commitments that carry, and a blockers roundup.
+head:
+  - tag: title
+    content: "Self-hosted daily standup tool, async or live | Parley"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Self-hosted daily standup tool, async or live"
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -163,7 +170,9 @@ There is a per-person countdown, driven off the server's clock rather than the
 browser's, so everyone in the room sees the same number. At zero, the timer
 shows **Time** and the round bar changes color. The facilitator can choose
 **Wrap up (+30s)** once per turn after time runs out. The room and presenter
-view count down the same extra 30 seconds.
+view count down the same extra 30 seconds. On a call, the facilitator can put
+the presenter view on the main stage with the
+[Google Meet add-on](/operations/google-meet/).
 
 Clicking anyone in the rail opens their yesterday/today/blockers, so an update
 you missed is a click away rather than gone once the turn passes. The panel

@@ -59,7 +59,10 @@ def load_bundle(path):
             raise ValueError(f"invalid license reference for {font}")
         if license_name not in files:
             raise ValueError(f"missing license {license_name} for {font}")
+        required.add(license_name)
         fonts.add(font)
+    if unexpected := files.keys() - required:
+        raise ValueError(f"unexpected notices: {', '.join(sorted(unexpected))}")
     if not fonts:
         raise ValueError("no fonts listed in the notices")
     return files
@@ -69,12 +72,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--compare", type=Path, help="require byte equality with another bundle")
+    parser.add_argument("--project-notice", type=Path, help="require NOTICE.txt to match the source file")
     parser.add_argument("--http", help="compare every notice against this app's HTTP responses")
     args = parser.parse_args()
     try:
         files = load_bundle(args.bundle)
         if args.compare and files != load_bundle(args.compare):
             raise ValueError("notice bundles differ")
+        if args.project_notice and files["NOTICE.txt"] != args.project_notice.read_bytes():
+            raise ValueError("NOTICE.txt differs from the release source")
         if args.http:
             for name, expected in sorted(files.items()):
                 url = f"{args.http.rstrip('/')}/{ROOT}/{quote(name, safe='')}"

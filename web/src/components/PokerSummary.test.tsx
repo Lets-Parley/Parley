@@ -58,6 +58,21 @@ describe("PokerSummary", () => {
     expect(screen.queryByText(/points/)).toBeNull();
   });
 
+  it("says how many stories were estimated, not a points total, when only some estimates are numbers", () => {
+    show([row("1", "A", "5", "estimated"), row("2", "B", "L", "estimated")], env(["1", "5", "S", "L"]));
+    expect(screen.getByRole("heading", { name: "2 stories estimated" })).toBeTruthy();
+    expect(screen.queryByText(/points/)).toBeNull();
+  });
+
+  it("rounds the total after summing and leaves removed estimates out", () => {
+    show([
+      row("1", "First", "0.14", "estimated"),
+      row("2", "Second", "0.14", "estimated"),
+      row("3", "Removed", "3", "estimated", { removedAt: "2026-12-08T16:45:00Z" }),
+    ]);
+    expect(screen.getByRole("heading", { name: "0.3 points across 2 stories" })).toBeTruthy();
+  });
+
   it("shows the last round only on the story that kept its votes, as labeled stats", () => {
     show([
       row("1", "Audit log", "5", "estimated", { votes: [{ userId: "carrie", value: "3" }, { userId: "kyle", value: "5" }, { userId: "levi", value: "8" }] }),
@@ -65,7 +80,7 @@ describe("PokerSummary", () => {
     ]);
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row");
     expect(rows[0].textContent).toBe("StoryEstimateLast round");
-    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.33Min3Max8");
+    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.3Min3Max8");
     expect(rows[2].textContent).toBe("Webhooks3");
   });
 

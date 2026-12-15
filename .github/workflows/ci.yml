@@ -312,6 +312,17 @@ jobs:
           SITE_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
         run: |
           npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          # Keep moderate issues visible on every site run while the high/critical gate below stays in place.
+          moderate=$(jq -r '[.vulnerabilities[].via[] | objects
+            | select(.severity == "moderate") | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json")
+          {
+            printf '### Moderate documentation dependency advisories\n\n'
+            if [ -n "$moderate" ]; then
+              printf '%s\n' "$moderate" | sed 's/^/- /'
+            else
+              printf 'None reported.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           # A report without the key would read as clean, so refuse it.
           found=$(jq -er '[.vulnerabilities[].via[] | objects
             | select(.severity == "high" or .severity == "critical")
@@ -386,6 +397,10 @@ jobs:
         run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
+      - name: Test published release inventory verifier
+        run: |
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          scripts/tests/verify-release-inventory-test.sh
       - name: Test release notice packaging
         run: scripts/tests/package-release-notices-test.sh
       - name: Test CI docker smoke uses hardened compose
@@ -518,6 +533,16 @@ jobs:
           python3 scripts/verify-web-notices.py "$notice_dir/third-party-notices" --http http://127.0.0.1:8080
       - name: Verify sign-in through the source and release Compose files
         run: node scripts/tests/compose-auth-test.mjs
+      - name: Check settings in source and generated release Compose
+        run: |
+          set -eu
+          scripts/tests/compose-settings-test.sh docker-compose.yml
+          output=$(mktemp -d)
+          trap 'rm -rf "$output"' EXIT
+          scripts/render-release-manifests.sh v1.2.3 sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef "$output"
+          scripts/tests/compose-settings-test.sh "$output/parley-v1.2.3-compose.yml"
+      - name: Smoke test Compose settings
+        run: scripts/tests/compose-settings-smoke.sh
       - name: Export image for the container scan
         if: matrix.architecture == 'amd64'
         run: docker save parley:ci | gzip > parley-ci.tar.gz

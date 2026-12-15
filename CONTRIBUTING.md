@@ -14,6 +14,13 @@ Style, testing philosophy, and lint policy are in
 contributors cannot infer from the code are in [AGENTS.md](AGENTS.md) and
 `docs/agents/`.
 
+## Find a first issue
+
+Browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Some tagged issues already have work in progress. Read the issue comments and
+search open pull requests by issue number, including references in PR descriptions.
+Ask a maintainer to confirm the issue is available before starting.
+
 ## Before you start on something large
 
 Open an issue first. The [roadmap](ROADMAP.md) has the direction, and a
@@ -79,6 +86,32 @@ script it with `-json` or `-v`.
 
 Behavioral changes need a test that was seen to fail first. Details:
 [CODE_STANDARDS.md#testing](CODE_STANDARDS.md#testing).
+
+### Go property tests
+
+The normal Go test suite runs the checked-in seeds. The weekly fuzz workflow
+extends those seeds with a 200-execution budget per target and one fuzz worker
+at a time. The round tests use the same transactional actions as the server
+with in-memory state. The CSV and config tests use synthetic inputs. These
+three targets need no database or network.
+
+Build the embedded frontend as above, then run the same bounded commands
+from the repository root.
+
+```sh
+(
+  ulimit -v 6291456
+  export GOMAXPROCS=2
+  go test -p 1 -run '^$' -parallel 1 -fuzz '^FuzzRoundTransitions$' -fuzztime 200x ./internal/poker
+  go test -p 1 -run '^$' -parallel 1 -fuzz '^FuzzPokerCSV$' -fuzztime 200x ./internal/poker
+  go test -p 1 -run '^$' -parallel 1 -fuzz '^FuzzConfigMetricsSetting$' -fuzztime 200x ./cmd/parley
+)
+```
+
+Go prints the path of a minimized failing input under
+`testdata/fuzz/<Target>/`. Replay that path with
+`go test -p 1 -run '<Target>/<seed>' <package>`. Keep a regression as a
+reviewed synthetic input in that directory or as an `f.Add` call.
 
 ## What a good pull request looks like
 
