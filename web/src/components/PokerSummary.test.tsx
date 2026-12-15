@@ -65,7 +65,7 @@ describe("PokerSummary", () => {
     ]);
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row");
     expect(rows[0].textContent).toBe("StoryEstimateLast round");
-    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.33Min3Max8");
+    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.3Min3Max8");
     expect(rows[2].textContent).toBe("Webhooks3");
   });
 

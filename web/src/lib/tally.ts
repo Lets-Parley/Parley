@@ -90,10 +90,9 @@ const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1
  * Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. More
  * decimals when two would round outside lo..hi, so a stat stays in its lane.
  */
-const fmt = (x: number, lo = -Infinity, hi = Infinity) => {
+const fmt = (x: number, lo = -Infinity, hi = Infinity, d = 2) => {
   if (x === 0.5) return "½";
-  let d = 2;
-  let v = Math.round(x * 100) / 100;
+  let v = Math.round(x * 10 ** d) / 10 ** d;
   while ((v < lo || v > hi) && d < 8) v = Math.round(x * 10 ** ++d) / 10 ** d;
   // Too small or too large to round in place: twelve significant digits, or x itself when those leave the lane.
   if (!(v < lo || v > hi || !Number.isFinite(v))) return String(v);
@@ -203,15 +202,16 @@ export function resultStats(r: Tally, name: (id: string) => string = (id) => id,
   // An endpoint is the card played, as its face reads (0.125, never 0.13), first in face order.
   const face = (x: number) => r.faces.find((v) => r.counts[v] && cardNumber(v) === x)!;
   // A value no rounding keeps in the lane is clamped to the nearer end's face.
-  const inLane = (x: number) => {
-    const v = fmt(x, lo, hi);
+  // The Mean reads to one decimal (story points), more only where one would leave the lane.
+  const inLane = (x: number, d = 2) => {
+    const v = fmt(x, lo, hi, d);
     const n = cardNumber(v);
     return n >= lo && n <= hi ? v : n > hi ? face(hi) : face(lo);
   };
   const stats = [
     { label: "Most", value: most },
     { label: "Median", value: inLane(median) },
-    { label: "Mean", value: inLane(mean) },
+    { label: "Mean", value: inLane(mean, 1) },
     ...(lo === hi
       ? []
       : [

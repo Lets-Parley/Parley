@@ -68,7 +68,7 @@ export const Spread: Story = {
     const page = within(canvasElement);
     await expect(page.getByText("No repeats")).toBeVisible();
     await expect(page.getByText("Spread")).toBeVisible();
-    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.43, min 1, max 40. 1: 1 vote, 2: 1 vote, 3: 1 vote, 8: 1 vote, 13: 1 vote, 20: 1 vote, 40: 1 vote.");
+    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.4, min 1, max 40. 1: 1 vote, 2: 1 vote, 3: 1 vote, 8: 1 vote, 13: 1 vote, 20: 1 vote, 40: 1 vote.");
   },
 };
 

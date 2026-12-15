@@ -539,11 +539,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-user] > [data-seat] { width: 100%; }
 [data-world="tabletop"] [data-seat-user] [data-seat-name] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 [data-world="tabletop"] [data-seat-user] [data-seat-state] { min-height: 14px; }
+/* Focus scrolls a seat's control clear of the docked hand (PokerRoom measures it into --hand-reserve). */
+[data-world="tabletop"] [data-seat-user] :is(button, [tabindex]) { scroll-margin-bottom: calc(var(--hand-reserve, 0px) + 8px); }
 [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
 /* Phones (prototype poker.html, narrow stage): three seats a row, each a
    full column, so whole names fit and wrap rather than ellipsize. */
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+  /* The tally stays pinned at the top of the page's scrollport while the felt is in view,
+     so a member holding the docked hand still sees how many have voted. */
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; position: sticky; top: 0; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 8px var(--tt-felt); border-radius: 4px; }
+  /* Who the round waits on wraps to two lines rather than cutting a name. */
+  [data-world="tabletop"] [data-felt] [data-waiting-line] { position: sticky; top: 36px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt);; white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
   /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
   [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
@@ -732,7 +738,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    flat chip with a hairline. */
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
-  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+  /* On a one-line strip (40px) the 44px tools center on it, so the ⋯ is not cut at the card's foot (#1370). */
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: min(12px, calc(50% - 22px)); right: 12px; }
   /* The split's actions take the full width under its name instead of the column beside the room tools. */
   /* The room tools live in the shell header now, so a split strip needs no corner for them:
      a lone "Show the split" sits beside the name, more actions wrap under it. */
@@ -775,6 +782,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-demo] { padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"] { height: max(clamp(360px, calc(100vh - 525px), 640px), var(--ring-h, 0px)); padding: 0; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-waiting-line] { position: absolute; left: 50%; top: calc(50% + 24px); translate: -50% 0; margin: 0; max-width: 40%; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
   [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] {
     position: absolute; translate: -50% -50%;
@@ -811,14 +819,16 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
 /* Dense ranks (Table sets data-density when the wrapped ranks measure taller
-   than the room above the hand): a 32px avatar over an 84px name that wraps beside a
-   phone-size card. The full name stays in the name's title and the avatar's label;
-   the avatar keeps a 44px hit area. */
-[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 12px 8px; }
+   than the room above the hand): a 32px avatar over an 84px name over a phone-size
+   card, one column a seat as on a phone, so each card sits under its own seat and
+   reads as nobody else's. The full name stays in the name's title and the avatar's
+   label; the avatar keeps a 44px hit area. */
+[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 20px 8px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; }
-[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; justify-items: center; }
-[data-world="tabletop"] [data-density="dense"] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
-[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; height: 70px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { gap: 2px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { height: 70px; margin-top: 4px; }
+/* An empty state takes no room in a dense seat: its card sits 6px under its name, well inside the 20px between ranks. */
+[data-world="tabletop"] [data-density="dense"] [data-seat-state]:empty { display: none; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-slot] [role="img"] { width: 50px; height: 70px; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 11px !important; }
 [data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
@@ -828,17 +838,12 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    (a name can be one 64-character word) breaks inside itself. Never clamped, so no part of
    a name is hidden (#1266). */
 [data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { display: block; white-space: normal; overflow-wrap: anywhere; text-align: center; }
-/* A word longer than the column (Seat marks it data-long-word) runs under the avatar and the
-   card at the 12px floor, 164px wide: a row of six dense seats has that much slack, so even
-   a 64-character first name shows whole in three lines and the ranks still fit. */
-[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { grid-column: 1 / span 2; grid-row: 4; width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
+/* A word longer than the column (Seat marks it data-long-word) widens its seat's column to
+   164px at the 12px floor, the avatar and card centered over it, so even a 64-character first
+   name shows whole in three lines. */
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
 /* The D puck sits off the 32px disc's corner, clear of the initials. */
 [data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; }
-/* Past even the dense ranks (data-overflow) the hand leaves the viewport's
-   foot and follows the felt in the flow, so no seat ever sits under it. */
-@media (min-width: 1024px) and (min-height: 880px) {
-  [data-world="tabletop"]:has([data-overflow]) [data-poker-hand] { position: static; }
-}
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
@@ -2528,8 +2533,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-c-row] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); }
 [data-world="tabletop"] [data-c-row] > .tt-input { flex: 1 1 200px; min-width: 0; height: 48px; font-size: 1.0625rem; border-width: 2px; }
 [data-world="tabletop"] [data-c-foot] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2) var(--tt-s3); }
-[data-world="tabletop"] [data-c-foot] [data-reason] { margin-left: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-c-foot] .tt-btn-piece { margin-left: auto; }
+/* Cancel sits beside Split, at the right, with the reason ahead of them both (#1370). */
+[data-world="tabletop"] [data-c-foot] [data-reason] { order: -1; margin-right: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-c-foot] > button:first-of-type { margin-left: auto; }
 [data-world="tabletop"] [data-split] .tt-btn-piece { height: 36px; }
 [data-world="tabletop"] [data-split-removed] summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 6px; border-radius: 6px; cursor: pointer; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-split-removed] ul { list-style: none; margin: 0; padding: 0 6px; display: grid; gap: 2px; }

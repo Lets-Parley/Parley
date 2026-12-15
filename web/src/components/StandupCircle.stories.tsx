@@ -45,6 +45,12 @@ export const Passing: Story = {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: "Next" }));
     await expect(c.getByText("Next: Derek Holt")).toBeVisible();
+    // On a short, wide felt no seat's avatar, name or state comes within 24px of another seat's (#1370).
+    const parts = [...canvasElement.querySelectorAll<HTMLElement>(".tt-su-ring .tt-su-spot")].map((s) => [...s.querySelectorAll("[data-seat-av], [data-seat-name], [data-seat-state]")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0));
+    for (const [i, a] of parts.entries())
+      for (const b of parts.slice(i + 1))
+        for (const p of a)
+          for (const q of b) await expect(Math.max(q.left - p.right, p.left - q.right, q.top - p.bottom, p.top - q.bottom), "seats apart").toBeGreaterThanOrEqual(24);
   },
 };
 export const Dark: Story = { globals: { theme: "dark" } };
