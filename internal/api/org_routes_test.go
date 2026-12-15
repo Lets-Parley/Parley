@@ -280,6 +280,7 @@ var routeScoping = map[string]string{
 	"POST /api/sessions/{id}/publication/approve":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/jira/search":                            "anonymous-exempt",
 	"POST /api/sessions/{id}/jira/import":                            "anonymous-exempt",
+	"POST /api/sessions/{id}/jira/write":                             "anonymous-exempt",
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  "anonymous-exempt",

@@ -1533,6 +1533,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         isFacilitator={isFacilitator && !ended && !overlap}
         paused={status !== "live"}
         orgSlug={env.orgSlug}
+        spaceSlug={env.spaceSlug}
         onQuickRound={quickRound}
         composing={isComposingStory}
         onComposingChange={setComposingStory}

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { action, api, ApiError, errorText, type Story } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
+import { JiraWrite } from "./JiraWrite";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
@@ -162,6 +163,7 @@ export function StoryQueue({
   onComposingChange,
   ended = false,
   orgSlug,
+  spaceSlug,
 }: {
   sessionId: string;
   stories: Story[];
@@ -191,6 +193,8 @@ export function StoryQueue({
   ended?: boolean;
   /** The room's org: Import from Jira uses the facilitator's connection there. */
   orgSlug?: string;
+  /** The room's space: Write to Jira links to its settings. */
+  spaceSlug?: string;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -302,6 +306,8 @@ export function StoryQueue({
           </div>
         </div>
       )}
+
+      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
 
       {fail && (
         <ErrorRow
