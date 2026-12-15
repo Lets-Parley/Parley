@@ -1298,7 +1298,7 @@ export function NewSessionModal({
   });
 
   // What a session is called when nobody typed anything: the kind and the day.
-  const defaultTitle = `${kind.label} ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const defaultTitle = `${kind.label} ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
