@@ -3617,7 +3617,7 @@ describe("StandupRoom kudos", () => {
     expect(screen.queryByRole("button", { name: /^Answer Dana Whitfield/ })).toBe(null);
     expect(screen.queryByRole("button", { name: "Try again" })).toBe(null);
     expect(document.body.textContent).not.toMatch(/no such kudo/);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Thank somebody" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Thank someone" }));
     fetchSpy.mockRestore();
   });
 

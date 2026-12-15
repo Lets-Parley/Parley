@@ -40,7 +40,7 @@ export const Poker: Story = {
   },
 };
 export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
-/** The Full celebrations switch is drawn from aria-checked: felt when on, grey once calm. */
+/** The Full celebrations switch is drawn from aria-checked: go when on, grey once calm. */
 export const CalmSwitchInteraction: Story = {
   globals: { theme: "light" },
   play: async ({ canvasElement }) => {
@@ -49,7 +49,7 @@ export const CalmSwitchInteraction: Story = {
     const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
     const calm = page.getByRole("menuitemcheckbox", { name: "Full celebrations" });
-    const track = () => getComputedStyle(calm.querySelector("[data-switch]")!).backgroundColor;
+    const track = () => getComputedStyle(calm.querySelector(".tt-switch")!).backgroundColor;
     await expect(calm).toHaveAttribute("aria-checked", "true");
     const on = track();
     await userEvent.click(calm);

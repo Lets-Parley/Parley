@@ -358,7 +358,7 @@ export function StoryQueue({
                 : `${children.length} drafted · not counted until the split`}
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
-            {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
+            {(current || parent.id === currentStoryId) && <p className="break-words text-xs font-semibold text-(color:--tt-ink)">On the table: {nameOf(current ?? parent)}</p>}
             {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button {...hold} data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => !paused && onDeal?.(parent)}>Deal</button>}
           </li>
           );
@@ -426,7 +426,7 @@ export function StoryQueue({
               <span
                 role="img"
                 aria-label={`${s.estimateNeedsReview ? "Needs review" : s.estimateProvenance ? provenanceText(s.estimateProvenance) : "Agreed"} estimate ${faceOf(s.estimate)}`}
-                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-settled bg-(color:--tt-surface) font-mono text-[0.8rem] text-settled shadow-(--tt-edge-card)"
+                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-(color:--tt-ink) bg-(color:--tt-surface) font-mono text-[0.8rem] text-(color:--tt-ink) shadow-(--tt-edge-card)"
               >
                 {faceOf(s.estimate)}
               </span>
