@@ -871,7 +871,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 aria-pressed={v === overrideValue}
                 data-consensus={v === anchor || undefined}
                 className="hand-card relative flex items-center justify-center"
-                style={{ "--w": "44px", fontSize: v.length > 3 ? ".7rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
+                style={{ "--w": "44px", fontSize: v.length > 3 ? ".75rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
                 onClick={() => setOverride({ round: st.roundVersion, value: v })}
               >
                 {faceOf(v)}
