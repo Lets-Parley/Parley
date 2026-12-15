@@ -265,10 +265,10 @@ location / {
 }
 ```
 
-Set `BASE_URL=https://parley.example.com` to match. If the proxy is the only
-path to Parley, set both `TRUST_PROXY_HEADERS=true` and
-`TRUSTED_PROXY_CIDRS=127.0.0.1/32` for the same-host examples above. Use the
-actual proxy network instead when it connects from another address.
+Use the [proxy environment example](https://www.letsparley.io/operations/reverse-proxy/#configure-parley-for-the-proxy)
+to set `BASE_URL` and both trust settings. Docker can present a host proxy
+as the Compose bridge gateway. Use the address Parley sees, and keep the
+default `TRUST_PROXY_HEADERS=false` for direct access.
 
 Get this one the right way round, because it is wrong in both directions:
 
