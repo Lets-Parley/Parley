@@ -1,5 +1,5 @@
 import { TouchHint } from "../components/Throws";
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
@@ -206,6 +206,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
+  // The inline deck after a reveal, keyed to its round so a new round closes it.
+  const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
+  const overrideToggle = useRef<HTMLButtonElement>(null);
+  const overrideId = useId();
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
@@ -302,6 +306,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
   const hero = results ? heroOf(results, st.deck.values) : undefined;
+  const estimateCards = st.deck.values.filter((card) => card !== "?" && card !== "coffee");
+  const overrideValue = override && override.round === st.roundVersion ? override.value : null;
+  const closeOverrideOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || overrideValue == null) return;
+    e.stopPropagation();
+    setOverride(null);
+    overrideToggle.current?.focus();
+  };
   const tally = voteTally(seated, online, current?.votedUserIds ?? [], votes);
   // Who the round is still waiting for, by name. A count alone tells the room
   // that somebody is missing but not whether it is waiting on the one person
@@ -823,6 +835,76 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
   );
+  // The quiet override: the room's deck inline, opened on `anchor` (the consensus, or the value
+  // already saved), so keeping it is no click and changing it is two.
+  // A committed parent takes only the team's Poker estimate (the server refuses facilitator-set).
+  const canOverride = current?.planningRole !== "context";
+  const overrideControls = (anchor: string, mark: "consensus" | "saved", label: string) => {
+    return (
+      <>
+        <button
+          ref={overrideToggle}
+          type="button"
+          className={buttonQuiet + " min-h-[44px]"}
+          aria-expanded={overrideValue != null}
+          aria-controls={overrideValue != null ? overrideId : undefined}
+          onClick={() => setOverride(overrideValue != null ? null : { round: st.roundVersion, value: anchor })}
+          onKeyDown={closeOverrideOnEscape}
+        >
+          {label}
+        </button>
+        {overrideValue != null && (
+          // Its own row under the verdict, so nothing in that row moves when it opens.
+          <div
+            id={overrideId}
+            role="group"
+            aria-label="Choose a different estimate"
+            data-override-deck=""
+            className="order-last flex basis-full flex-wrap items-center justify-start gap-2 pb-5 max-sm:justify-center"
+            onKeyDown={closeOverrideOnEscape}
+          >
+            <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: 0 }}>
+            {estimateCards.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === overrideValue}
+                data-consensus={v === anchor || undefined}
+                className="hand-card relative flex items-center justify-center"
+                style={{ "--w": "44px", fontSize: v.length > 3 ? ".7rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
+                onClick={() => setOverride({ round: st.roundVersion, value: v })}
+              >
+                {faceOf(v)}
+                {v === anchor && <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap text-[12px] font-semibold text-(color:--tt-ink-soft)"><span className="sr-only">, </span>{mark}</span>}
+              </button>
+            ))}
+            </div>
+            {overrideValue !== anchor && (
+              <button
+                type="button"
+                className={buttonQuiet + " min-h-[44px]"}
+                data-pending={(isAnswerPending && status === "live") || undefined}
+                aria-disabled={isAnswerPending || undefined}
+                onClick={() => {
+                  const value = overrideValue;
+                  const story = current!;
+                  void answerOnce(async () => {
+                    if (await run(() => action(env.id, "story", estimateRequest(story, value, st, true)), { refreshOnConflict: true, what: `save ${faceOf(value)} to ${story.ref || storyName(story)}` })) {
+                      setOverride(null);
+                      setAnnounceKey((k) => k + 1);
+                      setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
+                    }
+                  });
+                }}
+              >
+                Save {faceOf(overrideValue)} instead
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
   const roundVerdict = isFacilitator && !ended && current && (
     <>
       {!env.revealed ? (
@@ -855,12 +937,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 End session
               </button>
             ))}
+            {canOverride && estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
           </>
         ) : (
           // Nothing to offer when the room only played "?" or coffee:
           // there is no estimate in that round to write down.
           <>
           {results && hero && (hero.save ? (
+            <>
             <button
               key="save"
               data-after-reveal=""
@@ -883,6 +967,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
+            {canOverride && overrideControls(hero.save, "consensus", "Save a different value")}
+            </>
           ) : (
             hero.label === "median" && (
               // A silent gap here reads as a missing button with no

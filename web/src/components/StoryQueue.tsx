@@ -307,8 +307,6 @@ export function StoryQueue({
         </div>
       )}
 
-      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
-
       {fail && (
         <ErrorRow
           fail={fail}
@@ -466,6 +464,8 @@ export function StoryQueue({
           );
         })}
       </ul>
+
+      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
 
       {importing && <JiraImportDialog sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
       {composing && (

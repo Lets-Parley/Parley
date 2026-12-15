@@ -1526,6 +1526,87 @@ export const QueueEstimatedOnTableAt1440 = queueAt("w1440");
 export const QueueEstimatedOnTableAt1024 = queueAt("w1024");
 export const QueueEstimatedOnTableAt390 = queueAt("phone");
 
+/**
+ * After a reveal the facilitator opens the deck inline to save a value other than the consensus (#1396).
+ * The consensus save keeps the one edge; the inline deck and its confirm stay quiet.
+ */
+function overrideEnv(cards?: string[]): Envelope {
+  const e = revealedEnv(7);
+  if (cards) e.state.deck = { ...e.state.deck, values: cards };
+  Object.assign(e.state.stories[0].results!, { median: 5, average: 5 });
+  return e;
+}
+const overrideOpen = (w: "phone" | "w1440", theme: "light" | "dark", cards?: string[]): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: overrideEnv(cards) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Save a different value" }));
+    const deck = await canvas.findByRole("group", { name: "Choose a different estimate" });
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await expect(within(deck).getByRole("button", { name: "Save 8 instead" })).toBeVisible();
+    await waitFor(async () => {
+      const edges = [...canvasElement.querySelectorAll<HTMLElement>("button:not(.hand-card)")].filter(edged).map((b) => b.textContent);
+      await expect(edges).toEqual(["Save 5 to story"]);
+    });
+  },
+});
+export const OverrideDeckAt1440 = overrideOpen("w1440", "light");
+export const OverrideDeckAt1440Dark = overrideOpen("w1440", "dark");
+export const OverrideDeckPhone = overrideOpen("phone", "light");
+export const OverrideDeckPhoneDark = overrideOpen("phone", "dark");
+export const OverrideDeckLongFacesPhone = overrideOpen("phone", "light", ["1", "2", "3", "5", "8", "13", "100", "XXL"]);
+
+/** A value saved this round can still be changed from the table (#1396): the same deck opens on the saved card. */
+function savedEnv(value = "5", provenance = "poker"): Envelope {
+  const e = overrideEnv();
+  e.state.roundVersion = 3;
+  Object.assign(e.state.stories[0], { estimate: value, status: "estimated", estimateProvenance: provenance, acceptedRoundVersion: 3 });
+  return e;
+}
+const savedState = (w: "phone" | "w1440", theme: "light" | "dark", open: boolean): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: savedEnv() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^Saved 5 to/);
+    const change = await canvas.findByRole("button", { name: "Change the saved value" });
+    if (!open) return;
+    await userEvent.click(change);
+    const deck = await canvas.findByRole("group", { name: "Choose a different estimate" });
+    await expect(within(deck).getByRole("button", { name: /^5 ?, ?saved$/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await expect(within(deck).getByRole("button", { name: "Save 8 instead" })).toBeVisible();
+  },
+});
+export const SavedChangeAt1440 = savedState("w1440", "light", false);
+export const SavedChangeAt1440Dark = savedState("w1440", "dark", false);
+export const SavedChangePhone = savedState("phone", "light", false);
+export const SavedChangePhoneDark = savedState("phone", "dark", false);
+export const SavedChangeOpenAt1440 = savedState("w1440", "light", true);
+export const SavedChangeOpenAt1440Dark = savedState("w1440", "dark", true);
+export const SavedChangeOpenPhone = savedState("phone", "light", true);
+export const SavedChangeOpenPhoneDark = savedState("phone", "dark", true);
+
+/** After an override the server records the revealed round, so the table reads it as saved, reload or not (#1430). */
+const savedOverride = (w: "phone" | "w1440", theme: "light" | "dark"): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: savedEnv("8", "facilitator-set") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^Saved 8 to/);
+    await expect(canvas.queryByRole("button", { name: /^Save 5 to story$/ })).toBeNull();
+    await canvas.findByRole("button", { name: "Change the saved value" });
+  },
+});
+export const SavedOverrideAt1440 = savedOverride("w1440", "light");
+export const SavedOverrideAt1440Dark = savedOverride("w1440", "dark");
+export const SavedOverridePhone = savedOverride("phone", "light");
+export const SavedOverridePhoneDark = savedOverride("phone", "dark");
+
 /** Every switch in the Round and Room menus sits at the row's right edge, inside its 12px padding. */
 const switchesTrail = (viewport: string, theme: "light" | "dark"): Story => ({
   globals: { theme, viewport: { value: viewport } },
