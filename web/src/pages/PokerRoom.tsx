@@ -210,9 +210,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
   const overrideToggle = useRef<HTMLButtonElement>(null);
   const overrideId = useId();
-  // An override this facilitator saved in this round. The server stores no round for a
-  // facilitator-set estimate, so without this a child's stale-looking estimate re-offers the save.
-  const [overrideSaved, setOverrideSaved] = useState<{round: number | undefined; storyId: string; value: string} | null>(null);
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
@@ -264,8 +261,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Revealed, a phone's hand sits after the results in the flow, never over the chart.
   const docked = env.revealed && handGone;
 
-  const isOverrideSaved = Boolean(overrideSaved && current && overrideSaved.round === st.roundVersion && overrideSaved.storyId === current.id && current.estimate === overrideSaved.value && current.estimateProvenance === "facilitator-set");
-  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || isOverrideSaved || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null && current.estimateProvenance !== "facilitator-set")));
+  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
   // The envelope's votes survive both, and a reset empties them.
@@ -839,6 +835,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
   // The quiet override: the room's deck inline, opened on `anchor` (the consensus, or the value
   // already saved), so keeping it is no click and changing it is two.
+  // A committed parent takes only the team's Poker estimate (the server refuses facilitator-set).
+  const canOverride = current?.planningRole !== "context";
   const overrideControls = (anchor: string, mark: "consensus" | "saved", label: string) => {
     return (
       <>
@@ -860,10 +858,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             role="group"
             aria-label="Choose a different estimate"
             data-override-deck=""
-            className="order-last flex basis-full flex-wrap items-center justify-start gap-2 max-sm:justify-center"
+            className="order-last flex basis-full flex-wrap items-center justify-start gap-2 pb-5 max-sm:justify-center"
             onKeyDown={closeOverrideOnEscape}
           >
-            <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: "0 0 20px" }}>
+            <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: 0 }}>
             {estimateCards.map((v) => (
               <button
                 key={v}
@@ -888,11 +886,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 onClick={() => {
                   const value = overrideValue;
                   const story = current!;
-                  const round = st.roundVersion;
                   void answerOnce(async () => {
                     if (await run(() => action(env.id, "story", estimateRequest(story, value, st, true)), { refreshOnConflict: true, what: `save ${faceOf(value)} to ${story.ref || storyName(story)}` })) {
                       setOverride(null);
-                      setOverrideSaved({ round, storyId: story.id, value });
                       setAnnounceKey((k) => k + 1);
                       setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
                     }
@@ -933,13 +929,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            {estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
             {/* Nothing left to deal: ending the session is what is left to do. */}
             {nextStoryButton || (!questionFan && (
               <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
                 End session
               </button>
             ))}
+            {canOverride && estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
           </>
         ) : (
           // Nothing to offer when the room only played "?" or coffee:
@@ -969,7 +965,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
-            {overrideControls(hero.save, "consensus", "Save a different value")}
+            {canOverride && overrideControls(hero.save, "consensus", "Save a different value")}
             </>
           ) : (
             hero.label === "median" && (

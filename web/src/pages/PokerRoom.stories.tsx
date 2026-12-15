@@ -1559,10 +1559,10 @@ export const OverrideDeckPhoneDark = overrideOpen("phone", "dark");
 export const OverrideDeckLongFacesPhone = overrideOpen("phone", "light", ["1", "2", "3", "5", "8", "13", "100", "XXL"]);
 
 /** A value saved this round can still be changed from the table (#1396): the same deck opens on the saved card. */
-function savedEnv(): Envelope {
+function savedEnv(value = "5", provenance = "poker"): Envelope {
   const e = overrideEnv();
   e.state.roundVersion = 3;
-  Object.assign(e.state.stories[0], { estimate: "5", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: 3 });
+  Object.assign(e.state.stories[0], { estimate: value, status: "estimated", estimateProvenance: provenance, acceptedRoundVersion: 3 });
   return e;
 }
 const savedState = (w: "phone" | "w1440", theme: "light" | "dark", open: boolean): Story => ({
@@ -1589,3 +1589,20 @@ export const SavedChangeOpenAt1440 = savedState("w1440", "light", true);
 export const SavedChangeOpenAt1440Dark = savedState("w1440", "dark", true);
 export const SavedChangeOpenPhone = savedState("phone", "light", true);
 export const SavedChangeOpenPhoneDark = savedState("phone", "dark", true);
+
+/** After an override the server records the revealed round, so the table reads it as saved, reload or not (#1430). */
+const savedOverride = (w: "phone" | "w1440", theme: "light" | "dark"): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: savedEnv("8", "facilitator-set") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^Saved 8 to/);
+    await expect(canvas.queryByRole("button", { name: /^Save 5 to story$/ })).toBeNull();
+    await canvas.findByRole("button", { name: "Change the saved value" });
+  },
+});
+export const SavedOverrideAt1440 = savedOverride("w1440", "light");
+export const SavedOverrideAt1440Dark = savedOverride("w1440", "dark");
+export const SavedOverridePhone = savedOverride("phone", "light");
+export const SavedOverridePhoneDark = savedOverride("phone", "dark");

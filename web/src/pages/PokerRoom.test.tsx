@@ -848,9 +848,9 @@ describe("PokerRoom save offer", () => {
     await userEvent.click(within(deck).getByRole("button", { name: "8" }));
     await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
     await screen.findByText("Estimate 8 set by the facilitator");
-    // What the server broadcasts: a facilitator-set estimate carries no accepted round.
+    // What the server broadcasts: a save over the revealed round records that round.
     const saved = structuredClone(env);
-    Object.assign(saved.state.stories[1], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: null, contentRevision: 5 });
+    Object.assign(saved.state.stories[1], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5 });
     rerender(<PokerRoom env={saved} me={dana} />);
     expect(screen.queryByRole("button", { name: /^Save Poker estimate/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
@@ -897,7 +897,7 @@ describe("PokerRoom save offer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
     await screen.findByText("Estimate 8 set by the facilitator");
     const saved = structuredClone(env);
-    Object.assign(saved.state.stories[0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: null, contentRevision: 5 });
+    Object.assign(saved.state.stories[0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5 });
     rerender(<PokerRoom env={saved} me={dana} />);
     // Same round: the override reads as saved.
     expect(screen.getByText("Saved 8 to")).toBeTruthy();
@@ -927,6 +927,9 @@ describe("PokerRoom save offer", () => {
     Object.assign(env.state.stories[0], { estimate: "3", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: 7, contentRevision: 5, scopeRevision: 0 });
     const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
     expect(screen.getByText("Saved 3 to")).toBeTruthy();
+    // The quiet control follows the lead, as it does before the save.
+    const lead = screen.getByRole("button", { name: "End session" });
+    expect(lead.compareDocumentPosition(screen.getByRole("button", { name: "Change the saved value" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Change the saved value" }));
     const deck = screen.getByRole("group", { name: "Choose a different estimate" });
     expect(within(deck).getByRole("button", { name: /^3 ?, ?saved$/ }).getAttribute("aria-pressed")).toBe("true");
@@ -938,9 +941,26 @@ describe("PokerRoom save offer", () => {
     expect(path).toBe("/api/sessions/sess-1/actions/story");
     expect(JSON.parse(String(init.body))).toEqual({ storyId: "story-1", estimate: "5", acceptanceMode: "facilitator-set", expectedRevision: 5, expectedScopeRevision: 0 });
     const changed = structuredClone(env);
-    Object.assign(changed.state.stories[0], { estimate: "5", estimateProvenance: "facilitator-set", acceptedRoundVersion: null, contentRevision: 6 });
+    Object.assign(changed.state.stories[0], { estimate: "5", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 6 });
     rerender(<PokerRoom env={changed} me={dana} />);
     expect(screen.getByText("Saved 5 to")).toBeTruthy();
+  });
+
+  it.each([
+    ["a flat story", false],
+    ["a split child", true],
+  ])("reads an override on %s as saved from the server alone, as after a reload", (_, isChild) => {
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    if (isChild) {
+      env.state.stories.unshift({ id: "parent", ref: "", title: "Checkout", notes: "", position: 0, estimate: null, status: "pending", votedUserIds: [] });
+      Object.assign(env.state.stories[1], { parentId: "parent" });
+    }
+    Object.assign(env.state.stories[isChild ? 1 : 0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5, scopeRevision: 0 });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/^Saved 8 to/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Save (Poker estimate )?3 to/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Change the saved value" })).toBeTruthy();
   });
 
   it("does not offer a member a different value", () => {
@@ -1866,8 +1886,7 @@ it("sends the observed identity and round when dealing an unvoted child", async 
  expect(JSON.parse((roomCalls(spy)[0][1] as RequestInit).body as string)).toMatchObject({storyId:"child",expectedCurrentStoryId:"story-1",expectedRoundVersion:17});
 });
 
-// A flat facilitator-set estimate has no round either; it reads as saved only in the round it was set (#1396).
-it.each(["historical", "poker"])("keeps real nullable flat %s estimates Saved", (provenance) => {
+it.each(["historical", "facilitator-set"])("keeps real nullable flat %s estimates Saved", (provenance) => {
  const env=envelope({facilitatorId:me.id,revealed:true});env.state.roundVersion=17;
  Object.assign(env.state.stories[0],{parentId:null,splitRevision:0,estimate:"3",acceptedRoundVersion:null,estimateProvenance:provenance});
  renderApp(<PokerRoom env={env} me={me}/>);
@@ -2792,9 +2811,23 @@ describe("estimating a committed split one story after another", () => {
     expect(within(table).getByRole("heading", { name: "Checkout" })).toBeTruthy();
     expect(within(table).queryByRole("button", { name: "Set estimate" })).toBeNull();
     expect(question()).toBeNull();
-    await userEvent.click(within(table).getByRole("button", { name: /^Save .* to story$/ }));
+    await userEvent.click(within(table).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(actionCalls(spy).length).toBe(1));
     expect(bodyOf(actionCalls(spy)[0])).toMatchObject({ storyId: "parent", estimate: "8", acceptanceMode: "poker", expectedRoundVersion: ROUND });
+  });
+
+  it("offers no override on a committed ticket, before or after its Poker save", () => {
+    const { env } = committed({ current: "parent" });
+    settle(env, "b", "c");
+    Object.assign(story(env, "parent"), { parentEstimateAnsweredRevision: 3, votedUserIds: ["dana"], votes: [{ userId: "dana", value: "8" }], results: { histogram: [{ value: "8", count: 1 }], median: 8, average: 8, consensus: true } });
+    const { rerender } = renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.getByRole("button", { name: /^Save .*8/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
+    const saved = structuredClone(env);
+    Object.assign(story(saved, "parent"), { estimate: "8", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: ROUND });
+    rerender(<PokerRoom env={saved} me={me} />);
+    expect(screen.getAllByText(/^Saved 8 to/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Change the saved value" })).toBeNull();
   });
 
   describe("after the QA gate", () => {
