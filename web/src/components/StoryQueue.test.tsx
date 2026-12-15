@@ -384,6 +384,40 @@ describe("StoryQueue", () => {
       return { onContinueSplit, onDeal };
     }
 
+    it("does nothing at all while paused, by click or by key, on every write control", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+      const onContinueSplit = vi.fn();
+      const other = { id: "o", title: "Ship the deck", ref: "", position: 5, estimate: null };
+      renderApp(
+        <StoryQueue
+          sessionId="sess-1"
+          stories={[parkedParent, other] as unknown as Story[]}
+          allStories={[...everyStory, other] as unknown as Story[]}
+          currentStoryId={null}
+          isFacilitator
+          paused
+          onQuickRound={vi.fn()}
+          onContinueSplit={onContinueSplit}
+          fail={null}
+          onFail={vi.fn()}
+          onDismiss={vi.fn()}
+        />,
+      );
+      const queue = screen.getByRole("complementary", { name: /Story queue/ });
+      const names = ["Add story", "Deal Checkout redesign", "Deal Ship the deck", "Reorder Ship the deck", "Continue splitting Checkout redesign, 2 draft stories"];
+      for (const name of names) {
+        const b = within(queue).getByRole("button", { name });
+        expect(`${name}:${b.getAttribute("aria-disabled")}`).toBe(`${name}:true`);
+        await userEvent.click(b);
+        b.focus();
+        await userEvent.keyboard("{Enter}");
+        await userEvent.keyboard(" ");
+      }
+      expect(onContinueSplit.mock.calls.length).toBe(0);
+      expect(fetchSpy.mock.calls.length).toBe(0);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+    });
+
     it("reads as an ordinary story with a quiet way back to its drafts for the facilitator", async () => {
       const { onContinueSplit, onDeal } = renderParked(true);
       const queue = screen.getByRole("complementary", { name: /Story queue/ });

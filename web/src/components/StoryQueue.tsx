@@ -319,6 +319,7 @@ export function StoryQueue({
           fail={fail}
           onDismiss={onDismiss}
           onRetry={fail.retry && (() => run(fail.retry!))}
+          retryLocked={paused}
         />
       )}
 
@@ -401,11 +402,12 @@ export function StoryQueue({
               )}
               {parkedDraftCount > 0 && (isFacilitator && onContinueSplit ? (
                 <button
+                  {...hold}
                   type="button"
                   data-queue-drafts
                   aria-label={`Continue splitting ${nameOf(s)}, ${draftStoriesText(parkedDraftCount)}`}
                   className="tt-link inline-flex min-h-[44px] items-center text-left text-xs"
-                  onClick={() => onContinueSplit(s)}
+                  onClick={() => !paused && onContinueSplit(s)}
                 >
                   {draftStoriesText(parkedDraftCount)}
                 </button>
