@@ -176,7 +176,7 @@ export async function focusKeepsEdge(root: HTMLElement, lead: HTMLElement) {
 }
 
 /** One painted edge as a frame shows it: its control's text, whether it is a lead, and how opaque it reads through its ancestors. */
-export type Painted = { name: string; lead: boolean; opacity: number; seen: boolean; contrast: number };
+export type Painted = { name: string; lead: boolean; opacity: number; seen: boolean; contrast: number; inDialog?: boolean };
 
 /** Stacking rank: the highest z-index on the way up. */
 const zOf = (el: Element) => {
@@ -241,7 +241,7 @@ const seenOpacity = (el: Element) => {
 
 /** The edges painted right now. */
 export const paintedNow = (root: HTMLElement): Painted[] =>
-  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b), seen: unoccluded(b), contrast: contrastOf(b) }));
+  edgedControls(root).map((b) => ({ name: b.textContent ?? "", lead: b.hasAttribute("data-lead"), opacity: seenOpacity(b), seen: unoccluded(b), contrast: contrastOf(b), inDialog: b.closest("dialog") !== null }));
 
 /** The edges the first frame after the next click paints, so a handoff that fades, or paints two or none for a frame, is caught. */
 export async function firstFrame(root: HTMLElement, act: () => Promise<void>) {

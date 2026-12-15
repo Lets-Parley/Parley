@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useRef } from "react";
 import type { Story } from "../lib/api";
+import { openEstimateWord } from "../lib/derive";
 import { blockerLinks, storyName, type SplitFan } from "../lib/splitFan";
 import { EstimateCard, StandingWords } from "./EstimateCard";
 import { faceOf } from "./Table";
@@ -57,7 +58,7 @@ export const SplitRail = forwardRef<HTMLOListElement, SplitRailProps>(function S
         const blockers = blockerLinks(fan, story.id).map((link) => link.title);
         const waitsOn = blockers.length > 0 ? `waits on ${blockers.join(", ")}` : "";
         const place = `story ${index + 1} of ${count}`;
-        const standing = story.estimateNeedsReview ? "Needs review" : story.estimate != null ? faceOf(story.estimate) : "Not estimated";
+        const standing = story.estimateNeedsReview ? "Needs review" : story.estimate != null ? faceOf(story.estimate) : openEstimateWord(story);
         return (
           <li
             key={story.id}

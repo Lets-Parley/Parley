@@ -932,10 +932,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            {/* Nothing left to deal: ending the session is what is left to do. */}
+            {/* Nothing left to deal: ending the room is what is left to do. */}
             {nextStoryButton || (!questionFan && (
               <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
-                End session
+                End room
               </button>
             ))}
             {canOverride && estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
@@ -1000,7 +1000,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   // The revealed round that settled on no card already offers Vote again as
-  // its primary; a Reset beside it was the same action under a second name.
+  // its primary; a second Vote again in the menu would repeat it.
   const isVoteAgainShown = Boolean(env.revealed && current && !(acceptedThisRound && current.estimate) && !hero?.save && !nextStoryButton);
   // The drafting table is tucked and inert, so its round controls stay out of
   // the menu until the drafts are parked or adopted.
@@ -1021,7 +1021,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (!isVoteAgainShown) {
       roundItems.push(
         <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
-          Reset
+          Vote again
         </button>,
       );
     }
@@ -1044,7 +1044,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
       <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-(color:--tt-ink-mute)">
-        Doesn't reveal anything — the round waits for everyone who has joined, even if they've stepped away.
+        When on, auto-reveal also waits for people who stepped away.
       </span>
     </span>
   );
@@ -1114,7 +1114,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             aria-checked={st.antics ?? false}
             onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
           >
-            Table antics
+            Table effects
             <MenuSwitch />
           </button>
         )
@@ -1749,19 +1749,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
       {confirmEnd && (
         <ConfirmDialog
-          title="End this session?"
-          action="End session"
+          title="End this room?"
+          action="End room"
           cancel="Keep playing"
           onCancel={() => setConfirmEnd(false)}
           onConfirm={async () => {
             setConfirmEnd(false);
             if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
-              say("Session closed — members can still open the results");
+              say("Room ended — members can still open the results");
             }
           }}
         >
           This ends the round for everyone at the table right now. The results stay in{" "}
-          the space and you can reopen the session afterwards.
+          the space and you can reopen the room afterwards.
         </ConfirmDialog>
       )}
 
@@ -1825,8 +1825,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
       {confirmReset && (
         <ConfirmDialog
-          title="Reset this round?"
-          action="Reset votes"
+          title="Vote again on this story?"
+          action="Vote again"
           cancel="Keep votes"
           onCancel={() => setConfirmReset(false)}
           onConfirm={async () => {
@@ -1834,7 +1834,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             await reset();
           }}
         >
-          Votes are already on the table. Resetting clears{" "}
+          Votes are already on the table. Voting again clears{" "}
           {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
           round — it can't be undone.
         </ConfirmDialog>

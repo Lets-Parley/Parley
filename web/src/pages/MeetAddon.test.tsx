@@ -54,6 +54,7 @@ let startActivity: ReturnType<typeof vi.fn>;
 let providers: (typeof meetRow)[];
 let facilitator = "ada";
 let startingData: string | undefined;
+let roomKind: string;
 /**
  * Queued answers for the next `/api/embed/session` polls, consumed one per
  * call. A test with nothing queued gets the default one-shot success below —
@@ -74,7 +75,7 @@ function respond(url: string, method: string): unknown {
       members: [],
       sessions: [{ id: SID, kind: "poker", title: "Sprint 12", createdAt: "", endedAt: null, here: 1 }],
     };
-  if (url === `/api/sessions/${SID}`) return envelope(facilitator);
+  if (url === `/api/sessions/${SID}`) return { ...envelope(facilitator), kind: roomKind };
   if (url === "/api/embed/handoff") return { displayCode: "ABC-123", signinPath: "/embed/signin?c=xyz", expiresIn: 300 };
   if (url === "/api/embed/session") return { token: "fresh" };
   if (url.endsWith("/actions/vote") && method === "POST") return undefined;
@@ -90,6 +91,7 @@ beforeEach(() => {
   sessionResponses = [];
   providers = [meetRow];
   facilitator = "ada";
+  roomKind = "poker";
   startingData = JSON.stringify({ sessionId: SID });
   startActivity = vi.fn(() => Promise.resolve());
   vi.stubGlobal(
@@ -160,7 +162,7 @@ describe("Meet side panel", () => {
     if (state === "ended") next.endedAt = "2026-09-22T10:05:00Z";
     else next.participants[0].spectator = true;
     act(() => wsInstances.at(-1)?.onmessage?.({ data: JSON.stringify(next) }));
-    expect(await screen.findByText(state === "ended" ? /session has ended/i : /watching this round/i)).toBeTruthy();
+    expect(await screen.findByText(state === "ended" ? /room has ended/i : /watching this round/i)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Your vote" })).toBeNull();
   });
 
@@ -172,6 +174,17 @@ describe("Meet side panel", () => {
     expect((screen.getByRole("button", { name: "2" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "2" }));
     expect(calls.filter((call) => call.url.endsWith("/actions/vote"))).toHaveLength(0);
+  });
+
+  it("does not talk about voting when a standup loses its connection", async () => {
+    roomKind = "standup";
+    renderApp(<MeetSidePanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Platform" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Sprint 12/ }));
+    await screen.findByRole("link", { name: "Open this room in Parley" });
+    act(() => wsInstances.at(-1)?.onclose?.({ code: 1006 }));
+    const note = await screen.findByText(/Reconnecting/);
+    expect(note.textContent).toBe("Reconnecting…");
   });
 
   it("replaces a removed room with the facilitator's explanation", async () => {
@@ -511,7 +524,7 @@ it("keeps active child and parent labels in Meet without exposing unrevealed val
   wsInstances.at(-1)?.onmessage?.({data:JSON.stringify(split)});
   expect(await screen.findByText("Parent context: Original ticket")).toBeTruthy();
   expect(screen.getByText("API slice · 3 · Set by the facilitator")).toBeTruthy();
-  expect(screen.getByText("Remaining scope · Unestimated")).toBeTruthy();
+  expect(screen.getByText("Remaining scope · Not estimated")).toBeTruthy();
   expect(screen.queryByText("13")).toBeNull();
   expect(screen.getByRole("group",{name:"Your vote"})).toBeTruthy();
 });

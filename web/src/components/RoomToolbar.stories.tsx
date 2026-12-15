@@ -40,7 +40,7 @@ export const Poker: Story = {
   },
 };
 export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
-/** The Full celebrations switch is drawn from aria-checked: go when on, grey once calm. */
+/** The Celebration animations switch is drawn from aria-checked: go when on, grey once calm. */
 export const CalmSwitchInteraction: Story = {
   globals: { theme: "light" },
   play: async ({ canvasElement }) => {
@@ -48,7 +48,7 @@ export const CalmSwitchInteraction: Story = {
     const body = canvasElement.ownerDocument.body;
     const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
-    const calm = page.getByRole("menuitemcheckbox", { name: "Full celebrations" });
+    const calm = page.getByRole("menuitemcheckbox", { name: "Celebration animations" });
     const track = () => getComputedStyle(calm.querySelector(".tt-switch")!).backgroundColor;
     await expect(calm).toHaveAttribute("aria-checked", "true");
     const on = track();
@@ -69,7 +69,7 @@ export const PokerInteraction: Story = {
     await userEvent.click(trigger);
     await expect(page.getByRole("menuitem", { name: "Export CSV" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
-    await expect(page.getByRole("menuitemcheckbox", { name: "Full celebrations" })).toHaveFocus();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Celebration animations" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     await expect(page.getByRole("menuitem", { name: "End room" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -165,7 +165,7 @@ export const PhoneInteraction: Story = {
   },
 };
 
-/** Beside another menu: a visible label, a room setting listed with Full celebrations, no Sounds (the shell owns them), no export for a guest. */
+/** Beside another menu: a visible label, a room setting listed with Celebration animations, no Sounds (the shell owns them), no export for a guest. */
 export const LabeledWithSettingInteraction: Story = {
   args: {
     soundOn: undefined,
@@ -173,7 +173,7 @@ export const LabeledWithSettingInteraction: Story = {
     menuLabel: "Room",
     settings: (
       <button type="button" role="menuitemcheckbox" aria-checked={false} className={menuItem}>
-        Table antics
+        Table effects
         <MenuSwitch />
       </button>
     ),
@@ -183,7 +183,7 @@ export const LabeledWithSettingInteraction: Story = {
     await expect(canvas.queryByRole("button", { name: "Sounds" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Room options" }));
     const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("menuitemcheckbox", { name: "Table antics" })).toBeVisible();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Table effects" })).toBeVisible();
     await expect(page.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
   },
 };

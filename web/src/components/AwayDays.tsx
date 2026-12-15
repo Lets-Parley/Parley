@@ -97,13 +97,13 @@ export function AwayDays() {
         Away days
       </summary>
       <p className="mt-2 text-sm text-[var(--tt-ink-mute)]">
-        Days you are off. You are not listed as owing an answer on them. Set them ahead: a day
-        that is already over has been counted as it was.
+        Days you are off. We won't count you as missing on these days. Add them ahead of time:
+        a day that has already passed stays as it was counted.
       </p>
       <form onSubmit={(e: FormEvent) => {
         e.preventDefault();
         void add();
-      }} className="flex flex-wrap items-end gap-3">
+      }} className="mt-3 flex flex-wrap items-end gap-3">
         <label htmlFor={firstId} className="flex flex-col gap-1 text-sm">
           First day away
           <input
