@@ -193,7 +193,7 @@ function AccessBadges({ s }: { s: CustodySpace }) {
       {s.protected && (
         <span className="tt-badge tt-badge-outline">
           <TtIcon name="lock" size={16} />
-          Protected
+          Join code
         </span>
       )}
     </>
@@ -814,7 +814,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               <p className="mt-2 font-normal">
                 Admins cannot add people to a space, and a new owner can only be promoted from its existing members.
                 Archiving does not help. Either delete {stranded.length === 1 ? "it" : "each one"} on the Spaces
-                tab, which destroys its sessions and history for good, or wait until somebody joins, then try again.
+                tab, which destroys its rooms and history for good, or wait until somebody joins, then try again.
               </p>
             </>
           ) : act.error instanceof ApiError && act.error.status === 404 ? (
@@ -1024,7 +1024,7 @@ function SpacePanel({
       {space.memberCount === 0 && (
         <div className="mt-4">
           <p className="text-sm">
-            Nobody is left in this space. Claiming it makes you its owner, with full access to its sessions and
+            Nobody is left in this space. Claiming it makes you its owner, with full access to its rooms and
             their history.
           </p>
           <button type="button" className={`${quiet} mt-2`} onClick={() => setConfirm("claim")}>Claim this space…</button>
@@ -1043,7 +1043,7 @@ function SpacePanel({
           </button>
         </div>
         <p className="mt-4 text-sm">
-          Deleting removes every session in this space and its history too. This cannot be undone.
+          Deleting removes every room in this space and its history too. This cannot be undone.
         </p>
         <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("delete")}>
           Delete this space…
@@ -1061,7 +1061,7 @@ function SpacePanel({
           }}
           onCancel={() => setConfirm(null)}
         >
-          Deleting removes every session in this space and its history too. This cannot be undone.
+          Deleting removes every room in this space and its history too. This cannot be undone.
         </ConfirmDialog>
       )}
       {confirm === "private" && (
@@ -1085,7 +1085,7 @@ function SpacePanel({
           onConfirm={() => act.mutate({ method: "POST", path: "/claim", done: `You now own ${space.name}` })}
           onCancel={() => setConfirm(null)}
         >
-          Claiming it makes you its owner, with full access to its sessions and their history.
+          Claiming it makes you its owner, with full access to its rooms and their history.
         </ConfirmDialog>
       )}
       {confirm === "archive" && (

@@ -993,6 +993,19 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     expect(screen.getByRole("link", { name: "All 6 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
   });
 
+  it("says how long a room ran in minutes, then hours, then days", async () => {
+    const ran = (id: string, endedAt: string) => ({ id, kind: "poker", title: id, createdAt: "2026-03-01T09:00:00Z", endedAt, here: 0, present: [] });
+    // Hand-computed from 09:00 on March 1: 59 min, 90 min, 24 h, 48 h (2 d).
+    view = { ...space, sessions: [ran("short", "2026-03-01T09:59:00Z"), ran("long", "2026-03-01T10:30:00Z"), ran("day", "2026-03-02T09:00:00Z"), ran("days", "2026-03-03T09:00:00Z")] } as unknown as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const table = await screen.findByRole("table", { name: "Ended rooms" });
+    const ranFor = (t: string) => within(table).getByRole("link", { name: t }).closest("tr")!.textContent;
+    expect(ranFor("short")).toContain("· 59 min");
+    expect(ranFor("long")).toContain("· 1 h 30 min");
+    expect(ranFor("day")).toContain("· 24 h");
+    expect(ranFor("days")).toContain("· 2 d");
+  });
+
   it("states each outcome with its unit and draws agreement as a labeled, clamped bar", async () => {
     view = withRooms();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
@@ -1273,7 +1286,7 @@ describe("SpacePage session badge", () => {
     failSpace = true;
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(screen.queryByText("No table here, or it isn't open to you.")).toBe(null);
+    expect(screen.queryByText("No space here, or it isn't open to you.")).toBe(null);
     expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
     expect(row("Sprint 12 grooming").getByText(/· 3 here$/)).toBeTruthy();
   });
@@ -1281,7 +1294,7 @@ describe("SpacePage session badge", () => {
   it("still shows the dead end when the very first read fails", async () => {
     failSpace = true;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    expect(await screen.findByText("No table here, or it isn't open to you.")).toBeTruthy();
+    expect(await screen.findByText("No space here, or it isn't open to you.")).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
@@ -2923,13 +2936,13 @@ describe("SpacePage first run", () => {
     view = emptySpace;
     renderApp(<SpacePage />, route);
 
-    await screen.findByText("Nothing on the table yet");
-    expect(screen.getByText(/Share the link from Invite above, then start a round/)).toBeTruthy();
-    const heading = screen.getByText("Nothing on the table yet");
+    await screen.findByText("No rooms yet");
+    expect(screen.getByText(/Share the link from Invite above, then start a room/)).toBeTruthy();
+    const heading = screen.getByText("No rooms yet");
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Start a poker round", "Start a standup"]);
-    expect(empty.getByRole("button", { name: "Start a poker round" }).className).toContain("tt-btn-piece");
+    expect(names).toEqual(["Start a poker room", "Start a standup"]);
+    expect(empty.getByRole("button", { name: "Start a poker room" }).className).toContain("tt-btn-piece");
     expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });
 
@@ -2941,7 +2954,7 @@ describe("SpacePage first run", () => {
       .mockResolvedValue(undefined);
     Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
     const { queryClient } = renderApp(<SpacePage />, route);
-    await screen.findByText("Nothing on the table yet");
+    await screen.findByText("No rooms yet");
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
     expect(writeText).toHaveBeenCalledTimes(1);
@@ -2957,7 +2970,7 @@ describe("SpacePage first run", () => {
     view = emptySpace;
     renderApp(<SpacePage />, route);
 
-    const heading = await screen.findByText("Nothing on the table yet");
+    const heading = await screen.findByText("No rooms yet");
     await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Start a standup" }));
 
     const dialog = within(screen.getByRole("dialog", { name: "New standup room" }));

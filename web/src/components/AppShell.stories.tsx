@@ -231,8 +231,8 @@ export const PhoneLongTitleDrawer: Story = {
   },
 };
 
-/** The member card over a page whose lead is showing: Go to is the card's one lead, and the page's edge drops. */
-const [goToPhone, goToWide] = dialogLeads(/Go to/, async (body) => {
+/** The member card over a page whose lead is showing: Join is the card's one lead, and the page's edge drops. */
+const [goToPhone, goToWide] = dialogLeads(/^Join Daily standup$/, async (body) => {
   const row = [...body.querySelectorAll<HTMLElement>("[data-nav-row]")].find((r) => /Kyle Brennan/.test(r.textContent ?? "") && r.checkVisibility());
   if (!row) await userEvent.click(within(body).getByRole("button", { name: /menu|navigation/i }));
   await userEvent.click(row ?? (await within(body).findByRole("button", { name: /Kyle Brennan/ })));
