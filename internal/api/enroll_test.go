@@ -223,6 +223,90 @@ func TestEnrollErrorCodes(t *testing.T) {
 	}
 }
 
+// A preview writes nothing: three of them leave the handle, the org's cap,
+// the audit log and org_members exactly as they were, and the same handle
+// still enrolls afterwards.
+func TestEnrollPreviewWritesNothing(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	ada, adaID := e.person(t, "Ada")
+	h := e.handle(t, e.code)
+	ctx := context.Background()
+	count := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := e.pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	type rows struct{ handles, cap, audit, members int }
+	snap := func() rows {
+		return rows{
+			count("select count(*) from space_invite_handles h join spaces sp on sp.id = h.space_id where sp.org_id = $1", e.orgID),
+			count("select count(*) from passcode_attempts where client_digest = $1", store.EnrollCapDigest(e.orgID)),
+			count("select count(*) from org_audit_log where org_id = $1 and action = 'member.enroll'", e.orgID),
+			count("select count(*) from org_members where org_id = $1 and user_id = $2", e.orgID, adaID),
+		}
+	}
+	if got, want := snap(), (rows{handles: 1, cap: 0, audit: 0, members: 0}); got != want {
+		t.Fatalf("before previews = %+v, want %+v", got, want)
+	}
+	for i := range 3 {
+		if got, body := e.enroll(t, `{"handle":"`+h+`","preview":true}`, ada); got != http.StatusOK {
+			t.Fatalf("preview %d = %d %s", i, got, body)
+		}
+	}
+	if got, want := snap(), (rows{handles: 1, cap: 0, audit: 0, members: 0}); got != want {
+		t.Fatalf("after three previews = %+v, want %+v", got, want)
+	}
+	if got, body := e.enroll(t, `{"handle":"`+h+`"}`, ada); got != http.StatusNoContent {
+		t.Fatalf("enroll with the previewed handle = %d %s", got, body)
+	}
+	if got, want := snap(), (rows{handles: 0, cap: 1, audit: 1, members: 1}); got != want {
+		t.Fatalf("after enrolling = %+v, want %+v", got, want)
+	}
+	if got, _ := rawPost(t, e.fed, "/api/orgs/"+e.org+"/spaces/"+e.slug+"/enroll", `{"passcode":"`+e.code+`","preview":true}`, nil); got != http.StatusUnauthorized {
+		t.Fatalf("anonymous preview = %d, want 401", got)
+	}
+}
+
+// A preview refused because the org's switch is off and one refused because
+// the caller was revoked answer the same bytes, and neither names the org.
+func TestEnrollPreviewRefusalsAreIdentical(t *testing.T) {
+	const want = `{"error":"no such org","code":"enroll_refused"}`
+	orgName := func(e *enrollEnv) string {
+		var n string
+		if err := e.pool.QueryRow(context.Background(), "select name from orgs where id = $1", e.orgID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	off := newEnrollEnv(t, false)
+	ada, _ := off.person(t, "Ada")
+	offStatus, offBody := off.enroll(t, `{"passcode":"`+off.code+`","preview":true}`, ada)
+	offName := orgName(off) // read now: the next env resets the database
+
+	self := newEnrollEnv(t, true)
+	bob, bobID := self.person(t, "Bob")
+	if got, _ := self.enroll(t, `{"passcode":"`+self.code+`"}`, bob); got != http.StatusNoContent {
+		t.Fatalf("enroll Bob = %d", got)
+	}
+	if got, _ := requestStatus(self.fed, "DELETE", "/api/orgs/"+self.org+"/admin/members/"+bobID, "", self.admin); got >= 300 {
+		t.Fatalf("revoke Bob = %d", got)
+	}
+	self.code = self.currentCode(t) // revoke rotated it
+	revStatus, revBody := self.enroll(t, `{"passcode":"`+self.code+`","preview":true}`, bob)
+
+	if offStatus != http.StatusNotFound || revStatus != http.StatusNotFound ||
+		strings.TrimSpace(offBody) != want || strings.TrimSpace(revBody) != want {
+		t.Fatalf("switch off = %d %q, revoked = %d %q, want both 404 %s", offStatus, offBody, revStatus, revBody, want)
+	}
+	if strings.Contains(offBody, offName) || strings.Contains(revBody, orgName(self)) {
+		t.Fatal("a refused preview named the org")
+	}
+}
+
 func mustHash(t *testing.T, h string) []byte {
 	t.Helper()
 	b, err := store.HashToken(h)

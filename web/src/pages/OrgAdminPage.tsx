@@ -661,11 +661,14 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
+      {/* Org policy, not a filter: its own row, above the filters. */}
+      <section aria-label="Invite setting" data-invite-row className="mb-6 flex flex-wrap items-end gap-x-3 gap-y-2">
+        <InviteSetting org={org} />
+      </section>
       <Toolbar>
         <Search label="Find a member" value={query} onChange={setQuery} />
         <Pick label="Role" value={role} onChange={setRole} options={[["", "Everyone"], ["admin", "Admins"], ["member", "Members"]]} />
         <Pick label="Status" value={status} onChange={setStatus} options={[["all", "All"], ["active", "Active"], ["revoked", "Revoked"]]} />
-        <InviteSetting org={org} />
       </Toolbar>
       {rows.length === 0 ? (
         <EmptyCard

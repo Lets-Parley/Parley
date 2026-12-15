@@ -238,7 +238,7 @@ describe("SpacePage invites that enroll", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       const join = await screen.findByRole("button", { name: "Join Acme Corp" });
       expect(screen.getByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
-      expect(screen.getByText(/makes you a member of Acme Corp\. You'll see its spaces listed for members and can enter any that has no join code/)).toBeTruthy();
+      expect(screen.getByText(/makes you a member of Acme Corp\. You'll see its spaces listed for members, can enter any that has no join code, and can create spaces there/)).toBeTruthy();
       expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/");
       expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", preview: true }]]);
       await userEvent.click(join);
@@ -362,7 +362,7 @@ describe("SpacePage invites that enroll", () => {
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       expect(await screen.findByRole("heading", { name: "This invite can't make you a member" })).toBeTruthy();
-      expect(screen.getByText(/Ask one of its admins to add you/)).toBeTruthy();
+      expect(screen.getByText(/Ask one of that org's admins to add you/)).toBeTruthy();
       expect(document.querySelector("[data-code-cells]")).toBeNull();
     } finally {
       vi.mocked(api).mockImplementation(original);
@@ -380,7 +380,7 @@ describe("SpacePage invites that enroll", () => {
     parkInviteHandle("acme", "platform-team", "h-expired");
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-      expect(await screen.findByRole("heading", { name: "This invite expired while you signed in" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "This invite timed out" })).toBeTruthy();
       expect(screen.getByText(/Open the invite link again/)).toBeTruthy();
       expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { handle: "h-expired", preview: true }]]);
     } finally {

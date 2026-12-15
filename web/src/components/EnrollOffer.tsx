@@ -23,14 +23,14 @@ export function EnrollOffer({
   return (
     <DeadEnd
       title={`Join ${orgName}?`}
-      why={`This invite to ${spaceName} also makes you a member of ${orgName}. You'll see its spaces listed for members and can enter any that has no join code.`}
+      why={`This invite to ${spaceName} also makes you a member of ${orgName}. You'll see its spaces listed for members, can enter any that has no join code, and can create spaces there.`}
       home={false}
     >
       {error && <p role="alert" className="text-sm text-(color:--tt-stop)">{error}</p>}
       <button type="button" data-lead="" className={buttonLead + " mt-2"} disabled={busy} onClick={onJoin}>
         Join {orgName}
       </button>
-      <Link to="/" className="text-sm text-(color:--tt-ink-soft) underline underline-offset-4">
+      <Link to="/" className="inline-flex min-h-11 items-center text-sm text-(color:--tt-ink-soft) underline underline-offset-4">
         Not now
       </Link>
     </DeadEnd>
@@ -50,15 +50,15 @@ export function EnrollDeadEnd({ kind, spaceName }: { kind: "refused" | "stale" |
   if (kind === "expired") {
     return (
       <DeadEnd
-        title="This invite expired while you signed in"
-        why="Open the invite link again and it will pick up where you left off."
+        title="This invite timed out"
+        why="Invites are good for a few minutes once opened. Open the invite link again to pick up where you left off."
       />
     );
   }
   return (
     <DeadEnd
       title="This invite can't make you a member"
-      why="The org it belongs to doesn't add people by invite. Ask one of its admins to add you, then open the link again."
+      why="It can't add you to the org it belongs to. Ask one of that org's admins to add you, then open the link again."
     />
   );
 }

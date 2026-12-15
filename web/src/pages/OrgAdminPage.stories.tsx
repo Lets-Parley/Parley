@@ -83,7 +83,15 @@ export const WideAudit: Story = { ...Audit, globals: wide };
 export const PhoneSpaces: Story = { ...Spaces, globals: phone };
 export const PhoneMembers: Story = { globals: phone };
 /** A claimed org that lets invites add people. */
-export const InvitesAddToOrg: Story = { parameters: { invites: { invitesEnroll: true, selfService: false } } };
+export const InvitesAddToOrg: Story = {
+  parameters: { invites: { invitesEnroll: true, selfService: false } },
+  play: async ({ canvasElement }) => {
+    // Org policy sits in its own row, never among the member filters.
+    const select = await within(canvasElement).findByLabelText("Invite links add people to");
+    await expect(select.closest(".tt-toolbar")).toBeNull();
+    await expect(select.closest("[data-invite-row]")).not.toBeNull();
+  },
+};
 /** A claimed org whose invites seat people in their space only. */
 export const InvitesSpaceOnly: Story = { parameters: { invites: { invitesEnroll: false, selfService: false } } };
 /** A self-service org: invites always add people, so there is nothing to choose. */

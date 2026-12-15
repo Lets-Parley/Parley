@@ -34,8 +34,12 @@ const (
 func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	// gateEmbedded refuses this route already; this is the second lock.
-	if p.Embedded || p.IsLinkGuest() {
-		http.Error(w, `{"error":"an invite cannot be used from here","code":"invite_not_here"}`, http.StatusForbidden)
+	if p.Embedded {
+		http.Error(w, `{"error":"`+embeddedRefusalMessage+`","code":"embedded"}`, http.StatusForbidden)
+		return
+	}
+	if p.IsLinkGuest() {
+		http.Error(w, `{"error":"a guest joining by link cannot do that","code":"link_guest"}`, http.StatusForbidden)
 		return
 	}
 	var body struct {
