@@ -1,4 +1,11 @@
 export const ACTION_STYLES = [
+  // Last retro's actions: a section of the same card, rows drawn as the
+  // agreed actions are, the two choices quiet, the chosen one ringed.
+  ".follow-ups{display:grid;gap:8px;margin-top:8px}",
+  ".follow-ups h3{font:600 13px/18px var(--sans);color:var(--c-ink-soft)}",
+  ".follow-up .follow-up-status{font-weight:600;color:var(--c-ink)}",
+  '.follow-up .btn[aria-pressed="false"]{background:var(--c-surface)}',
+  '.follow-up .btn[aria-pressed="true"]{background:var(--c-surface);color:var(--c-ink);box-shadow:inset 0 0 0 2px var(--c-ink)}',
   ".actions{min-width:0;padding:0}",
   ".actions-head{display:flex;align-items:baseline;gap:10px}",
   ".actions-head h2{flex:1}",
