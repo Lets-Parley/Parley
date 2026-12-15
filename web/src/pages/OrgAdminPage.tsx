@@ -443,7 +443,7 @@ function RetentionSetting({ org }: { org: string }) {
   return (
     <section aria-labelledby="retention" className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 max-w-prose">
-        <h3 id="retention" className="tt-h2">Retention</h3>
+        <h2 id="retention" className="tt-h2">Retention</h2>
         <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
           How long this log keeps its records. Shortening it deletes every older record, and asks first.
         </p>
