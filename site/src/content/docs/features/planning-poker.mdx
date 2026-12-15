@@ -63,7 +63,7 @@ or verified by these local actions.
 ## Continuation and shared screens
 
 After adoption, the queue and space progress count retained planning children,
-excluding proposed drafts and parent context. The queue reports **Unestimated**
+excluding proposed drafts and parent context. The queue reports **Not estimated**
 and **Needs review** separately. A previous estimate needing review is retained,
 but does not count as settled. Removing a child never makes the parent count
 again, and a remainder is its own planning unit.
@@ -162,7 +162,7 @@ queue. A card's menus (**Set**/**Change**, **⋯** and **Blocked by…**) open w
 focus on the menu itself, not on an option; arrow keys or Tab reach the
 options, and the estimate menu marks the card that is currently set. A held
 Enter or Space acts once on any control in the room, while text fields keep
-their normal key repeat, and **Reveal**, **Save** and **Reset** are sent once
+their normal key repeat, and **Reveal**, **Save** and **Vote again** are sent once
 however fast they are pressed. Leaving a split with no draft left — by
 **Discard drafts**, **Cancel**, Escape, removing each draft, or another tab
 discarding them — returns the facilitator to the round that is still on the
@@ -226,7 +226,7 @@ Committing changes the parent to
 context and each active child to an independent planning unit atomically. It stops
 an active parent round without moving its votes or automatically dealing a child.
 **Split saved** acknowledges the change immediately. A previous parent 13 and
-children 3, 5, and Unestimated stay independent; there is no sum or required
+children 3, 5, and Not estimated stay independent; there is no sum or required
 consensus. Drafting alone changes no planning counts. A new proposal beneath an already
 adopted parent stays separately labeled and excluded from planning and estimate
 counts until adoption is reviewed again. The queue provides a grouped
@@ -265,7 +265,7 @@ on the table, its round ends and its votes are kept.
 The parent comes back as it was estimated: if it has an accepted estimate, the
 estimate and the votes behind it are kept; if it has none, the votes cast on it
 before the split are cleared so it has no round. Dealing it gives everyone an
-ordinary round with **Reveal**, **Reset** and **Save**, while the drafts wait
+ordinary round with **Reveal**, **Vote again** and **Save**, while the drafts wait
 under the title as a count such as **3 draft stories**. The same applies to
 any story dealt while it already has drafts, and the presentation view shows
 that story's title, seats and revealed result. A split the facilitator starts
@@ -382,7 +382,7 @@ has come (for example, "1 of 4 estimated"). The queue, presenter and ended
 room show points only when every settled estimate is numeric. The total is
 rounded to one decimal place and includes a total of zero. Estimates that need
 review and stories outside the active planning queue are excluded from the total.
-A story that was dealt and then left unestimated is marked **skipped**.
+A story that was dealt and then left unestimated is marked **Not estimated**.
 
 The facilitator owns the queue: only they may create, edit, reorder, select, or
 delete a story. Ordinary members still cast and change their own votes. These
@@ -437,7 +437,7 @@ already cast can be invalidated by an edit here.
 <Screenshot
   light={createLight}
   dark={createDark}
-  alt="The New room dialog with Poker selected, the title Sprint 35 planning typed in, and six deck cards to choose from — Fibonacci, Modified Fibonacci, T-shirt and Powers of 2, then the space's own Platform sizing, selected, and Bug triage — above unchecked Auto-reveal, Wait for everyone who has joined and Table antics options."
+  alt="The New room dialog with Poker selected, the title Sprint 35 planning typed in, and six deck cards to choose from — Fibonacci, Modified Fibonacci, T-shirt and Powers of 2, then the space's own Platform sizing, selected, and Bug triage — above unchecked Auto-reveal, Wait for everyone who has joined and Table effects options."
   caption="The deck chooser at session create: the four built in, then whatever this space has saved. The choice is fixed for the life of the session."
 />
 
@@ -507,7 +507,7 @@ their vote could never arrive, and a round wedged on it would never complete.
 
 Turning open voting on mid-round records the list for the story already on the
 table, so that round can complete too. If the story has already been revealed
-there is no round to record, so **Reset** takes the list instead — a re-vote on
+there is no round to record, so **Vote again** takes the list instead — a re-vote on
 a revealed story waits for whoever is in the room at that point, latecomers
 included.
 
@@ -521,7 +521,7 @@ that has stalled shows who it has stalled on.
 
 Open voting sits beside auto-reveal on both surfaces: it is a checkbox in the
 create dialog — **Wait for everyone who has joined, even if they have dropped off** — and a
-switch labeled **Wait for absent voters** under **Session actions → Round settings**, next to auto-reveal, that
+switch labeled **Wait for absent voters** under **Round actions → Round settings**, next to auto-reveal, that
 only the facilitator sees. Turning it on or off there takes effect for the round on the table, without
 resetting it: switching it on widens the round to the people who are not in
 the room, and switching it off narrows it back to whoever is present, which is
@@ -537,10 +537,10 @@ change is available to scripts as
   caption="Mid-round: four cards are down and the count reads 4 of 6. The other values are not hidden by the browser — the server strips them out of the payload, so there is nothing to peek at until the round opens."
 />
 
-## Table antics
+## Table effects
 
-**Table antics** is off by default. The facilitator turns it on at session
-create, or live from the round menu, and it switches for everyone in the room.
+**Table effects** is off by default. The facilitator turns it on when creating
+the room, or live from the Room menu, and it switches for everyone in the room.
 With it on, a table that has sat with no votes for eight seconds gets a
 tumbleweed blowing along the bottom of the felt, hopping across the cards. The first
 vote drops the wind: the weed rolls off if it still has the speed, or slows to
@@ -636,7 +636,7 @@ link is offered neither, and cannot be handed the role.
 
 The facilitator can remove a participant from the room they are running: hover a
 seat at the table and a small × appears on it. Only the facilitator sees it, it
-never appears on their own seat, and it goes away once the session has ended.
+never appears on their own seat, and it goes away once the room has ended.
 Confirming asks for an optional message before it fires. It ends
 that person's seat in **this meeting** and nothing else: their sockets for the
 room close and the seat they were occupying at the table empties on the next
@@ -680,11 +680,11 @@ saveable result — everyone voted `?`, or the deck is ordinal and there is no
 single winner — the save control does not appear rather than inventing something
 to write.
 
-**Reset**, in the **⋯** menu, clears the votes on the current story and starts it again.
+**Vote again**, in the **⋯** menu, clears the votes on the current story and starts it again.
 
-## When the session ends
+## When the room ends
 
-Ending the session keeps the results in the space. Anything in the queue that
+Ending the room keeps the results in the space. Anything in the queue that
 never received an estimate — including a story left mid-vote — is listed on the
 ended panel, in queue order, so the leftover is a backlog rather than a memory.
 A session that estimated every story says so, instead of showing an empty list.
@@ -695,7 +695,7 @@ A session that estimated every story says so, instead of showing an empty list.
   { name: "Vote timer", status: "not-built", detail: "Use a facilitator's own timer. Opt-in auto-reveal can end a round without one when everyone has voted." },
   { name: "Estimate history across sessions", status: "not-built", detail: "Export each session to CSV and keep them; cross-session analytics is on the <a href='/project/roadmap/'>roadmap</a>." },
   { name: "Sharing a deck between spaces", status: "not-built", detail: "A saved deck belongs to one space. Copy the cards into a deck of the same name in the other space; an org-owned deck is on the <a href='/project/roadmap/'>roadmap</a>." },
-  { name: "Editing a revealed vote", status: "out-of-scope", detail: "Reset the round instead — silently changing a revealed vote would make the reveal meaningless." },
+  { name: "Editing a revealed vote", status: "out-of-scope", detail: "Vote again instead — silently changing a revealed vote would make the reveal meaningless." },
 ]} />
 
 
@@ -703,7 +703,7 @@ A session that estimated every story says so, instead of showing an empty list.
 
 The current facilitator can choose **Publish splits to GitHub** in the ordinary
 room. The operator must configure `PLUGIN_SECRET_KEY`; no plugin installation
-is required. Without it the room does not show the action. Use a dedicated PAT scoped to the chosen repository and Project.
+is required. Without it the room does not show the action. Use a dedicated personal access token scoped to the chosen repository and Project.
 Metadata reads are separately consented from write permission. The encrypted
 connection belongs to this org, space, room and account. Replacement invalidates
 earlier approval; revocation removes the credential and preserves issued keys.
@@ -744,8 +744,8 @@ Confirmed creations reuse their issue without rewriting title or refinement.
 For cleanup, change the local graph and review the explicit removal. There is
 no issue deletion, completion retrieval, automatic unblocking or general sync.
 
-GitHub has no conditional field update. Fresh preflight and readback bound the
-check, but another writer can race between them. Each request has a 60-second
+Parley checks GitHub right before each write and reads the result back. GitHub
+cannot make a write conditional, so another writer can still get in between. Each request has a 60-second
 cumulative deadline; durable receipts survive interruption, room closure,
 kind retirement and credential revoke. Saved review IDs remain bound to their
 approving account. A replacement facilitator connects with their own credential

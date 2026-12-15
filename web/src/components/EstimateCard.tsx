@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import type { Story } from "../lib/api";
+import { openEstimateWord } from "../lib/derive";
 import { estimateStanding, provenanceText } from "../lib/splitFan";
 import { faceOf } from "./Table";
 
@@ -43,7 +44,7 @@ export function StandingWords({ story, isOnTable }: { story: Story; isOnTable: b
         </b>
       )}
       {standing === "on-table" && <b>On the table</b>}
-      {standing === "not-estimated" && <b>Not estimated</b>}
+      {standing === "not-estimated" && <b>{openEstimateWord(story)}</b>}
     </span>
   );
 }

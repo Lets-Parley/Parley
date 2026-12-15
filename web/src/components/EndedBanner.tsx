@@ -39,11 +39,11 @@ export function EndedBanner({
   }, [announce]);
   return (
     <section className="rounded-(--tt-r-dialog) border border-(color:--tt-line) bg-(--tt-surface) px-8 py-6 text-center shadow-(--tt-edge-card)">
-      <h2 ref={heading} tabIndex={-1} className="font-display text-2xl font-bold">This session has ended</h2>
+      <h2 ref={heading} tabIndex={-1} className="font-display text-2xl font-bold">This room has ended</h2>
       <p className="mt-1.5 text-[13px] text-(color:--tt-ink-soft)">
         Ended {endedAtText(env.endedAt!)}. Its results are saved in the space.
       </p>
-      {announce && <p role="status" className="sr-only">This session has ended.</p>}
+      {announce && <p role="status" className="sr-only">This room has ended.</p>}
       {children}
       {!guest && (
         <div className="mt-5 flex justify-center gap-2.5">

@@ -439,9 +439,9 @@ it("counts only committed stories, in one plain sentence, while a draft is open"
     childStory("Late idea", { estimate: "8", estimateNeedsReview: true }),
   ];
   renderApp(<FanHarness room={splitRoom(stories, { currentStoryId: null })} canEdit={false} />);
-  expect(screen.getByText("3 stories. 2 estimated, 1 not estimated.")).toBeTruthy();
+  expect(screen.getByText("3 stories. 2 estimated, 1 without an estimate.")).toBeTruthy();
   expect(within(cardOf("Late idea")).getByText("Draft")).toBeTruthy();
-  expect(within(cardOf("Auth")).getByText("Not estimated")).toBeTruthy();
+  expect(within(cardOf("Auth")).getByText("To go")).toBeTruthy();
   expect(within(cardOf("Auth")).getByText("3 of 3")).toBeTruthy();
 });
 
@@ -644,7 +644,7 @@ it("removes a story that is not on the table without touching the round", async 
 it("keeps a room that has ended readable and write-free", () => {
   const room: Envelope = { ...splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: null }), endedAt: "today" };
   renderApp(<FanHarness room={room} canEdit={false} />);
-  expect(screen.getByText("2 stories. 0 estimated, 2 not estimated.")).toBeTruthy();
+  expect(screen.getByText("2 stories. 0 estimated, 2 without an estimate.")).toBeTruthy();
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
@@ -1338,7 +1338,7 @@ it("counts the story being typed as a fifth card, so the row stacks while it is 
 it("shows no resting summary while one of the split's stories is on the table", () => {
   renderApp(<FanHarness room={splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: "API" })} />);
   expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
-  expect(screen.queryByText("2 stories. 0 estimated, 2 not estimated.")).toBeNull();
+  expect(screen.queryByText("2 stories. 0 estimated, 2 without an estimate.")).toBeNull();
 });
 
 it.each([

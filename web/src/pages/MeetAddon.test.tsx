@@ -160,7 +160,7 @@ describe("Meet side panel", () => {
     if (state === "ended") next.endedAt = "2026-09-22T10:05:00Z";
     else next.participants[0].spectator = true;
     act(() => wsInstances.at(-1)?.onmessage?.({ data: JSON.stringify(next) }));
-    expect(await screen.findByText(state === "ended" ? /session has ended/i : /watching this round/i)).toBeTruthy();
+    expect(await screen.findByText(state === "ended" ? /room has ended/i : /watching this round/i)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Your vote" })).toBeNull();
   });
 
@@ -511,7 +511,7 @@ it("keeps active child and parent labels in Meet without exposing unrevealed val
   wsInstances.at(-1)?.onmessage?.({data:JSON.stringify(split)});
   expect(await screen.findByText("Parent context: Original ticket")).toBeTruthy();
   expect(screen.getByText("API slice · 3 · Set by the facilitator")).toBeTruthy();
-  expect(screen.getByText("Remaining scope · Unestimated")).toBeTruthy();
+  expect(screen.getByText("Remaining scope · Not estimated")).toBeTruthy();
   expect(screen.queryByText("13")).toBeNull();
   expect(screen.getByRole("group",{name:"Your vote"})).toBeTruthy();
 });

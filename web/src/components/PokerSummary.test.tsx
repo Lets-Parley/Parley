@@ -46,8 +46,8 @@ describe("PokerSummary", () => {
       row("5", "Export", null, "pending"),
     ]);
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
-    expect(screen.getByText("1 needs review · 1 unestimated · 1 never dealt")).toBeTruthy();
-    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsunestimated", "Copyneeds review", "Exportnot dealt"]);
+    expect(screen.getByText("1 needs review · 1 not estimated · 1 to go")).toBeTruthy();
+    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsnot estimated", "Copyneeds review", "Exportto go"]);
     const blanks = [...document.querySelectorAll("[data-pl-blank]")].map((el) => `${el.getAttribute("data-pl-blank")}:${el.querySelector("[data-pcard]")!.getAttribute("aria-label")}`);
     expect(blanks).toEqual(["skipped:face-down card", "skipped:face-down card", "slot:empty slot"]);
   });
