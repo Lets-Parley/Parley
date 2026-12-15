@@ -69,8 +69,11 @@ export async function oneEdge(root: HTMLElement, label: RegExp, walk: boolean | 
     const box = lead.getBoundingClientRect();
     await expect(box.left).toBeGreaterThanOrEqual(0);
     await expect(box.top).toBeGreaterThanOrEqual(0);
-    await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
-    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    // Scroll offsets are whole pixels while layout is fractional, so a lead
+    // scrolled flush to the bottom can sit up to a pixel past it. Half a pixel
+    // of slack is rounding, not clipping.
+    await expect(box.right).toBeLessThanOrEqual(window.innerWidth + 0.5);
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
   }
   if (walk) await tabWalk(root, label, walk === true ? null : walk);
   return lead;

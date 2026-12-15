@@ -79,10 +79,9 @@ async function chip(name: RegExp | string) {
   return screen.findByRole("button", { name });
 }
 
-/** Opens every installed plugin's detail row. */
-async function manage() {
-  for (const b of await screen.findAllByRole("button", { name: /^Manage / }))
-    if (b.getAttribute("aria-expanded") !== "true") await userEvent.click(b);
+/** Opens an installed plugin (the first, unless named) in the side panel. */
+async function manage(name?: string) {
+  await userEvent.click((await screen.findAllByRole("button", { name: name ? `Manage ${name}` : /^Manage / }))[0]);
 }
 
 
@@ -310,7 +309,7 @@ describe("health", () => {
     };
     render();
     await manage();
-    const card = (await screen.findByRole("heading", { name: /reporter/i })).closest("article")!;
+    const card = await screen.findByRole("dialog", { name: /reporter/i });
     expect(within(card).getByText("Degraded")).toBeTruthy();
     expect(within(card).getByText(/failed repeatedly/)).toBeTruthy();
     expect(within(card).getByText(/dial tcp: connection refused/)).toBeTruthy();
@@ -334,7 +333,7 @@ describe("health", () => {
     };
     render();
     await manage();
-    const card = (await screen.findByRole("heading", { name: /jira-sync/i })).closest("article")!;
+    const card = await screen.findByRole("dialog", { name: /jira-sync/i });
     expect(within(card).queryByText("Running")).toBeNull();
     expect(within(card).queryByText("Disabled")).toBeNull();
     expect(within(card).getByText("Not observable")).toBeTruthy();
@@ -440,15 +439,17 @@ describe("health", () => {
     });
     registry = { hostRunning: true, secretsAvailable: true, installs: [mk("small", true, 3), mk("large", false, 4)] };
     render();
-    await manage();
-    const small = (await screen.findByRole("heading", { name: /small/ })).closest("article") as HTMLElement;
-    const large = screen.getByRole("heading", { name: /large/ }).closest("article") as HTMLElement;
+    await manage("small");
+    const small = await screen.findByRole("dialog", { name: /small/ });
     // One status each: health when on, Disabled when off.
     expect(within(small).getByText("Running")).toBeTruthy();
     expect(within(small).queryByText("Enabled")).toBeNull();
+    expect(small.querySelector("details")?.open).toBe(true);
+    await userEvent.click(within(small).getByRole("button", { name: /close/i }));
+    await manage("large");
+    const large = await screen.findByRole("dialog", { name: /large/ });
     expect(within(large).getByText("Disabled")).toBeTruthy();
     expect(within(large).queryByText("Running")).toBeNull();
-    expect(small.querySelector("details")?.open).toBe(true);
     expect(large.querySelector("details")?.open).toBe(false);
   });
 
@@ -464,7 +465,9 @@ describe("health", () => {
     expect(await status("calm")).toBe("Disabled — an operator switched it off");
     expect(await status("flaky")).toBe("Disabled — it failed repeatedly, so calls to it are being refused until the cooldown expires");
     await userEvent.click(screen.getByRole("button", { name: "Manage flaky" }));
-    const card = (await screen.findByRole("heading", { name: /flaky/ })).closest("article") as HTMLElement;
+    const card = await screen.findByRole("dialog", { name: /flaky/ });
+    // The side panel the Spaces and Members tabs use, not an inline row (A22, A23).
+    expect(card.getAttribute("data-anchor")).toBe("side");
     expect(card.textContent).toContain("Disabled — it failed repeatedly");
   });
 
@@ -790,10 +793,12 @@ describe("installing by digest", () => {
       },
     ];
     const { container } = render();
-    await manage();
     const user = userEvent.setup();
+    await manage("legacy");
     expect(await screen.findByText(/Not in catalog/)).toBeTruthy();
-    expect(screen.getByText(/d2abcdef0123/)).toBeTruthy();
+    await user.click(within(screen.getByRole("dialog", { name: "legacy" })).getByRole("button", { name: /close/i }));
+    await manage("reporter");
+    expect(await screen.findByText(/d2abcdef0123/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Roll back to 2.0.0" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     expect(calls.some(([, p]) => p.endsWith("/rollback"))).toBe(false);

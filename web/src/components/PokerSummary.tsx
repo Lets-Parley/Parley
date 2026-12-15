@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope, Story } from "../lib/api";
 import { deckLabel, isSettledStory, sessionTally } from "../lib/derive";
@@ -41,8 +41,11 @@ export function PokerSummary({
   enter = false,
   ready = true,
   lead = false,
+  tools,
   onReopen,
 }: {
+  /** The room toolbar (Present, options): it sits in the summary's header row, not above it. */
+  tools?: ReactNode;
   env: Envelope;
   stories: Story[];
   guest: boolean;
@@ -99,7 +102,7 @@ export function PokerSummary({
   return (
     <section ref={root} data-summary data-enter={enter || undefined} aria-labelledby="poker-summary-title" className="flex flex-col gap-6 pb-8">
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 basis-[280px] flex-col gap-1.5">
           <h1 id="poker-summary-title" ref={heading} tabIndex={-1} className="font-display text-[28px] leading-tight font-bold tracking-[-0.02em] wrap-anywhere">
             {env.title || "Planning poker"}
           </h1>
@@ -113,6 +116,7 @@ export function PokerSummary({
             <TtIcon name="download" size={16} />Download CSV
           </a>
         )}
+        {tools}
       </div>
       {announce && <p role="status" className="sr-only">This session has ended.</p>}
 

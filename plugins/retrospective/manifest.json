@@ -2,12 +2,13 @@
   "manifest": 1,
   "kind": "plugin",
   "name": "retrospective",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "quotaBytes": 1048576,
   "capabilities": [
     { "capability": "kv", "scope": "board" },
     { "capability": "session:read" },
-    { "capability": "session:act" }
+    { "capability": "session:act" },
+    { "capability": "session:history" }
   ],
   "kinds": [
     {
@@ -34,7 +35,9 @@
         { "name": "add-action", "verb": "POST" },
         { "name": "set-owner", "verb": "POST" },
         { "name": "delete-action", "verb": "POST" },
-        { "name": "link-action", "verb": "POST" }
+        { "name": "link-action", "verb": "POST" },
+        { "name": "set-action-done", "verb": "POST" },
+        { "name": "set-follow-up", "verb": "POST" }
       ]
     }
   ]

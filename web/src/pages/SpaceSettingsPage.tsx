@@ -16,7 +16,7 @@ import { useCopy, useToast } from "../lib/ui";
 import { inviteLink } from "../lib/invite";
 import { LINK_LIFETIME_MS, LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
 import { pluginsPath, spaceApi, spacePath } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { DeadEnd } from "../components/DeadEnd";
 import { Pending } from "../components/Pending";
 
@@ -107,10 +107,9 @@ function Band({ id, title, purpose, danger, children }: { id: string; title: str
   );
 }
 
-/** "Carrie Lawson", "Carrie Lawson and Derek Holt", or the first two "and N more". */
+/** "Carrie Lawson", "Carrie Lawson and Derek Holt", or the first two ", and N more". */
 function ownerList(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+  return listNames(names.length <= 2 ? names : [names[0], names[1], `${names.length - 2} more`]);
 }
 
 /**
