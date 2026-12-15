@@ -202,7 +202,7 @@ describe("shape rules", () => {
 
   it.each(["[data-nav-thank]", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
     // Every rule naming it, states and pseudo-classes included.
-    const rules = rulesFor(new RegExp(sel.replace(/[[\].]/g, "\\$&"))).filter((r) => /border-radius/.test(r));
+    const rules = rulesFor(new RegExp(sel.replace(/[\\[\].]/g, "\\$&"))).filter((r) => /border-radius/.test(r));
     expect(rules.length).toBeGreaterThan(0);
     for (const r of rules) expect(r).toMatch(/border-radius:\s*var\(--tt-r-control\)/);
   });
