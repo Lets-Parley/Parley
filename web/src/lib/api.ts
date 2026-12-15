@@ -337,6 +337,9 @@ export type OrgMembership = {
   name: string;
   role: "admin" | "member";
 };
+/** Live means open with somebody in it: the one definition the space page and the nav share. */
+export const isLiveRoom = (s: Pick<SessionSummary, "endedAt" | "here">) => !s.endedAt && s.here > 0;
+
 export type SessionSummary = {
   id: string;
   kind: string;

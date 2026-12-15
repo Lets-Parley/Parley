@@ -446,9 +446,9 @@ export function StoryQueue({
               )}
             {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
             {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (paused ? (
-              <button {...hold} aria-label={`Reorder ${nameOf(s)}`} data-tip="Reorder" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}><TtIcon name="more" size={16} /></button>
+              <button {...hold} aria-label={`Reorder ${nameOf(s)}`} data-tip="Reorder" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}><TtIcon name="sort" size={16} /></button>
             ) : (
-              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger={<TtIcon name="more" size={16} />} triggerTip="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}>
+              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger={<TtIcon name="sort" size={16} />} triggerTip="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
                   <button aria-label={`Move ${nameOf(s)} down`} disabled={i === stories.length - 1} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, 1); close(); }}>Move down</button>

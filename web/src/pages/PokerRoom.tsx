@@ -755,7 +755,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       ref={splitEntry}
       type="button"
       data-neutral-control=""
-      className={"tt-btn tt-btn-ghost tt-btn-sm touch-hit" + (phone ? "" : " mt-1")}
+      className="tt-btn tt-btn-ghost tt-btn-sm touch-hit mt-1"
       onClick={() => setDraftingParentId(current.id)}
     >
       Split this story
@@ -1004,6 +1004,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // the menu until the drafts are parked or adopted.
   const isRoundMenuOpen = isFacilitator && !ended && !isDraftingOnTable;
   const roundItems: ReactNode[] = [];
+  // A phone has one row for the story's controls, so Split rides in the round menu.
+  if (phone && current && canSplitCurrent && parkedDraftCount === 0) {
+    roundItems.push(<button key="split" className={menuItem + " min-h-[44px]"} onClick={() => setDraftingParentId(current.id)}>Split this story</button>);
+  }
   if (isRoundMenuOpen && current) {
     if (current.parentId) {
       roundItems.push(
@@ -1395,8 +1399,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 {roomMenu}
               </section>
             )}
-            {/* A phone keeps the facilitator's story controls on one row. */}
-            {phone && !fan && splitThis}
             {!isNowCardShown && !isTicketInRail && roomMenu}
             {!ended && toolbar}
           </div>

@@ -468,7 +468,6 @@ export function StoryCard({
                   type="button"
                   className="tt-btn tt-btn-ghost"
                   data-fan-deal=""
-                  data-deal-hint=""
                   aria-label={`Deal ${name}`}
                   onClick={onDeal}
                 >

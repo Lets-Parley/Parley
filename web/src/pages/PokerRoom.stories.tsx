@@ -705,8 +705,10 @@ const oneActionRow = (theme: string): Story => ({
   play: async (ctx) => {
     await at("voting", "phone", theme).play!(ctx);
     const c = within(ctx.canvasElement);
-    const mid = (name: string) => { const r = c.getByRole("button", { name }).getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
-    await expect(mid("Split this story")).toBe(mid("Round actions"));
+    // Round and the room tools share the row; Split rides in the round menu.
+    const mid = (el: Element) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    await expect(c.queryByRole("button", { name: "Split this story" })).toBeNull();
+    await expect(mid(ctx.canvasElement.querySelector("[data-room-tools]")!)).toBe(mid(c.getByRole("button", { name: "Round actions" })));
   },
 });
 export const LeadRevealPhone = oneActionRow("light");
@@ -1047,7 +1049,9 @@ const splitCurrent = (viewport: string, theme: string): Story => ({
   args: { env: tableEnv("voting") },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const split = await c.findByRole("button", { name: "Split this story" });
+    // A phone keeps Split in the round menu (#1379).
+    if (viewport === "phone") await userEvent.click(await c.findByRole("button", { name: "Round actions" }));
+    const split = await within(document.body).findByRole("button", { name: "Split this story" });
     // Reveal hands the edge to Add on the first frame, at full strength: the composer does not fade it in (#1315).
     const painted = firstFrame(canvasElement, async () => {});
     // It still rises in: a pop-in fails.

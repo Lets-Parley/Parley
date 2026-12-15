@@ -677,17 +677,19 @@ describe("AppShell room frame, round 2", () => {
     const nav = within(container.querySelector("#space-nav") as HTMLElement);
     const current = nav.getByRole("link", { current: "page" });
     expect(current.getAttribute("href")).toBe(`/session/${nine[8].id}`);
-    expect(nav.getByRole("link", { name: "All 9 live rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
+    expect(nav.getByRole("link", { name: "All 9 open rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
   });
 
-  const mixed = manySessions(3).map((x, i) => (i === 1 ? x : { ...x, endedAt: "2026-01-01" })) as SessionSummary[];
+  // Round 0 and 2 have ended, Round 1 has people in it, Round 3 is open and empty.
+  const mixed = manySessions(4).map((x, i) => ({ ...x, here: i === 1 ? 2 : 0, endedAt: i % 2 ? null : "2026-01-01" })) as SessionSummary[];
 
-  it("lists live rooms under their own label and folds ended ones into History", () => {
+  it("lists rooms with people in them under Live now, open ones under Rooms, and folds ended ones into History", () => {
     stubAuthMode("open");
     const { container } = renderShell({ sessions: mixed });
     const nav = within(container.querySelector("#space-nav") as HTMLElement);
-    expect(nav.getByText("Live rooms")).toBeTruthy();
-    expect(nav.getAllByRole("link").map((a) => a.textContent)).toEqual(["Round 1, live", "History2"]);
+    expect([...container.querySelectorAll("#space-nav :is([data-nav-head], a[data-nav-row])")].map((el) => el.textContent)).toEqual([
+      "Live now", "Round 1, live", "Rooms", "Round 3", "History2",
+    ]);
     // On the space page itself no row is where you are.
     expect(nav.queryByRole("link", { current: "page" })).toBe(null);
   });
@@ -699,5 +701,17 @@ describe("AppShell room frame, round 2", () => {
     history.unmount();
     const ended = renderShell({ room: true, sessions: mixed, activeSessionId: "s2" });
     expect(within(ended.container.querySelector("#space-nav") as HTMLElement).getByRole("link", { current: "page" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
+    ended.unmount();
+    // The room says it ended before the list has heard: no live row for it, and History counts it.
+    const stale = renderShell({ room: true, ended: true, sessions: mixed, activeSessionId: "s1" });
+    expect([...stale.container.querySelectorAll("#space-nav a[data-nav-row]")].map((el) => `${el.textContent}${el.getAttribute("aria-current") ? " (current)" : ""}`)).toEqual([
+      "Round 3", "History3 (current)",
+    ]);
+  });
+
+  it("draws no Live now head over nothing, and no Rooms head when there is nothing under it", () => {
+    stubAuthMode("open");
+    const { container } = renderShell({ sessions: [mixed[1]] });
+    expect([...container.querySelectorAll("#space-nav [data-nav-head]")].map((el) => el.textContent)).toEqual(["Live now"]);
   });
 });

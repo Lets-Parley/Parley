@@ -187,7 +187,16 @@ export const RoomPhone: Story = {
     await expect(back.getBoundingClientRect().height).toBe(44);
   },
 };
-export const RoomEnded: Story = { args: { room: true, status: "live", ended: true } };
+/** An ended room is never a live row, even before the room list has heard: History is where you are. */
+export const RoomEnded: Story = {
+  args: { room: true, status: "live", ended: true },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Rooms and people" }));
+    const nav = within(canvasElement.querySelector<HTMLElement>("#space-nav")!);
+    await expect(nav.queryByRole("link", { name: /Sprint 34 planning/ })).toBeNull();
+    await expect(nav.getByRole("link", { current: "page" })).toHaveTextContent(/^History/);
+  },
+};
 export const RoomInteraction: Story = {
   ...Room,
   play: async ({ canvasElement }) => {

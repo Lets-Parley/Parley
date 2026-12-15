@@ -59,12 +59,15 @@ it("puts the phone's Deal lead in the table header and reports a failed deal the
 it.each([
   ["desktop", false],
   ["phone", true],
-])("keeps Split this story beside the round menu on a phone, under the title on a desk: %s", (_, phone) => {
+])("keeps Split this story under the title on a desk and in the round menu on a phone: %s", async (_, phone) => {
   phoneView(phone);
   renderApp(<PokerRoom env={envelope({ facilitatorId: me.id })} me={me} />);
-  const split = screen.getByRole("button", { name: "Split this story" });
-  const acts = screen.getByRole("button", { name: "Round actions" }).closest("[data-strip-acts]")!;
-  expect(acts.contains(split)).toBe(phone);
+  expect(screen.queryAllByRole("button", { name: "Split this story" }).length).toBe(phone ? 0 : 1);
+  await userEvent.click(screen.getByRole("button", { name: "Round actions" }));
+  expect(screen.queryAllByRole("button", { name: "Split this story" }).length).toBe(1);
+  if (!phone) return;
+  await userEvent.click(screen.getByRole("button", { name: "Split this story" }));
+  expect(await screen.findByRole("textbox", { name: "Name a story, then press Enter" })).toBeTruthy();
 });
 it.each([
   ["desktop", false],
@@ -4083,12 +4086,17 @@ describe("after the third QA gate", () => {
     it("opens the estimate menu with focus on the menu itself and the current estimate marked, so Enter, Enter after Escape sends nothing", async () => {
       const server = simulatedRoom(committedSplit());
       renderApp(<PokerRoom env={committedSplit()} me={me} />);
-      // The estimate opens from the card's one menu, and hands focus back to it.
+      // The estimate opens from the card's one menu, by keyboard all the way, and hands focus back to it.
       const opener = screen.getByRole("button", { name: "More for Alpha" });
-      await userEvent.click(opener);
-      await userEvent.click(screen.getByRole("button", { name: "Change estimate for Alpha" }));
-      const menu = screen.getByRole("group", { name: "Estimate for Alpha" });
-      await waitFor(() => expect(document.activeElement).toBe(menu));
+      const openEstimate = async () => {
+        opener.focus();
+        await userEvent.keyboard("{Enter}");
+        screen.getByRole("button", { name: "Change estimate for Alpha" }).focus();
+        await userEvent.keyboard("{Enter}");
+        return screen.getByRole("group", { name: "Estimate for Alpha" });
+      };
+      const menu = await openEstimate();
+      expect(document.activeElement).toBe(menu);
       expect(within(menu).getByRole("button", { name: "Estimate Alpha at 8" }).getAttribute("aria-current")).toBe("true");
       expect(within(menu).getByRole("button", { name: "Estimate Alpha at 5" }).hasAttribute("aria-current")).toBe(false);
       await userEvent.keyboard("{ArrowDown}");
@@ -4099,8 +4107,12 @@ describe("after the third QA gate", () => {
       expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "Estimate for Alpha" })).getByRole("button", { name: "Estimate Alpha at 1" }));
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(document.activeElement).toBe(opener));
+      // Back in through the keyboard: Enter, Enter on the reopened estimate menu itself picks no card.
+      const reopened = await openEstimate();
+      expect(document.activeElement).toBe(reopened);
       await userEvent.keyboard("{Enter}");
       await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("group", { name: "Estimate for Alpha" })).toBeTruthy();
       expect(server.sent).toEqual([]);
     });
 
@@ -4154,15 +4166,25 @@ describe("after the third QA gate", () => {
       const server = simulatedRoom(committedSplit());
       renderApp(<PokerRoom env={committedSplit()} me={me} />);
       const opener = screen.getByRole("button", { name: "More for Alpha" });
-      await userEvent.click(opener);
-      await userEvent.click(screen.getByRole("button", { name: "Set what Alpha is blocked by" }));
-      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Alpha is blocked by" })));
+      const openBlockedBy = async () => {
+        opener.focus();
+        await userEvent.keyboard("{Enter}");
+        screen.getByRole("button", { name: "Set what Alpha is blocked by" }).focus();
+        await userEvent.keyboard("{Enter}");
+        return screen.getByRole("group", { name: "Alpha is blocked by" });
+      };
+      const first = await openBlockedBy();
+      expect(document.activeElement).toBe(first);
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(document.activeElement).toBe(opener));
+      // Back in through the keyboard: the keys land on the reopened Blocked by menu and tick nothing.
+      const menu = await openBlockedBy();
+      expect(document.activeElement).toBe(menu);
       await userEvent.keyboard("{Enter}");
       await userEvent.keyboard("{Enter}");
       await userEvent.keyboard(" ");
       await userEvent.keyboard(" ");
+      expect(within(menu).getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(true);
       expect(server.sent).toEqual([]);
     });
 

@@ -742,8 +742,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-strip="slim"] { flex-direction: row; flex-wrap: wrap; align-items: center; padding-right: 20px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] { flex: 1 1 140px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex: 0 1 auto; }
-  /* Under a story's title the actions sit below the room tools, so they take the width reserved for them: one row. */
-  [data-world="tabletop"] [data-fan-strip="ticket"]:has(h2) [data-strip-acts] { margin-right: -108px; }
+  /* A strip with actions of its own keeps the room tools on their row, at its end, instead of floating above it. */
+  [data-world="tabletop"] [data-fan-strip="ticket"]:has([data-strip-acts] > button) { padding-right: 20px; }
+  [data-world="tabletop"] [data-fan-strip="ticket"] [data-strip-acts]:has(> button) > [data-room-tools] { position: static; margin-left: auto; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] :is(button, a) { padding-inline: 12px; }
   [data-world="tabletop"] [data-fan-strip] [data-split-id] { flex-basis: auto; }
   /* A phone round keeps the felt in the first screen: the rail shows names and standings only. */
@@ -1552,13 +1553,9 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 @media (min-width: 1440px) {
   [data-world="tabletop"] .tt-su-sum-col:has(+ .tt-su-sum-col:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
-/* Async: a readable form, not a full-bleed one, with room between its sections. */
+/* Async: the card lines up with the digest cards; what is read and typed inside keeps a readable measure. */
 [data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; padding: var(--tt-s5); }
-/* The mention picker stays folded until asked for: the form leads with the answer. */
-[data-world="tabletop"] .tt-su-need > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
-[data-world="tabletop"] .tt-su-need > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
-[data-world="tabletop"] .tt-su-need[open] > summary::before { transform: rotate(45deg); }
-[data-world="tabletop"] .tt-su-need > ul { margin-top: var(--tt-s2); }
+[data-world="tabletop"] .tt-su-async > * { max-width: 680px; }
 [data-world="tabletop"].tt-su[data-standup="async"] .tt-su-main > :not(.sr-only) { width: 100%; max-width: 960px; }
 /* Space page (SpacePage.tsx, #1075), built from space.html: a fluid rooms
    column (head, Live now, idle rows, Logbook) beside the team aside (Standup

@@ -50,7 +50,14 @@ export const Participant: Story = {
     await expect(within(canvasElement).queryAllByRole("button")).toEqual([]);
   },
 };
-export const ManyStories: Story = { args: { env: splitEnv("many", "b") } };
+/** Deal is the row action, drawn at rest; nothing waits for a hover. */
+export const ManyStories: Story = {
+  args: { env: splitEnv("many", "b") },
+  play: async ({ canvasElement }) => {
+    const deals = within(canvasElement).getAllByRole("button", { name: /^Deal / });
+    await expect(deals.map((b) => getComputedStyle(b).opacity)).toEqual(["1", "1", "1", "1", "1"]);
+  },
+};
 export const InRoundRail: Story = { args: { isCollapsed: true } };
 export const Empty: Story = { args: { env: splitEnv("draft"), canEdit: false }, parameters: { focusCheck: "no-controls" } };
 export const Dark: Story = { globals: { theme: "dark" } };
