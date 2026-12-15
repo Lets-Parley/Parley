@@ -513,12 +513,17 @@ func (e Envelope) RedactForGuest(selfID string) Envelope {
 	e.Participants = people
 	// A kind whose state holds space-level data strips it here too, given who
 	// the guest's roster shows.
-	if g, ok := e.State.(interface {
-		ForGuest(seen func(userID string) bool) any
-	}); ok {
+	if g, ok := e.State.(GuestRedactor); ok {
 		e.State = g.ForGuest(func(id string) bool { _, ok := here[id]; return ok })
 	}
 	return e
+}
+
+// GuestRedactor is a session state holding space-level data that a link guest
+// must not see. ForGuest returns the projection for a guest, given who the
+// guest's roster shows.
+type GuestRedactor interface {
+	ForGuest(seen func(userID string) bool) any
 }
 
 // BuildEnvelope assembles the wire state for a session.
