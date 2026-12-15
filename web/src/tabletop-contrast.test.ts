@@ -99,7 +99,6 @@ const pairs: [string, string, number, string][] = [
   ["felt-ink-soft", "felt-hi", TEXT, "seat state on the pool"],
   ["card-ink", "card-face", TEXT, "playing card value"],
   ["ground", "ink", TEXT, "toast and tooltip"],
-  ["signal", "card-back", UI, "poker kind icon"],
   ["felt-ink-soft", "card-back", UI, "face-down card frame"],
   ["signal", "felt", UI, "my seat ring"],
   ["signal", "felt-deep", UI, "my seat ring on the rail"],
@@ -125,6 +124,22 @@ const pairs: [string, string, number, string][] = [
 it("checked switch track is --tt-go", () => {
   expect(decl('[data-world="tabletop"] .tt-switch:checked', "background")).toBe("var(--tt-go)");
   expect(decl('[data-world="tabletop"] .tt-switch:checked::after', "background")).toBe("var(--tt-go-ink)");
+});
+
+// Menu rows are buttons, so their switch is the same .tt-switch read from
+// aria-checked. Felt on raised was 1.66:1 in dark; go on raised is pinned above.
+it("a menu row's switch is the same .tt-switch, go when on", () => {
+  expect(css).not.toMatch(/\[data-switch\]/);
+  expect(decl('[data-world="tabletop"] [aria-checked="true"] > .tt-switch', "background")).toBe("var(--tt-go)");
+  expect(decl('[data-world="tabletop"] [aria-checked="true"] > .tt-switch::after', "background")).toBe("var(--tt-go-ink)");
+});
+
+// "You" and "now" are different marks: the 7px dot is yours alone; the
+// speaker and your turn get the ring and the baton, never a dot.
+it("only your seat wears the marigold dot", () => {
+  expect(decl('[data-world="tabletop"] [data-seat-dot]', "background")).toBe("var(--tt-signal)");
+  for (const now of ['[data-st="speaking"] [data-seat-state]::before', ".tt-su-yours::before", '.tt-p-seat[data-now] [data-seat-state]::before'])
+    expect(css).not.toContain(now);
 });
 
 describe.each(Object.entries(themes))("%s theme", (_, t) => {

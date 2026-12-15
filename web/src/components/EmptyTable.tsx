@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Felt, a couple of cards, and one thing to do. */
+/** The one empty-state motif: a card stack on sunken, a heading, one lead. */
 export function EmptyTable({
   heading,
   body,
@@ -19,10 +19,10 @@ export function EmptyTable({
     <div className="flex flex-col items-center justify-center gap-5 px-8 py-16">
       {art ?? (
       <div className="relative h-24 w-[120px]">
-        <span className="absolute inset-x-2.5 bottom-0 top-6 rounded-[10px] border border-(color:--tt-line) bg-(--tt-sunken) shadow-well" />
+        <span className="absolute inset-x-2.5 bottom-0 top-6 rounded-[10px] border border-(color:--tt-line) bg-(--tt-sunken)" />
         <span className="absolute left-8 top-0.5 h-[54px] w-[38px] -rotate-[7deg] rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface) shadow-(--tt-edge-card)" />
         <span className="absolute left-[52px] top-1.5 flex h-[54px] w-[38px] rotate-[6deg] items-center justify-center rounded-(--tt-r-control) bg-(--tt-card-back) shadow-(--tt-edge-card)">
-          <span className="h-2.5 w-2.5 rotate-45 border-2 border-pip opacity-50" />
+          <span className="h-2.5 w-2.5 rotate-45 border-2 border-(color:--tt-felt-ink-soft) opacity-50" />
         </span>
         <span className="absolute inset-x-1 bottom-0 top-11 rounded-[10px] border border-(color:--tt-line) bg-(--tt-sunken)" />
       </div>

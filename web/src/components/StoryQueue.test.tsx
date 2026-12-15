@@ -102,6 +102,26 @@ it("sets a split's label words in Geist and only its ticket ref in mono", () => 
   expect(within(label).getByText("PAR-150").className).toContain("font-mono");
 });
 
+it("marks the current story in ink, never marigold, in the list and in a split", () => {
+  const list = [
+    { id: "p", title: "Checkout redesign", ref: "PAR-150", position: 1, estimate: null, planningRole: "planning" },
+    { id: "a", title: "Cart API", ref: "", position: 2, estimate: null, parentId: "p", planningRole: "planning" },
+    { id: "s1", title: "Set up CI", ref: "P-1", position: 3, estimate: null },
+    { id: "s3", title: "Retire the cron", ref: "P-3", position: 4, estimate: "5" },
+  ] as unknown as Story[];
+  for (const current of ["a", "s1"]) {
+    const { unmount } = renderApp(
+      <StoryQueue sessionId="sess-1" stories={list} allStories={list} currentStoryId={current} isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    const html = document.body.innerHTML;
+    expect(html).not.toContain("--tt-signal");
+    // The agreed estimate is ink on a card, not the old Maritime purple.
+    expect(html).not.toMatch(/\b(border|text)-settled\b/);
+    unmount();
+  }
+});
+
 describe("StoryQueue progress", () => {
   it("says how far the queue has come and what it is worth", () => {
     renderQueue();
@@ -363,10 +383,10 @@ describe("StoryQueue", () => {
 
   it("keeps brass off the agreed-estimate chip", () => {
     // Brass means authority — the facilitator, and only the facilitator. An
-    // agreed estimate is `settled`, a decision at rest.
+    // agreed estimate is a decision at rest: ink on a card.
     renderQueue();
     const chip = screen.getByRole("img", { name: /Agreed estimate/ });
-    expect(chip.className).toContain("border-settled");
+    expect(chip.className).toContain("border-(color:--tt-ink)");
     expect(chip.className).not.toContain("brass");
   });
 

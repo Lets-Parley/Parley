@@ -36,7 +36,7 @@ const Icon = ({ d, filled = false }: { d: string; filled?: boolean }) => (
   </svg>
 );
 /** A trailing on/off switch drawn from the row's aria-checked. */
-export const MenuSwitch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+export const MenuSwitch = () => <span aria-hidden="true" className="tt-switch ml-auto" />;
 const Switch = MenuSwitch;
 
 const ghost = buttonQuiet + " tt-btn-ghost";

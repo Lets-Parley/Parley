@@ -1089,7 +1089,7 @@
     "overview": "Parley is a physical table for a team ritual. The chrome around it is quiet: cool paper and graphite, hairline edges, nothing competing. Felt is the one saturated surface and it always means a table: faces in seats, a fanned hand, thrown cards, a result that lands like a stamp. Marigold is the only warm signal and always means you or now. Round shapes are reserved for people.\n\nDensity is operational: a fixed app frame (icon rail, 56px top bar, independent scroll regions) that stays out of the way during a video call, often screen-shared via the Present view. At most one control per view wears the raised edge: its lead, while it can be pressed. Motion is whimsical but physical: things are thrown, land, squash, settle, or leave the region. They never fade out in mid-air.\n\nOwner pins (not open to redesign): the Tabletop direction; Geist as the one type family; whimsical physical motion, avatars, and one-step joining are protected.\n\nRejected: the earlier Maritime UI (anti-reference), and the category default of a beige card dashboard with pill buttons and counts written as captions.",
     "keyCharacteristics": [
       "Cool neutral chrome, felt only where there is a table, marigold as the single warm signal.",
-      "Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.",
+      "Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.",
       "Hairline card edges; soft shadow only for floating layers. At most one control per view wears the raised edge: its lead, while it can be pressed.",
       "8px controls, 12px cards, 16px dialogs, 28px table; circles only for people.",
       "One drawn 20px icon set at 1.75 stroke (`TtIcon`).",
@@ -1128,7 +1128,7 @@
       },
       {
         "name": "The Mono Is For Machines Rule",
-        "body": "Geist Mono is for codes, refs, slugs and timers; never decorative labels, never a person's name. Tailwind `font-mono` resolves to JetBrains Mono (`tokens.css:57`), not Geist Mono; use `var(--tt-font-mono)`. Existing `font-mono` uses are defects.",
+        "body": "Geist Mono is for codes, refs, slugs and timers; never decorative labels, never a person's name. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.",
         "section": "typography"
       },
       {
@@ -1175,7 +1175,7 @@
       "Don't fade, freeze, or time uniformly any motion that represents a physical thing.",
       "Don't drop below 12px text or below AA contrast in either theme.",
       "Don't dim with opacity; use the dim disc tokens.",
-      "Don't reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work, or Tailwind `font-mono`; use `--tt-font-mono`."
+      "Don't reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work."
     ]
   }
 }

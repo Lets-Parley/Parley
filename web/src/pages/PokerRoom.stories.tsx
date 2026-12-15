@@ -1525,3 +1525,24 @@ const queueAt = (value: "phone" | "w1024" | "w1440"): Story => ({
 export const QueueEstimatedOnTableAt1440 = queueAt("w1440");
 export const QueueEstimatedOnTableAt1024 = queueAt("w1024");
 export const QueueEstimatedOnTableAt390 = queueAt("phone");
+
+/** Every switch in the Round and Room menus sits at the row's right edge, inside its 12px padding. */
+const switchesTrail = (viewport: string, theme: "light" | "dark"): Story => ({
+  globals: { theme, viewport: { value: viewport } },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    const trails = (row: HTMLElement) => {
+      const sw = row.querySelector<HTMLElement>(".tt-switch")!;
+      return Math.round(row.getBoundingClientRect().right - sw.getBoundingClientRect().right);
+    };
+    await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+    for (const name of ["Auto-reveal", "Wait for absent voters"])
+      await expect(trails(await within(body).findByRole("switch", { name }))).toBe(12);
+    await userEvent.click(within(body).getByRole("button", { name: "Room options" }));
+    await expect(trails(await within(body).findByRole("menuitemcheckbox", { name: "Table antics" }))).toBe(12);
+  },
+});
+export const MenuSwitchesTrailAt1440 = switchesTrail("w1440", "light");
+export const MenuSwitchesTrailAt1440Dark = switchesTrail("w1440", "dark");
+export const MenuSwitchesTrailPhone = switchesTrail("phone", "light");
+export const MenuSwitchesTrailPhoneDark = switchesTrail("phone", "dark");
