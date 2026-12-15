@@ -1122,12 +1122,15 @@ export function StandupRoom({
   const myTurn = mineCaught && st.currentSpeakerId === me.id;
   // On your turn the form folds away, but only if it is at rest: never while
   // you are typing in it or it holds words not yet saved.
+  // Away days hide by the same rule: never while focus is inside them.
   const [collapsed, setCollapsed] = useState(false);
+  const [awayHidden, setAwayHidden] = useState(false);
   const [wasMyTurn, setWasMyTurn] = useState(myTurn);
   if (wasMyTurn !== myTurn) {
     setWasMyTurn(myTurn);
     const typing = !!document.activeElement?.closest(".tt-su-composer");
     setCollapsed(myTurn && !typing && saveState !== "saving" && saveState !== "error");
+    setAwayHidden(myTurn && !document.activeElement?.closest(".tt-su-away"));
   }
   const inFlight = caughtId !== st.currentSpeakerId;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
@@ -2047,7 +2050,7 @@ export function StandupRoom({
             </section>
           )}
           {/* A link guest has no account to be away from. */}
-          {!guest && !done && !myTurn && <section className="tt-su-aside-sec"><AwayDays /></section>}
+          {!guest && !done && !(myTurn && awayHidden) && <section className="tt-su-aside-sec tt-su-away"><AwayDays /></section>}
         </aside>
       )}
 

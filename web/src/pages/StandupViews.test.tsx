@@ -222,4 +222,47 @@ describe("your own turn", () => {
     press("n", {}, field);
     expect(actions()).toEqual([]);
   });
+
+  it("keeps an empty composer you have focused", () => {
+    const before = round();
+    Object.assign(before.state, { currentSpeakerId: "dana" });
+    serve(before);
+    const marcus = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
+    const view = renderApp(<StandupRoom env={before} me={marcus} />);
+    const field = screen.getByLabelText("yesterday");
+    act(() => field.focus());
+    view.rerender(<StandupRoom env={round()} me={marcus} />);
+    expect(screen.getByLabelText("yesterday")).toBe(field);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("keeps a composer holding words not yet saved, even without focus", () => {
+    const before = round();
+    Object.assign(before.state, { currentSpeakerId: "dana" });
+    serve(before);
+    const marcus = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
+    const view = renderApp(<StandupRoom env={before} me={marcus} />);
+    const field = screen.getByLabelText("yesterday");
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "not saved yet" } });
+    act(() => field.blur());
+    view.rerender(<StandupRoom env={round()} me={marcus} />);
+    expect(screen.getByLabelText("yesterday")).toBe(field);
+  });
+
+  it("keeps Away days while you are in them, and N from there sends nothing", () => {
+    const before = round();
+    Object.assign(before.state, { currentSpeakerId: "marcus" });
+    const mine = round();
+    Object.assign(mine.state, { currentSpeakerId: "dana", nextSpeakerId: "marcus" });
+    serve(before);
+    const view = renderApp(<StandupRoom env={before} me={dana} />);
+    const first = screen.getByLabelText("First day away");
+    act(() => first.focus());
+    view.rerender(<StandupRoom env={mine} me={dana} />);
+    expect(screen.getByLabelText("First day away")).toBe(first);
+    expect(document.activeElement).toBe(first);
+    press("n", {}, first);
+    expect(actions()).toEqual([]);
+  });
 });
