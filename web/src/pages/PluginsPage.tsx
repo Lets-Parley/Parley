@@ -132,7 +132,8 @@ export function PluginsPage() {
               Browse catalog
             </Link>
           )}
-          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} />
+          {/* Mounted either way, so a catalog ?install= link still opens; with nothing installed, its trigger is gone (A17). */}
+          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} trigger={!(registry.data && installs.length === 0)} />
         </div>
       )}
 
@@ -161,7 +162,7 @@ export function PluginsPage() {
               <>
                 <h2>Nothing is installed</h2>
                 <p>Add a room kind or another plugin from the catalog.</p>
-                <Link to={catalogPath} className={buttonLead + " inline-flex items-center gap-1.5"}>
+                <Link to={catalogPath} data-lead="" className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="catalog" size={16} />
                   Browse catalog
                 </Link>
@@ -432,11 +433,13 @@ function InstallPanel({
   installs,
   onDone,
   onSay,
+  trigger,
 }: {
   org: string;
   installs: InstalledPlugin[];
   onDone: () => void;
   onSay: (m: string) => void;
+  trigger: boolean;
 }) {
   const [params] = useSearchParams();
   const [picking, setPicking] = useState(false);
@@ -466,10 +469,12 @@ function InstallPanel({
   return (
     <>
       {/* Quiet: never louder than a lead in view (#1376). */}
-      <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
-        <TtIcon name="plus" size={16} />
-        Install
-      </button>
+      {trigger && (
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
+          <TtIcon name="plus" size={16} />
+          Install
+        </button>
+      )}
       {picking && (
         <Modal title="Install from the catalog" onClose={() => setPicking(false)} width="36rem">
           {catalog.isLoading && <p className="tt-sub mt-2">Reading the catalog…</p>}

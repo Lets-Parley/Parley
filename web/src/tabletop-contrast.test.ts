@@ -216,6 +216,9 @@ it("pressed button-group segment keeps an ink edge, focused or not", () => {
 it("selected day toggle wears the pressed ring", () => {
   expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-surface)");
   expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink)");
+  // Unpressed is an outline on no fill, so a sunken slab cannot read as "on" in dark.
+  expect(decl("[data-days] button", "background")).toBe("transparent");
+  expect(decl("[data-days] button", "box-shadow")).toBe("inset 0 0 0 1px var(--tt-line-strong)");
 });
 
 // A turn-bar button keeps focus while aria-disabled or held; the ring must win.

@@ -875,12 +875,13 @@ describe("PokerRoom saved estimate", () => {
     expect(screen.getByText((_, el) => el?.hasAttribute("data-saved") === true && el.textContent === "Saved 5 to PLAT-412")).toBeTruthy();
   });
 
-  it("confirms the save as text on its own line, not a chip in the button row, and keeps the next title to one line", () => {
+  it("confirms the save as text under the title, out of the action row, and keeps the next title to one line", () => {
     renderApp(<PokerRoom env={saved()} me={dana} />);
-    // P26 (#1376): text, not a button-shaped chip, taken out of the action row.
+    // P26 (#1376): text under the story title, not a button-shaped chip in the action row.
     const chip = screen.getByText((_, el) => el?.hasAttribute("data-saved") === true && el.textContent === "Saved 5 to PLAT-412");
-    expect(chip.tagName).toBe("SPAN");
-    expect(chip.className).toBe("order-first basis-full text-[14px] font-semibold");
+    expect(chip.tagName).toBe("P");
+    expect(chip.closest("[data-round-verdict], [data-strip-acts]")).toBeNull();
+    expect(chip.parentElement!.querySelector("h2")?.textContent).toBe(screen.getAllByRole("heading", { level: 2 })[0].textContent);
     expect(chip.querySelector(".font-mono")?.textContent).toBe("PLAT-412");
     const next = screen.getByRole("button", { name: /^Next story/ });
     expect(next.querySelector("span")?.className).toContain("truncate");

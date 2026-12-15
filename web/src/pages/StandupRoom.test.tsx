@@ -4589,13 +4589,6 @@ describe("StandupRoom audit polish (#879)", () => {
     expect(startButton().className).toBe("tt-btn tt-btn-piece touch-hit");
   });
 
-  it("D-041: Start fills once someone is ready", () => {
-    renderApp(
-      <StandupRoom env={gathering({ facilitatorId: "dana" }, [{ userId: "dana", position: 1, ready: true }, { userId: "marcus", position: 2 }])} me={dana} />,
-    );
-    expect(startButton().className).toMatch(/tt-btn-piece/);
-  });
-
   // The edge rides on an enabled piece or signal that is not flattened
   // (tt-btn-flat drops the resting shadow; a disabled button drops it too).
   const edged = () =>

@@ -566,7 +566,12 @@ describe("SpacePage live, open and logbook groups", () => {
   });
 
   // The lead follows the view (#1376): a live room's Join, else New room.
-  const leads = () => [...document.querySelectorAll("[data-lead]")].map((e) => [e.textContent?.trim(), e.className]);
+  const leads = () => {
+    // A piece-edged control that is not the marked lead is a second edge: none may exist.
+    const unmarked = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal, .tt-btn-go):not(.tt-btn-flat, :disabled, [data-lead])")];
+    expect(unmarked.map((e) => e.textContent?.trim())).toEqual([]);
+    return [...document.querySelectorAll("[data-lead]")].map((e) => [e.textContent?.trim(), e.className]);
+  };
   it("leads with the first live room's Join while a room is live, New room quiet", async () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     expect((await screen.findByRole("button", { name: "New room" })).className).toBe("tt-btn tt-btn-quiet");

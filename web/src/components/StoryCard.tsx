@@ -289,7 +289,7 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              // Quiet beside the room's lead: nothing in view is louder than it (#1376).
+              // Quiet beside the room's lead (an ink fill would outrank it, #1376); Cancel is a ghost, so the two never look alike.
               className="tt-btn tt-btn-quiet"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
@@ -297,7 +297,7 @@ export function StoryCard({
             >
               Save
             </button>
-            <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
+            <button type="button" className="tt-btn tt-btn-ghost" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
               Cancel
             </button>
           </div>
