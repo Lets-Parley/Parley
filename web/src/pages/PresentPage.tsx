@@ -1,5 +1,5 @@
 import { useDocumentTitle, useTheme } from "../lib/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSession, type ReactionFeed, type ReceivedReaction } from "../lib/useSession";
 import { api, type Envelope, type Me, type Person } from "../lib/api";
@@ -20,6 +20,7 @@ import { CardFace, PlayingCard, type CardState } from "../components/PlayingCard
 import { TtIcon } from "../components/TtIcon";
 import { Logo } from "../components/Brand";
 import { ThrowsProvider } from "../components/Throws";
+import { roundTally, SEAT_LABEL } from "../lib/standupTally";
 
 type Kind = "poker" | "standup";
 
@@ -196,10 +197,11 @@ export function PresentView({
       )}
       </ThrowsProvider>
       <footer className="tt-p-foot">
-        {env.orgSlug && env.spaceSlug && (
+        {env.orgSlug && env.spaceSlug && !env.endedAt && (
           <div className="tt-p-join">
             <div className="tt-p-lab">Join at</div>
-            <div className="tt-p-url">{`${location.host}${spacePath(env.orgSlug, env.spaceSlug)}`}</div>
+            {/* A line breaks only after a slash, never inside a word. */}
+            <div className="tt-p-url">{`${location.host}${spacePath(env.orgSlug, env.spaceSlug)}`.split("/").map((part, i) => (i ? <Fragment key={i}>/<wbr />{part}</Fragment> : part))}</div>
           </div>
         )}
         <div className="tt-p-where">
@@ -719,7 +721,6 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
   const speaking = env.phase === "speaking";
   const ended = Boolean(env.endedAt);
   const done = env.phase === "done" || ended;
-  const has = (t?: string) => Boolean(t?.trim());
 
   // A turn change this view watched: the old name slides off, the new one
   // settles in on a spring, and the speaking marker is thrown seat to seat.
@@ -799,47 +800,47 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
       const state =
         done || (speaking && i < at)
           ? e.skipped
-            ? "skipped"
-            : "done"
+            ? SEAT_LABEL.skipped
+            : SEAT_LABEL.spoken
           : speaking
             ? i === at
-              ? "speaking"
+              ? SEAT_LABEL.speaking
               : e.userId === shownNext?.userId
-                ? "up next"
+                ? SEAT_LABEL.next
                 : e.skipped
-                  ? "skipped"
+                  ? SEAT_LABEL.skipped
                   : isAway
-                    ? "away"
-                    : "waiting"
+                    ? SEAT_LABEL.absent
+                    : ""
             : e.ready
-              ? "ready"
+              ? SEAT_LABEL.ready
               : isAway
-                ? "away"
-                : "writing";
+                ? SEAT_LABEL.absent
+                : SEAT_LABEL.writing;
       return { person: p, away: isAway, state, now: speaking && i === at, thinking: !speaking && !done && !e.ready && !isAway };
     }),
+    // Someone with no entry yet is writing one while the room gathers, as the room shows them; after that they hold no seat label.
     ...seated
       .filter((p) => !order.some((e) => e.userId === p.userId))
-      .map((p) => ({ person: p, away: !online.has(p.userId), state: online.has(p.userId) ? "here" : "away" })),
+      .map((p) => ({ person: p, away: !online.has(p.userId), state: speaking || done ? "" : online.has(p.userId) ? SEAT_LABEL.writing : SEAT_LABEL.absent })),
   ];
 
   let head: ReactNode;
   let sub: ReactNode;
   let center: ReactNode = null;
   if (done) {
-    const gave = order.filter((e) => !e.skipped && (has(e.yesterday) || has(e.today) || has(e.blockers))).length;
-    const skipped = order.filter((e) => e.skipped).length;
-    const blocked = order.filter((e) => !e.skipped && has(e.blockers)).length;
+    const { spoke, skipped, blocked } = roundTally(order);
+    const gave = spoke.length;
     head = env.phase === "done" ? "Round complete" : speaking ? "Round ended early" : "Updates on file";
     // With a center count, the head carries only what the count does not.
-    sub = `${order.length > 0 ? "" : `${gave === 1 ? "1 gave an update" : `${gave} gave updates`} · `}${skipped} skipped · ${blocked === 1 ? "1 reported a blocker" : `${blocked} reported blockers`}`;
+    sub = `${skipped.length} skipped · ${blocked.length === 1 ? "1 reported a blocker" : `${blocked.length} reported blockers`}`;
     if (order.length > 0)
       center = (
         <div className="tt-p-count">
           <div className="tt-p-big">
             {gave} of {order.length}
           </div>
-          <div className="tt-p-csub">gave updates</div>
+          <div className="tt-p-csub">spoke</div>
         </div>
       );
   } else if (speaker) {
@@ -859,7 +860,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
         ) : (
           <div className="tt-p-count">
             <div className="tt-p-big">
-              {ready.length} of {present}
+              {ready.length} of {order.length}
             </div>
             <div className="tt-p-csub">ready to start{awayNames && ` · ${awayNames}`}</div>
           </div>
@@ -945,7 +946,8 @@ function speakingHead(p: Person) {
 function Clock({ startedAt, wrapUntil, seconds, serverTime, live }: { startedAt: string; wrapUntil?: string; seconds: number; serverTime: string; live: boolean }) {
   const left = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
   const over = live && left <= 0;
-  const s = Math.max(0, left);
+  // Signed, as the room shows it: overtime counts up, even while held.
+  const s = Math.abs(left);
   return (
     <>
       <span className="sr-only">{`Each turn is ${seconds} seconds. A countdown is shown on screen.`}</span>
@@ -953,9 +955,9 @@ function Clock({ startedAt, wrapUntil, seconds, serverTime, live }: { startedAt:
         {over ? "Time is up" : ""}
       </span>
       <div className="tt-p-big tt-p-timer" aria-hidden="true" data-over={over || undefined} data-held={!live || undefined}>
-        {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
+        {left <= 0 && "+"}{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
       </div>
-      {over && <div className="tt-p-csub">Over time</div>}
+      {over && <div className="tt-p-csub">over time</div>}
     </>
   );
 }

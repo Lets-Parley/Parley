@@ -692,6 +692,7 @@ describe("StandupRoom re-reading entries", () => {
 
   it("leaves the composer bound to the viewer when someone else is picked", () => {
     renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
+    act(() => screen.getByRole("button", { name: "Edit my update" }).click());
     expect((screen.getByLabelText("yesterday") as HTMLTextAreaElement).value).toBe("my yesterday");
     act(() => seatButton("Priya Raman").click());
     // Priya's words are read-only prose on the felt — never loaded into the
@@ -2510,6 +2511,7 @@ describe("StandupRoom turn controls per role", () => {
 
   it("leaves focus where it was when it was outside the bar", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ state: standupState("marcus") })} me={me} />);
+    act(() => screen.getByRole("button", { name: "Edit my update" }).click());
     const field = document.querySelector<HTMLElement>("textarea")!;
     act(() => field.focus());
     rerender(<StandupRoom env={envelope()} me={me} />);
@@ -4764,6 +4766,7 @@ describe("StandupRoom audit polish (#879)", () => {
   it("reads your own seat from your draft once you have typed, not the stale frame", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<StandupRoom env={envelope({ state: filledState("marcus") })} me={me} />);
+    act(() => screen.getByRole("button", { name: "Edit my update" }).click());
     fireEvent.change(screen.getByLabelText("yesterday"), { target: { value: "typed just now" } });
     expect(within(screen.getByTestId("speaker-body")).getByText("typed just now")).toBeTruthy();
   });
