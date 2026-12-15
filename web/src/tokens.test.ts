@@ -102,17 +102,26 @@ describe("speaker entrance", () => {
 });
 
 describe("type floor", () => {
-  it("has no 9px or 10px text anywhere in web/src", () => {
-    const here = __dirname;
+  // DESIGN.md Floor Rule: no text under 12px. Catches Tailwind arbitrary sizes,
+  // CSS font-size and font shorthand, and inline fontSize, in px or rem (16px
+  // root). em is relative to its parent and is left to the rendered stories.
+  it("has no text under 12px anywhere in web/src", () => {
+    const sizeRe =
+      /(?:text-\[|font-size:\s*|fontSize:\s*["']?|font:\s*["']?(?:\d{3}\s+)?)(\d*\.?\d+)(px|rem)\b|fontSize:\s*(\d+)\s*[,}]/g;
     const bad: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, f.name);
         if (f.isDirectory()) walk(p);
-        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name) && /text-\[(9|10)px\]/.test(readFileSync(p, "utf8"))) bad.push(p);
+        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name)) {
+          for (const m of readFileSync(p, "utf8").matchAll(sizeRe)) {
+            const px = m[3] ? Number(m[3]) : Number(m[1]) * (m[2] === "px" ? 1 : 16);
+            if (px < 12) bad.push(`${path.relative(__dirname, p)}: ${m[0]}`);
+          }
+        }
       }
     };
-    walk(here);
+    walk(__dirname);
     expect(bad).toEqual([]);
   });
 });
