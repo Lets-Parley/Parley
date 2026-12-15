@@ -582,12 +582,12 @@ describe("AppShell Tabletop frame, round 1", () => {
 
   it("switches the theme and remembers the choice", async () => {
     stubAuthMode("open");
-    localStorage.setItem("parley:theme", "light");
+    localStorage.setItem("parley:theme", "dark");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Theme: light. Switch to dark theme" }));
-    expect(localStorage.getItem("parley:theme")).toBe("dark");
-    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-    expect(screen.getByRole("button", { name: "Theme: dark. Switch to system theme" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Theme: dark. Switch to light theme" }));
+    expect(localStorage.getItem("parley:theme")).toBe("light");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(screen.getByRole("button", { name: "Theme: light. Switch to system theme" })).toBeTruthy();
     localStorage.removeItem("parley:theme");
     document.documentElement.removeAttribute("data-theme");
   });

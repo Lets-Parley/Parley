@@ -48,6 +48,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"POST /api/sessions/{id}/publication/approve":                    embedRefused,
 	"POST /api/sessions/{id}/jira/search":                            embedRefused,
 	"POST /api/sessions/{id}/jira/import":                            embedRefused,
+	"POST /api/sessions/{id}/jira/write":                             embedRefused,
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": embedRefused,
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     embedRefused,
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  embedRefused,
@@ -63,15 +64,17 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"GET /api/orgs/{org}/jira/connection":      embedRefused,
 	"DELETE /api/orgs/{org}/jira/connection":   embedRefused,
 	"PUT /api/orgs/{org}/jira/connection/site": embedRefused,
-	"GET /embed/signin":                        embedOutside,
-	"POST /embed/signin":                       embedOutside,
-	"GET /embed/*":                             embedOutside,
-	"POST /embed/*":                            embedOutside,
-	"GET /embed/meet/sidepanel":                embedOutside,
-	"GET /embed/meet/mainstage":                embedOutside,
-	"GET /plugin-ui/{name}/{version}":          embedOutside,
-	"GET /ics/{token}":                         embedOutside,
-	"GET /s/{slug}":                            embedOutside,
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": embedRefused,
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": embedRefused,
+	"GET /embed/signin":               embedOutside,
+	"POST /embed/signin":              embedOutside,
+	"GET /embed/*":                    embedOutside,
+	"POST /embed/*":                   embedOutside,
+	"GET /embed/meet/sidepanel":       embedOutside,
+	"GET /embed/meet/mainstage":       embedOutside,
+	"GET /plugin-ui/{name}/{version}": embedOutside,
+	"GET /ics/{token}":                embedOutside,
+	"GET /s/{slug}":                   embedOutside,
 
 	"GET /ws": embedAllowed,
 
@@ -109,6 +112,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 
 	"POST /api/orgs/{org}/spaces/{slug}/join":        embedAllowed,
 	"POST /api/orgs/{org}/spaces/{slug}/invite":      embedRefused,
+	"POST /api/orgs/{org}/spaces/{slug}/enroll":      embedRefused,
 	"POST /api/join-codes/lookup":                    embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/seen":        embedRefused,
 	"POST /api/orgs/{org}/spaces/{slug}/passcode":    embedRefused,
@@ -164,6 +168,8 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"GET /api/orgs/{org}/admin/audit":                     embedRefused,
 	"GET /api/orgs/{org}/admin/audit/settings":            embedRefused,
 	"PATCH /api/orgs/{org}/admin/audit/settings":          embedRefused,
+	"GET /api/orgs/{org}/admin/invites/settings":          embedRefused,
+	"PATCH /api/orgs/{org}/admin/invites/settings":        embedRefused,
 
 	// The room: reading it and taking part in it, the same participate set a
 	// link guest is given. The dispatcher is allowed on every method, because

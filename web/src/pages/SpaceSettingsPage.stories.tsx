@@ -45,6 +45,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["standup-schedule", "acme", "platform"], {
     schedule: { weekdays: [1, 2, 3, 4, 5], openTime: "09:00", timezone: "America/New_York", windowMinutes: 240, enabled: true },
   });
+  qc.setQueryData(["jira-estimate-field", "acme", "platform"], { cloudId: null, fieldId: null, siteId: "", fields: [] });
   // "fetch" leaves the webhook unseeded, so the story's stubbed fetch answers it.
   if (parameters.webhook !== "fetch") qc.setQueryData(["standup-webhook", "acme", "platform"], { url: parameters.webhook ?? null });
   return (
@@ -297,13 +298,13 @@ export const DismissEscape: Story = dismissed("escape");
 export const DismissCancelPhone: Story = { ...dismissed("cancel"), globals: phone };
 export const DismissEscapeDesktop: Story = { ...dismissed("escape"), globals: desktop };
 export const DeleteSpaceOneEdge: Story = {
-  /* Untyped, the disabled Delete space reads disabled on the sunken fill but keeps the dialog's one edge; typed, it is the one edge, focused or not. */
+  /* Untyped, the disabled Delete space reads disabled on the sunken fill and wears no edge (#1376); typed, it is the one edge, focused or not. */
   play: async ({ canvasElement }) => {
     canvasElement.querySelector("[data-band][data-danger]")!.scrollIntoView();
     await userEvent.click(within(canvasElement).getByRole("button", { name: /Delete space…/ }));
     const dialog = await within(document.body).findByRole("dialog", { name: "Delete Platform Team?" });
     await expect(within(dialog).getByRole("button", { name: "Delete space" })).toBeDisabled();
-    await expect(edged()).toEqual(["Delete space"]);
+    await expect(edged()).toEqual([]);
     await userEvent.type(within(dialog).getByRole("textbox"), "Platform Team");
     await oneEdge(document.body, /Delete space/, [/Close/, /Type .*Platform Team.* to confirm/, /Cancel/, /Delete space/]);
   },

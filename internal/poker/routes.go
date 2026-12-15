@@ -132,7 +132,9 @@ func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 }
 
 // NewStory is one story to append to a session's queue.
-type NewStory struct{ Title, Notes, Ref string }
+// NewStory is a story to add. JiraCloudID and JiraKey are set only by the
+// Jira import: the site the issue was read from and its key.
+type NewStory struct{ Title, Notes, Ref, JiraCloudID, JiraKey string }
 
 // LimitError is a batch that would pass the story limit; Fit is how many
 // more the session can take.
@@ -164,6 +166,15 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 					}
 					if known {
 						skipped = append(skipped, st.Ref)
+						// Re-importing is a live Jira read, so it stamps a story
+						// here that has no provenance yet. Existing provenance,
+						// even from another site, is never replaced.
+						if st.JiraKey != "" {
+							if _, err := tx.Exec(ctx, "update stories set jira_cloud_id = $3, jira_key = $4 where session_id = $1 and lower(ref) = lower($2) and jira_cloud_id is null",
+								sessionID, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
+								return err
+							}
+						}
 					} else {
 						add = append(add, st)
 					}
@@ -178,9 +189,9 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 			}
 			for _, st := range add {
 				if _, err := tx.Exec(ctx, `
-				insert into stories (session_id, title, notes, ref, position)
-				values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
-					sessionID, st.Title, st.Notes, st.Ref); err != nil {
+				insert into stories (session_id, title, notes, ref, jira_cloud_id, jira_key, position)
+				values ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
+					sessionID, st.Title, st.Notes, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
 					return err
 				}
 			}
@@ -351,7 +362,13 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 					return errStoryUnidentified
 				}
 				if _, err := tx.Exec(r.Context(),
-					"update stories set title = $2, ref = $3 where id = $1", storyID, haveTitle, haveRef); err != nil {
+					// A changed ref naming another ticket drops the Jira provenance
+					// and last sent value of the old one; a title edit keeps them.
+					`update stories set title = $2, ref = $3,
+						jira_cloud_id = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_cloud_id end,
+						jira_key = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_key end,
+						jira_last_sent = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_last_sent end
+						where id = $1`, storyID, haveTitle, haveRef); err != nil {
 					return err
 				}
 			}
@@ -639,7 +656,7 @@ func castVote(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, stor
 		connected = nil
 	}
 
-	err = (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
+	err = (&store.Sessions{Pool: ac.Pool, ObserveCommit: ac.ObserveVoteCommit}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
 		func(tx pgx.Tx, sess store.Session) error {
 			var version *int64
 			if len(expected) > 0 {

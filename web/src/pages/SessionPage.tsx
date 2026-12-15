@@ -20,7 +20,7 @@ import { RoomHeaderContext } from "../lib/roomHeader";
 import { getKind } from "../lib/kinds";
 import { spaceApi } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink } from "../lib/invite";
+import { roomInviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { useCopy, useToast } from "../lib/ui";
 import { EndedBanner } from "../components/EndedBanner";
@@ -201,12 +201,12 @@ function SessionRoom({ id }: { id: string }) {
   const canSetSounds = !guest && (env.kind === "poker" || env.kind === "standup");
   const copyTeamLink = () =>
     void copyInvite(
-      inviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? ""),
+      roomInviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? "", env.id),
       "Invite link copied — it seats them in one click",
     );
   // The session URL only seats people already in the space, so the room hands
-  // out the space's invite link — the same one the space page copies,
-  // passcode inside for members who can see it.
+  // out the space's invite link with this room named: once they are in, they
+  // land here. Passcode inside for members who can see it.
   const invite = (
     <>
       {(canInviteTeam || canLink) && (
@@ -290,7 +290,7 @@ function SessionRoom({ id }: { id: string }) {
         guest={!!guest}
         status={session.status}
         ended={env.endedAt !== null}
-        onRetry={() => qc.invalidateQueries({ queryKey: ["session", id] })}
+        onRetry={session.retryConnection}
         // In a room the roster is the room's, not the space's. Handing the
         // shell every space member put people in the header who had never
         // opened the meeting — the same confusion the table just stopped

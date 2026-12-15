@@ -4,6 +4,7 @@ import { api, errorText } from "../lib/api";
 import { LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
 import { useCopy } from "../lib/ui";
 import { buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
+import { RevokeLinkConfirm } from "./RevokeLinkConfirm";
 
 /** When a link dies, in the reader's own locale. */
 function expiryWord(iso: string): string {
@@ -24,6 +25,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   const copy = useCopy();
   const [minted, setMinted] = useState<MintedLink[]>([]);
   const [error, setError] = useState("");
+  const [revoking, setRevoking] = useState<{ link: SessionLink; n: number } | null>(null);
   const fieldId = useId();
 
   const links = useQuery({
@@ -33,7 +35,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   });
   const live = (links.data?.links ?? []).filter((l) => !l.revokedAt);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["links", sessionId] });
+  const refresh = () => {
+    // Keep writes complete while the list reloads. The query displays read errors.
+    void qc.invalidateQueries({ queryKey: ["links", sessionId] }, { throwOnError: false });
+  };
 
   const create = useMutation({
     // The plain token comes back exactly once and is never stored: if this
@@ -99,7 +104,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
               data-lead={index === minted.length - 1 || undefined}
               className={index === minted.length - 1 ? buttonPrimary : buttonQuiet}
               onClick={() =>
-                copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
+                void copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
               }
             >
               Copy link
@@ -143,7 +148,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
               className={buttonQuiet}
               aria-label={`Revoke link ${i + 1}`}
               disabled={revoke.isPending}
-              onClick={() => revoke.mutate(l.id)}
+              onClick={() => setRevoking({ link: l, n: i + 1 })}
             >
               Revoke
             </button>
@@ -155,6 +160,17 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
           </li>
         )}
       </ul>
+      {revoking && (
+        <RevokeLinkConfirm
+          label={`link ${revoking.n}`}
+          redemptions={revoking.link.redemptions}
+          onConfirm={() => {
+            setRevoking(null);
+            revoke.mutate(revoking.link.id);
+          }}
+          onCancel={() => setRevoking(null)}
+        />
+      )}
     </div>
   );
 }

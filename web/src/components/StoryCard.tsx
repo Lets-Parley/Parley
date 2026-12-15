@@ -289,14 +289,15 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece tt-btn-flat"
+              // Quiet beside the room's lead (an ink fill would outrank it, #1376); Cancel is a ghost, so the two never look alike.
+              className="tt-btn tt-btn-quiet"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
               onClick={() => void saveEdit()}
             >
               Save
             </button>
-            <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
+            <button type="button" className="tt-btn tt-btn-ghost" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
               Cancel
             </button>
           </div>
@@ -397,7 +398,7 @@ export function StoryCard({
           <p id={estimateQuestionId} data-q="">
             Set {faceOf(estimateToConfirm)} while this round is live?
           </p>
-          <p>It is recorded as Facilitator-set. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
+          <p>It is recorded as set by the facilitator. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
           <div data-btns="">
             <button
               type="button"
@@ -497,7 +498,7 @@ export function StoryCard({
         <BlockedByMenu fan={fan} story={story} error={linkError} onToggle={onToggleLink} onClose={closeMenu} />
       )}
       {canSetEstimate && openMenu === "estimate" && (
-        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Facilitator-set, not a Poker result">
+        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Set by the facilitator, not a team vote">
           <div data-deck="">
             {estimateCards?.map((card) => (
               <button

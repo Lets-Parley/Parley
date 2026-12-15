@@ -2,6 +2,8 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MenuSwitch, RoomToolbar } from "./RoomToolbar";
 import { menuItem } from "./ActionMenu";
+import { useState, type ComponentProps } from "react";
+import { RoomHeaderContext } from "../lib/roomHeader";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
@@ -185,3 +187,29 @@ export const LabeledWithSettingInteraction: Story = {
     await expect(page.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
   },
 };
+
+
+/** In the shell's header, as a room shows it: the theme switch shows the theme in use, like the top bar's. */
+function InHeaderToolbar(props: ComponentProps<typeof RoomToolbar>) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <header data-top="" ref={setSlot} style={{ justifyContent: "flex-end" }} />
+      {slot && (
+        <RoomHeaderContext.Provider value={{ slot }}>
+          <RoomToolbar {...props} />
+        </RoomHeaderContext.Provider>
+      )}
+    </>
+  );
+}
+export const InHeader: Story = {
+  render: (args) => <InHeaderToolbar {...args} />,
+  play: async ({ canvasElement }) => {
+    const theme = await within(canvasElement).findByRole("button", { name: /^Theme: (system|light|dark)\. Switch to (system|light|dark) theme$/ });
+    const before = theme.getAttribute("aria-label");
+    await userEvent.click(theme);
+    await expect(theme.getAttribute("aria-label")).not.toBe(before);
+  },
+};
+export const InHeaderDark: Story = { ...InHeader, globals: { theme: "dark" } };

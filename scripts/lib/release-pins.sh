@@ -34,6 +34,7 @@ add_release_pin() {
   RELEASE_PIN_TEMPLATES+=("$2")
 }
 
+add_release_pin "README.md" "tag=v@V@"
 add_release_pin "README.md" "ghcr.io/lets-parley/parley:@V@"
 add_release_pin "README.md" "— @V@ is the current release."
 add_release_pin "README.md" "helm install parley oci://ghcr.io/lets-parley/charts/parley --version @V@ \\"

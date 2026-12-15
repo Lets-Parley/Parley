@@ -45,6 +45,20 @@ export const Results: Story = {
   },
 };
 export const ResultsDark: Story = { ...Results, globals: { theme: "dark" } };
+/** The header box: one row chosen of several shows the mixed mark; a press completes the list. */
+export const SelectAllPartial: Story = {
+  play: async ({ canvasElement }) => {
+    const page = await search(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole("checkbox", { name: /PLAT-412/ }));
+    const all = page.getByRole("checkbox", { name: "Select all" }) as HTMLInputElement;
+    await expect(all.indeterminate).toBe(true);
+    await expect(all).not.toBeChecked();
+    await userEvent.click(all);
+    await expect(all).toBeChecked();
+    await expect(page.getByRole("button", { name: /^Import \d+$/ })).toHaveTextContent(`Import ${page.getAllByRole("checkbox", { name: /PLAT-/ }).length}`);
+  },
+};
+export const SelectAllPartialDark: Story = { ...SelectAllPartial, globals: { theme: "dark" } };
 export const Reconnect: Story = {
   parameters: { fetch: answer(401, { error: "reconnect Jira", reconnect: true }) },
   play: async ({ canvasElement }) => {
@@ -65,7 +79,7 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `PLAT-${
 const route = (found: unknown, imported: [number, unknown]) => (input: RequestInfo | URL) =>
   String(input).endsWith("/import") ? answer(imported[0], imported[1])() : answer(200, found)();
 const chooseAll = async (page: ReturnType<typeof within>) => {
-  for (const b of await page.findAllByRole("checkbox")) if (!(b as HTMLInputElement).disabled) await userEvent.click(b);
+  for (const b of await page.findAllByRole("checkbox", { name: /PLAT-/ })) if (!(b as HTMLInputElement).disabled) await userEvent.click(b);
 };
 
 export const NoResults: Story = {

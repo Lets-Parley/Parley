@@ -37,11 +37,12 @@ function takeReturnOrg(orgs: OrgMembership[]): string | undefined {
 /**
  * Your own Jira Cloud connection in one org. Hidden entirely while the
  * instance has Jira off (the routes answer 404). `announce` speaks through
- * the page's status region.
+ * the page's status region. `blocked` names why a Connect, which leaves the
+ * page for Atlassian, must wait: unsaved edits would be lost on the way out.
  */
-export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembership[]; announce?: (text: string) => void }) {
+export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: OrgMembership[]; announce?: (text: string) => void; blocked?: string }) {
   const qc = useQueryClient();
-  const ids = { head: useId(), org: useId(), orgHint: useId(), site: useId(), hint: useId() };
+  const ids = { head: useId(), org: useId(), orgHint: useId(), site: useId(), hint: useId(), blocked: useId() };
   const back = useRef<string | undefined | null>(null);
   if (back.current === null) back.current = takeReturnOrg(orgs);
   const [org, setOrg] = useState(() => back.current ?? orgs[0]?.slug ?? "");
@@ -126,7 +127,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
   if (!org || status.isPending) return null;
   if (status.error instanceof ApiError && status.error.status === 404) return null;
 
-  const row = (label: ReactNode, hint: string | null, controls: ReactNode) => (
+  const row = (label: ReactNode, hint: string | null, controls: ReactNode, connects = true) => (
     <div data-profile-pref="">
       <span>
         <span data-profile-pref-label="">
@@ -138,12 +139,19 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
             {hint}
           </span>
         )}
+        {blocked && connects && (
+          <span data-hint="" id={ids.blocked} data-jira-blocked="">
+            {blocked}
+          </span>
+        )}
       </span>
       <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--tt-s2)" }}>{controls}</span>
     </div>
   );
+  // Held, a Connect stays focusable and keeps its own hint; the reason it waits is read after it.
+  const described = blocked ? `${ids.hint} ${ids.blocked}` : ids.hint;
   const connectBtn = (label: string, tier: "read" | "write" = "read") => (
-    <button type="button" className="tt-btn tt-btn-go" data-lead="" data-jira-primary="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect(tier)}>
+    <button type="button" className="tt-btn tt-btn-go" data-lead={blocked ? undefined : ""} data-jira-primary="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect(tier)}>
       {connecting ? "Connecting…" : label}
     </button>
   );
@@ -223,6 +231,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
           name ? `Connected to ${name}` : "Connected. Choose a Jira site above.",
           st.canWrite ? "You allowed Parley to set an estimate field on Jira issues, as you." : null,
           disconnectBtn(true),
+          false,
         )}
         {!st.canWrite &&
           row(
@@ -230,7 +239,7 @@ export function JiraConnection({ orgs, announce = () => {} }: { orgs: OrgMembers
             "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
             // Optional, so it never leads a healthy profile; it is not the
             // section's focus target either.
-            <button type="button" className="tt-btn" data-line="" disabled={busy} aria-describedby={ids.hint} onClick={() => void connect("write")}>
+            <button type="button" className="tt-btn" data-line="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect("write")}>
               {connecting ? "Connecting…" : "Allow writing estimates"}
             </button>,
           )}

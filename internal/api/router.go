@@ -343,7 +343,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool},
+		Store: &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }},
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a
@@ -462,6 +462,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
 		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
+		a.hub.OnTextWrite = a.metrics.observeTextWrite
 	}
 
 	// Set up the hub and metrics before background delivery can use them.
@@ -699,6 +700,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// link guest is refused: its capability is one room, and a handle
 			// on the space around it is not something it may mint.
 			r.With(rejectLinkPrincipal).Post("/spaces/{slug}/invite", a.handleMintInviteHandle)
+			// An invite enrolling its holder into the org (#1395). Outside
+			// requireOrgMember because the caller is not a member yet, so the
+			// handler never calls orgFrom. A link guest is refused at the
+			// door and again in SQL; an embedded session by the allow-list.
+			r.With(rejectLinkPrincipal, RequireUser).Post("/spaces/{slug}/enroll", a.handleEnroll)
 
 			// The caller's own Jira connection in this org. Off (404) unless
 			// configured; a link guest is refused, and an embedded session is
@@ -806,6 +812,16 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Delete("/", a.handleDeleteStandupWebhook)
 			})
 
+			// The Jira number field a space's estimates map to. Owner-only:
+			// the list is read through the owner's own connection, and
+			// nothing is written to Jira. Off (404) unless Jira is
+			// configured; a link guest is refused 403 before any lookup.
+			r.Route("/spaces/{slug}/jira-estimate-field", func(r chi.Router) {
+				r.Use(a.requireJira, rejectLinkPrincipal, RequireUser, a.requireOrgMember, a.requireSpaceOwner)
+				r.Get("/", a.handleGetJiraEstimateField)
+				r.Put("/", a.handlePutJiraEstimateField)
+			})
+
 			// Org custody. An org admin may manage any space in the org,
 			// including a private one they are not in, and may read nothing
 			// said inside it. The gate is three deep on purpose: RequireUser
@@ -884,6 +900,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				// the caller's in that org.
 				r.With(rejectEnded, a.requireJira).Post("/jira/search", a.handleJiraSearch)
 				r.With(rejectEnded, a.requireJira).Post("/jira/import", a.handleJiraImport)
+				// Writing saved estimates to Jira, as the facilitator. Ended
+				// rooms too: a room saved and ended is still written afterwards.
+				r.With(a.requireJira).Post("/jira/write", a.handleJiraWrite)
 			})
 			// What has UI to frame in this room. Open to anyone in it,
 			// guests included: it names installs and their grants, and a

@@ -6,7 +6,7 @@ description: "Light, dark, or follow the system: Parley's three theme states, th
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["web/src/lib/ui.tsx", "web/src/lib/theme.ts", "web/src/tokens.css"]} />
+<VerifiedStamp source={["web/src/lib/ui.tsx", "web/src/lib/theme.ts", "web/src/tokens.css", "web/src/pages/PluginsPage.tsx"]} />
 
 Parley has three theme states, not two: **light**, **dark**, and **system**,
 which follows the operating system and changes with it. System is the default,
@@ -86,7 +86,7 @@ deuteranopia.
 ## What is not here
 
 <Capability rows={[
-  { name: "A screen for installing a theme pack", status: "not-built", detail: "The manifest, validation, contrast gate and application pipeline are in place; the operator surface that installs a pack and resets to the built-in palette is still to come." },
+  { name: "A screen for installing a theme pack", status: "not-built", detail: "The manifest, validation, contrast gate and application pipeline are in place; the operator surface that installs a pack is still to come. While a pack stored earlier is applied in a browser, the Plugins admin page there shows a literal-color Reset." },
   { name: "A verified mobile layout", status: "not-built", detail: "The layout is responsive but has never been formally tested on a handset. Use a tablet or a laptop for a session you care about." },
   { name: "A per-space theme", status: "out-of-scope", detail: "The theme is a reader preference, not a property of a room." },
 ]} />

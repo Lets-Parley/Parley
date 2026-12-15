@@ -4,8 +4,9 @@ import { TtIcon } from "./TtIcon";
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
 /**
- * The profile's one save point, shown only when it has something to say: Not
- * saved yet (Discard, Save), Saving, Profile saved, or the error. An error has
+ * The profile's save point for name and face only, shown only when it has
+ * something to say: not saved yet (Discard, Save), Saving, Profile saved, or
+ * the error. Preferences save instantly and never reach it. An error has
  * one retry point, here: Save becomes Try again. Not role=alert; the page's
  * polite live region says the same words once.
  */
@@ -32,7 +33,7 @@ export function SaveBar({
   let msg = (
     <>
       <span data-dot="" />
-      <span data-tx="">{saving ? "Saving…" : "Not saved yet"}</span>
+      <span data-tx="">{saving ? "Saving…" : "Name and face not saved yet"}</span>
     </>
   );
   let tone: string | undefined;

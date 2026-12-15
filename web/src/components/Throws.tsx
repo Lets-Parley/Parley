@@ -174,7 +174,12 @@ const anchorOf = (id: string) => {
 
 /**
  * A head in viewport space. Flight and rest are clipped at the felt's rail
- * on every side, the fall at the rail's top; a felt may cap its columns.
+ * on every side, the fall at the rail's top; a felt may cap its columns. A
+ * flight with no room for an arc under the top rail may rise over it, up to
+ * `sky`: the lowest edge of what sits above the felt (the top bar, a header,
+ * the strip over the table), so it never paints over any of it. Phones (the
+ * 760px breakpoint, where seats sit in a grid) get no sky: flights stay under
+ * the felt's clip there, which the burst sweeps prove.
  */
 function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null; rail: number }) | null {
   if (!at) return null;
@@ -187,7 +192,16 @@ function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null;
   const fall = felt ? felt.bottom - rail : innerHeight;
   // A layout with little headroom over its first row caps its columns (--tt-throw-cap).
   const cap = cs ? parseInt(cs.getPropertyValue("--tt-throw-cap")) || undefined : undefined;
-  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, rail, felt };
+  let sky: number | undefined;
+  if (felt && innerWidth > 760) {
+    // The top bar, and everything that comes before the felt or any box holding it (a header, a strip, a button
+    // row; not only the nearest, which may be an empty live region), wherever it ends above the felt.
+    const ends = [document.querySelector("[data-top]")];
+    for (let e: Element | null = feltEl; e; e = e.parentElement) for (let p = e.previousElementSibling; p; p = p.previousElementSibling) ends.push(p);
+    sky = 0;
+    for (const e of ends) { const b = e?.getBoundingClientRect().bottom ?? 0; if (b <= felt.top) sky = Math.max(sky, b); }
+  }
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, sky, rail, felt };
 }
 
 /** One frame's layout reads: each anchor and head measured once, however many discs or events ask. */
@@ -358,7 +372,8 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     const anchor = reader.anchor;
     // Events still waiting for a seat to commit start here, from the same reads.
     const spawned = pending.current.length ? spawnRef.current(reader) : [];
-    let felt: { f: DOMRect; k: number; fall: number } | null = null;
+    let felt: { f: DOMRect; k: number; fall: number; sky?: number } | null = null;
+    let kept: number | undefined;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
       const m = reader.measure(d.to);
@@ -366,13 +381,18 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       if (!m) continue;
       if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
-      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax });
-      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall };
+      Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax, sky: m.sky });
+      // A flight over the rail keeps to the chrome as it is now, scrolled or not.
+      // Resized to a phone mid-flight: no sky now, so the flight keeps the one it had and the clip holds it.
+      if (d.sky !== undefined && m.sky !== undefined) d.sky = m.sky + DISC / 2;
+      if (m.sky === undefined && d.sky !== undefined && !d.asleep) kept = d.sky - DISC / 2;
+      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky ?? kept };
     }
     for (const id of fx.current.map((f) => f.id).concat([...fxTouched.current])) anchor(id);
     if (felt) {
-      const { f, k, fall } = felt;
-      if (front.current) front.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
+      const { f, k, fall, sky } = felt;
+      // A flight may arc over the top rail, up to the chrome above the felt (it rests and rolls under the rail).
+      if (front.current) front.current.style.clipPath = `inset(${sky ?? f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
       if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - fall)}px ${f.left + k}px)`;
     }
     // Fixed 60Hz steps whatever the display rate, painted between the last two.

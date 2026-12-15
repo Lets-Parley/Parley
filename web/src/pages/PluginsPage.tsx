@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
@@ -15,11 +15,11 @@ import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/
 import { TtIcon } from "../components/TtIcon";
 import { AdminFrame } from "../components/AdminFrame";
 import { ConsentDialog } from "../components/ConsentDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -125,11 +125,15 @@ export function PluginsPage() {
             <input className="tt-input touch-hit" type="search" placeholder="Find a plugin" aria-label="Find a plugin" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <span className="tt-sp" />
-          <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
-            <TtIcon name="catalog" size={16} />
-            Browse catalog
-          </Link>
-          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} />
+          {/* Nothing installed: the empty card's Browse catalog is the one way to the catalog (#1376). */}
+          {!(registry.data && installs.length === 0) && (
+            <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
+              <TtIcon name="catalog" size={16} />
+              Browse catalog
+            </Link>
+          )}
+          {/* Mounted either way, so a catalog ?install= link still opens; with nothing installed, its trigger is gone (A17). */}
+          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} trigger={!(registry.data && installs.length === 0)} />
         </div>
       )}
 
@@ -158,7 +162,7 @@ export function PluginsPage() {
               <>
                 <h2>Nothing is installed</h2>
                 <p>Add a room kind or another plugin from the catalog.</p>
-                <Link to={catalogPath} className={buttonLead + " inline-flex items-center gap-1.5"}>
+                <Link to={catalogPath} data-lead="" className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="catalog" size={16} />
                   Browse catalog
                 </Link>
@@ -176,8 +180,7 @@ export function PluginsPage() {
                 <tr>
                   <th scope="col">Plugin</th>
                   <th scope="col" className="tt-hide-sm">Version</th>
-                  <th scope="col" className="tt-hide-sm">Health</th>
-                  <th scope="col">On</th>
+                  <th scope="col">Status</th>
                   <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -193,11 +196,9 @@ export function PluginsPage() {
                         </div>
                       </td>
                       <td className="tt-hide-sm tabular-nums">{p.version}</td>
-                      <td className="tt-hide-sm">
-                        <HealthBadge health={p.health} />
-                      </td>
                       <td>
-                        <span className={p.enabled ? "tt-badge tt-badge-go" : "tt-badge"}>{p.enabled ? "On" : "Off"}</span>
+                        {/* One status, as on the card: switched off is a plain Disabled, never a stop badge. */}
+                        <PluginStatus enabled={p.enabled} health={p.health} />
                       </td>
                       <td className="tt-act">
                         <button
@@ -215,7 +216,7 @@ export function PluginsPage() {
                     </tr>
                     {open.has(p.id) && (
                       <tr id={`manage-${p.id}`}>
-                        <td colSpan={5}>
+                        <td colSpan={4}>
                           <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
                         </td>
                       </tr>
@@ -231,9 +232,11 @@ export function PluginsPage() {
         </div>
       )}
 
-      {/* Theme packs run nothing and never reach the server's catalog, so
-          they keep their own card rather than rows in the table above. */}
-      {!refused && !registry.isLoading && <ThemePanel org={org} onSay={say} />}
+      {/* The theme-pack panel stays hidden: packs write only --color-* tokens,
+          most of which Tabletop never reads, and apply to this browser alone.
+          It comes back when packs target --tt-*. A pack stored earlier still
+          paints the page, so its reset stays reachable. */}
+      {!refused && !registry.isLoading && <ThemeReset org={org} onSay={say} />}
     </AdminFrame>
   );
 }
@@ -263,7 +266,27 @@ const escapeHatch: React.CSSProperties = {
   cursor: "pointer",
 };
 
-function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+/** Reset only: shown while a pack is applied in this browser, drawn in literal colors like the panel's own reset. */
+export function ThemeReset({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+  const [, redraw] = useState(0);
+  if (!installedThemePack()) return null;
+  return (
+    <section style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
+      <span style={{ fontWeight: 400 }}>A theme pack is applied in this browser.</span>
+      <button type="button" style={escapeHatch} onClick={() => (resetThemePack(org, onSay), redraw((n) => n + 1))}>
+        Reset
+      </button>
+    </section>
+  );
+}
+
+function resetThemePack(org: string, onSay: (m: string) => void) {
+  uninstallThemePack();
+  api("DELETE", `${pluginsApi(org)}/themes`).catch(() => {});
+  onSay("Back to the built-in palette.");
+}
+
+export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
   const fileId = useId();
   const ackId = useId();
   const [pack, setPack] = useState<ThemePack | null>(null);
@@ -310,9 +333,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
   }
 
   function reset() {
-    uninstallThemePack();
-    api("DELETE", `${base}/themes`).catch(() => {});
-    onSay("Back to the built-in palette.");
+    resetThemePack(org, onSay);
     redraw((n) => n + 1);
   }
 
@@ -412,11 +433,13 @@ function InstallPanel({
   installs,
   onDone,
   onSay,
+  trigger,
 }: {
   org: string;
   installs: InstalledPlugin[];
   onDone: () => void;
   onSay: (m: string) => void;
+  trigger: boolean;
 }) {
   const [params] = useSearchParams();
   const [picking, setPicking] = useState(false);
@@ -445,10 +468,13 @@ function InstallPanel({
 
   return (
     <>
-      <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
-        <TtIcon name="plus" size={16} />
-        Install
-      </button>
+      {/* Quiet: never louder than a lead in view (#1376). */}
+      {trigger && (
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
+          <TtIcon name="plus" size={16} />
+          Install
+        </button>
+      )}
       {picking && (
         <Modal title="Install from the catalog" onClose={() => setPicking(false)} width="36rem">
           {catalog.isLoading && <p className="tt-sub mt-2">Reading the catalog…</p>}
@@ -510,7 +536,12 @@ function InstallPanel({
           org={org}
           bundle={active}
           installs={installs}
-          onClose={() => choose(null)}
+          onClose={() => {
+            // Not now from a picked version goes back to the picker, to compare another.
+            const fromPicker = chosen !== null;
+            choose(null);
+            setPicking(fromPicker);
+          }}
           onDone={(said) => {
             choose(null);
             onSay(said);
@@ -538,20 +569,6 @@ function InstalledCard({
 }) {
   const [blocked, setBlocked] = useState("");
   const [confirming, setConfirming] = useState(false);
-  // The confirm lands where the arming click just was; held off briefly so a
-  // double-click cannot arm and fire in one gesture.
-  const [confirmReady, setConfirmReady] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!confirming) return;
-    // The armed button replaces the one clicked; land on the safe action.
-    cancelRef.current?.focus();
-    const t = setTimeout(() => setConfirmReady(true), 600);
-    return () => {
-      clearTimeout(t);
-      setConfirmReady(false);
-    };
-  }, [confirming]);
   const approveId = useId();
   // The tick is for this pending version and what it adds: a new pending
   // upgrade, or the same version asking for more, unticks it.
@@ -589,11 +606,8 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (rollingBack) confirmRef.current?.focus();
-  }, [rollingBack]);
   const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
+  const moving = rollbackTo.find((h) => h.digest === rollingBack);
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -613,7 +627,7 @@ function InstalledCard({
           </h3>
           {/* One status: a switched-off plugin is Disabled whatever its last health. */}
           <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
-            {install.enabled ? <HealthBadge health={health} /> : <span className="tt-badge">Disabled</span>}
+            <PluginStatus enabled={install.enabled} health={health} />
           </p>
           {health.lastError && (
             <p className="tt-sub mt-1">
@@ -631,53 +645,36 @@ function InstalledCard({
               : "Not in catalog — still runs from PLUGIN_DIR"}
           </p>
           {/* Two steps, like uninstall: the first click only asks. */}
+          {moving && (
+            <ConfirmDialog
+              title={`Move ${install.name} to ${moving.version}?`}
+              action={`${direction(moving.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} ${moving.version}`}
+              danger={direction(moving.version, install.version) !== "upgrade"}
+              blocked={rollback.isPending}
+              onConfirm={() => {
+                setRollingBack("");
+                rollback.mutate(moving);
+              }}
+              onCancel={() => setRollingBack("")}
+            >
+              {`It moves from ${install.version} to ${moving.version}.`}
+            </ConfirmDialog>
+          )}
           {rollbackTo.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {rollbackTo.map((h) =>
-                rollingBack === h.digest ? (
-                  <span
-                    key={`${h.digest}/${h.key_id}`}
-                    className="flex gap-2"
-                    onKeyDown={(e) => e.key === "Escape" && setRollingBack("")}
-                    onBlur={(e) => {
-                      // Only focus landing elsewhere disarms: a click that
-                      // does not focus (Safari) blurs with no related target.
-                      const to = e.relatedTarget as Node | null;
-                      if (to && !e.currentTarget.contains(to)) setRollingBack("");
-                    }}
-                  >
-                    <button
-                      ref={confirmRef}
-                      type="button"
-                      className={buttonDanger}
-                      disabled={rollback.isPending}
-                      onClick={() => rollback.mutate(h)}
-                    >
-                      {direction(h.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} {h.version}
-                    </button>
-                    <button type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    key={`${h.digest}/${h.key_id}`}
-                    type="button"
-                    className={buttonQuiet}
-                    disabled={rollback.isPending}
-                    onClick={() => setRollingBack(h.digest)}
-                  >
-                    {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
-                  </button>
-                ),
-              )}
+              {rollbackTo.map((h) => (
+                <button
+                  key={`${h.digest}/${h.key_id}`}
+                  type="button"
+                  className={buttonQuiet}
+                  disabled={rollback.isPending}
+                  onClick={() => setRollingBack(h.digest)}
+                >
+                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
+                </button>
+              ))}
             </div>
           )}
-          <p role="status" className="sr-only">
-            {rollingBack
-              ? `Confirm moving ${install.name} from ${install.version} to ${rollbackTo.find((h) => h.digest === rollingBack)?.version}, or cancel.`
-              : ""}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -688,34 +685,27 @@ function InstalledCard({
           >
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className={buttonDanger}
-                disabled={!confirmReady || uninstall.isPending}
-                onClick={() => uninstall.mutate()}
-              >
-                Uninstall for good
-              </button>
-              <button ref={cancelRef} type="button" className={buttonQuiet} onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
-              Uninstall…
-            </button>
-          )}
+          <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
+            Uninstall…
+          </button>
         </div>
       </div>
 
-      {confirming && !blocked && (
-        <p className="tt-alert mt-3 text-pretty">
+      {confirming && (
+        <ConfirmDialog
+          title={`Uninstall ${install.name}?`}
+          action="Uninstall for good"
+          blocked={uninstall.isPending}
+          onConfirm={() => {
+            setConfirming(false);
+            uninstall.mutate();
+          }}
+          onCancel={() => setConfirming(false)}
+        >
           Uninstalling destroys this plugin's stored data and its encrypted
           secrets. They cannot be recovered. Disabling it is reversible;
           this is not.
-        </p>
+        </ConfirmDialog>
       )}
       {blocked && (
         <p role="alert" className="tt-alert mt-3 text-pretty">
@@ -852,7 +842,7 @@ function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => voi
       base={base}
       readError={current.error}
       onSay={onSay}
-      onSaved={() => current.refetch()}
+      onRefresh={() => void current.refetch({ throwOnError: false })}
     />
   );
 }
@@ -873,13 +863,13 @@ function SettingsEditor({
   data,
   base,
   onSay,
-  onSaved,
+  onRefresh,
   readError,
 }: {
   data: PluginSettings;
   base: string;
   onSay: (m: string) => void;
-  onSaved: () => void;
+  onRefresh: () => void;
   readError: unknown;
 }) {
   const idBase = useId();
@@ -910,7 +900,8 @@ function SettingsEditor({
       setClearing({});
       setErrors({});
       onSay("Settings saved.");
-      onSaved();
+      // The PUT supplied the confirmed settings. Readback errors stay with the query.
+      onRefresh();
     },
     onError: (e) => {
       setErrors(e instanceof ApiError && e.fields ? e.fields : {});
@@ -930,7 +921,7 @@ function SettingsEditor({
     >
       {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
-        <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
+        <button type="button" className={buttonQuiet} onClick={onRefresh}>Retry settings</button>
       </div>}
       {props.map(([name, f]) => {
         const id = `${idBase}-${name}`;
@@ -1056,6 +1047,17 @@ function SettingsEditor({
 // little noisy, but it is honest at the one place an operator's eye actually
 // lands — the card for the plugin they're looking at — without them having to
 // remember a banner they scrolled past.
+/** One status. Off is a quiet Disabled, and its reason says whether an operator or the breaker switched it off. */
+function PluginStatus({ enabled, health }: { enabled: boolean; health: InstalledPlugin["health"] }) {
+  if (enabled) return <HealthBadge health={health} />;
+  return (
+    <>
+      <span className="tt-badge">Disabled</span>
+      {health.reason && <> — {health.reason}</>}
+    </>
+  );
+}
+
 function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
   const word =
     health.state === "healthy"

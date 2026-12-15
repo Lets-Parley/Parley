@@ -66,8 +66,7 @@ export function AwayDays() {
     }
   }
 
-  async function add(e: FormEvent) {
-    e.preventDefault();
+  async function add() {
     if (!startsOn || !endsOn) return;
     if (await change(() => api("POST", awayApi(), { startsOn, endsOn }), "Away days added")) {
       setStartsOn("");
@@ -101,7 +100,10 @@ export function AwayDays() {
         Days you are off. You are not listed as owing an answer on them. Set them ahead: a day
         that is already over has been counted as it was.
       </p>
-      <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+      <form onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void add();
+      }} className="flex flex-wrap items-end gap-3">
         <label htmlFor={firstId} className="flex flex-col gap-1 text-sm">
           First day away
           <input

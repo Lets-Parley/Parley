@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { action, api, ApiError, errorText, type Story } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
+import { JiraWrite } from "./JiraWrite";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueDealIds, queueParts } from "../lib/splitFan";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
 import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
@@ -144,6 +145,7 @@ export function StoryQueue({
   sessionId,
   stories,
   allStories = stories,
+  queue = queueParts(stories, indexStoryRelationships(allStories)),
   currentStoryId,
   shownSplitId = null,
   onShowSplit,
@@ -151,6 +153,7 @@ export function StoryQueue({
   isFacilitator,
   leadDeal: leads = false,
   leadAdd = false,
+  paused = false,
   onQuickRound,
   onDeal,
   fail,
@@ -160,10 +163,12 @@ export function StoryQueue({
   onComposingChange,
   ended = false,
   orgSlug,
+  spaceSlug,
 }: {
   sessionId: string;
   stories: Story[];
   allStories?: Story[];
+  queue?: QueueParts;
   currentStoryId: string | null;
   shownSplitId?: string | null;
   onShowSplit?: (parent: Story) => void;
@@ -173,6 +178,8 @@ export function StoryQueue({
   leadDeal?: boolean;
   /** The queue leads; with no Deal drawn, its Add story does. */
   leadAdd?: boolean;
+  /** Reconnecting: the facilitator's controls stay in place, disabled, with the reason. */
+  paused?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -186,6 +193,8 @@ export function StoryQueue({
   ended?: boolean;
   /** The room's org: Import from Jira uses the facilitator's connection there. */
   orgSlug?: string;
+  /** The room's space: Write to Jira links to its settings. */
+  spaceSlug?: string;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -198,23 +207,17 @@ export function StoryQueue({
     enabled: isFacilitator && !!orgSlug,
     retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status < 500),
   });
+  const jiraConnected = isFacilitator && Boolean(jira.data?.connected);
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
-  const { groups, standalone } = queueParts(stories, allStories);
-  const removedCountOf = (story: Story) =>
-    groups.some(parent => parent.id === story.id)
-      ? 0
-      : allStories.filter(child => child.parentId === story.id && child.removedAt).length;
-  const parkedDraftCountOf = (story: Story) =>
-    hasParkedDrafts(story) && story.id !== currentStoryId
-      ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
-      : 0;
+  const { groups, standalone, childrenByParent, positionById } = queue;
 
   const { planning, estimated, points } = sessionTally(stories);
   // One segment per planning story, in queue order (prototype .segbar).
+  // Estimated before current: the bar counts what the count beside it counts.
   const segs = planning.map((s) =>
-    s.id === currentStoryId ? "current" : isSettledStory(s) ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
+    isSettledStory(s) ? "done" : s.estimateNeedsReview ? "review" : s.id === currentStoryId ? "current" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
   const todo = ended ? "Not dealt" : "To go";
@@ -226,10 +229,13 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
-  const dealIds = isFacilitator ? queueDealIds(stories, allStories, currentStoryId) : [];
-  const next = nextDeal(stories, allStories, currentStoryId)?.id;
-  const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
-  const addLeads = leadAdd && dealIds.length === 0;
+  const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId) : [];
+  const next = nextDeal(queue, currentStoryId)?.id;
+  const leadDeal = leads && !paused ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
+  const addLeads = leadAdd && !paused && dealIds.length === 0;
+  const pausedId = useId();
+  // Spread on every facilitator control: disabled in style and to a screen reader, and says why.
+  const hold = paused ? { "aria-disabled": true, "aria-describedby": pausedId } : {};
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -242,13 +248,13 @@ export function StoryQueue({
   }
 
   function move(story: Story, dir: -1 | 1) {
-    const idx = stories.findIndex((s) => s.id === story.id);
+    const idx = positionById.get(story.id)!;
     if (idx + dir < 0 || idx + dir >= stories.length) return;
     moveTo(story, idx + dir);
   }
 
   function moveTo(story: Story, index: number) {
-    if (stories.findIndex((s) => s.id === story.id) === index) return;
+    if (positionById.get(story.id) === index) return;
     const remaining = stories.filter((s) => s.id !== story.id);
     const before = remaining[index - 1];
     const after = remaining[index];
@@ -263,18 +269,23 @@ export function StoryQueue({
           Story queue
         </h2>
         {isFacilitator && (
-          <button
-            onClick={() => setComposing(true)}
-            data-lead={addLeads || undefined}
-            className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
-          >
-            + Add story
-          </button>
-        )}
-        {isFacilitator && jira.data?.connected && (
-          <button onClick={() => setImporting(true)} className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
-            Import from Jira
-          </button>
+          // One cluster: if the row is too narrow the two actions wrap together, never Import alone.
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {paused && <span id={pausedId} className="text-[12px] font-semibold text-(color:--tt-ink-mute)">Reconnecting…</span>}
+            <button
+              {...hold}
+              onClick={() => !paused && setComposing(true)}
+              data-lead={addLeads || undefined}
+              className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
+            >
+              Add story
+            </button>
+            {jiraConnected && (
+              <button {...hold} onClick={() => !paused && setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
+                Import
+              </button>
+            )}
+          </div>
         )}
       </div>
       {planning.length > 0 && (
@@ -296,11 +307,14 @@ export function StoryQueue({
         </div>
       )}
 
+      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
+
       {fail && (
         <ErrorRow
           fail={fail}
           onDismiss={onDismiss}
           onRetry={fail.retry && (() => run(fail.retry!))}
+          retryLocked={paused}
         />
       )}
 
@@ -309,14 +323,14 @@ export function StoryQueue({
         // for them — name who fills it instead.
         <p className="tt-sub px-2 py-3.5 text-center text-pretty">
           {isFacilitator
-            ? "Nothing queued. Add a story to get started."
+            ? jiraConnected ? "Nothing queued yet. Add a story or import one from Jira." : "Nothing queued yet. Add a story."
             : "Nothing queued yet — the facilitator deals the next story."}
         </p>
       )}
 
       <ul className="flex flex-col">
         {groups.map(parent => {
-          const children = allStories.filter(s => s.parentId === parent.id && !s.removedAt);
+          const children = childrenByParent.get(parent.id)!.active;
           const isAdopted = parent.planningRole === "context";
           const counted = isAdopted ? children.filter(child => child.planningRole !== "proposed") : children;
           const drafted = children.length - counted.length;
@@ -345,14 +359,15 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button {...hold} data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => !paused && onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
         {standalone.map((s) => {
-          const i = stories.findIndex(story => story.id === s.id);
-          const parkedDraftCount = parkedDraftCountOf(s);
-          const removedCount = parkedDraftCount > 0 ? 0 : removedCountOf(s);
+          const i = positionById.get(s.id)!;
+          const children = childrenByParent.get(s.id);
+          const parkedDraftCount = hasParkedDrafts(s) && s.id !== currentStoryId ? children?.drafted ?? 0 : 0;
+          const removedCount = parkedDraftCount > 0 ? 0 : children?.removed ?? 0;
           return (
           <li
             key={s.id}
@@ -368,7 +383,7 @@ export function StoryQueue({
                 className={"block text-[12px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
-                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
+                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-ink-soft)"> · current</span>}
               </span>
               {s.title && (
                 <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
@@ -383,11 +398,12 @@ export function StoryQueue({
               )}
               {parkedDraftCount > 0 && (isFacilitator && onContinueSplit ? (
                 <button
+                  {...hold}
                   type="button"
                   data-queue-drafts
                   aria-label={`Continue splitting ${nameOf(s)}, ${draftStoriesText(parkedDraftCount)}`}
                   className="tt-link inline-flex min-h-[44px] items-center text-left text-xs"
-                  onClick={() => onContinueSplit(s)}
+                  onClick={() => !paused && onContinueSplit(s)}
                 >
                   {draftStoriesText(parkedDraftCount)}
                 </button>
@@ -419,17 +435,20 @@ export function StoryQueue({
               isFacilitator &&
               s.id !== currentStoryId && (
                 <button
+                  {...hold}
                   data-queue-deal
                   data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
-                  onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
+                  onClick={() => { if (!paused) void (onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))); }}
                 >
                   Deal
                 </button>
               )}
             {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
-            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
+            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (paused ? (
+              <button {...hold} aria-label={`Reorder ${nameOf(s)}`} className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>Reorder</button>
+            ) : (
               <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
@@ -442,7 +461,7 @@ export function StoryQueue({
                   </label>
                 </>}
               </ActionMenu>
-            )}
+            ))}
           </li>
           );
         })}

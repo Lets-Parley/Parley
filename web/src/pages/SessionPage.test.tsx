@@ -130,6 +130,7 @@ let mockData: Envelope | null = null;
 let mockSessionError = false;
 let mockSessionHasData = true;
 let mockStatus = "stale";
+const retryConnection = vi.fn();
 
 vi.mock("../lib/useSession", () => ({
   REACTION_TTL_MS: 3000,
@@ -147,6 +148,7 @@ vi.mock("../lib/useSession", () => ({
     isLoading: false,
     isError: mockSessionError,
     status: mockStatus,
+    retryConnection,
     refetch: () => {},
     reactions: [],
   })),
@@ -163,6 +165,7 @@ beforeEach(() => {
   mockSessionError = false;
   mockSessionHasData = true;
   mockStatus = "stale";
+  retryConnection.mockClear();
   apiMeResponse = me;
   localStorage.clear();
   sessionStorage.clear();
@@ -275,13 +278,13 @@ describe("SessionPage wiring", () => {
     await waitFor(() => expect(screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ }).getAttribute("aria-checked")).toBe("true"));
   });
 
-  it("hands a member the space invite link from inside the room", async () => {
+  it("hands a member the room's invite link, which lands on this room", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderApp(<SessionPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1`);
   });
 
   it("announces a room that is still loading its component", async () => {
@@ -299,6 +302,12 @@ describe("SessionPage wiring", () => {
     } finally {
       lookup.mockRestore();
     }
+  });
+
+  it("starts a connection retry when the room is stale", async () => {
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry now" }));
+    expect(retryConnection).toHaveBeenCalledOnce();
   });
 
   it("plays classified transitions while the tab is hidden", async () => {
@@ -1164,7 +1173,7 @@ describe("SessionPage guest-link panel", () => {
     expect(screen.getByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Guest links for outsiders/ })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1#c=TEAM49`);
 
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.click(screen.getByRole("button", { name: /Guest links for outsiders/ }));

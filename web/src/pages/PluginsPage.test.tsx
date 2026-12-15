@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import type { Catalog, DescribedGrant, PluginPreview, PluginRegistry, PluginSettings } from "../lib/plugins";
 import { api, ApiError } from "../lib/api";
-import { PluginsPage } from "./PluginsPage";
+import { PluginsPage, ThemePanel } from "./PluginsPage";
+import { noOrgMemberships } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 /**
  * These are page-level: nothing is handed straight to a card. The registry and
@@ -42,6 +46,7 @@ vi.mock("../lib/api", async () => {
     ...actual,
     api: vi.fn(async (method: string, path: string, body?: unknown) => {
       calls.push([method, path, body]);
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
       if (method === "GET" && path === "/api/orgs/acme/admin/plugins") return registry;
       if (method === "POST" && path.endsWith("/preview")) return preview;
       if (method === "GET" && path === "/api/catalog") return catalog;
@@ -102,6 +107,28 @@ beforeEach(() => {
   };
 });
 
+// With nothing installed the picker has no trigger (A17), so tests that drive it install one bystander first.
+const bystander = { id: "bystander", name: "bystander", version: "1.0.0", enabled: true, provides: [], health: { state: "healthy", reason: "" }, grants: [] };
+const withBystander = () => beforeEach(() => {
+  registry = { ...registry, installs: [bystander] } as typeof registry;
+});
+
+describe("the empty state", () => {
+  it("offers one install entry point: the empty card's Browse catalog lead (A17)", async () => {
+    render();
+    await screen.findByRole("heading", { name: "Nothing is installed" });
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    const ways = screen.getAllByRole("link", { name: /Browse catalog/ });
+    expect(ways).toHaveLength(1);
+    expect(ways[0].hasAttribute("data-lead")).toBe(true);
+  });
+
+  it("still opens the install flow from a catalog ?install= link with nothing installed", async () => {
+    renderApp(routed, { route: "/o/acme/admin/plugins?install=d1/k1" });
+    expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
+  });
+});
+
 describe("plugin registry recovery", () => {
   it("retries a failed registry load", async () => {
     const original = vi.mocked(api).getMockImplementation()!;
@@ -123,6 +150,7 @@ describe("plugin registry recovery", () => {
 });
 
 describe("the consent conversation", () => {
+  withBystander();
   it("names what a capability permits in consequence and expands the wildcard in full", async () => {
     render();
     const user = userEvent.setup();
@@ -345,12 +373,11 @@ describe("health", () => {
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
       );
     });
-    const confirm = screen.getByRole("button", { name: /uninstall for good/i });
-    // Armed at the spot the first click landed, so it holds off a double-click.
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
-    // Focus lands on the safe action, never the confirm.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    // The one destructive confirm: a dialog, focus on the safe action.
+    const dialog = screen.getByRole("dialog", { name: "Uninstall retro?" });
+    const confirm = within(dialog).getByRole("button", { name: /uninstall for good/i });
+    expect(confirm.classList.contains("tt-btn-danger")).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await user.click(confirm);
     expect(await screen.findByText(/Retrospective \(3\)/)).toBeTruthy();
   });
@@ -423,6 +450,35 @@ describe("health", () => {
     expect(within(large).queryByText("Running")).toBeNull();
     expect(small.querySelector("details")?.open).toBe(true);
     expect(large.querySelector("details")?.open).toBe(false);
+  });
+
+  it("tells an operator switch-off from the breaker giving up, in the table and on the card", async () => {
+    const off = (id: string, reason: string) => ({ id, name: id, version: "1.0.0", enabled: false, provides: [], health: { state: "disabled", reason }, grants: [] });
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [off("calm", "an operator switched it off"), off("flaky", "it failed repeatedly, so calls to it are being refused until the cooldown expires")],
+    } as unknown as PluginRegistry;
+    render();
+    const status = async (name: string) => (await screen.findByRole("cell", { name: new RegExp(`^${name}`) })).closest("tr")!.querySelectorAll("td")[2].textContent;
+    expect(await status("calm")).toBe("Disabled — an operator switched it off");
+    expect(await status("flaky")).toBe("Disabled — it failed repeatedly, so calls to it are being refused until the cooldown expires");
+    await userEvent.click(screen.getByRole("button", { name: "Manage flaky" }));
+    const card = (await screen.findByRole("heading", { name: /flaky/ })).closest("article") as HTMLElement;
+    expect(card.textContent).toContain("Disabled — it failed repeatedly");
+  });
+
+  it("gives a switched-off plugin one quiet status in the table, not Disabled plus Off", async () => {
+    registry = {
+      hostRunning: true,
+      secretsAvailable: true,
+      installs: [{ id: "large", name: "large", version: "1.0.0", enabled: false, provides: [], health: { state: "disabled", reason: "" }, grants: [] }],
+    } as unknown as PluginRegistry;
+    render();
+    const row = (await screen.findByRole("cell", { name: /^large/ })).closest("tr") as HTMLElement;
+    expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["large1.0.0", "1.0.0", "Disabled", "Manage"]);
+    expect(row.querySelector(".tt-badge-stop")).toBeNull();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Plugin", "Version", "Status", "Actions"]);
   });
 
   it("keeps the approval checkbox in one group with the button it gates", async () => {
@@ -501,8 +557,43 @@ describe("themes", () => {
     },
   };
 
-  it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
+  // Hidden from the page (packs write --color-*, which Tabletop never reads),
+  // so the panel is tested on its own; the routes it calls stay.
+  const renderPanel = () => renderApp(<ThemePanel org="acme" onSay={() => {}} />);
+
+  it("is not on the plugins page, and with no pack applied neither is a reset", async () => {
     render();
+    await screen.findByRole("heading", { name: "Nothing is installed" });
+    expect(screen.queryByRole("heading", { name: "Theme packs" })).toBeNull();
+    expect(screen.queryByLabelText(/theme pack file/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(document.querySelector("[data-theme-reset]")).toBeNull();
+  });
+
+  it("keeps a literal-color reset on the page while a stored pack is applied in this browser", async () => {
+    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
+    render();
+    expect(await screen.findByText("A theme pack is applied in this browser.")).toBeTruthy();
+    const reset = screen.getByRole("button", { name: "Reset" });
+    const style = (reset.getAttribute("style") ?? "").toLowerCase();
+    expect(style).not.toContain("var(");
+    expect(style).toMatch(/background:\s*rgb\(255, 255, 255\)/);
+    expect(reset.className).toBe("");
+    await userEvent.setup().click(reset);
+    expect(localStorage.getItem("parley:theme-pack")).toBe(null);
+    expect(calls.some(([m, p]) => m === "DELETE" && p === "/api/orgs/acme/admin/plugins/themes")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  it("puts the theme file input in the same drop surface as the bundle upload", async () => {
+    renderPanel();
+    const input = (await screen.findByLabelText(/Theme pack file/)) as HTMLInputElement;
+    expect(input.closest(".tt-drop")).not.toBeNull();
+    expect(input.accept).toBe("application/json,.json");
+  });
+
+  it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
+    renderPanel();
     const user = userEvent.setup();
     await user.upload(
       await screen.findByLabelText(/theme pack file/i),
@@ -524,7 +615,7 @@ describe("themes", () => {
 
   it("offers a reset drawn in literal colors, so a hostile pack cannot hide it", async () => {
     localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
-    render();
+    renderPanel();
     const reset = await screen.findByRole("button", { name: /reset to the built-in palette/i });
     // Not a single themeable token: a control painted in --color-accent on
     // --color-surface is exactly what a hostile pack turns invisible.
@@ -546,6 +637,7 @@ describe("themes", () => {
 });
 
 describe("a payload shaped like the real API response", () => {
+  withBystander();
   // The type says provides/added/removed are string[]/DescribedGrant[], so a
   // fixture built by hand from the type is free to lie about what the server
   // actually sends. The Go handler used to marshal an unset slice as JSON
@@ -668,6 +760,7 @@ it("has no accessibility violations", async () => {
 });
 
 describe("installing by digest", () => {
+  withBystander();
   it("installs a catalog version by its digest and key id", async () => {
     render();
     const user = userEvent.setup();
@@ -704,19 +797,17 @@ describe("installing by digest", () => {
     expect(screen.queryByRole("button", { name: "Roll back to 2.0.0" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     expect(calls.some(([, p]) => p.endsWith("/rollback"))).toBe(false);
-    const confirm = screen.getByRole("button", { name: "Confirm rollback to 1.0.0" });
-    expect(document.activeElement).toBe(confirm);
-    expect(screen.getByText(/Confirm moving reporter from 2\.0\.0 to 1\.0\.0, or cancel\./)).toBeTruthy();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("button", { name: "Confirm rollback to 1.0.0" })).toBeNull();
+    // The one confirm dialog: focus on the safe choice, red on the action.
+    let dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
+    expect(dialog.textContent).toMatch(/moves from 2\.0\.0 to 1\.0\.0/);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }).classList.contains("tt-btn-danger")).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Move reporter to 1.0.0?" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
     await expectNoViolations(container);
-    // Tab to Cancel keeps it armed; a blur with no new focus (a click that
-    // does not focus, as in Safari) does not disarm it.
-    await user.tab();
-    expect(document.activeElement?.textContent).toBe("Cancel");
-    fireEvent.blur(document.activeElement as HTMLElement, { relatedTarget: null });
-    await user.click(screen.getByRole("button", { name: "Confirm rollback to 1.0.0" }));
+    dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
+    await user.click(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }));
     const rollback = calls.find(([m, p]) => m === "POST" && p === "/api/orgs/acme/admin/plugins/p1/rollback");
     expect(rollback?.[2]).toEqual({ digest: "d1", key_id: "k1" });
     await expectNoViolations(container);
@@ -808,8 +899,9 @@ describe("installing by digest", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Upgrade to 0.1.1" }));
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" })).toBeTruthy();
-    expect(screen.getByText(/Confirm moving reporter from 0\.1\.0 to 0\.1\.1/)).toBeTruthy();
+    // An upgrade is not destruction: no stop fill (A26).
+    expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" }).classList.contains("tt-btn-danger")).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Move reporter to 0.1.1?" }).textContent).toMatch(/moves from 0\.1\.0 to 0\.1\.1/);
   });
 
   it("points an empty catalog at the page where bundles are added", async () => {
@@ -889,19 +981,24 @@ describe("installing by digest", () => {
       expect(screen.queryByRole("button", { name: /^(Install|Upgrade to|Roll back to) reporter/ })).toBeNull();
     });
 
-    it("closes the picker on a pick and returns to nothing chosen on Not now", async () => {
+    it("closes the picker on a pick and returns to the picker on Not now", async () => {
       const { container } = render();
       const user = userEvent.setup();
       expect(container.querySelector("[data-consent]")).toBeNull();
       await user.click(await chip(/^reporter 1\.0\.0,/));
       expect(screen.queryByRole("dialog", { name: "Install from the catalog" })).toBeNull();
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
-      // The consent is modal, so the way out is Not now.
+      // The consent is modal, so the way out is Not now, and it leads back to the versions.
       await user.click(screen.getByRole("button", { name: "Not now" }));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
       expect(container.querySelector("[data-consent]")).toBeNull();
+      const picker = await screen.findByRole("dialog", { name: "Install from the catalog" });
+      // Its Cancel still hands focus back to Install, not to the page body.
+      await user.click(within(picker).getByRole("button", { name: "Cancel" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Install" }));
+      await user.click(screen.getByRole("button", { name: "Install" }));
       // Picking again by keyboard reopens it.
-      (await chip(/^reporter 1\.0\.0,/)).focus();
+      screen.getByRole("button", { name: /^reporter 1\.0\.0,/ }).focus();
       await user.keyboard(" ");
       expect(await screen.findByText(/Can send anything it holds/)).toBeTruthy();
     });
@@ -1173,6 +1270,44 @@ describe("plugin settings", () => {
     expect(gets.length).toBe(2);
   });
 
+  it.each(["hanging", "rejected"])("keeps confirmed settings editable after a %s readback", async (refresh) => {
+    const path = "/api/orgs/acme/admin/plugins/p1/settings";
+    let saved: PluginSettings | undefined;
+    let refreshed = false;
+    settingsReply = (method, body) => {
+      if (method === "PUT") {
+        saved = { ...settings, values: body as PluginSettings["values"] };
+        return saved;
+      }
+      if (saved && !refreshed) {
+        refreshed = true;
+        if (refresh === "rejected") throw new Error("Could not refresh settings");
+        return new Promise<never>(() => {});
+      }
+      return saved ?? settings;
+    };
+
+    const user = await open();
+    await user.clear(screen.getByLabelText("Channel"));
+    await user.type(screen.getByLabelText("Channel"), "#reports");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByText("Settings saved.");
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Save settings" })).disabled).toBe(false);
+    const channel = screen.getByLabelText<HTMLInputElement>("Channel");
+    expect(channel.disabled).toBe(false);
+    expect(channel.value).toBe("#reports");
+
+    if (refresh === "rejected") {
+      expect((await screen.findByRole("alert")).textContent).toContain("Could not refresh settings");
+      await user.click(screen.getByRole("button", { name: "Retry settings" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(calls.filter(([m, p]) => m === "GET" && p === path)).toHaveLength(3);
+    } else {
+      expect(refreshed).toBe(true);
+    }
+    expect(calls.filter(([m, p]) => m === "PUT" && p === path)).toHaveLength(1);
+  });
+
   it("shows the server's refusal beside each field it names", async () => {
     refuse();
     const user = await open();
@@ -1226,12 +1361,9 @@ describe("the upgrade consent", () => {
 describe("navigation", () => {
   it("offers a way back to the org and home, so the page is not a dead end", async () => {
     render();
-    await screen.findByRole("heading", { name: "Theme packs", level: 2 });
+    await screen.findByRole("heading", { name: "Nothing is installed" });
     // The same hub header as the other admin tabs.
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Admin");
-    // The theme file input sits in the same drop surface as the bundle upload.
-    expect(screen.getByLabelText(/Theme pack file/).closest(".tt-drop")).not.toBeNull();
-    expect((screen.getByLabelText(/Theme pack file/) as HTMLInputElement).accept).toBe("application/json,.json");
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Spaces" }).getAttribute("href")).toBe("/o/acme");
     expect(screen.getByRole("link", { name: "Back to Admin" }).getAttribute("href")).toBe("/o/acme/admin/spaces");

@@ -71,7 +71,7 @@ reviewed fresh-round selection; adoption away from a live or unsaved-revealed
 parent requires explicit review. Scope changes preserve prior estimates as Needs
 review and restart only the affected active round. A Poker acceptance requires a
 revealed nonempty round and current story/content/scope/round; direct acceptance
-is separately labeled Facilitator-set and validated against the copied deck.
+is separately labeled "Set by the facilitator" and validated against the copied deck.
 No hidden votes are added to acceptance metadata or to future publication data.
 
 `internal/api/poker_child_rounds_test.go` covers canceled and stale switches,

@@ -36,6 +36,7 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"POST /api/sessions/{id}/publication/approve":                    {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/jira/search":                            {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/jira/import":                            {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/write":                             {status: http.StatusForbidden},
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  {status: http.StatusForbidden},
@@ -73,6 +74,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/orgs/{org}/jira/connection":      {status: http.StatusNotFound},
 	"DELETE /api/orgs/{org}/jira/connection":   {status: http.StatusNotFound},
 	"PUT /api/orgs/{org}/jira/connection/site": {status: http.StatusNotFound},
+	// Enabled, 403 (TestJiraEstimateFieldOwnerOnly).
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
 	// The socket is not an HTTP status, so it is exercised by the WebSocket
 	// tests instead: a guest connects to the bound room, and expiry and
 	// revocation both sever it.
@@ -166,6 +170,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// wider than the grant. rejectLinkPrincipal refuses it at the door, the
 	// same 403 the public space read answers, before any passcode is compared.
 	"POST /api/orgs/{org}/spaces/{slug}/invite": {status: http.StatusForbidden},
+	// Enrolling is the invite's widest grant, so a link guest is refused at
+	// the door (and again in SQL).
+	"POST /api/orgs/{org}/spaces/{slug}/enroll": {status: http.StatusForbidden},
 	"PATCH /api/orgs/{org}/spaces/{slug}":       {status: http.StatusNotFound},
 	// Owner-only, and behind requireOrgMember, which a link guest fails first:
 	// 404, the same answer the other owner routes give it.
@@ -241,6 +248,8 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/orgs/{org}/admin/audit":                     {status: http.StatusUnauthorized},
 	"GET /api/orgs/{org}/admin/audit/settings":            {status: http.StatusUnauthorized},
 	"PATCH /api/orgs/{org}/admin/audit/settings":          {status: http.StatusUnauthorized},
+	"GET /api/orgs/{org}/admin/invites/settings":          {status: http.StatusUnauthorized},
+	"PATCH /api/orgs/{org}/admin/invites/settings":        {status: http.StatusUnauthorized},
 
 	// The bound room. Reading it and taking part in it is the whole grant.
 	"GET /api/sessions/{id}/": {status: http.StatusOK},

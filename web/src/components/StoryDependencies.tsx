@@ -114,7 +114,7 @@ export function TicketEstimate({ story }: { story: Story }) {
   if (story.estimateNeedsReview) return <>Needs review · previous {points}</>;
   return (
     <>
-      {points} · {provenanceText(story.estimateProvenance)}
+      {points}{provenanceText(story.estimateProvenance) && ` · ${provenanceText(story.estimateProvenance)}`}
     </>
   );
 }

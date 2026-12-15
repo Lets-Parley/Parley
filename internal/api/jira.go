@@ -352,7 +352,7 @@ func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 	}
 	stories := make([]poker.NewStory, 0, len(issues))
 	for _, i := range issues {
-		st := poker.NewStory{Title: jiraTitle(i.Summary, i.Key), Ref: i.Key}
+		st := poker.NewStory{Title: jiraTitle(i.Summary, i.Key), Ref: i.Key, JiraCloudID: i.CloudID, JiraKey: i.Key}
 		if msg := poker.ValidStory(st.Title, st.Ref); msg != "" {
 			http.Error(w, `{"error":"`+msg+`"}`, http.StatusBadRequest)
 			return

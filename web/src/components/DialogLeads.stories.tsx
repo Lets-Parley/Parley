@@ -145,7 +145,7 @@ const manageRender = () => <RoomManageModal org="acme" slug="platform-team" room
 const manage = dialogLeads(/^Rename$/);
 export const ManageRoomPhone: Story = { render: manageRender, ...manage[0] };
 export const ManageRoomWide: Story = { render: manageRender, ...manage[1] };
-const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room" }))));
+const deleting = dialogLeads(/^Delete for everyone$/, async (body) => void (await userEvent.click(await within(body).findByRole("button", { name: "Delete this room…" }))));
 export const DeleteRoomPhone: Story = { render: manageRender, ...deleting[0] };
 export const DeleteRoomWide: Story = { render: manageRender, ...deleting[1] };
 
@@ -204,11 +204,19 @@ export const PublicationConnectingReadable: Story = {
   },
 };
 
-/** The connection never loads: Close publication review is the dialog's one lead. */
-const refused = dialogLeads(/^Close publication review$/, async (body) => {
-  window.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch;
-  await userEvent.click(await within(body).findByRole("button", { name: /GitHub/ }));
-  await within(body).findByRole("alert");
+/** The connection never loads: the error row offers Try again, Close stays quiet, and nothing wears the edge. */
+const refusedAt = (value: "phone" | "wide1440"): Story => ({
+  render: pubRender,
+  globals: { viewport: { value, isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    window.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch;
+    await userEvent.click(await within(body).findByRole("button", { name: /GitHub/ }));
+    const alert = await within(body).findByRole("alert");
+    await expect(within(alert).getByRole("button", { name: "Try again" }).checkVisibility()).toBe(true);
+    await expect(within(body).getByRole("button", { name: "Close publication review" }).hasAttribute("data-lead")).toBe(false);
+    await expect(edgedControls(body).length).toBe(0);
+  },
 });
-export const PublicationRefusedPhone: Story = { render: pubRender, ...refused[0] };
-export const PublicationRefusedWide: Story = { render: pubRender, ...refused[1] };
+export const PublicationRefusedPhone: Story = refusedAt("phone");
+export const PublicationRefusedWide: Story = refusedAt("wide1440");

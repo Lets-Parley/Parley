@@ -10,6 +10,9 @@ import { api, NetworkError, type Me } from "../lib/api";
 import { Landing } from "./Landing";
 import { createSpacePath } from "../lib/paths";
 import { expectNoViolations } from "../test/axe";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
 // A link guest: GET /api/me succeeds for them too, but linkSessionId is what

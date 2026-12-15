@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,9 @@ import (
 
 const jiraSite = "11111111-1111-4111-8111-111111111111"
 
+// fieldListStatus, when set, is the status the fake answers /field with.
+var fieldListStatus atomic.Int32
+
 // fakeAtlassian answers the token endpoint and accessible-resources.
 func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 	return func(ctx context.Context, r plugin.FetchRequest) (*plugin.FetchResponse, error) {
@@ -35,8 +39,19 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 			return &plugin.FetchResponse{Status: 200, Headers: map[string]string{"Content-Type": "application/json"},
 				Body: []byte(`{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`)}, nil
 		}
+		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/field") {
+			if s := fieldListStatus.Load(); s != 0 {
+				return &plugin.FetchResponse{Status: int(s), Body: []byte("UPSTREAM-SECRET")}, nil
+			}
+			return &plugin.FetchResponse{Status: 200, Body: []byte(`[{"id":"customfield_10016","name":"Story point estimate","custom":true,"schema":{"type":"number"}},` +
+				`{"id":"customfield_10026","name":"Story Points","custom":true,"schema":{"type":"number"}},` +
+				`{"id":"customfield_10020","name":"Sprint","custom":true,"schema":{"type":"array"}},{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string"}}]`)}, nil
+		}
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
 			return fakeJiraSearch(r)
+		}
+		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok && (r.Method == "PUT" || strings.Contains(key, "?fields=customfield_")) {
+			return fakeJiraField(r, strings.SplitN(key, "?", 2)[0])
 		}
 		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok {
 			key = strings.TrimSuffix(key, "?fields=summary")
