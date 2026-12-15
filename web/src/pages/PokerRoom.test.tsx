@@ -783,7 +783,7 @@ describe("PokerRoom save offer", () => {
     await userEvent.click(toggle);
     const deck = screen.getByRole("group", { name: "Choose a different estimate" });
     expect(within(deck).getAllByRole("button", { pressed: false }).map((b) => b.textContent)).toEqual(["1", "2", "5", "8"]);
-    expect(within(deck).getByRole("button", { pressed: true }).textContent).toBe("3");
+    expect(within(deck).getByRole("button", { pressed: true }).textContent).toBe("3, consensus");
     await userEvent.click(within(deck).getByRole("button", { name: "8" }));
     await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
     await screen.findByText("Estimate 8 set by the facilitator");
@@ -820,7 +820,7 @@ describe("PokerRoom save offer", () => {
     renderApp(<PokerRoom env={revealed(3)} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
     const deck = screen.getByRole("group", { name: "Choose a different estimate" });
-    expect(within(deck).getByRole("button", { name: "3, the consensus" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(deck).getByRole("button", { name: /^3 ?, ?consensus$/ }).getAttribute("aria-pressed")).toBe("true");
     expect(within(deck).queryByRole("button", { name: /instead$/ })).toBeNull();
     await userEvent.click(within(deck).getByRole("button", { name: "5" }));
     expect(within(deck).getByRole("button", { name: "Save 5 instead" })).toBeTruthy();
@@ -884,6 +884,63 @@ describe("PokerRoom save offer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
     await screen.findByText("Estimate 8 set by the facilitator");
     expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+  });
+
+  it("offers the new round's save after an override on a top-level story", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    Object.assign(env.state.stories[0], { contentRevision: 4, scopeRevision: 0 });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Choose a different estimate" })).getByRole("button", { name: "8" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    const saved = structuredClone(env);
+    Object.assign(saved.state.stories[0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: null, contentRevision: 5 });
+    rerender(<PokerRoom env={saved} me={dana} />);
+    // Same round: the override reads as saved.
+    expect(screen.getByText("Saved 8 to")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save 3 to story" })).toBeNull();
+    // A new round settles on 5: the room offers that save, not a stale "Saved 8".
+    const revoted = structuredClone(saved);
+    revoted.state.roundVersion = 8;
+    revoted.state.stories[0].results = { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true };
+    rerender(<PokerRoom env={revoted} me={dana} />);
+    expect(screen.getByRole("button", { name: "Save 5 to story" }).hasAttribute("data-lead")).toBe(true);
+    expect(screen.getByRole("button", { name: "Save a different value" })).toBeTruthy();
+    expect(screen.queryByText("Saved 8 to")).toBeNull();
+  });
+
+  it("still reads a legacy estimate with no accepted round as saved", () => {
+    const env = revealed(3);
+    Object.assign(env.state.stories[0], { estimate: "5", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: null });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText("Saved 5 to")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save 3 to story" })).toBeNull();
+  });
+
+  it("lets the facilitator change a value already saved this round", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    Object.assign(env.state.stories[0], { estimate: "3", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: 7, contentRevision: 5, scopeRevision: 0 });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText("Saved 3 to")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Change the saved value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    expect(within(deck).getByRole("button", { name: /^3 ?, ?saved$/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(deck).queryByRole("button", { name: /instead$/ })).toBeNull();
+    await userEvent.click(within(deck).getByRole("button", { name: "5" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 5 instead" }));
+    await screen.findByText("Estimate 5 set by the facilitator");
+    const [path, init] = roomCalls(fetchSpy)[0] as [string, RequestInit];
+    expect(path).toBe("/api/sessions/sess-1/actions/story");
+    expect(JSON.parse(String(init.body))).toEqual({ storyId: "story-1", estimate: "5", acceptanceMode: "facilitator-set", expectedRevision: 5, expectedScopeRevision: 0 });
+    const changed = structuredClone(env);
+    Object.assign(changed.state.stories[0], { estimate: "5", estimateProvenance: "facilitator-set", acceptedRoundVersion: null, contentRevision: 6 });
+    rerender(<PokerRoom env={changed} me={dana} />);
+    expect(screen.getByText("Saved 5 to")).toBeTruthy();
   });
 
   it("does not offer a member a different value", () => {
@@ -1809,7 +1866,8 @@ it("sends the observed identity and round when dealing an unvoted child", async 
  expect(JSON.parse((roomCalls(spy)[0][1] as RequestInit).body as string)).toMatchObject({storyId:"child",expectedCurrentStoryId:"story-1",expectedRoundVersion:17});
 });
 
-it.each(["historical", "facilitator-set"])("keeps real nullable flat %s estimates Saved", (provenance) => {
+// A flat facilitator-set estimate has no round either; it reads as saved only in the round it was set (#1396).
+it.each(["historical", "poker"])("keeps real nullable flat %s estimates Saved", (provenance) => {
  const env=envelope({facilitatorId:me.id,revealed:true});env.state.roundVersion=17;
  Object.assign(env.state.stories[0],{parentId:null,splitRevision:0,estimate:"3",acceptedRoundVersion:null,estimateProvenance:provenance});
  renderApp(<PokerRoom env={env} me={me}/>);

@@ -1557,3 +1557,35 @@ export const OverrideDeckAt1440Dark = overrideOpen("w1440", "dark");
 export const OverrideDeckPhone = overrideOpen("phone", "light");
 export const OverrideDeckPhoneDark = overrideOpen("phone", "dark");
 export const OverrideDeckLongFacesPhone = overrideOpen("phone", "light", ["1", "2", "3", "5", "8", "13", "100", "XXL"]);
+
+/** A value saved this round can still be changed from the table (#1396): the same deck opens on the saved card. */
+function savedEnv(): Envelope {
+  const e = overrideEnv();
+  e.state.roundVersion = 3;
+  Object.assign(e.state.stories[0], { estimate: "5", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: 3 });
+  return e;
+}
+const savedState = (w: "phone" | "w1440", theme: "light" | "dark", open: boolean): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: savedEnv() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^Saved 5 to/);
+    const change = await canvas.findByRole("button", { name: "Change the saved value" });
+    if (!open) return;
+    await userEvent.click(change);
+    const deck = await canvas.findByRole("group", { name: "Choose a different estimate" });
+    await expect(within(deck).getByRole("button", { name: /^5 ?, ?saved$/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await expect(within(deck).getByRole("button", { name: "Save 8 instead" })).toBeVisible();
+  },
+});
+export const SavedChangeAt1440 = savedState("w1440", "light", false);
+export const SavedChangeAt1440Dark = savedState("w1440", "dark", false);
+export const SavedChangePhone = savedState("phone", "light", false);
+export const SavedChangePhoneDark = savedState("phone", "dark", false);
+export const SavedChangeOpenAt1440 = savedState("w1440", "light", true);
+export const SavedChangeOpenAt1440Dark = savedState("w1440", "dark", true);
+export const SavedChangeOpenPhone = savedState("phone", "light", true);
+export const SavedChangeOpenPhoneDark = savedState("phone", "dark", true);
