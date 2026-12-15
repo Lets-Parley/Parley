@@ -358,7 +358,9 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
       <h1 className={title}>{env.title}</h1>
       {session.status !== "live" && (
         <div role="status" className="tt-note flex-col items-start">
-          {session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
+          {env.kind !== "poker"
+            ? session.status === "stale" ? "Connection lost — showing the last saved room state." : "Reconnecting…"
+            : session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
           {session.status === "stale" && <button type="button" className={buttonQuiet} onClick={() => void session.refetch()}>Retry now</button>}
         </div>
       )}

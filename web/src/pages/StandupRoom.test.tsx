@@ -792,7 +792,7 @@ describe("StandupRoom ending the session", () => {
       await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
       await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
 
-      const closed = await screen.findByText("Session closed — members can still open the results");
+      const closed = await screen.findByText("Room ended — members can still open the results");
       expect(closed.closest("[aria-live='polite']")).toBeTruthy();
       expect(container.querySelector("[data-toast]")?.textContent).toBe("");
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
@@ -800,9 +800,9 @@ describe("StandupRoom ending the session", () => {
       rerender(<StandupRoom env={{ ...env, version: 2, endedAt: "2026-08-18T10:30:00.000Z" }} me={me} />);
       expect(screen.getByRole("heading", { name: "This room has ended" })).toBe(document.activeElement);
       expect(screen.queryByRole("button", { name: "Give kudos" })).toBeNull();
-      expect(screen.queryByText("Session closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
       rerender(<StandupRoom env={{ ...env, version: 3 }} me={me} />);
-      expect(screen.queryByText("Session closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
     } finally {
       fetchSpy.mockRestore();
     }
@@ -828,7 +828,7 @@ describe("StandupRoom ending the session", () => {
       await act(async () => acknowledge(new Response(null, { status: 204 })));
 
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
-      expect(screen.queryByText("Session closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
     } finally {
       acknowledge(new Response(null, { status: 204 }));
       fetchSpy.mockRestore();
@@ -920,7 +920,7 @@ describe("StandupRoom ending the session", () => {
   it("keeps the session open when the final save fails", async () => {
     // Ending is irreversible from the facilitator's side and retrying is not,
     // so a failed last save must stop the DELETE rather than close over it.
-    // "Could not save" and "Session closed" must never both be true.
+    // "Could not save" and "Room ended" must never both be true.
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (String(url).includes("/plugins/panels")) return new Response("[]", { status: 200 });
       if (String(url).endsWith("/actions/standup") && (init as RequestInit)?.method === "PUT") {
@@ -938,7 +938,7 @@ describe("StandupRoom ending the session", () => {
     ).toHaveLength(0);
     // The form's own "Could not save" alert stands beside this one.
     expect(screen.getAllByRole("alert").some((a) => /still open/i.test(a.textContent ?? ""))).toBe(true);
-    expect(screen.queryByText(/session closed/i)).toBeNull();
+    expect(screen.queryByText(/room ended/i)).toBeNull();
     fetchSpy.mockRestore();
   });
 
@@ -1130,8 +1130,9 @@ describe("StandupRoom readiness", () => {
     // heading says what the names mean, and color is never the only copy.
     const who = screen.getByTestId("ready-roster");
     expect(who.textContent).toMatch(/still writing/i);
-    expect(who.textContent).toMatch(/Marcus Okonjo/);
-    expect(who.textContent).toMatch(/Priya Raman/);
+    // The viewer is Marcus: the line says "You", not his own name back to him.
+    expect(who.textContent).toContain("You and Priya Raman are still writing.");
+    expect(who.textContent).not.toMatch(/Marcus Okonjo/);
     // Dana is ready, so the room is not waiting on her and she is not named.
     expect(who.textContent).not.toMatch(/Dana Whitfield/);
   });
@@ -1241,7 +1242,7 @@ describe("StandupRoom audit D-007..D-010", () => {
     );
     const roster = screen.getByTestId("ready-roster").textContent ?? "";
     expect(roster).not.toMatch(/everyone is ready/i);
-    expect(roster).toMatch(/still writing/i);
+    expect(roster).toContain("You are still writing.");
   });
 
   it("says everyone is ready for a lone ready speaker", () => {
@@ -2636,8 +2637,7 @@ describe("StandupRoom polish", () => {
     (env.state as unknown as { entries: StandupEntry[] }).entries[0].ready = true;
     renderApp(<StandupRoom env={envelope({ phase: "gathering", state: readyState() })} me={me} />);
     const roster = screen.getByTestId("ready-roster");
-    expect(roster.textContent).toMatch(/Marcus Okonjo/);
-    expect(roster.textContent).not.toMatch(/Dana Whitfield/);
+    expect(roster.textContent).toBe("You and Priya Raman are still writing.");
   });
 
   it("says so plainly when the whole room is ready", () => {
@@ -2819,7 +2819,7 @@ function commitmentActions(text: string) {
 
 async function askToRemove(text: string) {
   await userEvent.click(commitmentActions(text));
-  await userEvent.click(within(row(text)).getByRole("button", { name: "Remove" }));
+  await userEvent.click(within(row(text)).getByRole("button", { name: "Delete" }));
 }
 
 describe("StandupRoom carrying over", () => {
@@ -2922,11 +2922,11 @@ describe("StandupRoom carrying over", () => {
     const f = mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }, { text: "beta" }])} me={me} />);
     // Both start unanswered: neither says "not yet".
-    expect(row("alpha").textContent).not.toMatch(/not yet/i);
+    expect(row("alpha").textContent).not.toMatch(/it carries over/i);
     await userEvent.click(within(row("alpha")).getByRole("button", { name: /^still on it$/i }));
-    await waitFor(() => expect(row("alpha").textContent).toMatch(/not yet/i));
+    await waitFor(() => expect(row("alpha").textContent).toMatch(/it carries over/i));
     // Beta was never answered, so it must not be rendered as a No.
-    expect(row("beta").textContent).not.toMatch(/not yet/i);
+    expect(row("beta").textContent).not.toMatch(/it carries over/i);
     expect(within(row("beta")).getByRole("button", { name: /^still on it$/i })).toBeDefined();
     const [path, init] = roomCalls(f)[0] as [string, RequestInit];
     expect(path).toBe("/api/sessions/sess-1/actions/answer");
@@ -2941,11 +2941,11 @@ describe("StandupRoom carrying over", () => {
     mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
     await userEvent.click(within(row("alpha")).getByRole("button", { name: /^still on it$/i }));
-    await waitFor(() => expect(row("alpha").textContent).toMatch(/not yet/i));
+    await waitFor(() => expect(row("alpha").textContent).toMatch(/it carries over/i));
     await userEvent.click(within(row("alpha")).getByRole("button", { name: /change/i }));
-    expect(within(row("alpha")).getByRole("button", { name: /^done$/i })).toBeDefined();
+    expect(within(row("alpha")).getByRole("button", { name: /^landed$/i })).toBeDefined();
     expect(within(row("alpha")).getByRole("button", { name: /^still on it$/i })).toBeDefined();
-    expect(row("alpha").textContent).not.toMatch(/not yet/i);
+    expect(row("alpha").textContent).not.toMatch(/it carries over/i);
   });
 
   it("drops through the drop action before the round too", async () => {
@@ -2960,7 +2960,7 @@ describe("StandupRoom carrying over", () => {
   it("sends done:true for yes, and never a userId", async () => {
     const f = mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
-    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^done$/i }));
+    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^landed$/i }));
     const [path, init] = roomCalls(f)[0] as [string, RequestInit];
     expect(path).toBe("/api/sessions/sess-1/actions/answer");
     expect(JSON.parse(init.body as string)).toEqual({ id: "c1", done: true, undoReceipt: true });
@@ -2984,17 +2984,17 @@ describe("StandupRoom carrying over", () => {
     // Destructive and unrecoverable, so the first click only asks.
     await askToRemove("alpha");
     expect(roomCalls(f)).toHaveLength(0);
-    await userEvent.click(within(row("alpha")).getByRole("button", { name: /remove it/i }));
+    await userEvent.click(within(row("alpha")).getByRole("button", { name: /delete it/i }));
     const [path, init] = roomCalls(f)[0] as [string, RequestInit];
     expect(path).toBe("/api/sessions/sess-1/actions/remove");
     expect(JSON.parse(init.body as string)).toEqual({ id: "c1" });
   });
 
-  it("gives a keyboard two real steps: Enter on Remove twice does not delete", async () => {
+  it("gives a keyboard two real steps: Enter on Delete twice does not delete", async () => {
     // The confirming and non-confirming states used to render the same element
     // types with no key, so React reconciled in place: the focused button stayed
-    // the focused button while its accessible name silently mutated from Remove
-    // to "Remove it". Two Enter presses then deleted the commitment with no
+    // the focused button while its accessible name silently mutated from Delete
+    // to "Delete it". Two Enter presses then deleted the commitment with no
     // second step at all for anyone not watching the label change.
     const f = mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
@@ -3006,10 +3006,10 @@ describe("StandupRoom carrying over", () => {
     const labels = within(row("alpha"))
       .getAllByRole("button")
       .map((b) => b.textContent);
-    expect(labels.indexOf("Keep it")).toBeLessThan(labels.indexOf("Remove it"));
+    expect(labels.indexOf("Keep it")).toBeLessThan(labels.indexOf("Delete it"));
     expect(document.activeElement?.textContent).toBe("Keep it");
     // And the change is announced through the page's one polite region.
-    expect(pageStatus().textContent).toMatch(/remove this commitment/i);
+    expect(pageStatus().textContent).toMatch(/delete this commitment/i);
 
     await userEvent.keyboard("{Enter}");
     expect(roomCalls(f)).toHaveLength(0);
@@ -3021,10 +3021,10 @@ describe("StandupRoom carrying over", () => {
     const f = mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
     await askToRemove("alpha");
-    expect(within(row("alpha")).getByRole("button", { name: /remove it/i })).toBeDefined();
+    expect(within(row("alpha")).getByRole("button", { name: /delete it/i })).toBeDefined();
     await userEvent.keyboard("{Escape}");
     expect(roomCalls(f)).toHaveLength(0);
-    expect(within(row("alpha")).queryByRole("button", { name: /remove it/i })).toBe(null);
+    expect(within(row("alpha")).queryByRole("button", { name: /delete it/i })).toBe(null);
     expect(commitmentActions("alpha")).toBeDefined();
   });
 
@@ -3063,9 +3063,9 @@ describe("StandupRoom carrying over", () => {
   it("resolves a yes in place instead of leaving the button looking dead", async () => {
     mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
-    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^done$/i }));
+    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^landed$/i }));
     await waitFor(() => expect(row("alpha").textContent).toMatch(/landed/i));
-    expect(within(row("alpha")).queryByRole("button", { name: /^done$/i })).toBe(null);
+    expect(within(row("alpha")).queryByRole("button", { name: /^landed$/i })).toBe(null);
     // No "Change" on the yes path: the server has already closed the
     // commitment and will not reopen it, so a control offering to take the
     // answer back could only produce a 404.
@@ -3077,7 +3077,7 @@ describe("StandupRoom carrying over", () => {
     const { rerender } = renderApp(
       <StandupRoom env={carrying([{ text: "alpha" }, { text: "beta" }])} me={me} />,
     );
-    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^done$/i }));
+    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^landed$/i }));
     await waitFor(() => expect(row("alpha").textContent).toMatch(/landed/i));
     // Yes closes the commitment server-side, so the very next broadcast no
     // longer carries it. Without the hold the acknowledgment is a flash.
@@ -3098,7 +3098,7 @@ describe("StandupRoom carrying over", () => {
   it("keeps the commitment actions separate from the follow-through choices", () => {
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
     const answers = within(row("alpha")).getByTestId("answer-group");
-    expect(within(answers).getByRole("button", { name: /^done$/i })).toBeDefined();
+    expect(within(answers).getByRole("button", { name: /^landed$/i })).toBeDefined();
     expect(within(answers).getByRole("button", { name: /^still on it$/i })).toBeDefined();
     expect(within(answers).queryByRole("button", { name: "Commitment actions" })).toBe(null);
     // Still on the row, just not in the group that answers the question.
@@ -3109,10 +3109,10 @@ describe("StandupRoom carrying over", () => {
     mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
     await userEvent.click(within(row("alpha")).getByRole("button", { name: /^still on it$/i }));
-    await waitFor(() => expect(row("alpha").textContent).toMatch(/not yet/i));
+    await waitFor(() => expect(row("alpha").textContent).toMatch(/it carries over/i));
     await userEvent.click(within(row("alpha")).getByRole("button", { name: /change/i }));
-    expect(row("alpha").textContent).not.toMatch(/not yet/i);
-    expect(within(row("alpha")).getByRole("button", { name: /^done$/i })).toBeDefined();
+    expect(row("alpha").textContent).not.toMatch(/it carries over/i);
+    expect(within(row("alpha")).getByRole("button", { name: /^landed$/i })).toBeDefined();
   });
 
   it("keeps focus in the row after an answer instead of dropping it on the body", async () => {
@@ -3125,7 +3125,7 @@ describe("StandupRoom carrying over", () => {
   it("announces an answer through the one polite region the page already has", async () => {
     mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
-    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^done$/i }));
+    await userEvent.click(within(row("alpha")).getByRole("button", { name: /^landed$/i }));
     await waitFor(() =>
       expect(
         screen.getAllByRole("status").some((n) => /landed/i.test(n.textContent ?? "")),
@@ -3136,7 +3136,7 @@ describe("StandupRoom carrying over", () => {
   it("sends one answer for a double click", async () => {
     const f = mockFetch();
     renderApp(<StandupRoom env={carrying([{ text: "alpha" }])} me={me} />);
-    const yes = within(row("alpha")).getByRole("button", { name: /^done$/i });
+    const yes = within(row("alpha")).getByRole("button", { name: /^landed$/i });
     fireEvent.click(yes);
     fireEvent.click(yes);
     await waitFor(() => expect(row("alpha").textContent).toMatch(/landed/i));
