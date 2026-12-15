@@ -7,6 +7,10 @@ import { api } from "../lib/api";
 import { OrgAdminPage } from "./OrgAdminPage";
 import { seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf } from "../lib/auditActions";
+import { noOrgMemberships } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 /**
  * Page-level: both tables arrive from the custody API the way they really do,
@@ -46,6 +50,7 @@ vi.mock("../lib/api", async () => {
       if (f) throw new actual.ApiError(f[0], f[1], undefined, undefined, f[2]);
       if (refuse) throw new actual.ApiError(refuse, "forbidden");
       if (failGet[path]) throw new actual.ApiError(failGet[path], "broken");
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
       if (path === "/api/orgs/acme/admin/spaces")
         return [
           { id: "s1", slug: "design", name: "Design crit", ownerIds: ["u1", "u2"], visibility: "org", memberCount: 4, archivedAt: null, protected: false },

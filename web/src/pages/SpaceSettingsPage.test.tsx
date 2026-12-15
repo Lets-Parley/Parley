@@ -8,6 +8,10 @@ import { expectNoViolations } from "../test/axe";
 import { api, type Deck, type Me, type SpaceView } from "../lib/api";
 import { SpacePage } from "./SpacePage";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
+import { devVersion, noOrgMemberships, noPluginPanels } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "ada", name: "Ada", avatarHue: 40 };
 
@@ -32,7 +36,7 @@ let links: Record<string, unknown[]> = {};
 let refuseLinks = false;
 // "open" is an instance without accounts, where the server refuses a listing.
 let authMode: "open" | "oidc" = "oidc";
-let myOrgs: unknown[] = [];
+let myOrgs = noOrgMemberships;
 let refuseRename = "";
 let refusePasscode = "";
 // When set, a link POST waits on this promise before answering.
@@ -65,6 +69,8 @@ vi.mock("../lib/api", async () => {
       }
       if (path === "/api/auth") return { mode: authMode };
       if (path === "/api/orgs") return myOrgs;
+      if (method === "GET" && path === "/version") return devVersion;
+      if (method === "GET" && path === "/api/orgs/acme/plugins/panels") return noPluginPanels;
       if (method === "GET" && path.endsWith("/decks")) return decks;
       // Answered before the catch-all below, which would otherwise hand the
       // space view back as a "schedule" and make every assertion vacuous.
@@ -150,7 +156,7 @@ beforeEach(() => {
   links = {};
   refuseLinks = false;
   authMode = "oidc";
-  myOrgs = [];
+  myOrgs = noOrgMemberships;
   refuseRename = "";
   refusePasscode = "";
   holdMint = null;
@@ -1067,7 +1073,7 @@ describe("SpaceSettingsPage polish", () => {
 });
 
 describe("SpaceSettingsPage door, listing and member view", () => {
-  const acme = { slug: "acme", name: "Acme", role: "member" };
+  const acme = { slug: "acme", name: "Acme", role: "member" } as const;
   const doorOf = async () => (await screen.findByRole("heading", { level: 3, name: /join code|walk in|Open, and/ })).closest("[role=group]")!;
 
   it.each([
