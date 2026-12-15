@@ -4854,6 +4854,41 @@ describe("PokerRoom Jira import", () => {
   });
 });
 
+describe("PokerRoom Jira write", () => {
+  const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 10 };
+  function writeFetch() {
+    return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const json = (v: unknown) => Promise.resolve(new Response(JSON.stringify(v), { status: 200 }));
+      if (url.includes("/jira/connection")) return json({ connected: true, sites: [], needsReconnect: false });
+      if (url.endsWith("/jira/write")) {
+        const body = JSON.parse(String(init!.body));
+        return json({ results: [{ storyId: "story-9", outcome: body.replace ? "replaced" : "conflict", current: 5 }] });
+      }
+      return json([]);
+    });
+  }
+  const withSaved = (endedAt: string | null) => {
+    const env = envelope({ facilitatorConnected: true, endedAt });
+    env.state.stories = [...env.state.stories, { id: "story-9", ref: "PLAT-9", title: "Saved", notes: "", position: 9, estimate: "8", status: "estimated", votedUserIds: [] }];
+    return env;
+  };
+  const sent = (spy: ReturnType<typeof writeFetch>) =>
+    spy.mock.calls.filter((c) => String(c[0]).endsWith("/api/sessions/sess-1/jira/write")).map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+
+  for (const [room, endedAt] of [["a live room", null], ["an ended room", "2026-08-18T10:00:10.000Z"]] as const) {
+    it(`writes saved estimates from ${room}, and a conflict asks before replacing`, async () => {
+      const spy = writeFetch();
+      renderApp(<PokerRoom env={withSaved(endedAt)} me={dana} />);
+      await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
+      await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" }));
+      expect(await screen.findByText("Replaced in Jira")).toBeTruthy();
+      expect(sent(spy)).toEqual([{ all: true }, { storyIds: ["story-9"], replace: ["story-9"] }]);
+    });
+  }
+});
+
 it("retries a failed Jira status check instead of hiding Import for the session", async () => {
   let first = true;
   vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {

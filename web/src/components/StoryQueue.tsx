@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { action, api, ApiError, errorText, type Story } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
+import { JiraWrite } from "./JiraWrite";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
@@ -289,6 +290,8 @@ export function StoryQueue({
           </div>
         </div>
       )}
+
+      {isFacilitator && jira.data?.connected && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} stories={stories} />}
 
       {fail && (
         <ErrorRow

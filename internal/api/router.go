@@ -894,6 +894,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				// the caller's in that org.
 				r.With(rejectEnded, a.requireJira).Post("/jira/search", a.handleJiraSearch)
 				r.With(rejectEnded, a.requireJira).Post("/jira/import", a.handleJiraImport)
+				// Writing saved estimates to Jira, as the facilitator. Ended
+				// rooms too: a room saved and ended is still written afterwards.
+				r.With(a.requireJira).Post("/jira/write", a.handleJiraWrite)
 			})
 			// What has UI to frame in this room. Open to anyone in it,
 			// guests included: it names installs and their grants, and a
