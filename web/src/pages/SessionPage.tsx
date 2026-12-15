@@ -180,7 +180,7 @@ function SessionRoom({ id }: { id: string }) {
         why={
           isLinkPrincipal
             ? "This link no longer works. Ask whoever shared it for a new one."
-            : "This session doesn't exist, or you're not a member of its space. Ask a teammate for the space link — it seats you with just a display name."
+            : "This room doesn't exist, or you're not a member of its space. Ask a teammate for the space link — it seats you with just a display name."
         }
       />
     );
@@ -240,7 +240,7 @@ function SessionRoom({ id }: { id: string }) {
       )}
     </>
   );
-  // The header keeps Invite, Full celebrations and the theme while no room toolbar is
+  // The header keeps Invite, Celebration animations and the theme while no room toolbar is
   // mounted: a plugin room, a switched-off ceremony, or a room still loading.
   // A plugin room has no room component to carry End and Hand off, so this
   // toolbar does. The server refuses both to anyone but the facilitator and
@@ -457,7 +457,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             onConfirm={() => {
               setConfirmEnd(false);
               void chair(() => api("DELETE", `/api/sessions/${env.id}`), "Could not end the room. Try again.").then(
-                (ok) => ok && toast("Session closed — members can still open the results"),
+                (ok) => ok && toast("Room ended — members can still open the results"),
               );
             }}
           >

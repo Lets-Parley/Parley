@@ -49,7 +49,8 @@ export function errorCode(e: unknown): string | undefined {
 }
 
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
+  // "Session" is the API word; the app says room.
+  if (e instanceof ApiError) return e.message === "this session has ended" ? "This room has ended" : e.message;
   if (e instanceof NetworkError) return "Can't reach the server — check your connection and try again.";
   return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
 }

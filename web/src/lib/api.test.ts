@@ -158,6 +158,10 @@ describe("errorText", () => {
     }
   });
 
+  it("says room where the server says session", () => {
+    expect(errorText(new ApiError(409, "this session has ended"))).toBe("This room has ended");
+  });
+
   it("passes the server's own message through untouched", () => {
     expect(errorText(new ApiError(403, "only the facilitator can do that"))).toBe(
       "only the facilitator can do that",

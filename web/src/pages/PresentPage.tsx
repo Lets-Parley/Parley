@@ -207,7 +207,7 @@ export function PresentView({
           {brand}
           <span className="tt-p-room">{env.title}</span>
           {live ? (
-            <span className="tt-p-live">{env.endedAt ? "Session ended" : "Live"}</span>
+            <span className="tt-p-live">{env.endedAt ? "Room ended" : "Live"}</span>
           ) : (
             <p role="status" className="tt-p-status">
               {status === "removed" || status === "kicked"
@@ -294,7 +294,7 @@ function PokerEnded({ env, exit }: { env: Envelope; exit: ReactNode }) {
   const total = points === null ? "" : ` · ${points} ${points === 1 ? "point" : "points"}`;
   return (
     <>
-      <Head exit={exit} sub={left > 0 ? `${left} not estimated` : "Every story was estimated"}>
+      <Head exit={exit} sub={left > 0 ? `${left} without a settled estimate` : "Every story was estimated"}>
         {estimated.length} of {planning.length} estimated{total}
       </Head>
       <section className="tt-p-table" aria-label="Room">

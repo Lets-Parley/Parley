@@ -22,7 +22,7 @@ type Fate = "estimated" | "review" | "skipped" | "never";
 /** From the story's own status, never by elimination. */
 const fateOf = (s: Story): Fate =>
   isSettledStory(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
-const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "unestimated", never: "not dealt" };
+const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "not estimated", never: "to go" };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -88,8 +88,8 @@ export function PokerSummary({
     : `${plural(done.length, "story", "stories")} estimated`;
   const parts = [
     count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
-    count("skipped") && `${count("skipped")} unestimated`,
-    count("never") && `${count("never")} never dealt`,
+    count("skipped") && `${count("skipped")} not estimated`,
+    count("never") && `${count("never")} to go`,
   ].filter(Boolean);
   const facilitator = person(env.facilitatorId);
   const voters = new Set(stories.flatMap((s) => (s.votes ?? []).map((v) => v.userId)));
@@ -118,7 +118,7 @@ export function PokerSummary({
         )}
         {tools}
       </div>
-      {announce && <p role="status" className="sr-only">This session has ended.</p>}
+      {announce && <p role="status" className="sr-only">This room has ended.</p>}
 
       <Felt variant="slim" aria-label="What the room produced" role="region" data-played className="flex flex-col gap-5" style={{ padding: "24px clamp(16px, 4vw, 32px)", "--n": stories.length } as CSSProperties}>
         <div>
@@ -171,8 +171,8 @@ export function PokerSummary({
                       <td className="py-3 pr-3 pl-2 sm:px-4">
                         {f === "estimated" ? <span className="font-display text-[22px] leading-none font-extrabold">{s.estimate}</span>
                           : f === "review" ? <span className="text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
-                          : f === "skipped" ? <span className="tt-badge tt-badge-outline">Unestimated</span>
-                          : <span className="text-(color:--tt-ink-soft)">Not dealt</span>}
+                          : f === "skipped" ? <span className="tt-badge tt-badge-outline">Not estimated</span>
+                          : <span className="text-(color:--tt-ink-soft)">To go</span>}
                       </td>
                       {hasVotes && <td className="px-4 py-3">
                         {r && (

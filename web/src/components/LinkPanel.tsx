@@ -79,7 +79,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
         data-lead={!minted.length || undefined}
         className={minted.length ? buttonQuiet + " self-start" : buttonPrimary}
         disabled={ended || create.isPending}
-        title={ended ? "This session has ended — new links can't be created." : undefined}
+        title={ended ? "This room has ended — new links can't be created." : undefined}
         onClick={() => create.mutate()}
       >
         {create.isPending ? "Creating…" : minted.length ? "Create another guest link" : "Create a guest link"}

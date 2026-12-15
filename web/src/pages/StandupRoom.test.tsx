@@ -798,7 +798,7 @@ describe("StandupRoom ending the session", () => {
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
 
       rerender(<StandupRoom env={{ ...env, version: 2, endedAt: "2026-08-18T10:30:00.000Z" }} me={me} />);
-      expect(screen.getByRole("heading", { name: "This session has ended" })).toBe(document.activeElement);
+      expect(screen.getByRole("heading", { name: "This room has ended" })).toBe(document.activeElement);
       expect(screen.queryByRole("button", { name: "Give kudos" })).toBeNull();
       expect(screen.queryByText("Session closed — members can still open the results")).toBeNull();
       rerender(<StandupRoom env={{ ...env, version: 3 }} me={me} />);
@@ -2673,7 +2673,7 @@ describe("StandupRoom polish", () => {
     expect(rows[0].textContent).toMatch(/Dana Whitfield.*ship the export/);
     expect(screen.getByRole("button", { name: "Copy summary" })).toBeTruthy();
     expect(screen.getByTestId("skipped-recap").textContent).toBe("Skipped: Priya Raman (update on file)");
-    expect(screen.getByRole("heading", { name: "This session has ended" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "This room has ended" })).toBeTruthy();
     expect(screen.getByText(/^Ended Aug 18, /)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to the space" })).toBeTruthy();
   });
@@ -2704,9 +2704,9 @@ describe("StandupRoom polish", () => {
   it("announces the end and hands focus to the banner when the room ends live", () => {
     const { rerender } = renderApp(<StandupRoom env={envelope({ phase: "speaking", facilitatorId: "marcus" })} me={me} />);
     rerender(<StandupRoom env={envelope({ phase: "speaking", facilitatorId: "marcus", endedAt: "2026-08-18T10:30:00.000Z" })} me={me} />);
-    const heading = screen.getByRole("heading", { name: "This session has ended" });
+    const heading = screen.getByRole("heading", { name: "This room has ended" });
     expect(document.activeElement).toBe(heading);
-    expect(screen.getAllByRole("status").some((el) => el.textContent === "This session has ended.")).toBe(true);
+    expect(screen.getAllByRole("status").some((el) => el.textContent === "This room has ended.")).toBe(true);
   });
 
   it("says nothing about skips when nobody was skipped", () => {
