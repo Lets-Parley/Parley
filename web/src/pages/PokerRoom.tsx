@@ -2012,15 +2012,8 @@ function RoundSwitch({
       onClick={onToggle}
       className="tt-menu-item"
     >
-      <span
-        aria-hidden="true"
-        className={"relative inline-block h-4 w-7 shrink-0 rounded-full border transition-colors " + (isOn ? "border-(color:--tt-go) bg-(--tt-go)" : "border-(color:--tt-line-strong)")}
-      >
-        <span
-          className={"absolute left-px top-px h-3 w-3 rounded-full transition-transform motion-reduce:transition-none " + (isOn ? "translate-x-3 bg-(--tt-go-ink)" : "translate-x-0 bg-(--tt-line-strong)")}
-        />
-      </span>
       {label}
+      <MenuSwitch />
     </button>
   );
 }

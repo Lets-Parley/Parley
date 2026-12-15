@@ -396,3 +396,10 @@ describe("tabletop scope", () => {
     expect(declared.filter((name) => !lists.includes(`"${name}"`))).toEqual([]);
   });
 });
+
+// Tailwind `font-mono` is the same Geist Mono as --tt-font-mono, so a timer
+// and a join code never look like different kinds of thing.
+it("font-mono resolves to Geist Mono", () => {
+  expect(css).toMatch(/--font-mono: "Geist Mono Variable", ui-monospace, monospace;/);
+  expect(css).not.toMatch(/JetBrains/);
+});

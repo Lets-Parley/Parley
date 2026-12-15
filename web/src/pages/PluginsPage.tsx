@@ -927,11 +927,14 @@ function SettingsEditor({
         const id = `${idBase}-${name}`;
         const errId = `${id}-error`;
         const hintId = `${id}-hint`;
+        const reqId = `${id}-required`;
+        const isRequired = required.has(name) && f.type !== "boolean";
         const label = f.title || name;
-        const described = [f.description ? hintId : "", errors[name] ? errId : ""].filter(Boolean).join(" ") || undefined;
+        const described = [isRequired ? reqId : "", f.description ? hintId : "", errors[name] ? errId : ""].filter(Boolean).join(" ") || undefined;
         const common = {
           id,
           disabled: save.isPending,
+          "aria-required": isRequired || undefined,
           "aria-invalid": errors[name] ? true : undefined,
           "aria-describedby": described,
         };
@@ -953,9 +956,9 @@ function SettingsEditor({
         return (
           <div key={name}>
             {f.type === "boolean" ? (
-              <label htmlFor={id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="tt-check" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
-                <span>{label}</span>
+              <label htmlFor={id} className="flex items-center gap-2.5 text-sm">
+                <span className="mr-auto">{label}</span>
+                <input type="checkbox" role="switch" className="tt-switch" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
               </label>
             ) : (
               <>
@@ -1020,6 +1023,11 @@ function SettingsEditor({
                   />
                 )}
               </>
+            )}
+            {isRequired && (
+              <p id={reqId} className="mt-1 text-[12px] text-(color:--tt-ink-soft)">
+                Required
+              </p>
             )}
             {f.description && (
               <p id={hintId} className="mt-1 text-[12px] text-(color:--tt-ink-soft)">

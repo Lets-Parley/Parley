@@ -39,8 +39,12 @@ describe("font faces the app actually asks for", () => {
     expect(main).not.toMatch(/instrument-sans/);
   });
 
-  it("loads the regular JetBrains Mono that card faces and labels use", () => {
-    expect(imports("@fontsource/jetbrains-mono/400.css")).toBe(true);
+  it("loads Geist Mono, the one mono for codes, refs and timers", () => {
+    expect(imports("@fontsource-variable/geist-mono/index.css")).toBe(true);
+  });
+
+  it("no longer loads JetBrains Mono in the main app", () => {
+    expect(main).not.toMatch(/jetbrains-mono/);
   });
 
   it("is not satisfied by a commented-out or quoted import", () => {

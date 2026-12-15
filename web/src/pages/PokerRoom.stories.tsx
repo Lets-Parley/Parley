@@ -1606,3 +1606,24 @@ export const SavedOverrideAt1440 = savedOverride("w1440", "light");
 export const SavedOverrideAt1440Dark = savedOverride("w1440", "dark");
 export const SavedOverridePhone = savedOverride("phone", "light");
 export const SavedOverridePhoneDark = savedOverride("phone", "dark");
+
+/** Every switch in the Round and Room menus sits at the row's right edge, inside its 12px padding. */
+const switchesTrail = (viewport: string, theme: "light" | "dark"): Story => ({
+  globals: { theme, viewport: { value: viewport } },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    const trails = (row: HTMLElement) => {
+      const sw = row.querySelector<HTMLElement>(".tt-switch")!;
+      return Math.round(row.getBoundingClientRect().right - sw.getBoundingClientRect().right);
+    };
+    await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
+    for (const name of ["Auto-reveal", "Wait for absent voters"])
+      await expect(trails(await within(body).findByRole("switch", { name }))).toBe(12);
+    await userEvent.click(within(body).getByRole("button", { name: "Room options" }));
+    await expect(trails(await within(body).findByRole("menuitemcheckbox", { name: "Table antics" }))).toBe(12);
+  },
+});
+export const MenuSwitchesTrailAt1440 = switchesTrail("w1440", "light");
+export const MenuSwitchesTrailAt1440Dark = switchesTrail("w1440", "dark");
+export const MenuSwitchesTrailPhone = switchesTrail("phone", "light");
+export const MenuSwitchesTrailPhoneDark = switchesTrail("phone", "dark");
