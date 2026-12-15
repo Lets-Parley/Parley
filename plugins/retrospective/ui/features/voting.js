@@ -6,6 +6,7 @@ import { animate, clockNow, motionOn, NUDGE } from "../utils/motion.js";
 import { live, notify } from "../components/notices.js";
 import { propose } from "../bridge/actions.js";
 import { patchNote } from "../components/note.js";
+import { patchLead } from "../components/stage-bar.js";
 import { svgOf } from "./sticker-layout.js";
 
 // The thumb: the vote sticker's outline as a line glyph, in a view box set
@@ -111,6 +112,7 @@ function sendVote(id, way, value, first) {
         // The host took it: it is this viewer's, whatever the counts did.
         note.mine = value;
         again();
+        patchLead();
         setText(live, value === "none" ? "Vote taken back." : "Voted " + value + ".");
         // A small press back from the thumb, and the tag takes the hit.
         if (value !== "none" && motionOn()) {

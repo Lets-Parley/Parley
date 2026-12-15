@@ -7,7 +7,7 @@ import { animate, GLIDE, motionOn, rectOf } from "../utils/motion.js";
 import { propose } from "../bridge/actions.js";
 import { main } from "../main.js";
 import { view } from "../bridge/state.js";
-import { actionAdd } from "./action-list.js";
+import { actionAdd, spotOn } from "./action-list.js";
 import { revealConfirm } from "./authorship.js";
 
 // ------------------------------------------------------------------ stage
@@ -180,7 +180,7 @@ guestLead.addEventListener("click", function () {
   if (guestLead.getAttribute("aria-disabled") === "true") return;
   if (ui.board.stage === 2) {
     const next = unvoted()[0];
-    if (next) view.notes[next.id].up.btn.focus();
+    if (next) spotOn(view.notes[next.id].el, view.notes[next.id].up.btn);
     return;
   }
   const first = ui.board.columns[0];

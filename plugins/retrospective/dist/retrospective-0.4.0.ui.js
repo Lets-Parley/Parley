@@ -433,11 +433,11 @@ const RETRO_FONTS = [
     ".stage-nav,.guest-nav{flex-wrap:nowrap;justify-content:flex-end}",
     ".stage-next{gap:6px}",
     ".stage-back{gap:0;white-space:pre}",
-    // The stages: plain labels on the card; the current one is ringed with
-    // 2px of ink, never an ink fill and never an edge.
+    // The stages: plain labels on the card; the current one is drawn sunken,
+    // as core's current row: never an ink fill, a ring or an edge.
     ".steps-wrap{position:relative;align-self:flex-start;max-width:100%}",
     ".steps{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}",
-    ".thumb{position:absolute;border-radius:8px;background:var(--c-surface);box-shadow:inset 0 0 0 2px var(--c-ink);transform-origin:0 0}",
+    ".thumb{position:absolute;border-radius:8px;background:var(--c-felt-deep);transform-origin:0 0}",
     ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;font-weight:600;color:var(--c-ink-soft);white-space:nowrap}",
     ".step.reached{color:var(--c-ink-soft)}",
     ".step.current{color:var(--c-ink)}",
@@ -808,7 +808,7 @@ const RETRO_FONTS = [
 
   const RESPONSIVE_STYLES = [
     // A fingertip: every control is at least 44px each way (--tt-tap).
-    "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field{min-height:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
+    "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field,.action-form .action-add,.composer-row .btn{min-height:44px}.sort,.timer-open{min-width:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
       '.st::after{content:"";position:absolute;inset:-1px}.brk{opacity:1}}',
 
     // A phone. The header card keeps its title, the four stages by name, and
@@ -2126,7 +2126,7 @@ const RETRO_FONTS = [
     if (guestLead.getAttribute("aria-disabled") === "true") return;
     if (ui.board.stage === 2) {
       const next = unvoted()[0];
-      if (next) view.notes[next.id].up.btn.focus();
+      if (next) spotOn(view.notes[next.id].el, view.notes[next.id].up.btn);
       return;
     }
     const first = ui.board.columns[0];
@@ -2511,6 +2511,8 @@ const RETRO_FONTS = [
       patchComposer(lane);
     });
     lane.input.addEventListener("blur", function () {
+      // The table moving at a stage change blurs too; that is not leaving.
+      if (ui.moving) return;
       lane.open = false;
       patchComposer(lane);
     });
@@ -3081,6 +3083,7 @@ const RETRO_FONTS = [
           // The host took it: it is this viewer's, whatever the counts did.
           note.mine = value;
           again();
+          patchLead();
           setText(live, value === "none" ? "Vote taken back." : "Voted " + value + ".");
           // A small press back from the thumb, and the tag takes the hit.
           if (value !== "none" && motionOn()) {
@@ -5861,15 +5864,21 @@ const RETRO_FONTS = [
 
   function goTo(id) {
     const source = sourceOf(id);
-    if (!source) return;
-    source.focus.focus();
-    if (source.el.scrollIntoView) source.el.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
-    source.el.classList.add("spot");
-    if (motionOn()) animate(source.el, { transform: "translateY(2px)" }, NUDGE);
+    if (source) spotOn(source.el, source.focus);
+  }
+
+  // Also the participant's "Vote on the next note": a pointer press does not
+  // show focus, so the ring is what says where it went.
+  function spotOn(target, focus) {
+    clearSpot();
+    focus.focus();
+    if (target.scrollIntoView) target.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
+    target.classList.add("spot");
+    if (motionOn()) animate(target, { transform: "translateY(2px)" }, NUDGE);
     // Set after this event has finished, so the press that asked for it
     // does not also clear it.
     setTimeout(function () {
-      spot = source.el;
+      spot = target;
     }, 0);
   }
 
@@ -6295,7 +6304,9 @@ const RETRO_FONTS = [
     const first = ui.board.stage === 3 ? aside : table;
     if (mainRow.children[0] === first) return;
     const held = document.activeElement;
+    ui.moving = true;
     mainRow.insertBefore(first, mainRow.children[0]);
+    ui.moving = false;
     if (held && held !== document.activeElement && held.focus) held.focus();
   }
   const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [

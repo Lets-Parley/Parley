@@ -90,15 +90,21 @@ export function clearSpot() {
 
 function goTo(id) {
   const source = sourceOf(id);
-  if (!source) return;
-  source.focus.focus();
-  if (source.el.scrollIntoView) source.el.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
-  source.el.classList.add("spot");
-  if (motionOn()) animate(source.el, { transform: "translateY(2px)" }, NUDGE);
+  if (source) spotOn(source.el, source.focus);
+}
+
+// Also the participant's "Vote on the next note": a pointer press does not
+// show focus, so the ring is what says where it went.
+export function spotOn(target, focus) {
+  clearSpot();
+  focus.focus();
+  if (target.scrollIntoView) target.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
+  target.classList.add("spot");
+  if (motionOn()) animate(target, { transform: "translateY(2px)" }, NUDGE);
   // Set after this event has finished, so the press that asked for it
   // does not also clear it.
   setTimeout(function () {
-    spot = source.el;
+    spot = target;
   }, 0);
 }
 

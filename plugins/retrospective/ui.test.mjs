@@ -148,7 +148,12 @@ class FakeNode {
   }
   removeChild(child) {
     if (child.parentNode !== this || !this.children.includes(child)) throw new Error("NotFoundError: not a child of this node");
-    if (child.holdsFocus()) this.ownerDocument.activeElement = this.ownerDocument.body;
+    // As a browser does, the field that loses focus by being moved hears blur.
+    if (child.holdsFocus()) {
+      const was = this.ownerDocument.activeElement;
+      this.ownerDocument.activeElement = this.ownerDocument.body;
+      if (was.fire) was.fire("blur");
+    }
     this.children.splice(this.children.indexOf(child), 1);
     child.parentNode = null;
     return child;
@@ -3499,31 +3504,79 @@ test("on a touch screen every control is at least 44 by 44, and the labeled menu
   // Each block is a string expression in the styles; evaluate it to read it whole.
   const blocks = [...src.matchAll(/"@media \(pointer:coarse\)\{[^]*?,\n/g)].map((m) => Function("return " + m[0].replace(/,\n$/, ""))().replace(/^@media \(pointer:coarse\)\{|\}$/g, ""));
   assert.ok(blocks.length >= 1);
-  const covered = new Set();
+  const tall = [];
+  const wide = [];
+  const coarseSels = new Set();
   for (const b of blocks) {
     for (const m of b.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       for (const d of m[2].matchAll(/(?:^|;)((?:min-)?(?:width|height)):(\d+)px/g)) assert.ok(Number(d[2]) >= 44, m[1] + " " + d[0]);
-      if (/(?:min-)?height:(4[4-9]|[5-9]\d)px/.test(m[2]) || /inset:-1px/.test(m[2])) {
-        for (const sel of m[1].split(",")) covered.add(sel.trim().replace(/^\.board /, "").replace(/::after$/, ""));
-      }
+      const sels = m[1].split(",").map((x) => x.trim());
+      sels.forEach((x) => coarseSels.add(x));
+      const reach = /inset:-1px/.test(m[2]);
+      if (reach || /(?:^|;)(?:min-)?height:(4[4-9]|[5-9]\d)px/.test(m[2])) tall.push(...sels.map((x) => x.replace(/::after$/, "")));
+      if (reach || /(?:^|;)(?:min-)?width:(4[4-9]|[5-9]\d)px/.test(m[2])) wide.push(...sels.map((x) => x.replace(/::after$/, "")));
     }
     assert.doesNotMatch(b, /\.more[^{]*\{width:/, "a fixed width would cut the menu's label");
   }
-  // Every control the board draws, at every stage, has a class a coarse rule reaches.
+  // A rule more specific than one class that sets a smaller height would
+  // outrank the coarse one, so the coarse block must name it as written.
+  // Rules for a mouse only (pointer:fine) never meet a finger.
+  const fine = src.split("\n").filter((l) => l.includes("(pointer:fine)")).join("\n");
+  for (const r of rules()) {
+    if (!/(?:^|;)(?:min-)?height:(\d|[1-3]\d|4[0-3])px/.test(r.body)) continue;
+    if (fine.includes(r.sel + "{" + r.body + "}")) continue;
+    for (const sel of r.sel.split(",").map((x) => x.trim())) {
+      if ((sel.match(/[.[:]/g) || []).length < 2 || /::|:hover|:focus/.test(sel)) continue;
+      if (!/\.(btn|action-add|sort|timer-open|reopen|rb|more|grip|pick|src|field)\b/.test(sel)) continue;
+      assert.ok(coarseSels.has(sel), "coarse rule must override " + sel);
+    }
+  }
+  // Does a simple selector (".a.b", "tag", ".a>span" not needed) match a node, and a descendant one its ancestors?
+  const has = (n, c) => (" " + (n.className || "") + " ").includes(" " + c + " ");
+  const simple = (n, part) => part.split(/(?=\.)/).every((p) => (p.startsWith(".") ? has(n, p.slice(1)) : n.tagName === p.toUpperCase()));
+  const matches = (n, sel) => {
+    const parts = sel.split(/\s+/);
+    if (!simple(n, parts.pop())) return false;
+    let up = n.parentNode;
+    while (parts.length && up) {
+      if (simple(up, parts[parts.length - 1])) parts.pop();
+      up = up.parentNode;
+    }
+    return parts.length === 0;
+  };
+  // Words that a rule hides leave an icon-only button, which must be 44 across too.
+  const hiders = rules().filter((r) => /display:none|clip:rect\(0/.test(r.body)).flatMap((r) => r.sel.split(",").map((x) => x.trim()));
+  const words = (n) => {
+    if (n.tagName === "#text" || n.nodeType === 3) return n.textContent || "";
+    if (n.hidden) return "";
+    const cls = (n.className || "").split(/\s+/).filter(Boolean);
+    if (cls.some((c) => hiders.includes("." + c))) return "";
+    if (n.tagName === "SPAN" && n.parentNode && hiders.some((h) => h.endsWith(">span") && matches(n.parentNode, h.slice(0, -5)))) return "";
+    return n.children && n.children.length ? n.children.map(words).join("") : n.textContent || "";
+  };
   const { root, push } = load();
-  const cards = [card("c1", "went-well", "one"), card("c2", "to-improve", "two", { groupId: "g1" }), card("c3", "to-improve", "three", { groupId: "g1" })];
+  // Two notes in a lane, so its sort toggle is drawn from Vote on.
+  const cards = [card("c1", "went-well", "one"), card("c4", "went-well", "four"), card("c2", "to-improve", "two", { groupId: "g1" }), card("c3", "to-improve", "three", { groupId: "g1" })];
   const stamps = [{ id: "s1", kind: "chat", cardId: "c1", x: 0.5, y: 0.5, by: "u-alice" }];
   const missed = new Set();
+  let sorts = 0;
   for (const stage of [0, 1, 2, 3]) {
-    push(session({ stage, cards, stamps, groups: [{ id: "g1", columnId: "to-improve", title: "G" }], actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c1"] }] }));
-    for (const n of all(root, (n) => ["BUTTON", "INPUT", "TEXTAREA", "SELECT"].includes(n.tagName))) {
-      const classes = n.className.split(/\s+/).filter(Boolean).map((c) => "." + c);
-      const reached = classes.some((c) => covered.has(c)) || (n.parentNode && covered.has(".strip button"));
-      if (!reached) missed.add(n.tagName + " " + classes.join(""));
+    push(session({ stage, cards, stamps, groups: [{ id: "g1", columnId: "to-improve", title: "G" }], actionItems: [{ id: "a1", text: "fix", owner: "", sourceIds: ["c1"] }], timer: { duration: 60000, endsAt: Date.now() + 60000 } }));
+    for (const n of all(root, (n) => ["BUTTON", "INPUT", "TEXTAREA", "SELECT"].includes(n.tagName) && visible(n))) {
+      // A checkbox is pressed through the label it sits in.
+      const target = n.parentNode && n.parentNode.tagName === "LABEL" ? n.parentNode : n;
+      // Drawn nowhere: a rule hides the control outright.
+      if ((target.className || "").split(/\s+/).some((c) => rules().some((r) => r.sel === "." + c && r.body === "display:none"))) continue;
+      const name = n.tagName + " ." + (target.className || "").split(/\s+/).join(".");
+      if (has(target, "sort")) sorts++;
+      if (!tall.some((x) => matches(target, x))) missed.add(name + " under 44 tall");
+      // A text field fills its row; a button with no words showing must be 44 across.
+      if (!["INPUT", "TEXTAREA"].includes(target.tagName) && !words(target).trim() && !wide.some((x) => matches(target, x))) missed.add(name + " under 44 across");
     }
   }
   assert.deepEqual([...missed], []);
-  for (const need of [".src", ".oops-x", ".st-do", ".st", ".rb", ".more", ".field"]) assert.ok(covered.has(need), need);
+  assert.ok(sorts > 0, "the sort toggle was checked");
+  for (const need of [".src", ".oops-x", ".st-do", ".st", ".rb", ".more", ".field"]) assert.ok(tall.includes(need), need);
 });
 
 // Drop the third note on the second, whose text is `text`, and read the name the sheet offers.
@@ -5579,14 +5632,17 @@ test("the board embeds Geist and Geist Mono and sets headings and figures in the
   assert.match(src, /--mono:"Geist Mono",/);
 });
 
-test("the Tabletop palette is written out for light and dark, and the current stage is a ringed segment, not an ink piece", () => {
+test("the Tabletop palette is written out for light and dark, and the current stage is drawn sunken, not ringed or an ink piece", () => {
   assert.match(src, /--c-felt:#F3F4F6;/);
   assert.match(src, /--c-felt:#101216;/);
   assert.match(src, /--table:#14594B;/);
   assert.match(src, /--table:#12503F;/);
   assert.match(src, /--c-accent:#14171F;--c-accent-ink:#FFFFFF;/);
   assert.match(src, /\.step\.current\{color:var\(--c-ink\)\}/);
-  assert.match(src, /\.thumb\{[^}]*background:var\(--c-surface\);box-shadow:inset 0 0 0 2px var\(--c-ink\)/);
+  // The current stage is drawn sunken, as core's current row: not a ring
+  // that reads as a button.
+  assert.match(src, /\.thumb\{[^}]*background:var\(--c-felt-deep\)/);
+  assert.doesNotMatch(src, /\.thumb\{[^}]*(box-shadow|border:)/, "no ring and no edge");
   // A progress line, not a control: list items, no track, no pressable look.
   assert.doesNotMatch(src, /\.steps-wrap\{[^}]*background/, "no segmented track");
   assert.doesNotMatch(src, /\.step\{[^}]*cursor:pointer/);
@@ -5666,6 +5722,7 @@ test("a participant's lead is the thing to do now, and Vote on the next note goe
   assert.equal(lead().textContent, "Vote on the next note");
   lead().click();
   same(document.activeElement, all(noteWith(root, "one"), (n) => /\brate up\b/.test(n.className))[0], "the up thumb of the first note without this viewer's vote");
+  assert.ok(noteWith(root, "one").classList.contains("spot"), "the note is ringed, so a pointer press shows where it went");
   push(session({ stage: 3 }, PARTICIPANT));
   assert.equal(lead().textContent, "Add action");
   assert.equal(lead().getAttribute("aria-disabled"), "true", "nothing typed: the disabled lead");
@@ -5737,5 +5794,35 @@ test("at Decide, Add action is the lead on its own row and nothing beside it is 
   const add = named(/^Add action$/);
   assert.notEqual(add.getAttribute("data-lead"), null);
   assert.equal(add.parentNode.children[add.parentNode.children.length - 1], add, "last in the form, its own row");
+});
+
+test("once every note has this viewer's vote, Vote on the next note is disabled as soon as the vote is taken", async () => {
+  const { root, push, acts } = load({ host: "new" });
+  push(session({ stage: 2, cards: [card("c1", "went-well", "one")] }, PARTICIPANT));
+  const lead = () => all(root, (n) => n.getAttribute("data-lead") !== null)[0];
+  assert.equal(lead().getAttribute("aria-disabled"), "false");
+  all(noteWith(root, "one"), (n) => /\brate up\b/.test(n.className))[0].click();
+  acts[0].answer({ ok: true });
+  await settled();
+  assert.equal(lead().getAttribute("aria-disabled"), "true", "no host push needed");
+});
+
+test("an empty open composer keeps focus when the table moves at a stage change", () => {
+  const { root, push, document } = load();
+  push(session({ stage: 3 }, FACILITATOR));
+  const first = byClass(root, "lane")[0];
+  one(first, "reopen").click();
+  const input = composer(root, "Went well");
+  same(document.activeElement, input);
+  // A browser cannot refocus a field that was hidden on the way, so the
+  // composer must never close during the move.
+  const row = one(first, "composer-row");
+  let closed = false;
+  let shown = row.hidden;
+  Object.defineProperty(row, "hidden", { get: () => shown, set: (v) => { if (v) closed = true; shown = v; } });
+  push(session({ stage: 2 }, FACILITATOR));
+  assert.equal(closed, false, "the composer stayed open through the move");
+  same(document.activeElement, input, "the move is not leaving the field");
+  assert.equal(visible(input), true);
 });
 

@@ -12,11 +12,11 @@ export const HEADER_STYLES = [
   ".stage-nav,.guest-nav{flex-wrap:nowrap;justify-content:flex-end}",
   ".stage-next{gap:6px}",
   ".stage-back{gap:0;white-space:pre}",
-  // The stages: plain labels on the card; the current one is ringed with
-  // 2px of ink, never an ink fill and never an edge.
+  // The stages: plain labels on the card; the current one is drawn sunken,
+  // as core's current row: never an ink fill, a ring or an edge.
   ".steps-wrap{position:relative;align-self:flex-start;max-width:100%}",
   ".steps{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}",
-  ".thumb{position:absolute;border-radius:8px;background:var(--c-surface);box-shadow:inset 0 0 0 2px var(--c-ink);transform-origin:0 0}",
+  ".thumb{position:absolute;border-radius:8px;background:var(--c-felt-deep);transform-origin:0 0}",
   ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;font-weight:600;color:var(--c-ink-soft);white-space:nowrap}",
   ".step.reached{color:var(--c-ink-soft)}",
   ".step.current{color:var(--c-ink)}",

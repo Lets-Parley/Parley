@@ -1,6 +1,6 @@
 export const RESPONSIVE_STYLES = [
   // A fingertip: every control is at least 44px each way (--tt-tap).
-  "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field{min-height:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
+  "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail,.src,.field,.action-form .action-add,.composer-row .btn{min-height:44px}.sort,.timer-open{min-width:44px}.oops-x,.st-do{width:44px;height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
     '.st::after{content:"";position:absolute;inset:-1px}.brk{opacity:1}}',
 
   // A phone. The header card keeps its title, the four stages by name, and

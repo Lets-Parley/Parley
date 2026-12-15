@@ -65,7 +65,9 @@ function placeAside() {
   const first = ui.board.stage === 3 ? aside : table;
   if (mainRow.children[0] === first) return;
   const held = document.activeElement;
+  ui.moving = true;
   mainRow.insertBefore(first, mainRow.children[0]);
+  ui.moving = false;
   if (held && held !== document.activeElement && held.focus) held.focus();
 }
 export const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
