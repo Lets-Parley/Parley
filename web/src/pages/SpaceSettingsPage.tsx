@@ -488,7 +488,7 @@ function AccessBand({
         <div data-row="" data-split="" role="group" aria-labelledby="h-find">
           <div data-row-head="">
             <h3 id="h-find">Who can find it</h3>
-            <p className="tt-hint">Being listed does not open the door. A space with a join code still asks for it.</p>
+            <p className="tt-hint">Being listed does not open the door. A space with a join code still asks for it. Saves instantly.</p>
           </div>
           <div data-row-body="">
             <div data-btn-group="" role="group" aria-label="Listing">
