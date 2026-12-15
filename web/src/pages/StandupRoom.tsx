@@ -1722,41 +1722,6 @@ export function StandupRoom({
         {/* Async: no speaking order at all, so the answer form and the digest
             replace the round. The server refuses start/next/skip here. A
             spectator watches the digest and does not get the form. */}
-        {isAsync && !env.endedAt && !spectating && (
-          <section className="tt-card tt-su-async">
-            <div>
-              <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
-              {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
-            </div>
-            {commitments}
-            {entryForm}
-            {!guest && askable.length > 0 && (
-              <fieldset className="flex flex-col gap-2">
-                <legend className="tt-su-label">Who do you need?</legend>
-                <p className="text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
-                <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                  {askable.map((m) => (
-                    <li key={m.userId}>
-                      <label className="touch-hit inline-flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="tt-check"
-                          checked={asked.has(m.userId)}
-                          disabled={mentions.isPending || mentions.isError}
-                          onChange={(e) => void changeMention(m.userId, e.target.checked)}
-                        />
-                        {safeDisplayName(m.name)}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-            )}
-            {/* A link guest has no account to be away from. */}
-            {!guest && <AwayDays />}
-            {failRow("gathering")}
-          </section>
-        )}
         {isAsync && (
           <div className="flex flex-col gap-4">
           {canReadMentions && mentions.isError && (
@@ -1776,7 +1741,43 @@ export function StandupRoom({
             needsYou={mentionData?.needsYou ?? []}
             away={st.away ?? []}
             expected={st.expected}
-          />
+          >
+            {!env.endedAt && !spectating && (
+              <section className="tt-card tt-su-async">
+                <div>
+                  <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
+                  {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
+                </div>
+                {commitments}
+                {entryForm}
+                {!guest && askable.length > 0 && (
+                  <details className="tt-su-need" aria-labelledby="su-need">
+                    <summary id="su-need" className="tt-su-label touch-hit">Who do you need?{asked.size > 0 && ` · ${asked.size} asked`}</summary>
+                    <p className="text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
+                    <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                      {askable.map((m) => (
+                        <li key={m.userId}>
+                          <label className="touch-hit inline-flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="tt-check"
+                              checked={asked.has(m.userId)}
+                              disabled={mentions.isPending || mentions.isError}
+                              onChange={(e) => void changeMention(m.userId, e.target.checked)}
+                            />
+                            {safeDisplayName(m.name)}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {/* A link guest has no account to be away from. */}
+                {!guest && <AwayDays />}
+                {failRow("gathering")}
+              </section>
+            )}
+          </AsyncDigest>
           </div>
         )}
 

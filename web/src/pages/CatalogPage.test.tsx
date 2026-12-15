@@ -490,6 +490,9 @@ describe("navigation", () => {
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     // Instance-wide: the crumb names no org.
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe("Catalog");
-    expect(screen.getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
+    // The rail and the phone tab bar both name the page you are on.
+    const mains = screen.getAllByRole("navigation", { name: "Main" });
+    expect(mains.map((n) => n.hasAttribute("data-tabbar"))).toEqual([false, true]);
+    for (const n of mains) expect(within(n).getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
   });
 });

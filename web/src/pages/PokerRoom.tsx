@@ -750,6 +750,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
     </p>
   ) : null;
+  const splitThis = current && canSplitCurrent && parkedDraftCount === 0 && (
+    <button
+      ref={splitEntry}
+      type="button"
+      data-neutral-control=""
+      className={"tt-btn tt-btn-ghost tt-btn-sm touch-hit" + (phone ? "" : " mt-1")}
+      onClick={() => setDraftingParentId(current.id)}
+    >
+      Split this story
+    </button>
+  );
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
       <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
@@ -788,17 +799,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
         </p>
       )}
-      {canSplitCurrent && parkedDraftCount === 0 && (
-        <button
-          ref={splitEntry}
-          type="button"
-          data-neutral-control=""
-          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit mt-1"
-          onClick={() => setDraftingParentId(current.id)}
-        >
-          Split this story
-        </button>
-      )}
+      {!phone && splitThis}
     </div>
   ) : ended ? null : (
     <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
@@ -1394,6 +1395,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 {roomMenu}
               </section>
             )}
+            {/* A phone keeps the facilitator's story controls on one row. */}
+            {phone && !fan && splitThis}
             {!isNowCardShown && !isTicketInRail && roomMenu}
             {!ended && toolbar}
           </div>
@@ -1606,7 +1609,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
       </div>
 
-      <div className="contents" hidden={phone && !ended && pane === "table"}>
+      {/* An ended phone room reads its stories once, in the summary above. */}
+      <div className="contents" hidden={phone && (ended || pane === "table")}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}

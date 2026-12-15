@@ -699,8 +699,18 @@ export const ConfirmVoteAgainPhone = confirms("again", "phone", "light", /^Vote 
 export const ConfirmVoteAgainPhoneDark = confirms("again", "phone", "dark", /^Vote again$/, /^Reset votes$/);
 export const LeadReveal = at("voting", "wide1440", "light");
 export const LeadRevealDark = at("voting", "wide1440", "dark");
-export const LeadRevealPhone = at("voting", "phone", "light");
-export const LeadRevealPhoneDark = at("voting", "phone", "dark");
+/** A phone keeps the facilitator's story controls on one row under the title (#1379). */
+const oneActionRow = (theme: string): Story => ({
+  ...at("voting", "phone", theme),
+  play: async (ctx) => {
+    await at("voting", "phone", theme).play!(ctx);
+    const c = within(ctx.canvasElement);
+    const mid = (name: string) => { const r = c.getByRole("button", { name }).getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    await expect(mid("Split this story")).toBe(mid("Round actions"));
+  },
+});
+export const LeadRevealPhone = oneActionRow("light");
+export const LeadRevealPhoneDark = oneActionRow("dark");
 export const LeadSave = at("revealed", "wide1440", "light");
 export const LeadSaveDark = at("revealed", "wide1440", "dark");
 export const LeadSavePhone = at("revealed", "phone", "light");

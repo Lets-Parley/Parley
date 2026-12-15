@@ -107,7 +107,6 @@ export function StoryCard({
   const blockedByTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
-  const estimateTrigger = useRef<HTMLButtonElement>(null);
   const removeTrigger = useRef<HTMLButtonElement>(null);
   const removalTrigger = () => moreTrigger.current ?? removeTrigger.current;
   const canSetEstimate = canWrite && Boolean(onSetEstimate) && Boolean(estimateCards?.length);
@@ -133,7 +132,8 @@ export function StoryCard({
     }, 0);
   }
   function closeMenu(cause?: MenuCloseCause) {
-    const trigger = openMenu === "more" ? moreTrigger : openMenu === "estimate" ? estimateTrigger : blockedByTrigger;
+    // Estimate and, on a saved card, Blocked by open from the menu: focus goes back to its button.
+    const trigger = openMenu === "blocked-by" && blockedByTrigger.current ? blockedByTrigger : moreTrigger;
     setOpenMenu(null);
     if (cause !== "outside-press") focusSoon(() => trigger.current);
   }
@@ -149,7 +149,7 @@ export function StoryCard({
   function answerEstimateQuestion(shouldSet: boolean) {
     const card = estimateToConfirm;
     setEstimateToConfirm(null);
-    focusSoon(() => estimateTrigger.current);
+    focusSoon(() => moreTrigger.current);
     if (shouldSet && card !== null) onSetEstimate?.(card);
   }
   function startEditing() {
@@ -329,28 +329,12 @@ export function StoryCard({
               {story.notes}
             </span>
           )}
-          {isStandingShown &&
-            (canSetEstimate ? (
-              <div data-stand="" data-can-set="">
-                <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
-                <StandingWords story={story} isOnTable={isOnTable} />
-                <button
-                  ref={estimateTrigger}
-                  type="button"
-                  data-stand-set=""
-                  aria-label={`${story.estimate ? "Change" : "Set"} estimate for ${name}`}
-                  aria-expanded={openMenu === "estimate"}
-                  onClick={() => setOpenMenu(openMenu === "estimate" ? null : "estimate")}
-                >
-                  <span data-stand-cue="">{story.estimate ? "Change" : "Set"}</span>
-                </button>
-              </div>
-            ) : (
-              <div data-stand="">
-                <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
-                <StandingWords story={story} isOnTable={isOnTable} />
-              </div>
-            ))}
+          {isStandingShown && (
+            <div data-stand="">
+              <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
+              <StandingWords story={story} isOnTable={isOnTable} />
+            </div>
+          )}
           <DependencyChips links={links} />
           {receipt && (
             <span data-receipt={receipt.state}>
@@ -451,17 +435,20 @@ export function StoryCard({
             </button>
           )}
           <div data-slip-acts="">
-            <button
-              ref={blockedByTrigger}
-              type="button"
-              className="tt-btn tt-btn-quiet"
-              aria-label={`Set what ${name} is blocked by`}
-              aria-expanded={openMenu === "blocked-by"}
-              onClick={() => setOpenMenu(openMenu === "blocked-by" ? null : "blocked-by")}
-            >
-              <TtIcon name="link" size={16} />
-              Blocked by…
-            </button>
+            {/* A draft has no menu, so its one extra control stays on the row. */}
+            {isDraftingCard && (
+              <button
+                ref={blockedByTrigger}
+                type="button"
+                className="tt-btn tt-btn-quiet"
+                aria-label={`Set what ${name} is blocked by`}
+                aria-expanded={openMenu === "blocked-by"}
+                onClick={() => setOpenMenu(openMenu === "blocked-by" ? null : "blocked-by")}
+              >
+                <TtIcon name="link" size={16} />
+                Blocked by…
+              </button>
+            )}
             {isDraftingCard ? (
               <button
                 key="rename"
@@ -523,11 +510,15 @@ export function StoryCard({
             Rename or add notes
           </button>
           {canSetEstimate && (
-            <button type="button" className="tt-menu-item" onClick={() => setOpenMenu("estimate")}>
+            <button type="button" className="tt-menu-item" aria-label={`${story.estimate ? "Change" : "Set"} estimate for ${name}`} onClick={() => setOpenMenu("estimate")}>
               <TtIcon name="check" size={16} />
-              Set estimate
+              {story.estimate ? "Change" : "Set"} estimate
             </button>
           )}
+          <button type="button" className="tt-menu-item" aria-label={`Set what ${name} is blocked by`} onClick={() => setOpenMenu("blocked-by")}>
+            <TtIcon name="link" size={16} />
+            Blocked by…
+          </button>
           {whyNotRemovable ? (
             <>
               <p className="tt-menu-foot">{whyNotRemovable}</p>

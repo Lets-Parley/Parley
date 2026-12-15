@@ -12,11 +12,14 @@ export function MemberCard({
   member,
   isYou,
   activeSessionId,
+  onThank,
   onClose,
 }: {
   member: Person;
   isYou: boolean;
   activeSessionId?: string;
+  /** Opens the kudos form addressed to this person; absent where there is no wall. */
+  onThank?: () => void;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -64,6 +67,11 @@ export function MemberCard({
           <p className="tt-note justify-center">
             {isYou ? "That's you" : here ? "Already at this table" : "Nothing to join yet"}
           </p>
+        )}
+        {onThank && (
+          <button type="button" className="tt-btn tt-btn-quiet touch-hit" onClick={() => { onClose(); onThank(); }}>
+            Thank {name}
+          </button>
         )}
         <p className="tt-sub text-pretty">
           {member.spectator

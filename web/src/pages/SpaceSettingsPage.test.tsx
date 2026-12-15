@@ -353,21 +353,26 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#access", "#people", "#rooms", "#integrations", "#danger",
+      "#access", "#guests", "#people", "#rooms", "#integrations", "#danger",
     ]);
+    // Guest links are per room, so they sit in their own band, outside the Access card.
+    const guests = document.getElementById("guests")!;
+    expect(within(guests).getByRole("heading", { level: 2, name: "Guest links" })).toBeTruthy();
+    expect(within(guests).getByRole("button", { name: "Create link" })).toBeTruthy();
+    expect(within(document.getElementById("access")!).queryByRole("button", { name: "Create link" })).toBeNull();
     // The index replaces the rooms list, and drops the footer link to the page
     // you are already on.
     expect(nav.queryByRole("button", { name: "New room" })).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["access", "people", "rooms", "integrations", "danger"]) {
+    for (const id of ["access", "guests", "people", "rooms", "integrations", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Access", "People", "Rooms", "Integrations", "Danger zone",
+      "Access", "Guest links", "People", "Rooms", "Integrations", "Danger zone",
     ]);
     expect(main.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
+      "Behind a join code, and unlisted", "Who can find it", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
     ]);
   });
 

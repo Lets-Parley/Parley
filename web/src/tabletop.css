@@ -632,7 +632,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-nav-row]:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-nav-row][aria-current="page"] { background: var(--tt-sunken); font-weight: 700; }
-[data-world="tabletop"] [data-nav-row][data-ended] { color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-nav-row] > span:not([data-end]):not([data-live-dot]):not([data-presence]):not(.sr-only) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-nav-row] [data-end] { margin-left: auto; flex: none; white-space: nowrap; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-nav-row] [data-live-dot] { margin-left: auto; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tt-go); }
@@ -743,6 +742,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-strip="slim"] { flex-direction: row; flex-wrap: wrap; align-items: center; padding-right: 20px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] { flex: 1 1 140px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex: 0 1 auto; }
+  /* Under a story's title the actions sit below the room tools, so they take the width reserved for them: one row. */
+  [data-world="tabletop"] [data-fan-strip="ticket"]:has(h2) [data-strip-acts] { margin-right: -108px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] :is(button, a) { padding-inline: 12px; }
   [data-world="tabletop"] [data-fan-strip] [data-split-id] { flex-basis: auto; }
   /* A phone round keeps the felt in the first screen: the rail shows names and standings only. */
@@ -960,6 +961,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; background: var(--tt-ground); }
   [data-world="tabletop"][data-home] > [data-top] { height: auto; min-height: var(--tt-top-h-phone); }
   [data-world="tabletop"][data-home] > [data-top] > [data-home-logo] { display: grid; }
+  /* The admin frame keeps the phone tab bar the space shell has, pinned under the page. */
+  [data-world="tabletop"][data-home][data-admin] { grid-template-rows: auto 1fr auto; grid-template-areas: "top" "main" "tabbar"; }
+  [data-world="tabletop"][data-home] > [data-tabbar] { position: sticky; bottom: 0; z-index: 20; align-self: end; }
+  [data-world="tabletop"][data-admin] [data-savebar] { bottom: calc(60px + env(safe-area-inset-bottom)); }
   [data-world="tabletop"] :is([data-home-now], [data-home-stack]) { display: none; }
   [data-world="tabletop"] [data-home-row][data-home-live] { grid-template-columns: 40px minmax(0, 1fr) auto; }
   [data-world="tabletop"] [data-home-live-title] { flex-direction: column; align-items: stretch; gap: 0; }
@@ -1548,7 +1553,12 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] .tt-su-sum-col:has(+ .tt-su-sum-col:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 /* Async: a readable form, not a full-bleed one, with room between its sections. */
-[data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; max-width: 720px; padding: var(--tt-s5); }
+[data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; padding: var(--tt-s5); }
+/* The mention picker stays folded until asked for: the form leads with the answer. */
+[data-world="tabletop"] .tt-su-need > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+[data-world="tabletop"] .tt-su-need > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+[data-world="tabletop"] .tt-su-need[open] > summary::before { transform: rotate(45deg); }
+[data-world="tabletop"] .tt-su-need > ul { margin-top: var(--tt-s2); }
 [data-world="tabletop"].tt-su[data-standup="async"] .tt-su-main > :not(.sr-only) { width: 100%; max-width: 960px; }
 /* Space page (SpacePage.tsx, #1075), built from space.html: a fluid rooms
    column (head, Live now, idle rows, Logbook) beside the team aside (Standup
@@ -1701,15 +1711,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-ratio] { width: 110px; }
   [data-world="tabletop"] [data-logbook] td { padding: var(--tt-s3) var(--tt-s2); }
 }
-/* Space nav people rows carry a Thank beside the person (#1075). */
 [data-world="tabletop"] [data-nav-person] { display: flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 48px; }
 [data-world="tabletop"] [data-nav-person] > [data-nav-row] { flex: 1; min-width: 0; }
-[data-world="tabletop"] [data-nav-thank] {
-  flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tt-r-round); background: transparent; cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-micro) var(--tt-font-sans);
-}
-[data-world="tabletop"] [data-nav-thank]:hover { background: var(--tt-sunken); color: var(--tt-ink); }
-[data-world="tabletop"] [data-nav-thank]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-history-back] { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; margin-bottom: calc(var(--tt-s4) * -1); color: var(--tt-ink-soft); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: none; }
 [data-world="tabletop"] [data-history-back]:hover { color: var(--tt-ink); text-decoration: underline; }
 /* Kudos sits in the team aside as a section, not a second panel. */
@@ -1737,7 +1740,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-aside-sec] [data-aside-details] + [data-aside-away] { margin-top: calc(var(--tt-s3) * -1); }
 /* touch-hit is 44px everywhere; on a desk these stay their drawn size. */
 @media (min-width: 761px) {
-  [data-world="tabletop"] :is([data-nav-thank], [data-logbook-all], [data-history-back], [data-logbook-room], [data-aside-details] summary).touch-hit { min-height: 0; min-width: 0; }
+  [data-world="tabletop"] :is([data-logbook-all], [data-history-back], [data-logbook-room], [data-aside-details] summary).touch-hit { min-height: 0; min-width: 0; }
 }
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-logbook-room], [data-world="tabletop"] [data-history-back] { display: inline-flex; align-items: center; }
@@ -2441,17 +2444,6 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-stand] { display: flex; align-items: center; gap: var(--tt-s3); min-height: 52px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-stand-txt] { display: grid; gap: 1px; min-width: 0; }
 [data-world="tabletop"] [data-stand-txt] b { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
-/* The whole row is the estimate button; the card and words sit above it and let presses through. */
-[data-world="tabletop"] [data-stand][data-can-set] { position: relative; isolation: isolate; }
-[data-world="tabletop"] [data-stand][data-can-set] > :not([data-stand-set]) { position: relative; z-index: 1; pointer-events: none; }
-[data-world="tabletop"] [data-stand-set] {
-  position: absolute; inset: -4px -6px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 6px;
-  border: 0; border-radius: var(--tt-r-control); background: transparent; color: inherit; font: inherit; cursor: pointer;
-}
-[data-world="tabletop"] [data-stand-set]:hover { background: var(--tt-sunken); }
-[data-world="tabletop"] [data-on-table] [data-stand-set]:hover { background: var(--tt-surface); }
-[data-world="tabletop"] [data-stand-set]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 0; }
-[data-world="tabletop"] [data-stand-cue] { margin-left: auto; flex: none; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 [data-world="tabletop"] [data-est][data-pcard] { --w: 34px; }
 [data-world="tabletop"] [data-est]:is([data-stale], [data-vacant]) { background: transparent; box-shadow: none; border: 1.5px dashed var(--tt-line-strong); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-est][data-long] { font-size: 14px; }
@@ -2609,10 +2601,6 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 /* The selected segment is marked by the ring, never the lead's ink fill (#1376). */
 [data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
 [data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
-@media (max-width: 760px) {
-  /* A phone room gives the header to its name: the nav toggle and tab bar are the way out. */
-  [data-world="tabletop"][data-shell][data-room] [data-crumbs] [data-back] { display: none; }
-}
 
 /* ======================================================================
    Library variants (#1143). One class for each control the views used to

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import type { Envelope } from "../lib/api";
 import { splitEnv } from "./splitStoryFixtures";
 import { StoryTree } from "./StoryTree";
@@ -33,7 +33,12 @@ export const Planning: Story = {
   play: async ({ canvasElement }) => {
     const split = within(canvasElement);
     await expect(split.getAllByRole("heading", { level: 3 }).length).toBe(4);
-    await expect(split.getByRole("button", { name: "Change estimate for Rotate credentials in staging" })).toBeTruthy();
+    // A saved card shows one menu; the estimate and Blocked by are inside it.
+    await expect(split.queryByRole("button", { name: /estimate for|is blocked by/ })).toBeNull();
+    await userEvent.click(split.getByRole("button", { name: "More for Rotate credentials in staging" }));
+    await expect(split.getByRole("button", { name: "Change estimate for Rotate credentials in staging" })).toBeVisible();
+    await expect(split.getByRole("button", { name: "Set what Rotate credentials in staging is blocked by" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   },
 };
 export const Resting: Story = { args: { env: splitEnv("rest") } };

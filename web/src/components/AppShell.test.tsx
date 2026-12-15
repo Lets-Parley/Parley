@@ -24,11 +24,12 @@ function stubAuthMode(mode: "open" | "oidc") {
   );
 }
 
-function renderShell(over: Partial<Parameters<typeof AppShell>[0]> = {}) {
+function renderShell(over: Partial<Parameters<typeof AppShell>[0]> = {}, route?: string) {
   return renderApp(
     <AppShell orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={me} {...over}>
       <p>table</p>
     </AppShell>,
+    { route },
   );
 }
 
@@ -296,18 +297,25 @@ describe("the chip you wear", () => {
 describe("the sidebar's Thank action", () => {
   const withGuest = [...roster, makePerson({ userId: "visitor", name: "Link Visitor", guest: true })];
 
-  it("offers Thank on everybody else's row, and hands over who", async () => {
+  it("keeps Thank off the people rows and offers it on a member's card, handing over who", async () => {
     stubAuthMode("open");
     const onThank = vi.fn();
     renderShell({ members: withGuest, onThank });
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    const thank = nav.getByRole("button", { name: "Thank Derek Okonjo" });
-    expect(thank.className).toContain(TOUCH_HIT);
+    expect(nav.queryByRole("button", { name: /^Thank / })).toBe(null);
     // Never yourself, never somebody seated by a link.
-    expect(nav.queryByRole("button", { name: "Thank Carrie Whitfield" })).toBe(null);
-    expect(nav.queryByRole("button", { name: /Thank Link Visitor/ })).toBe(null);
+    for (const row of [/^Carrie Whitfield/, /^Link Visitor/]) {
+      await userEvent.click(nav.getByRole("button", { name: row }));
+      const card = within(screen.getByRole("dialog"));
+      expect(card.queryByRole("button", { name: /^Thank / })).toBe(null);
+      await userEvent.click(card.getByRole("button", { name: "Close" }));
+    }
+    await userEvent.click(nav.getByRole("button", { name: /^Derek Okonjo/ }));
+    const thank = within(screen.getByRole("dialog")).getByRole("button", { name: "Thank Derek Okonjo" });
+    expect(thank.className).toContain(TOUCH_HIT);
     await userEvent.click(thank);
     expect(onThank).toHaveBeenCalledWith("derek");
+    expect(screen.queryByRole("dialog")).toBe(null);
   });
 
   it("offers nothing where no kudos wall is listening", () => {
@@ -669,13 +677,27 @@ describe("AppShell room frame, round 2", () => {
     const nav = within(container.querySelector("#space-nav") as HTMLElement);
     const current = nav.getByRole("link", { current: "page" });
     expect(current.getAttribute("href")).toBe(`/session/${nine[8].id}`);
-    expect(nav.getByRole("link", { name: "All 9 rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
+    expect(nav.getByRole("link", { name: "All 9 live rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
   });
 
-  it("says an ended room is ended, not only in a muted color", () => {
+  const mixed = manySessions(3).map((x, i) => (i === 1 ? x : { ...x, endedAt: "2026-01-01" })) as SessionSummary[];
+
+  it("lists live rooms under their own label and folds ended ones into History", () => {
     stubAuthMode("open");
-    const s = manySessions(1).map((x) => ({ ...x, endedAt: "2026-01-01" })) as SessionSummary[];
-    const { container } = renderShell({ sessions: s });
-    expect(container.querySelector("#space-nav [data-ended]")!.textContent).toContain(", ended");
+    const { container } = renderShell({ sessions: mixed });
+    const nav = within(container.querySelector("#space-nav") as HTMLElement);
+    expect(nav.getByText("Live rooms")).toBeTruthy();
+    expect(nav.getAllByRole("link").map((a) => a.textContent)).toEqual(["Round 1, live", "History2"]);
+    // On the space page itself no row is where you are.
+    expect(nav.queryByRole("link", { current: "page" })).toBe(null);
+  });
+
+  it("marks History as the current row on the history view and in an ended room", () => {
+    stubAuthMode("open");
+    const history = renderShell({ sessions: mixed }, "/o/acme/s/platform-team?state=history");
+    expect(within(history.container.querySelector("#space-nav") as HTMLElement).getByRole("link", { current: "page" }).textContent).toBe("History2");
+    history.unmount();
+    const ended = renderShell({ room: true, sessions: mixed, activeSessionId: "s2" });
+    expect(within(ended.container.querySelector("#space-nav") as HTMLElement).getByRole("link", { current: "page" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
   });
 });

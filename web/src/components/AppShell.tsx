@@ -241,9 +241,9 @@ type Props = {
   /** False when the page draws its own h1, so the last crumb is plain text. */
   crumbHeading?: boolean;
   /**
-   * Set where a kudos wall is listening — the space page. Each member row
-   * other than yours and a link guest's then carries a Thank that hands the
-   * wall that person's id.
+   * Set where a kudos wall is listening — the space page. The member card of
+   * anyone but you and a link guest then carries a Thank that hands the wall
+   * that person's id.
    */
   onThank?: (userId: string) => void;
   /** Receives the header's actions element, for a room toolbar to render into. */
@@ -298,7 +298,7 @@ export function AppShell({
   const online = new Set(presence ?? []);
   useDocumentTitle([title, spaceName, "Parley"].filter(Boolean).join(" - "));
   const whoMember = who ? members?.find((m) => m.userId === who) : undefined;
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navTrigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -351,6 +351,12 @@ export function AppShell({
     : pathname.startsWith(adminPath(orgSlug))
       ? "admin"
       : "spaces";
+  // The nav lists live rooms only; an ended one is reached through History,
+  // which is also where you are while looking at one.
+  const liveRooms = sessions?.filter((s) => !s.endedAt) ?? [];
+  const endedRooms = sessions?.filter((s) => s.endedAt) ?? [];
+  const inHistory = endedRooms.some((s) => s.id === activeSessionId) ||
+    (!activeSessionId && new URLSearchParams(search).get("state") === "history");
   const places: { id: typeof here; to: string; label: string }[] = [
     { id: "spaces", to: orgPath(orgSlug), label: "Spaces" },
     { id: "catalog", to: catalogPath, label: "Catalog" },
@@ -446,44 +452,37 @@ export function AppShell({
         >
           {navContent}
           {!navContent && <div data-nav-head="">
-            Rooms
+            Live rooms
             {onNewRoom && (
               <button type="button" aria-label="New room" data-tip="New room" onClick={onNewRoom}>
                 <TtIcon name="plus" size={16} />
               </button>
             )}
           </div>}
-          {!navContent && sessions?.filter((s, i) => i < SIDEBAR_SESSIONS || s.id === activeSessionId).map((s) => (
+          {!navContent && liveRooms.filter((s, i) => i < SIDEBAR_SESSIONS || s.id === activeSessionId).map((s) => (
             <Link
               key={s.id}
               to={`/session/${s.id}`}
               data-nav-row=""
-              data-ended={s.endedAt ? "" : undefined}
               aria-current={s.id === activeSessionId ? "page" : undefined}
             >
               <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
               <span>{s.title}</span>
-              {s.endedAt ? (
-                <span className="sr-only">, ended</span>
-              ) : (
-                <>
-                  <span data-live-dot="" aria-hidden />
-                  <span className="sr-only">, live</span>
-                </>
-              )}
+              <span data-live-dot="" aria-hidden />
+              <span className="sr-only">, live</span>
             </Link>
           ))}
-          {!navContent && sessions && sessions.length > SIDEBAR_SESSIONS && (
+          {!navContent && liveRooms.length > SIDEBAR_SESSIONS && (
             <Link to={spacePath(orgSlug, spaceSlug)} data-nav-row="">
               <TtIcon name="spaces" />
-              <span>All {sessions.length} rooms</span>
+              <span>All {liveRooms.length} live rooms</span>
             </Link>
           )}
-          {!navContent && sessions?.some((s) => s.endedAt) && (
-            <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="">
+          {!navContent && endedRooms.length > 0 && (
+            <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="" aria-current={inHistory ? "page" : undefined}>
               <TtIcon name="clock" />
               <span>History</span>
-              <span data-end="">{sessions.filter((s) => s.endedAt).length}</span>
+              <span data-end="">{endedRooms.length}</span>
             </Link>
           )}
           {!navContent && members && (
@@ -520,22 +519,6 @@ export function AppShell({
                     })()}
                   </span>
                 </button>
-                {/* Not you, and not a link guest, who may neither send nor receive. */}
-                {onThank && me && !guest && m.userId !== me.id && !m.guest && (
-                  <button
-                    type="button"
-                    data-nav-thank=""
-                    className={TOUCH_HIT}
-                    aria-label={`Thank ${safeDisplayName(m.name)}`}
-                    onClick={() => {
-                      // The drawer covers the page; the form it opens has to be seen.
-                      if (!wide) setSideOpen(false);
-                      onThank(m.userId);
-                    }}
-                  >
-                    Thank
-                  </button>
-                )}
                 </div>
               ))}
             </>
@@ -587,6 +570,8 @@ export function AppShell({
           member={whoMember}
           isYou={me?.id === whoMember.userId}
           activeSessionId={activeSessionId}
+          // Not you, and not a link guest, who may neither send nor receive.
+          onThank={onThank && me && !guest && whoMember.userId !== me.id && !whoMember.guest ? () => onThank(whoMember.userId) : undefined}
           onClose={() => setWho(null)}
         />
       )}
