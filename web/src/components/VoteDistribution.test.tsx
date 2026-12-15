@@ -27,10 +27,23 @@ describe("VoteDistribution", () => {
     expect(ghosts.map((f) => f.textContent)).toEqual(["carrie"]);
   });
 
+  it("names who played each value, as a title for the mouse and a list for everyone else", () => {
+    const { root } = strip({ ana: "3", ben: "3", cy: "8" });
+    expect([...root.querySelectorAll("[data-vd-col] [data-vd-dot]")].map((d) => d.getAttribute("title"))).toEqual(["ana", "ben", "cy"]);
+    expect([...root.querySelectorAll("[data-vd-names] li")].map((li) => li.textContent)).toEqual(["3: ana, ben", "8: cy"]);
+    expect(root.querySelector("[data-vd-names]")!.closest("[aria-hidden]")).toBeNull();
+  });
+
+  it("rides the Mean on its marker at one decimal", () => {
+    const { root } = strip({ ana: "3", ben: "3", cy: "8" });
+    // 3, 3, 8: mean 14 / 3 = 4.666..., one decimal.
+    expect([...root.querySelectorAll("[data-vd-mk]")].map((m) => m.textContent)).toContain("Mean 4.7");
+  });
+
   it("hides the drawing from a screen reader, which hears the one sentence", () => {
     const { root } = strip({ a: "3", b: "5", c: "5" });
     expect(root.querySelector("[data-vd-body]")?.getAttribute("aria-hidden")).toBe("true");
-    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 5, 2 of 3 votes. Median 5, mean 4.33, min 3, max 5. 3: 1 vote, 5: 2 votes.");
+    expect(root.querySelector("[data-vd-sr]")?.textContent).toBe("Most 5, 2 of 3 votes. Median 5, mean 4.3, min 3, max 5. 3: 1 vote, 5: 2 votes.");
     expect(root.querySelector("[data-vd-sr]")?.getAttribute("aria-live")).toBe("polite");
   });
 
@@ -67,8 +80,8 @@ describe("VoteDistribution", () => {
 
   it("keeps the Median and Mean values, labeled, when no marker can be drawn", () => {
     const vals = (r: HTMLElement) => [...r.querySelectorAll("[data-vd-vals] > span")].map((e) => e.textContent);
-    // 8, 1, 5: median 5, mean 14 / 3 = 4.67.
-    expect(vals(strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root)).toEqual(["Median 5", "Mean 4.67"]);
+    // 8, 1, 5: median 5, mean 14 / 3 = 4.666..., shown to one decimal.
+    expect(vals(strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root)).toEqual(["Median 5", "Mean 4.7"]);
     // 5 and 0 off a 1..8 deck: median and mean 2.5.
     expect(vals(strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root)).toEqual(["Median 2.5", "Mean 2.5"]);
     // With markers on the axis the values ride the markers instead.
@@ -112,7 +125,7 @@ describe("VoteDistribution", () => {
     const unsorted = strip({ a: "8", b: "1", c: "5" }, ["8", "1", "5"]).root;
     expect(unsorted.querySelector("[data-vd-tick]")).toBeNull();
     expect(unsorted.querySelector("[data-vd-marks]")).toBeNull();
-    expect(unsorted.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 5, mean 4.67, min 1, max 8. 8: 1 vote, 1: 1 vote, 5: 1 vote.");
+    expect(unsorted.querySelector("[data-vd-sr]")?.textContent).toBe("No repeats. Median 5, mean 4.7, min 1, max 8. 8: 1 vote, 1: 1 vote, 5: 1 vote.");
     // 0 off a 1..8 deck sits last, after 8: median 2.5 has no place on that lane.
     const off = strip({ a: "5", b: "0" }, ["1", "2", "3", "5", "8"]).root;
     expect(off.querySelector("[data-vd-tick]")).toBeNull();

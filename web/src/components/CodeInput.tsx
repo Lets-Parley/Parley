@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { labelClass } from "./Modal";
+import { TtIcon } from "./TtIcon";
 
 /** The join-code alphabet; mirrors passcodeAlphabet in internal/api/passcode.go. */
 const CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679";
@@ -29,7 +30,7 @@ function pastedCode(text: string): string | null {
 }
 
 /** `reset()` clears the cells, forgets the last code sent and focuses the first cell. */
-export type CodeInputHandle = { reset: () => void };
+export type CodeInputHandle = { reset: () => void; value: () => string };
 
 /**
  * One cell per character of a join code, in two groups. Typing advances to the
@@ -53,6 +54,8 @@ export function CodeInput({
   error,
   found = false,
   disabled = false,
+  autoFocus = false,
+  errorKey,
   ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
@@ -64,6 +67,9 @@ export function CodeInput({
   error?: string;
   found?: boolean;
   disabled?: boolean;
+  autoFocus?: boolean;
+  /** A new key re-mounts the alert, so a repeated refusal is announced again. */
+  errorKey?: number;
   ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
@@ -80,7 +86,8 @@ export function CodeInput({
       fired.current = "";
       cells.current[0]?.focus();
     },
-  }), [length]);
+    value: () => chars.join(""),
+  }), [length, chars]);
   // A new verdict on the last code (a wrong code, say) lets it be sent again.
   useEffect(() => {
     fired.current = "";
@@ -178,14 +185,20 @@ export function CodeInput({
               autoCapitalize="characters"
               spellCheck={false}
               disabled={disabled}
+              autoFocus={autoFocus && i === 0}
               data-filled={c ? "" : undefined}
               className="h-12 w-10 min-w-0 rounded-(--tt-r-control) border border-(color:--tt-line-strong) bg-(--tt-raised) p-0 text-center font-mono text-xl font-semibold uppercase text-(color:--tt-ink) "
             />
           </Fragment>
         ))}
       </div>
-      <p id={errorId} role="alert" className="mt-2 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
-        {message}
+      <p key={errorKey} id={errorId} role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] font-bold text-(color:--tt-stop) empty:hidden">
+        {message && (
+          <>
+            <TtIcon name="alert" size={16} />
+            <span>{message}</span>
+          </>
+        )}
       </p>
     </div>
   );

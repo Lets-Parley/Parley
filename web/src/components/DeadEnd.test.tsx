@@ -35,3 +35,8 @@ describe("DeadEnd", () => {
     expect(screen.queryByRole("link")).toBe(null);
   });
 });
+
+it("keeps the Tabletop scope on the dead-end element itself, so its compound selectors match", () => {
+  const { container } = renderApp(<DeadEnd title="Gone" why="Gone." />);
+  expect(container.querySelector("[data-dead-end]")?.getAttribute("data-world")).toBe("tabletop");
+});

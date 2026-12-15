@@ -2,7 +2,7 @@ import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { faceLabel, presets } from "../lib/face";
+import { presets } from "../lib/face";
 import { FaceStrip } from "./FacePicker";
 
 function Strip() {
@@ -20,10 +20,10 @@ it("keeps Home and End on the visible faces when the edges are hidden", async ()
   checked().focus();
   await userEvent.keyboard("{Home}");
   // presets[5] sits at JOIN_FACES[6]; the first visible face is one to its left.
-  expect(checked().getAttribute("aria-label")).toBe(faceLabel(presets[4].id));
+  expect(checked().getAttribute("aria-label")).toBe("Face 5 of 30: short curls, thin frames");
   await waitFor(() => expect(document.activeElement).toBe(checked()));
   await userEvent.keyboard("{End}");
-  expect(checked().getAttribute("aria-label")).toBe(faceLabel(presets[5].id));
+  expect(checked().getAttribute("aria-label")).toBe("Face 6 of 30: straight, no glasses");
   await waitFor(() => expect(document.activeElement).toBe(checked()));
   expect(getComputedStyle(document.activeElement!).display).not.toBe("none");
 });

@@ -122,10 +122,19 @@ not full synchronization or a promise about Jira.
 ## Jira connection (phase 1)
 
 A person connects their own Jira Cloud account in one org over Atlassian OAuth
-2.0 (3LO). A facilitator can import issues from it into a poker room; nothing is
-written back. Evidence against the criteria above:
+2.0 (3LO). A facilitator can import issues from it into a poker room. A person
+may also grant a write tier for estimate write-back; no Parley code writes to
+Jira yet. Evidence against the criteria above:
 
-- **Scope (1, 2).** Scopes are `read:jira-work offline_access`. The row is
+- **Scope (1, 2).** Connect asks for `read:jira-work offline_access`. Only
+  when the person chooses **Allow writing estimates** does it ask for
+  `read:jira-work write:issue:jira offline_access`; any other `tier` value is
+  refused (`TestJiraConnectWriteTierAndCanWrite`). The tier is sealed in the
+  flow cookie, so the browser cannot change it after the server chose. A
+  declined write consent leaves the existing connection as it was
+  (`TestJiraDeclinedWriteConsentKeepsConnection`). The status reports
+  `canWrite` only for a grant `jira.WriteCapable` accepts, which excludes
+  classic `write:jira-work` and every `delete:` scope. The row is
   unique per org and user; inserts require an ordinary account (`link_id is
   null`) with an unrevoked membership, and every read joins both again. A
   foreign org answers 404 (`TestJiraForeignOrgIs404`). Link guests and embedded
@@ -164,8 +173,8 @@ written back. Evidence against the criteria above:
   one hour after the user revokes the app, so upstream revocation is not
   immediate.
 - **Import (1, 3, 4).** Import is the read-only grant: `read:jira-work`, used
-  by `POST /api/sessions/{id}/jira/search` and `/jira/import`. Write-back stays
-  separately authorized under criterion 1. Both routes require a facilitator of
+  by `POST /api/sessions/{id}/jira/search` and `/jira/import`. A write grant is
+  separate consent under criterion 1, and nothing in Parley uses it yet. Both routes require a facilitator of
   an open poker room who is not a link guest or embedded session
   (`TestLinkGuestRouteTable`, `TestEmbeddedRouteTable`). The org is the room's,
   and the connection is the caller's in that org; a room in an org where they

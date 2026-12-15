@@ -18,14 +18,16 @@ export type CircleSeat = {
 
 /**
  * Seat positions on the felt, in percent. The seats sit on the two side arcs of
- * an ellipse, leaving the top and bottom free for the middle of the table and
- * the "Next" pill; the first seat is upper right and the rest go clockwise.
+ * an ellipse, 130 degrees each, leaving the top and bottom 50 degrees free for
+ * the middle of the table and the "Next" pill; the first seat is upper right and
+ * the rest go clockwise. The arcs are wide so seats at 3 and 9 o'clock on a
+ * short, wide felt keep a name's height apart.
  */
 export function ringSpots(n: number): { x: number; y: number }[] {
   const step = 200 / Math.max(1, n);
   return Array.from({ length: n }, (_, i) => {
     const s = (i + 0.5) * step;
-    const deg = s < 100 ? -50 + s : 130 + (s - 100);
+    const deg = s < 100 ? -65 + 1.3 * s : 115 + 1.3 * (s - 100);
     const a = (deg * Math.PI) / 180;
     return { x: Math.round((50 + 42 * Math.cos(a)) * 10) / 10, y: Math.round((50 + 40 * Math.sin(a)) * 10) / 10 };
   });

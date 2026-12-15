@@ -74,6 +74,9 @@ type Status struct {
 	SiteName       string `json:"siteName,omitempty"`
 	Sites          []Site `json:"sites"`
 	NeedsReconnect bool   `json:"needsReconnect"`
+	// CanWrite: the stored grant is write-capable (WriteCapable). A hint for
+	// the profile; Atlassian enforces the real grant on every call.
+	CanWrite bool `json:"canWrite"`
 }
 
 // Store keeps connections in jira_user_connections.
@@ -333,7 +336,8 @@ func (s *Store) Status(ctx context.Context, orgID, userID string) (Status, error
 	st := Status{Sites: []Site{}}
 	var cloudID *string
 	var raw []byte
-	err := s.Pool.QueryRow(ctx, "select c.cloud_id, c.sites, c.needs_reconnect "+live, orgID, userID).Scan(&cloudID, &raw, &st.NeedsReconnect)
+	var scopes []string
+	err := s.Pool.QueryRow(ctx, "select c.cloud_id, c.sites, c.needs_reconnect, c.scopes "+live, orgID, userID).Scan(&cloudID, &raw, &st.NeedsReconnect, &scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}
@@ -341,6 +345,7 @@ func (s *Store) Status(ctx context.Context, orgID, userID string) (Status, error
 		return st, err
 	}
 	st.Connected = true
+	st.CanWrite = WriteCapable(scopes)
 	if cloudID != nil {
 		st.CloudID = *cloudID
 	}
