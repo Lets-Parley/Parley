@@ -39,12 +39,7 @@ helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version %VERSION% 
   --reuse-values --set replicaCount=2
 ```
 
-**Multi-replica needs chart 0.4.1 or newer.** Every published chart up to and
-including 0.3.0 fails at `helm template` time with "Parley is currently
-single-replica" if `replicaCount` is above 1, and the binaries they deploy hold
-a boot-time advisory lock that makes the second pod exit. Pin `--version` here
-for the same reason you pin it on install: without it Helm takes whatever the
-registry currently calls newest.
+Pin `--version` to keep the installed chart version explicit during scaling.
 
 At two or more the chart also renders a PodDisruptionBudget; below that it does
 not, because a budget in front of a single pod blocks every voluntary eviction
