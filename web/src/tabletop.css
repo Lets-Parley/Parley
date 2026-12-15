@@ -443,7 +443,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-hand-fan] {
   container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0 8px;
 }
-[data-world="tabletop"] [data-hand] [data-hand-fan] .hand-card {
+[data-world="tabletop"] :is([data-hand], [data-override-deck]) [data-hand-fan] .hand-card {
   --w: clamp(40px, (100cqi - (var(--n) - 1) * 8px) / var(--n), 64px);
   width: var(--w); height: calc(var(--w) * 64 / 46); min-width: 0; flex: none;
   border: 0; border-radius: calc(var(--w) * 0.17); background: var(--tt-card-face); color: var(--tt-card-ink);

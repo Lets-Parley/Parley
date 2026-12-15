@@ -205,6 +205,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
+  // The inline deck after a reveal, keyed to its round so a new round closes it.
+  const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
+  const overrideToggle = useRef<HTMLButtonElement>(null);
+  const overrideId = useId();
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
@@ -301,6 +305,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
   const hero = results ? heroOf(results, st.deck.values) : undefined;
+  const estimateCards = st.deck.values.filter((card) => card !== "?" && card !== "coffee");
+  const overrideValue = override && override.round === st.roundVersion ? override.value : null;
   const tally = voteTally(seated, online, current?.votedUserIds ?? [], votes);
   // Who the round is still waiting for, by name. A count alone tells the room
   // that somebody is missing but not whether it is waiting on the one person
@@ -853,6 +859,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // there is no estimate in that round to write down.
           <>
           {results && hero && (hero.save ? (
+            <>
             <button
               key="save"
               data-after-reveal=""
@@ -875,6 +882,61 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
+            {/* Quiet beside the lead: keeping the consensus stays one click, overriding it two. */}
+            <button
+              ref={overrideToggle}
+              type="button"
+              className={buttonQuiet + " min-h-[44px]"}
+              aria-expanded={overrideValue != null}
+              aria-controls={overrideValue != null ? overrideId : undefined}
+              onClick={() => setOverride(overrideValue != null ? null : { round: st.roundVersion, value: hero.save! })}
+            >
+              Save a different value
+            </button>
+            {overrideValue != null && (
+              <div
+                id={overrideId}
+                role="group"
+                aria-label="Choose a different estimate"
+                data-override-deck=""
+                className="flex flex-wrap items-end gap-2"
+                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOverride(null); overrideToggle.current?.focus(); } }}
+              >
+                <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "flex-start", padding: "12px 0 0" }}>
+                {estimateCards.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={v === overrideValue}
+                    className="hand-card flex items-center justify-center text-xl"
+                    style={{ "--w": "44px" } as CSSProperties}
+                    onClick={() => setOverride({ round: st.roundVersion, value: v })}
+                  >
+                    {faceOf(v)}
+                  </button>
+                ))}
+                </div>
+                <button
+                  type="button"
+                  className={buttonQuiet + " min-h-[44px]"}
+                  data-pending={(isAnswerPending && status === "live") || undefined}
+                  aria-disabled={isAnswerPending || undefined}
+                  onClick={() => {
+                    const value = overrideValue;
+                    void answerOnce(async () => {
+                      if (await run(() => action(env.id, "story", estimateRequest(current!, value, st, true)), { retry: true, what: `save ${faceOf(value)} to ${current!.ref || storyName(current!)}` })) {
+                        setOverride(null);
+                        setAnnounceKey((k) => k + 1);
+                        setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
+                      }
+                    });
+                  }}
+                >
+                  Save {faceOf(overrideValue)} instead
+                </button>
+              </div>
+            )}
+            </>
           ) : (
             hero.label === "median" && (
               // A silent gap here reads as a missing button with no

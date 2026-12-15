@@ -1525,3 +1525,33 @@ const queueAt = (value: "phone" | "w1024" | "w1440"): Story => ({
 export const QueueEstimatedOnTableAt1440 = queueAt("w1440");
 export const QueueEstimatedOnTableAt1024 = queueAt("w1024");
 export const QueueEstimatedOnTableAt390 = queueAt("phone");
+
+/**
+ * After a reveal the facilitator opens the deck inline to save a value other than the consensus (#1396).
+ * The consensus save keeps the one edge; the inline deck and its confirm stay quiet.
+ */
+function overrideEnv(): Envelope {
+  const e = revealedEnv(7);
+  Object.assign(e.state.stories[0].results!, { median: 5, average: 5 });
+  return e;
+}
+const overrideOpen = (w: "phone" | "w1440", theme: "light" | "dark"): Story => ({
+  decorators: [room],
+  globals: { viewport: { value: w, isRotated: false }, theme },
+  args: { env: overrideEnv() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Save a different value" }));
+    const deck = await canvas.findByRole("group", { name: "Choose a different estimate" });
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await expect(within(deck).getByRole("button", { name: "Save 8 instead" })).toBeVisible();
+    await waitFor(async () => {
+      const edges = [...canvasElement.querySelectorAll<HTMLElement>("button:not(.hand-card)")].filter(edged).map((b) => b.textContent);
+      await expect(edges).toEqual(["Save 5 to story"]);
+    });
+  },
+});
+export const OverrideDeckAt1440 = overrideOpen("w1440", "light");
+export const OverrideDeckAt1440Dark = overrideOpen("w1440", "dark");
+export const OverrideDeckPhone = overrideOpen("phone", "light");
+export const OverrideDeckPhoneDark = overrideOpen("phone", "dark");

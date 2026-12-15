@@ -772,6 +772,55 @@ describe("PokerRoom save offer", () => {
     // The chip is the visible confirmation; a toast on top made it two.
     expect(said.closest("[data-question-announcement]")).toBeTruthy();
   });
+
+  it("saves a different card from the deck as a facilitator-set estimate, without a menu", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    Object.assign(env.state.stories[0], { contentRevision: 4, scopeRevision: 2 });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    const toggle = screen.getByRole("button", { name: "Save a different value" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(toggle);
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    expect(within(deck).getAllByRole("button", { pressed: false }).map((b) => b.textContent)).toEqual(["1", "2", "5", "8"]);
+    expect(within(deck).getByRole("button", { pressed: true }).textContent).toBe("3");
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    const [path, init] = roomCalls(fetchSpy)[0] as [string, RequestInit];
+    expect(path).toBe("/api/sessions/sess-1/actions/story");
+    expect(JSON.parse(String(init.body))).toEqual({
+      storyId: "story-1",
+      estimate: "8",
+      acceptanceMode: "facilitator-set",
+      expectedRevision: 4,
+      expectedScopeRevision: 2,
+    });
+  });
+
+  it("keeps the consensus save the one edged lead with the deck open", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    expect([...document.querySelectorAll("[data-lead]")].map((el) => el.textContent)).toEqual(["Save 3 to story"]);
+  });
+
+  it("closes the inline deck on Escape and returns focus to its control", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    const toggle = screen.getByRole("button", { name: "Save a different value" });
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.tab();
+    expect(document.activeElement?.textContent).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("does not offer a member a different value", () => {
+    const env = revealed(3);
+    renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
+  });
 });
 
 describe("PokerRoom no story on the table", () => {
@@ -2616,7 +2665,7 @@ describe("estimating a committed split one story after another", () => {
     expect(within(table).getByRole("heading", { name: "Checkout" })).toBeTruthy();
     expect(within(table).queryByRole("button", { name: "Set estimate" })).toBeNull();
     expect(question()).toBeNull();
-    await userEvent.click(within(table).getByRole("button", { name: /^Save/ }));
+    await userEvent.click(within(table).getByRole("button", { name: /^Save .* to story$/ }));
     await waitFor(() => expect(actionCalls(spy).length).toBe(1));
     expect(bodyOf(actionCalls(spy)[0])).toMatchObject({ storyId: "parent", estimate: "8", acceptanceMode: "poker", expectedRoundVersion: ROUND });
   });
