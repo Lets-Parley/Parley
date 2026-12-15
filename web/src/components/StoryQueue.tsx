@@ -5,7 +5,7 @@ import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, nextDeal, provenanceText, queueDealIds, queueParts } from "../lib/splitFan";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
 import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
@@ -144,6 +144,7 @@ export function StoryQueue({
   sessionId,
   stories,
   allStories = stories,
+  queue = queueParts(stories, indexStoryRelationships(allStories)),
   currentStoryId,
   shownSplitId = null,
   onShowSplit,
@@ -164,6 +165,7 @@ export function StoryQueue({
   sessionId: string;
   stories: Story[];
   allStories?: Story[];
+  queue?: QueueParts;
   currentStoryId: string | null;
   shownSplitId?: string | null;
   onShowSplit?: (parent: Story) => void;
@@ -201,15 +203,7 @@ export function StoryQueue({
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
-  const { groups, standalone } = queueParts(stories, allStories);
-  const removedCountOf = (story: Story) =>
-    groups.some(parent => parent.id === story.id)
-      ? 0
-      : allStories.filter(child => child.parentId === story.id && child.removedAt).length;
-  const parkedDraftCountOf = (story: Story) =>
-    hasParkedDrafts(story) && story.id !== currentStoryId
-      ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
-      : 0;
+  const { groups, standalone, childrenByParent, positionById } = queue;
 
   const { planning, estimated, points } = sessionTally(stories);
   // One segment per planning story, in queue order (prototype .segbar).
@@ -226,8 +220,8 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
-  const dealIds = isFacilitator ? queueDealIds(stories, allStories, currentStoryId) : [];
-  const next = nextDeal(stories, allStories, currentStoryId)?.id;
+  const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId) : [];
+  const next = nextDeal(queue, currentStoryId)?.id;
   const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
   const addLeads = leadAdd && dealIds.length === 0;
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
@@ -242,13 +236,13 @@ export function StoryQueue({
   }
 
   function move(story: Story, dir: -1 | 1) {
-    const idx = stories.findIndex((s) => s.id === story.id);
+    const idx = positionById.get(story.id)!;
     if (idx + dir < 0 || idx + dir >= stories.length) return;
     moveTo(story, idx + dir);
   }
 
   function moveTo(story: Story, index: number) {
-    if (stories.findIndex((s) => s.id === story.id) === index) return;
+    if (positionById.get(story.id) === index) return;
     const remaining = stories.filter((s) => s.id !== story.id);
     const before = remaining[index - 1];
     const after = remaining[index];
@@ -316,7 +310,7 @@ export function StoryQueue({
 
       <ul className="flex flex-col">
         {groups.map(parent => {
-          const children = allStories.filter(s => s.parentId === parent.id && !s.removedAt);
+          const children = childrenByParent.get(parent.id)!.active;
           const isAdopted = parent.planningRole === "context";
           const counted = isAdopted ? children.filter(child => child.planningRole !== "proposed") : children;
           const drafted = children.length - counted.length;
@@ -350,9 +344,10 @@ export function StoryQueue({
           );
         })}
         {standalone.map((s) => {
-          const i = stories.findIndex(story => story.id === s.id);
-          const parkedDraftCount = parkedDraftCountOf(s);
-          const removedCount = parkedDraftCount > 0 ? 0 : removedCountOf(s);
+          const i = positionById.get(s.id)!;
+          const children = childrenByParent.get(s.id);
+          const parkedDraftCount = hasParkedDrafts(s) && s.id !== currentStoryId ? children?.drafted ?? 0 : 0;
+          const removedCount = parkedDraftCount > 0 ? 0 : children?.removed ?? 0;
           return (
           <li
             key={s.id}
