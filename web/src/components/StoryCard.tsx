@@ -497,7 +497,7 @@ export function StoryCard({
         <BlockedByMenu fan={fan} story={story} error={linkError} onToggle={onToggleLink} onClose={closeMenu} />
       )}
       {canSetEstimate && openMenu === "estimate" && (
-        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Facilitator-set, not a Poker result">
+        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Set by the facilitator, not a team vote">
           <div data-deck="">
             {estimateCards?.map((card) => (
               <button

@@ -69,9 +69,11 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
  },[snapshot]);
  // Try again on a failed connection check asks the server once more.
  const [attempt,setAttempt]=useState(0);
+ const [checking,setChecking]=useState(true);
  useEffect(()=>{
   let live=true;
-  void api<Connection>("GET",root+"/connection").then(value=>{if(live){setConnection(value);setSettings(!value.binding);}}).catch(e=>{if(live)reportError(e,async()=>{setError("");setAttempt(n=>n+1);});});
+  setChecking(true);
+  void api<Connection>("GET",root+"/connection").then(value=>{if(live){setConnection(value);setSettings(!value.binding);}}).catch(e=>{if(live)reportError(e,async()=>{setError("");setAttempt(n=>n+1);});}).finally(()=>{if(live)setChecking(false);});
   void api<Previous[]>("GET",root+"/reviews").then(value=>{if(live)setPrevious(value);}).catch(()=>{});
   return ()=>{live=false;};
  },[root,attempt]);
@@ -147,7 +149,7 @@ function PublicationReview({env,initialParentId,onClose}:{env:Envelope;initialPa
     <p>To retry failed or pending steps, review the current split again. The same issued identities are retained. If a link needs cleanup, change the local graph, review the explicit removal, then publish.</p>
    </section>}
    {/* The dialog's lead is shown from the start: waiting while the connection loads; a failed load offers Try again. */}
-   {connection===null&&!error&&<button type="button" disabled data-lead="" className={`tt-btn tt-btn-piece ${target}`}>Checking the connection…</button>}
+   {connection===null&&checking&&!error&&<button type="button" disabled data-lead="" className={`tt-btn tt-btn-piece ${target}`}>Checking the connection…</button>}
    {error&&<ErrorRow fail={{msg:error,retry:again}} onDismiss={()=>setError("")} onRetry={again&&(()=>void again())} retryLocked={busy} />}
    <p role="status" aria-live="polite">{busy?'Checking publication…':notice}</p>
    <button type="button" className={`tt-btn tt-btn-quiet ${target}`} onClick={onClose}>Close publication review</button>

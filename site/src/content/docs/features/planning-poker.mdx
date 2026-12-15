@@ -23,7 +23,7 @@ import createDark from "../../../assets/create-session-dark.png";
 import tshirtLight from "../../../assets/tshirt-results-light.png";
 import tshirtDark from "../../../assets/tshirt-results-dark.png";
 
-<VerifiedStamp version="unreleased" source={["internal/poker/deck.go", "internal/poker/stats.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/csv.go", "internal/store/sessions.go", "web/src/lib/derive.ts", "web/src/pages/PresentPage.tsx", "web/src/pages/MeetAddon.tsx", "internal/poker/dependencies.go", "internal/api/decks.go", "web/src/components/DecksPanel.tsx", "web/src/components/Table.tsx", "web/src/components/Hand.tsx", "web/src/lib/motion/plan.ts", "web/src/pages/PokerRoom.tsx", "web/src/components/SplitPublication.tsx", "internal/api/publication.go", "internal/poker/publication/connections.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/verify.go", "internal/poker/publication/run.go", "web/src/components/StoryTree.tsx", "web/src/components/StoryDependencies.tsx", "web/src/lib/pokerDependencies.ts", "web/src/components/StoryQueue.tsx", "web/src/components/ResultsPanel.tsx", "web/src/lib/kinds.ts", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/lib/notificationAudio.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/poker/deck.go", "internal/poker/stats.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/csv.go", "internal/store/sessions.go", "web/src/lib/derive.ts", "web/src/pages/PresentPage.tsx", "web/src/pages/MeetAddon.tsx", "internal/poker/dependencies.go", "internal/api/decks.go", "web/src/components/DecksPanel.tsx", "web/src/components/Table.tsx", "web/src/components/Hand.tsx", "web/src/lib/motion/plan.ts", "web/src/pages/PokerRoom.tsx", "web/src/components/SplitPublication.tsx", "internal/api/publication.go", "internal/poker/publication/connections.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/verify.go", "internal/poker/publication/run.go", "web/src/components/StoryTree.tsx", "web/src/components/StoryDependencies.tsx", "web/src/lib/pokerDependencies.ts", "web/src/components/StoryQueue.tsx", "web/src/components/StoryCard.tsx", "web/src/components/EstimateCard.tsx", "web/src/lib/splitFan.ts", "web/src/components/ResultsPanel.tsx", "web/src/lib/kinds.ts", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/lib/notificationAudio.ts"]} />
 
 A poker session is a queue of work and a table of people. The facilitator puts
 one item on the table, everybody votes face-down, and the round opens when the
@@ -208,10 +208,10 @@ PAR-150?**, with **Keep the round** focused.
 The answer is recorded by the server, so a reload or a second facilitator tab
 does not ask again until a story is added, removed or brought back. **Estimate
 PAR-150** on the ticket's strip asks again later. Participants never see the
-question, only its outcome. If a story's estimate changes afterwards, a Story
-total is marked **Needs review** and the strip offers **Refresh the total**; an
+question, only its outcome. If a story's estimate changes afterwards, a Sum of
+parts is marked **Needs review** and the strip offers **Refresh the total**; an
 estimate the team gave the ticket is not affected. Undoing the split keeps a
-Story total and marks it for review.
+Sum of parts and marks it for review.
 
 Removing or bringing back a committed story no longer leaves a question open.
 With no leftover named, the split's coverage is confirmed again in the same
@@ -233,7 +233,7 @@ counts until adoption is reviewed again. The queue provides a grouped
 summary and the active child's name, with a link back to the single main tree.
 
 Adopted children offer **Deal** through the normal round review and **Set estimate**
-with a deliberate Facilitator-set acceptance. **Remove** reviews affected local
+with a deliberate acceptance, shown as **Set by the facilitator**. **Remove** reviews affected local
 planning links and retains the child identity and any published key. **Undo**
 validates restoration; it cannot claim remote deletion or delivery. A displayed
 key means **Remote status not checked**. Blocked by indicators remain planning
@@ -289,8 +289,8 @@ still be offered there; the refusal is then explained in the same panel, and
 Setting an estimate on the story that is on the table overrides its round. On
 a story whose round is live, choosing a card under **Set** first asks **Set 5
 while this round is live?** with **Keep voting** focused: the estimate is
-recorded as Facilitator-set, the round ends and its hidden votes are discarded.
-**Set estimate** in the round controls says the same before **Accept facilitator-set estimate**. Once
+recorded as set by the facilitator, the round ends and its hidden votes are discarded.
+**Set estimate** in the round controls says the same before **Accept estimate**. Once
 the round is revealed, setting an estimate leaves it on the table.
 Removing the story that is on the table says that its round ends and its votes
 are kept, with **Keep** focused, before anything is sent.

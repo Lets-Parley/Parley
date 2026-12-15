@@ -151,6 +151,7 @@ export function StoryQueue({
   isFacilitator,
   leadDeal: leads = false,
   leadAdd = false,
+  paused = false,
   onQuickRound,
   onDeal,
   fail,
@@ -173,6 +174,8 @@ export function StoryQueue({
   leadDeal?: boolean;
   /** The queue leads; with no Deal drawn, its Add story does. */
   leadAdd?: boolean;
+  /** Reconnecting: the facilitator's controls stay in place, disabled, with the reason. */
+  paused?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -235,8 +238,11 @@ export function StoryQueue({
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
   const dealIds = isFacilitator ? queueDealIds(stories, allStories, currentStoryId) : [];
   const next = nextDeal(stories, allStories, currentStoryId)?.id;
-  const leadDeal = leads ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
-  const addLeads = leadAdd && dealIds.length === 0;
+  const leadDeal = leads && !paused ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
+  const addLeads = leadAdd && !paused && dealIds.length === 0;
+  const pausedId = useId();
+  // Spread on every facilitator control: disabled in style and to a screen reader, and says why.
+  const hold = paused ? { "aria-disabled": true, "aria-describedby": pausedId } : {};
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -271,16 +277,18 @@ export function StoryQueue({
         </h2>
         {isFacilitator && (
           // One cluster: if the row is too narrow the two actions wrap together, never Import alone.
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {paused && <span id={pausedId} className="text-[12px] font-semibold text-(color:--tt-ink-mute)">Reconnecting…</span>}
             <button
-              onClick={() => setComposing(true)}
+              {...hold}
+              onClick={() => !paused && setComposing(true)}
               data-lead={addLeads || undefined}
               className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
             >
               Add story
             </button>
             {jiraConnected && (
-              <button onClick={() => setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
+              <button {...hold} onClick={() => !paused && setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
                 Import
               </button>
             )}
@@ -355,7 +363,7 @@ export function StoryQueue({
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
             {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button {...hold} data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => !paused && onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
@@ -378,7 +386,7 @@ export function StoryQueue({
                 className={"block text-[12px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
-                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
+                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-ink-soft)"> · current</span>}
               </span>
               {s.title && (
                 <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
@@ -429,17 +437,20 @@ export function StoryQueue({
               isFacilitator &&
               s.id !== currentStoryId && (
                 <button
+                  {...hold}
                   data-queue-deal
                   data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
-                  onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
+                  onClick={() => paused ? undefined : onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
                 >
                   Deal
                 </button>
               )}
             {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
-            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
+            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (paused ? (
+              <button {...hold} aria-label={`Reorder ${nameOf(s)}`} className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>Reorder</button>
+            ) : (
               <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
@@ -452,7 +463,7 @@ export function StoryQueue({
                   </label>
                 </>}
               </ActionMenu>
-            )}
+            ))}
           </li>
           );
         })}

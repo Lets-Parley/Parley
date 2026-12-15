@@ -98,8 +98,11 @@ describe("ConsentDialog", () => {
     expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("data-lead")).toBe(true);
     const close = screen.getAllByRole("button", { name: "Close" }).find((b) => b.textContent === "Close")!;
     expect(close.hasAttribute("data-lead")).toBe(false);
+    const first = screen.getByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(previewPosts()).toHaveLength(2));
+    // A second failure is a new alert, so a screen reader hears it again.
+    await waitFor(() => expect(screen.getByRole("alert") === first).toBe(false));
     expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });

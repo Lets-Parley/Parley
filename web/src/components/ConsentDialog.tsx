@@ -105,7 +105,7 @@ export function ConsentDialog({
       <div data-consent="">
         {preview.isPending && <p className="tt-sub mt-2">Asking the server what it may do…</p>}
         {preview.error && (
-          <p role="alert" className="tt-alert mt-2 text-pretty">
+          <p key={preview.errorUpdateCount} role="alert" className="tt-alert mt-2 text-pretty">
             {previewProblem(preview.error)}
           </p>
         )}

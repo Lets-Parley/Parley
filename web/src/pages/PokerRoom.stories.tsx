@@ -1425,7 +1425,7 @@ const roundAction = (name: string) => async (body: HTMLElement) => {
   await userEvent.click(await within(body).findByRole("button", { name: "Round actions" }));
   await userEvent.click(await within(body).findByRole("button", { name }, { timeout: 3000 }));
 };
-const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept facilitator-set estimate$/, roundAction("Set estimate"));
+const setEstimate = roomDialog(() => tableEnv("undo"), /^Accept estimate$/, roundAction("Set estimate"));
 export const LeadSetEstimatePhone = setEstimate[0];
 export const LeadSetEstimateWide = setEstimate[1];
 const changeScope = roomDialog(() => tableEnv("undo"), /^Change scope and restart review$/, roundAction("Change scope"));

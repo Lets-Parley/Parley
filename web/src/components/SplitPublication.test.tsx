@@ -119,3 +119,11 @@ it("shows a refused review as an error row with Try again and keeps Close quiet"
  await user.click(within(alert).getByRole("button",{name:"Try again"}));
  expect(await screen.findByText(/Reviewed refinement/)).toBeTruthy();
 });
+it("never leaves a waiting Checking button behind after a refused connection is dismissed",async()=>{
+ vi.mocked(api).mockImplementation(async(_m,path)=>{if(path.endsWith("/connection"))throw new ApiError(500,"connection check failed");return [];});
+ const user=userEvent.setup();renderApp(<SplitPublication env={env} />);
+ await user.click(screen.getByRole("button",{name:"Publish splits to GitHub"}));
+ const alert=await screen.findByRole("alert");
+ await user.click(within(alert).getByRole("button",{name:"Dismiss error"}));
+ expect(screen.queryByRole("button",{name:"Checking the connection…"})===null).toBe(true);
+});
