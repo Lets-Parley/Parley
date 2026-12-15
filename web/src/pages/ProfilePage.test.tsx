@@ -14,7 +14,7 @@ function serve(srv: Server) {
     const path = String(input);
     const method = init?.method ?? "GET";
     const json = (v: unknown, status = 200) => ({ status, ok: status < 400, text: async () => JSON.stringify(v) }) as Response;
-    const me = () => ({ id: "carrie", name: srv.name, avatarHue: 30, avatarIcon: srv.icon, linkSessionId: srv.link });
+    const me = () => ({ id: "carrie", name: srv.name, avatarHue: 30, avatarIcon: srv.icon, linkSessionId: srv.link, announceThrows: false });
     if (method !== "GET") {
       srv.calls.push(`${method} ${path}`);
       (srv.bodies ??= []).push(JSON.parse(init!.body as string));
@@ -35,6 +35,7 @@ function serve(srv: Server) {
       srv.name = JSON.parse(init!.body as string).name;
       return json(me());
     }
+    if (path === "/api/me/settings") return json({ ...me(), ...JSON.parse(init!.body as string) });
     if (path === "/api/me") return json(me());
     return json({});
   });
@@ -260,6 +261,13 @@ describe("/profile", () => {
     open({ icon: BO, name: "Carrie Whitfield", calls: [] });
     const prefs = within(await screen.findByRole("region", { name: "Preferences" }));
     expect(prefs.getByText("Saves instantly. Save and Discard cover only your name and face.")).toBeTruthy();
+  });
+
+  it("toasts a sound change once it is saved, since it applies at once", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("switch", { name: "Notification sounds" }));
+    expect(await screen.findByText("Notification sounds on")).toBeTruthy();
+    expect(bar()).toBeUndefined();
   });
 
   it("asks before a full-page leave only while name or face is unsaved", async () => {

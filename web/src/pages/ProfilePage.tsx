@@ -346,9 +346,10 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
                 // The save shows the choice and then what the server holds; nothing to roll back here.
-                saveNotificationSounds(qc, on, me.id).catch((err) => {
-                  say(errorText(err));
-                });
+                saveNotificationSounds(qc, on, me.id).then(
+                  () => say(on ? "Notification sounds on" : "Notification sounds off"),
+                  (err) => say(errorText(err)),
+                );
               }}
             />
         </div>
