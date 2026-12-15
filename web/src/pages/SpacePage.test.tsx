@@ -494,7 +494,7 @@ describe("SpacePage live, open and logbook groups", () => {
     await screen.findAllByText("Refinement");
 
     const live = card("Refinement");
-    expect(within(live).getByText("Dana, Bojan and Jalynn are in")).toBeTruthy();
+    expect(within(live).getByText("Dana, Bojan, and Jalynn are in")).toBeTruthy();
     const faces = live.querySelector("[data-live-stack]")!;
     expect(faces).toBeTruthy();
     const discs = Array.from(faces.querySelectorAll("[data-avatar-disc]"));
@@ -521,7 +521,7 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Crowded");
 
-    expect(within(card("Crowded")).getByText("Dana, Bojan and 3 more are in")).toBeTruthy();
+    expect(within(card("Crowded")).getByText("Dana, Bojan, and 3 more are in")).toBeTruthy();
     expect(within(card("Crowded")).queryAllByText(/Jalynn/)).toEqual([]);
     expect(within(card("Alone")).getByText("Jalynn is in")).toBeTruthy();
     const guests = card("Guests only");
@@ -2132,7 +2132,7 @@ describe("SpacePage deck chooser", () => {
       // The word still gets a gutter, and a one-character sample still holds
       // the 20px floor the shipped decks are drawn at. Two-character samples
       // (16, XS, XL) clear the floor at ~22.5px.
-      expect(classes).toContain("px-1");
+      expect(classes).toContain("px-[3px]");
       expect(classes).toContain("min-w-5");
       // And the row wraps forwards rather than overflowing the option.
       expect([...chip.parentElement!.classList]).toContain("flex-wrap");
@@ -2727,6 +2727,13 @@ describe("SpacePage kudos rail", () => {
     return within(await screen.findByTestId("kudos"));
   }
 
+  /** Thank lives on the member card, one press past the person's row. */
+  async function thankFromCard() {
+    const nav = within(screen.getByRole("navigation", { name: "Space" }));
+    await userEvent.click(await nav.findByRole("button", { name: /^Dana Whitfield/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Thank Dana Whitfield" }));
+  }
+
   function precedes(a: Node, b: Node) {
     return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   }
@@ -2735,7 +2742,6 @@ describe("SpacePage kudos rail", () => {
     await open();
     const rhythm = await screen.findByRole("region", { name: "Standup rhythm" });
     const hits = [
-      document.querySelector("[data-nav-thank]"),
       document.querySelector("[data-logbook-all]"),
       document.querySelector("[data-logbook-room]"),
       await within(rhythm).findByText("How it is counted", { selector: "summary" }),
@@ -2804,8 +2810,7 @@ describe("SpacePage kudos rail", () => {
 
   it("thanks a member from the sidebar: the form opens with them chosen and For what focused", async () => {
     const wall = await open();
-    const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    await userEvent.click(await nav.findByRole("button", { name: "Thank Dana Whitfield" }));
+    await thankFromCard();
     const to = wall.getByRole("group", { name: "To" });
     expect(to.querySelector<HTMLInputElement>("input:checked")?.value).toBe("dana");
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
@@ -2813,20 +2818,18 @@ describe("SpacePage kudos rail", () => {
 
   it("hands focus back to For what on a second Thank, with the form already open", async () => {
     const wall = await open();
-    const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    const thank = await nav.findByRole("button", { name: "Thank Dana Whitfield" });
-    await userEvent.click(thank);
+    await thankFromCard();
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
-    await userEvent.click(thank);
+    await thankFromCard();
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
   });
 
-  it("offers no Thank on your own row or on a link guest's", async () => {
+  it("offers no Thank on the people rows, nor on your own card", async () => {
     await open();
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    expect(await nav.findByRole("button", { name: "Thank Dana Whitfield" })).toBeTruthy();
-    expect(nav.queryByRole("button", { name: "Thank Marcus Okonjo" })).toBe(null);
-    expect(nav.queryByRole("button", { name: /Thank Link Visitor/ })).toBe(null);
+    await userEvent.click(await nav.findByRole("button", { name: /^Marcus Okonjo/ }));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Thank / })).toBe(null);
+    expect(nav.queryByRole("button", { name: /^Thank / })).toBe(null);
   });
 
   it("says the wall could not be read, with a Retry, rather than claiming it is empty", async () => {

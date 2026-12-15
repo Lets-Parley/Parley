@@ -7,6 +7,7 @@ import {
   api,
   errorCode,
   errorText,
+  isLiveRoom,
   type Deck,
   type Person,
   type SessionSummary,
@@ -19,7 +20,7 @@ import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
 import { KindChip } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
 import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
@@ -176,17 +177,14 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// British English only for the serial comma: "Dana, Bojan and Jalynn", which
-// is how the page has always joined a list of names.
-const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
 /** The day a session was made: the time if that was today, the date otherwise. */
 function sessionDate(iso: string): string {
   const d = new Date(iso);
   if (daysAgo(iso) === 0) {
-    return `Today · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `Today · ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
   }
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
 
@@ -201,7 +199,7 @@ function whoIsIn(s: SessionSummary): string {
   if (named.length === 0) return "";
   const more = s.here - named.length;
   const all = more > 0 ? [...named, `${more} more`] : named;
-  return `${names.format(all)} ${all.length === 1 ? "is" : "are"} in`;
+  return `${listNames(all)} ${all.length === 1 ? "is" : "are"} in`;
 }
 
 export function SpacePage() {
@@ -532,8 +530,8 @@ export function SpacePage() {
   const q = query.trim().toLowerCase();
   const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
   // Ended beats any count: a room that has ended is never live.
-  const live = open.filter((s) => s.here > 0);
-  const idle = open.filter((s) => s.here === 0);
+  const live = open.filter(isLiveRoom);
+  const idle = open.filter((s) => !isLiveRoom(s));
   const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.
@@ -1470,11 +1468,11 @@ export function NewSessionModal({
                       hold 8-character ordinals ("smallest", "largerly"), which
                       a fixed-width chip on a nowrap row ran together into an
                       unreadable smear at 375px. */
-                  <span className="mt-2 flex flex-wrap gap-1">
+                  <span className="mt-2 flex flex-wrap gap-0.5">
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-[3px] font-mono text-xs"
                       >
                         {v}
                       </span>

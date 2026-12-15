@@ -173,7 +173,10 @@ describe("StoryQueue progress", () => {
     expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Unestimated")).toBeNull();
     // A row that has had its turn is not reordered (prototype `movable`).
     expect(screen.queryByRole("button", { name: "Reorder Set up CI" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Reorder On the table" })).toBeTruthy();
+    // An icon with a name and a tip, not the word on every row.
+    const reorder = screen.getByRole("button", { name: "Reorder On the table" });
+    expect(reorder.textContent).toBe("");
+    expect(reorder.getAttribute("data-tip")).toBe("Reorder");
   });
 
   it("offers no reorder on an estimated story", () => {

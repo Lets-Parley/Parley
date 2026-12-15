@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import type { Envelope } from "../lib/api";
 import { splitEnv } from "./splitStoryFixtures";
 import { StoryTree } from "./StoryTree";
@@ -33,7 +33,12 @@ export const Planning: Story = {
   play: async ({ canvasElement }) => {
     const split = within(canvasElement);
     await expect(split.getAllByRole("heading", { level: 3 }).length).toBe(4);
-    await expect(split.getByRole("button", { name: "Change estimate for Rotate credentials in staging" })).toBeTruthy();
+    // A saved card shows one menu; the estimate and Blocked by are inside it.
+    await expect(split.queryByRole("button", { name: /estimate for|is blocked by/ })).toBeNull();
+    await userEvent.click(split.getByRole("button", { name: "More for Rotate credentials in staging" }));
+    await expect(split.getByRole("button", { name: "Change estimate for Rotate credentials in staging" })).toBeVisible();
+    await expect(split.getByRole("button", { name: "Set what Rotate credentials in staging is blocked by" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   },
 };
 export const Resting: Story = { args: { env: splitEnv("rest") } };
@@ -45,7 +50,14 @@ export const Participant: Story = {
     await expect(within(canvasElement).queryAllByRole("button")).toEqual([]);
   },
 };
-export const ManyStories: Story = { args: { env: splitEnv("many", "b") } };
+/** Deal is the row action, drawn at rest; nothing waits for a hover. */
+export const ManyStories: Story = {
+  args: { env: splitEnv("many", "b") },
+  play: async ({ canvasElement }) => {
+    const deals = within(canvasElement).getAllByRole("button", { name: /^Deal / });
+    await expect(deals.map((b) => getComputedStyle(b).opacity)).toEqual(["1", "1", "1", "1", "1"]);
+  },
+};
 export const InRoundRail: Story = { args: { isCollapsed: true } };
 export const Empty: Story = { args: { env: splitEnv("draft"), canEdit: false }, parameters: { focusCheck: "no-controls" } };
 export const Dark: Story = { globals: { theme: "dark" } };

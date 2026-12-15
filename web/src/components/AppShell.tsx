@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { api, type Me, type OrgMembership, type Person, type SessionSummary } from "../lib/api";
+import { api, isLiveRoom, type Me, type OrgMembership, type Person, type SessionSummary } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
 import { useDocumentTitle, useMediaQuery } from "../lib/ui";
@@ -241,9 +241,9 @@ type Props = {
   /** False when the page draws its own h1, so the last crumb is plain text. */
   crumbHeading?: boolean;
   /**
-   * Set where a kudos wall is listening — the space page. Each member row
-   * other than yours and a link guest's then carries a Thank that hands the
-   * wall that person's id.
+   * Set where a kudos wall is listening — the space page. The member card of
+   * anyone but you and a link guest then carries a Thank that hands the wall
+   * that person's id.
    */
   onThank?: (userId: string) => void;
   /** Receives the header's actions element, for a room toolbar to render into. */
@@ -298,7 +298,7 @@ export function AppShell({
   const online = new Set(presence ?? []);
   useDocumentTitle([title, spaceName, "Parley"].filter(Boolean).join(" - "));
   const whoMember = who ? members?.find((m) => m.userId === who) : undefined;
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navTrigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -351,6 +351,31 @@ export function AppShell({
     : pathname.startsWith(adminPath(orgSlug))
       ? "admin"
       : "spaces";
+  // The nav lists open rooms, the live ones first under the space page's own
+  // "Live now"; an ended one is reached through History, which is also where
+  // you are while looking at one. The room's own `ended` outranks the cached
+  // list, and the room you are sitting in is live whatever the list last heard.
+  const isOver = (s: SessionSummary) => !!s.endedAt || (ended && s.id === activeSessionId);
+  const endedRooms = sessions?.filter(isOver) ?? [];
+  const openRooms = sessions?.filter((s) => !isOver(s)) ?? [];
+  const isLive = (s: SessionSummary) => isLiveRoom(s) || s.id === activeSessionId;
+  const shownRooms = [...openRooms.filter(isLive), ...openRooms.filter((s) => !isLive(s))]
+    .filter((s, i) => i < SIDEBAR_SESSIONS || s.id === activeSessionId);
+  const inHistory = activeSessionId
+    ? !!ended || endedRooms.some((s) => s.id === activeSessionId)
+    : new URLSearchParams(search).get("state") === "history";
+  const roomRow = (s: SessionSummary) => (
+    <Link key={s.id} to={`/session/${s.id}`} data-nav-row="" aria-current={s.id === activeSessionId ? "page" : undefined}>
+      <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
+      <span>{s.title}</span>
+      {isLive(s) && (
+        <>
+          <span data-live-dot="" aria-hidden />
+          <span className="sr-only">, live</span>
+        </>
+      )}
+    </Link>
+  );
   const places: { id: typeof here; to: string; label: string }[] = [
     { id: "spaces", to: orgPath(orgSlug), label: "Spaces" },
     { id: "catalog", to: catalogPath, label: "Catalog" },
@@ -445,7 +470,9 @@ export function AppShell({
           }}
         >
           {navContent}
-          {!navContent && <div data-nav-head="">
+          {!navContent && shownRooms.some(isLive) && <div data-nav-head="">Live now</div>}
+          {!navContent && shownRooms.filter(isLive).map(roomRow)}
+          {!navContent && (onNewRoom || inHistory || endedRooms.length > 0 || shownRooms.some((s) => !isLive(s))) && <div data-nav-head="">
             Rooms
             {onNewRoom && (
               <button type="button" aria-label="New room" data-tip="New room" onClick={onNewRoom}>
@@ -453,37 +480,18 @@ export function AppShell({
               </button>
             )}
           </div>}
-          {!navContent && sessions?.filter((s, i) => i < SIDEBAR_SESSIONS || s.id === activeSessionId).map((s) => (
-            <Link
-              key={s.id}
-              to={`/session/${s.id}`}
-              data-nav-row=""
-              data-ended={s.endedAt ? "" : undefined}
-              aria-current={s.id === activeSessionId ? "page" : undefined}
-            >
-              <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
-              <span>{s.title}</span>
-              {s.endedAt ? (
-                <span className="sr-only">, ended</span>
-              ) : (
-                <>
-                  <span data-live-dot="" aria-hidden />
-                  <span className="sr-only">, live</span>
-                </>
-              )}
-            </Link>
-          ))}
-          {!navContent && sessions && sessions.length > SIDEBAR_SESSIONS && (
+          {!navContent && shownRooms.filter((s) => !isLive(s)).map(roomRow)}
+          {!navContent && openRooms.length > SIDEBAR_SESSIONS && (
             <Link to={spacePath(orgSlug, spaceSlug)} data-nav-row="">
               <TtIcon name="spaces" />
-              <span>All {sessions.length} rooms</span>
+              <span>All {openRooms.length} open rooms</span>
             </Link>
           )}
-          {!navContent && sessions?.some((s) => s.endedAt) && (
-            <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="">
+          {!navContent && (endedRooms.length > 0 || inHistory) && (
+            <Link to={`${spacePath(orgSlug, spaceSlug)}?state=history`} data-nav-row="" aria-current={inHistory ? "page" : undefined}>
               <TtIcon name="clock" />
               <span>History</span>
-              <span data-end="">{sessions.filter((s) => s.endedAt).length}</span>
+              {endedRooms.length > 0 && <span data-end="">{endedRooms.length}</span>}
             </Link>
           )}
           {!navContent && members && (
@@ -520,22 +528,6 @@ export function AppShell({
                     })()}
                   </span>
                 </button>
-                {/* Not you, and not a link guest, who may neither send nor receive. */}
-                {onThank && me && !guest && m.userId !== me.id && !m.guest && (
-                  <button
-                    type="button"
-                    data-nav-thank=""
-                    className={TOUCH_HIT}
-                    aria-label={`Thank ${safeDisplayName(m.name)}`}
-                    onClick={() => {
-                      // The drawer covers the page; the form it opens has to be seen.
-                      if (!wide) setSideOpen(false);
-                      onThank(m.userId);
-                    }}
-                  >
-                    Thank
-                  </button>
-                )}
                 </div>
               ))}
             </>
@@ -587,6 +579,8 @@ export function AppShell({
           member={whoMember}
           isYou={me?.id === whoMember.userId}
           activeSessionId={activeSessionId}
+          // Not you, and not a link guest, who may neither send nor receive.
+          onThank={onThank && me && !guest && whoMember.userId !== me.id && !whoMember.guest ? () => onThank(whoMember.userId) : undefined}
           onClose={() => setWho(null)}
         />
       )}

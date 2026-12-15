@@ -177,8 +177,26 @@ export const RoomWide: Story = {
   globals: { viewport: { value: "wide", isRotated: false } },
   parameters: { viewport: { options: { wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" } } } },
 };
-export const RoomPhone: Story = { ...Room, globals: { viewport: { value: "phone", isRotated: false } } };
-export const RoomEnded: Story = { args: { room: true, status: "live", ended: true } };
+/** A phone room keeps a way back to its space in the header, beside the nav toggle. */
+export const RoomPhone: Story = {
+  ...Room,
+  globals: { viewport: { value: "phone", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const back = within(canvasElement).getByRole("link", { name: "Back to Platform Team" });
+    await expect(back).toBeVisible();
+    await expect(back.getBoundingClientRect().height).toBe(44);
+  },
+};
+/** An ended room is never a live row, even before the room list has heard: History is where you are. */
+export const RoomEnded: Story = {
+  args: { room: true, status: "live", ended: true },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Rooms and people" }));
+    const nav = within(canvasElement.querySelector<HTMLElement>("#space-nav")!);
+    await expect(nav.queryByRole("link", { name: /Sprint 34 planning/ })).toBeNull();
+    await expect(nav.getByRole("link", { current: "page" })).toHaveTextContent(/^History/);
+  },
+};
 export const RoomInteraction: Story = {
   ...Room,
   play: async ({ canvasElement }) => {
@@ -193,14 +211,19 @@ export const RoomInteraction: Story = {
   },
 };
 
-/** A long title wraps the phone header; the open drawer starts below it (#1183). */
+/** A long title wraps the phone header to two lines and stops; the open drawer starts below it (#1183). */
 export const PhoneLongTitleDrawer: Story = {
   ...Phone,
   args: { title: "Quarterly roadmap negotiation with the platform, payments and growth teams" },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     const head = canvasElement.querySelector<HTMLElement>("[data-top]")!;
-    await expect(head.getBoundingClientRect().height).toBeGreaterThan(52);
+    const name = page.getByRole("heading", { level: 1 });
+    // Two 20px lines and 8px of padding, in a bar padded 4px above and below: no third line.
+    await expect(name.getBoundingClientRect().height).toBe(48);
+    await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
+    await expect(name).toHaveAttribute("title", "Quarterly roadmap negotiation with the platform, payments and growth teams");
+    await expect(head.getBoundingClientRect().height).toBe(56);
     await userEvent.click(page.getByRole("button", { name: "Rooms and people" }));
     const nav = canvasElement.querySelector<HTMLElement>("#space-nav")!;
     await waitFor(() => expect(nav.getBoundingClientRect().top).toBeGreaterThanOrEqual(Math.floor(head.getBoundingClientRect().bottom)));

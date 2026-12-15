@@ -568,8 +568,7 @@ export function Kudos({
         <span className="font-semibold text-[var(--tt-ink)]">{nameOf(k.fromUserId)}</span>{" "}
         <span className="whitespace-nowrap">thanked <span className="font-semibold text-[var(--tt-ink)]">you</span></span>
       </span>
-      {/* ink-soft, not ink-faint: on the raised note in the
-          dark theme ink-faint measures only 4.59:1. */}
+      {/* ink-soft on the sunken note: 6.72:1 light, 10.21:1 dark. */}
       <time dateTime={k.createdAt} className="shrink-0 text-[12px] text-[var(--tt-ink-soft)]">
         {ago(k.createdAt)}
       </time>
@@ -1088,7 +1087,7 @@ function KudoLetter({
 }
 
 /**
- * A kudo addressed to the viewer, handed to them: the words on a raised note,
+ * A kudo addressed to the viewer, handed to them: the words on a sunken note,
  * signed by whoever sent it. The wall and the standup's closing list both draw
  * it, so a thank-you looks the same wherever it reaches you.
  *
@@ -1120,7 +1119,7 @@ export function KudoNote({
   return (
     <span
       data-testid="kudo-note"
-      className={`block min-w-0 flex-1 rounded-[var(--tt-r-control)] bg-[var(--tt-raised)] px-3 pt-2.5 pb-[9px] shadow-[var(--tt-edge-card)] ${className}`}
+      className={`block min-w-0 flex-1 rounded-[var(--tt-r-control)] bg-[var(--tt-sunken)] px-3 pt-2.5 pb-[9px] ${className}`}
     >
       <span className="flex items-center gap-2">{head}</span>
       <span data-testid="kudo-text" className={`mt-2 block break-words whitespace-pre-line leading-[1.45] text-[var(--tt-ink)] text-pretty ${words}`}>

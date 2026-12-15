@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { flushSync } from "react-dom";
 import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
 import { useCountdown, useMediaQuery, useToast } from "../lib/ui";
 import { claimState } from "../lib/derive";
@@ -23,6 +23,7 @@ import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { KudoAnswer, KudoMessageField, KudoNote, type AnswerResult } from "../components/Kudos";
 import { AsyncDigest, type CommitmentChange, type ExpectedPerson } from "../components/AsyncDigest";
 import { AwayDays } from "../components/AwayDays";
+import { TtIcon } from "../components/TtIcon";
 import { blockerCount, countedEntries, OUTCOME, roundTally, SEAT_LABEL } from "../lib/standupTally";
 import { RoomToolbar } from "../components/RoomToolbar";
 import { Felt } from "../components/Felt";
@@ -316,7 +317,7 @@ export function Timer({
       {overtime && (
         <span
           aria-hidden="true"
-          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold uppercase tracking-[0.08em] text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
+          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
         >
           Time
         </span>
@@ -1245,7 +1246,6 @@ export function StandupRoom({
     document.getElementById(composerId)?.focus();
   };
   const personOf = (userId: string) => people.get(userId);
-  const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 
   // Spoken means had a turn: a skipped seat ahead of the speaker did not.
   const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);
@@ -1722,41 +1722,6 @@ export function StandupRoom({
         {/* Async: no speaking order at all, so the answer form and the digest
             replace the round. The server refuses start/next/skip here. A
             spectator watches the digest and does not get the form. */}
-        {isAsync && !env.endedAt && !spectating && (
-          <section className="tt-card tt-su-async">
-            <div>
-              <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
-              {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
-            </div>
-            {commitments}
-            {entryForm}
-            {!guest && askable.length > 0 && (
-              <fieldset className="flex flex-col gap-2">
-                <legend className="tt-su-label">Who do you need?</legend>
-                <p className="text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
-                <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                  {askable.map((m) => (
-                    <li key={m.userId}>
-                      <label className="touch-hit inline-flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="tt-check"
-                          checked={asked.has(m.userId)}
-                          disabled={mentions.isPending || mentions.isError}
-                          onChange={(e) => void changeMention(m.userId, e.target.checked)}
-                        />
-                        {safeDisplayName(m.name)}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-            )}
-            {/* A link guest has no account to be away from. */}
-            {!guest && <AwayDays />}
-            {failRow("gathering")}
-          </section>
-        )}
         {isAsync && (
           <div className="flex flex-col gap-4">
           {canReadMentions && mentions.isError && (
@@ -1776,7 +1741,47 @@ export function StandupRoom({
             needsYou={mentionData?.needsYou ?? []}
             away={st.away ?? []}
             expected={st.expected}
-          />
+          >
+            {!env.endedAt && !spectating && (
+              <section className="tt-card tt-su-async">
+                <div>
+                  <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
+                  {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
+                </div>
+                {commitments}
+                {entryForm}
+                {!guest && askable.length > 0 && (
+                  <details className="group" aria-labelledby="su-need">
+                    {/* The same disclosure as Away days below it. */}
+                    <summary id="su-need" className="touch-hit inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-[var(--tt-ink-soft)] hover:text-[var(--tt-ink)] [&::-webkit-details-marker]:hidden">
+                      <span aria-hidden className="inline-flex shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none [&>svg]:size-3"><TtIcon name="chev" size={16} /></span>
+                      Who do you need?{asked.size > 0 && ` · ${asked.size} asked`}
+                    </summary>
+                    <p className="mt-2 text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
+                    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                      {askable.map((m) => (
+                        <li key={m.userId}>
+                          <label className="touch-hit inline-flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="tt-check"
+                              checked={asked.has(m.userId)}
+                              disabled={mentions.isPending || mentions.isError}
+                              onChange={(e) => void changeMention(m.userId, e.target.checked)}
+                            />
+                            {safeDisplayName(m.name)}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {/* A link guest has no account to be away from. */}
+                {!guest && <AwayDays />}
+                {failRow("gathering")}
+              </section>
+            )}
+          </AsyncDigest>
           </div>
         )}
 

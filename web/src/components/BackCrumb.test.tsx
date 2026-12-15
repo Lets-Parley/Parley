@@ -13,7 +13,11 @@ describe("BackCrumb", () => {
   it("makes the parent crumb the way back and the last crumb the heading", () => {
     renderApp(<BackCrumb items={items} />, { route: "/session/1" });
     expect(screen.getByRole("link", { name: "Back to Platform Team" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sprint 34");
+    const page = screen.getByRole("heading", { level: 1 });
+    expect(page.textContent).toBe("Sprint 34");
+    // A phone clips a long name at two lines; the title keeps all of it.
+    expect(page.className.split(" ")).toContain("max-[760px]:line-clamp-2");
+    expect(page.getAttribute("title")).toBe("Sprint 34");
   });
 
   it("skips a crumb that links to the page you are on", () => {

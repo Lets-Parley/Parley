@@ -117,6 +117,7 @@ rounded:
   round: "999px"
   menu-row: "7px"
   tooltip: "6px"
+  badge: "6px"
   toast: "10px"
 spacing:
   s1: "4px"
@@ -200,7 +201,7 @@ components:
     backgroundColor: "{colors.sunken}"
     textColor: "{colors.ink-soft}"
     typography: "{typography.micro}"
-    rounded: "6px"
+    rounded: "{rounded.badge}"
     height: "22px"
     padding: "0 8px"
   badge-stop:
@@ -349,7 +350,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 - Playing-card numerals: Geist 800 at half the card width, -0.03em.
 
 ### Named Rules
-**The 12px Floor Rule.** No text under 12px anywhere, any view.
+**The 12px Floor Rule.** No text under 12px anywhere, any view. `web/src/tokens.test.ts` fails on any literal px or rem size under 12px in `web/src` (Tailwind, CSS `font-size` and `font`, inline and SVG `fontSize`); em, clamp(), calc(), custom properties and zoom are not evaluated there and rest on the rendered stories.
 
 **The No Eyebrow Rule.** No small label stacked above a heading, and labels are sentence case. A ticket ref sits inline before the title on the same line; context goes below the heading or into a presence line.
 
@@ -389,7 +390,7 @@ Owner ruling 2026-12-14, after review (a lead that kept its edge while disabled,
 
 ## Shapes
 
-Controls 8px, cards 12px, dialogs 16px, the table 28px (slim 20px, flat 12px), menu rows 7px, tooltips and badges 6px, toasts 10px. Circles are reserved for people (avatars, presence dots, the turn ring, the baton, the facilitator puck); everything else is rounded-rectangular. Switch tracks are the one capsule that is not a person. Playing cards use a radius at 17% of their width on a 46:64 face.
+Controls 8px, cards 12px, dialogs 16px, the table 28px (slim 20px, flat 12px), menu rows 7px, tooltips and badges 6px (`--tt-r-badge`, on every badge and kind chip), toasts 10px. Circles are reserved for people (avatars, presence dots, the turn ring, the baton, the facilitator puck); everything else is rounded-rectangular. Switch tracks are the one capsule that is not a person. Playing cards use a radius at 17% of their width on a 46:64 face.
 
 ### Named Rules
 **The Round Is For People Rule.** Pills and circles are for avatars, presence, and the puck, never for buttons or chips.
