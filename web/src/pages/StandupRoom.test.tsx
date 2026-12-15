@@ -792,7 +792,7 @@ describe("StandupRoom ending the session", () => {
       await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
       await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End standup" }));
 
-      const closed = await screen.findByText("Room closed — members can still open the results");
+      const closed = await screen.findByText("Room ended — members can still open the results");
       expect(closed.closest("[aria-live='polite']")).toBeTruthy();
       expect(container.querySelector("[data-toast]")?.textContent).toBe("");
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
@@ -800,9 +800,9 @@ describe("StandupRoom ending the session", () => {
       rerender(<StandupRoom env={{ ...env, version: 2, endedAt: "2026-08-18T10:30:00.000Z" }} me={me} />);
       expect(screen.getByRole("heading", { name: "This session has ended" })).toBe(document.activeElement);
       expect(screen.queryByRole("button", { name: "Give kudos" })).toBeNull();
-      expect(screen.queryByText("Room closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
       rerender(<StandupRoom env={{ ...env, version: 3 }} me={me} />);
-      expect(screen.queryByText("Room closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
     } finally {
       fetchSpy.mockRestore();
     }
@@ -828,7 +828,7 @@ describe("StandupRoom ending the session", () => {
       await act(async () => acknowledge(new Response(null, { status: 204 })));
 
       expect(screen.getByRole("button", { name: "Give kudos" })).toBeTruthy();
-      expect(screen.queryByText("Room closed — members can still open the results")).toBeNull();
+      expect(screen.queryByText("Room ended — members can still open the results")).toBeNull();
     } finally {
       acknowledge(new Response(null, { status: 204 }));
       fetchSpy.mockRestore();
@@ -920,7 +920,7 @@ describe("StandupRoom ending the session", () => {
   it("keeps the session open when the final save fails", async () => {
     // Ending is irreversible from the facilitator's side and retrying is not,
     // so a failed last save must stop the DELETE rather than close over it.
-    // "Could not save" and "Room closed" must never both be true.
+    // "Could not save" and "Room ended" must never both be true.
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (String(url).includes("/plugins/panels")) return new Response("[]", { status: 200 });
       if (String(url).endsWith("/actions/standup") && (init as RequestInit)?.method === "PUT") {
@@ -938,7 +938,7 @@ describe("StandupRoom ending the session", () => {
     ).toHaveLength(0);
     // The form's own "Could not save" alert stands beside this one.
     expect(screen.getAllByRole("alert").some((a) => /still open/i.test(a.textContent ?? ""))).toBe(true);
-    expect(screen.queryByText(/session closed/i)).toBeNull();
+    expect(screen.queryByText(/room ended/i)).toBeNull();
     fetchSpy.mockRestore();
   });
 

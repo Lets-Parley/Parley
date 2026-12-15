@@ -24,6 +24,31 @@ const props = {
   onUndo: async () => true,
 };
 
+describe("what a commitment row says", () => {
+  it.each([
+    ["Landed", "Landed."],
+    ["Still on it", "Still on it — it carries over to the next standup."],
+    ["Dropped", "Dropped — it will not carry over."],
+  ])("announces %s in the word on its button", async (button, said) => {
+    const onNote = vi.fn();
+    renderApp(<Commitments {...props} onNote={onNote} commitments={[commitment()]} />);
+    await userEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(onNote).toHaveBeenCalledWith(said));
+  });
+
+  it("says in the row that deleting leaves no record, and announces the delete", async () => {
+    const onNote = vi.fn();
+    renderApp(<Commitments {...props} onNote={onNote} commitments={[commitment()]} />);
+    expect(screen.queryByText("Deleting leaves no record of it.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Commitment actions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByText("Deleting leaves no record of it.")).toBeTruthy();
+    expect(onNote).toHaveBeenLastCalledWith("Delete this commitment? Confirm or keep it.");
+    await userEvent.click(screen.getByRole("button", { name: "Delete it" }));
+    await waitFor(() => expect(onNote).toHaveBeenLastCalledWith("Commitment deleted."));
+  });
+});
+
 describe("a row that leaves while it holds focus", () => {
   it("wraps a long unbroken commitment and asks a short question", () => {
     renderApp(<Commitments {...props} commitments={[commitment({ text: "z".repeat(150) })]} />);
@@ -31,14 +56,14 @@ describe("a row that leaves while it holds focus", () => {
     expect(screen.getByLabelText("Add a commitment").getAttribute("placeholder")).toBe("What will you get done?");
   });
 
-  it("dresses Done in go green with a check, as the Tabletop prototype does", () => {
+  it("dresses Landed in go green with a check, as the Tabletop prototype does", () => {
     renderApp(<Commitments {...props} commitments={[commitment()]} />);
     const done = screen.getByRole("button", { name: "Landed" });
     expect(done.className).toMatch(/(^|\s)tt-btn-go(\s|$)/);
     expect(done.querySelector("svg")).not.toBeNull();
   });
 
-  it("keeps Remove out of the row until the commitment actions are opened", async () => {
+  it("keeps Delete out of the row until the commitment actions are opened", async () => {
     const user = userEvent.setup();
     const onRemove = vi.fn(async () => true);
     renderApp(<Commitments {...props} onRemove={onRemove} commitments={[commitment()]} />);
@@ -71,7 +96,7 @@ describe("a row that leaves while it holds focus", () => {
     );
   });
 
-  it("hands focus to the add box when a taken-on-now row is dropped after a confirmed Remove", async () => {
+  it("hands focus to the add box when a taken-on-now row is dropped after a confirmed Delete", async () => {
     const user = userEvent.setup();
     const { rerender } = renderApp(
       <Commitments {...props} commitments={[commitment({ openedHere: true })]} />,

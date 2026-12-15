@@ -1581,7 +1581,7 @@ export function StandupRoom({
         )}
         {failRow("chrome")}
         <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-[var(--tt-ink-soft)]" : "sr-only"}>
-          {closeAcknowledged && "Room closed — members can still open the results"}
+          {closeAcknowledged && "Room ended — members can still open the results"}
         </p>
         {ended && (
           <EndedBanner

@@ -69,7 +69,7 @@ export const Letter: Story = {
     // The letter is written out as it lands, so the words arrive a moment after the note.
     await waitFor(() => expect(canvasElement).toHaveTextContent("You covered the demo when I was out."), { timeout: 4000 });
     // The note is set down before its Put away control takes focus.
-    await waitFor(() => expect(within(canvasElement).getByRole("button", { name: /^Keep / })).not.toHaveAttribute("inert"), { timeout: 4000 });
+    await waitFor(() => expect(within(canvasElement).getByRole("button", { name: /^Put away / })).not.toHaveAttribute("inert"), { timeout: 4000 });
   },
 };
 export const LetterDark: Story = { ...Letter, globals: { theme: "dark" } };

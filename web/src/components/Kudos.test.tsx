@@ -488,7 +488,7 @@ function placeRows(tops: Record<string, number>) {
 }
 
 describe("Kudos letter", () => {
-  const putName = /^Keep Dana Whitfield's thank-you$/;
+  const putName = /^Put away Dana Whitfield's thank-you$/;
   const letter = (id: string, over: Partial<Kudo> = {}): Kudo => ({
     id,
     fromUserId: "dana",
@@ -590,8 +590,8 @@ describe("Kudos letter", () => {
     const button = await screen.findByRole("button", { name: putName });
     // One name, spelled out, rather than visible words and a hidden tail that a
     // browser joins as "others , Dana".
-    expect(button.getAttribute("aria-label")).toBe("Keep Dana Whitfield's thank-you");
-    expect(button.textContent).toBe("Keep");
+    expect(button.getAttribute("aria-label")).toBe("Put away Dana Whitfield's thank-you");
+    expect(button.textContent).toBe("Put away");
   });
 
   it("keeps the edge behind the note alone, never behind the button", async () => {
@@ -751,7 +751,7 @@ describe("Kudos letter", () => {
   it("keeps the button out of reach until its pill can be seen", async () => {
     kudos = [letter("k1")];
     mount();
-    const button = (await screen.findByText("Keep")).closest("button")!;
+    const button = (await screen.findByText("Put away")).closest("button")!;
     expect(button.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(button.hasAttribute("inert")).toBe(false), { timeout: 1500 });
   });

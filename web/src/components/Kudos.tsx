@@ -1072,14 +1072,14 @@ function KudoLetter({
           data-letter-leaves
           inert={!ready || undefined}
           aria-disabled={pending || undefined}
-          aria-label={`Keep ${from}'s thank-you`}
+          aria-label={`Put away ${from}'s thank-you`}
           className={`${smallPill} -ml-2 mt-1 ${held ? "opacity-0" : ready ? "" : "animate-[letter-pill-in_140ms_ease-out_var(--pill-delay)_both]"}`}
           // A held key repeats long after the lock has lapsed; only the
           // first keydown of a press may put a letter away.
           onKeyDown={(e) => e.repeat && e.preventDefault()}
           onClick={onPut}
         >
-          <span className={smallPillFace}>Keep</span>
+          <span className={smallPillFace}>Put away</span>
         </button>
       </div>
     </div>

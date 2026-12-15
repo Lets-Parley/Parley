@@ -605,7 +605,7 @@ describe("SessionPage wiring", () => {
       expect(await screen.findByText("Could not end the room. Try again.")).toBeTruthy();
       fail = false;
       await end();
-      expect(await screen.findByText(/Room closed — members can still open the results/)).toBeTruthy();
+      expect(await screen.findByText(/Room ended — members can still open the results/)).toBeTruthy();
       expect(screen.queryByText("Could not end the room. Try again.")).toBeNull();
     });
 

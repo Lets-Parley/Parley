@@ -162,7 +162,7 @@ describe("Meet side panel", () => {
     if (state === "ended") next.endedAt = "2026-09-22T10:05:00Z";
     else next.participants[0].spectator = true;
     act(() => wsInstances.at(-1)?.onmessage?.({ data: JSON.stringify(next) }));
-    expect(await screen.findByText(state === "ended" ? /session has ended/i : /watching this round/i)).toBeTruthy();
+    expect(await screen.findByText(state === "ended" ? /room has ended/i : /watching this round/i)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Your vote" })).toBeNull();
   });
 
@@ -184,7 +184,7 @@ describe("Meet side panel", () => {
     await screen.findByRole("link", { name: "Open this room in Parley" });
     act(() => wsInstances.at(-1)?.onclose?.({ code: 1006 }));
     const note = await screen.findByText(/Reconnecting/);
-    expect(note.textContent).toBe("Reconnecting — what you already saved is kept.");
+    expect(note.textContent).toBe("Reconnecting…");
   });
 
   it("replaces a removed room with the facilitator's explanation", async () => {

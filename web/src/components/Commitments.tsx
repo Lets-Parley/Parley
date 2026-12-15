@@ -489,6 +489,11 @@ function CommitmentRow({
             is wrong in the other direction: settled is a decision at rest, and
             this is the opposite of at rest. So it is quiet ink, and the words
             carry the fact. */}
+        {confirming && (
+          <span className="mt-0.5 block text-[13px] leading-snug text-[var(--tt-ink-soft)]">
+            Deleting leaves no record of it.
+          </span>
+        )}
         {c.stuck && (
           <span
             data-testid="stuck-badge"
@@ -653,7 +658,7 @@ function CommitmentRow({
                     onClick={() => {
                       close();
                       setConfirming(true);
-                      onNote?.("Delete this commitment? Deleting leaves no record of it. Confirm or keep it.");
+                      onNote?.("Delete this commitment? Confirm or keep it.");
                     }}
                   >
                     Delete
