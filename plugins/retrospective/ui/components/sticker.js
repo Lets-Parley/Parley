@@ -294,9 +294,9 @@ export function layoutStickers(ids) {
       const c = centerOf(stampAt[s.id] || s, m.box);
       stamp.btn.classList.toggle("over", w.width > 0 && w.height > 0 && c[0] + r > w.left && c[0] - r < w.left + w.width && c[1] + r > w.top && c[1] - r < w.top + w.height);
     });
-    // The plus is there while this viewer can add one.
-    const full = roomOn(m.cardId) === 0 || leftFor(m.cardId) === 0;
-    if (m.note.add.hidden !== full) m.note.add.hidden = full;
+    // Stickers are added from the note's menu, as in the core rooms'
+    // cards: the note keeps only its votes in sight.
+    if (!m.note.add.hidden) m.note.add.hidden = true;
   });
 }
 

@@ -1106,15 +1106,15 @@ test("a note's handle and its menu button are there in every stage, in the same 
     ["grip", ""],
     ["grip pick", ""],
     ["grip", ""],
-    ["grip", "target"],
+    ["grip", ""],
   ];
-  // The stage's one extra control, the action target, stands on the lower edge with the thumbs.
+  // Starting an action is in the menu; the target shows only once a note has actions.
   expected.forEach(([lead, extra], stage) => {
     push(session({ stage, cards }));
     assert.equal(row("lead"), lead, "in front of the text, stage " + stage);
     assert.equal(row("trail"), "more", "after the text, the menu and only the menu, stage " + stage);
     assert.equal(visible(one(note(), "chips")), false, "no row under the text, stage " + stage);
-    assert.equal(row("rx"), (extra ? extra + " " : "") + "rb rb rb", "on the lower edge: the plus and the two thumbs, stage " + stage);
+    assert.equal(row("rx"), (extra ? extra + " " : "") + "rb rb", "on the lower edge: the two thumbs, and stickers are in the menu, stage " + stage);
     assert.deepEqual(byClass(note(), "rate").map(visible), [true, true], "the thumbs are never taken out of the note, stage " + stage);
   });
   const more = one(note(), "more");
@@ -1498,7 +1498,7 @@ test("a sticker is placed from the book, lands clear of the words under focus, a
   push(session({ cards }, PARTICIPANT));
   assert.equal(stickersOf(root, "one").length, 0);
   assert.equal(noteWith(root, "one").className, bare);
-  same(document.activeElement, addOf(root, "one"), "with the pile empty, focus goes to where a sticker is added");
+  same(document.activeElement, one(noteWith(root, "one"), "more"), "with the pile empty, focus goes to the menu stickers are added from");
 });
 
 test("stickers land along the bottom edge, each on a spot of its own, and a tall note's first goes in its corner", () => {
@@ -1550,7 +1550,6 @@ test("the book counts what is left: three per person on a note, twelve on a note
     stamps.push({ id: "s" + i, ...sent()[i].payload });
     push(session({ cards, stamps }));
   }
-  assert.equal(addOf(root, "one").hidden, true, "the plus goes once the viewer has placed three");
   openBook(root, "one");
   assert.equal(left().textContent, "0 of 3 left on this note");
   assert.match(bookOf(root).textContent, /You have placed your three on this note\./);
@@ -1563,9 +1562,7 @@ test("the book counts what is left: three per person on a note, twelve on a note
   const other = load();
   const twelve = Array.from({ length: 12 }, (_, i) => st("t" + i, i % 2 ? "p-chat" : "chat", i / 12, 0));
   other.push(session({ cards, stamps: twelve.slice(0, 11) }));
-  assert.equal(addOf(other.root, "one").hidden, false);
   other.push(session({ cards, stamps: twelve }));
-  assert.equal(addOf(other.root, "one").hidden, true, "and at twelve on the note");
   openBook(other.root, "one");
   assert.doesNotMatch(bookOf(other.root).textContent, /of 3 left/, "whose those twelve are is not known, so no number is claimed");
   assert.match(bookOf(other.root).textContent, /Up to 3 of yours on a note/);
@@ -1644,7 +1641,7 @@ test("S on a note opens the book, but not from one of its stickers and not as pa
   assert.equal(byClass(root, "book-pop").length, 0);
   note.fire("keydown", { key: "S" });
   assert.equal(byClass(root, "book-pop").length, 1);
-  assert.equal(addOf(root, "one").getAttribute("aria-expanded"), "true", "it hangs from the plus");
+  assert.equal(one(noteWith(root, "one"), "more").getAttribute("aria-expanded"), "true", "it hangs from the note's menu");
 });
 
 test("the pile is the order of the state, bottom to top, and what this viewer moves goes on top at once", () => {
@@ -3492,19 +3489,16 @@ test("while a note is carried each box is measured once, until the slot, the win
   assert.deepEqual(ui.sent(), [], "back where it started");
 });
 
-test("on a touch screen the checkbox, the handle, the menu button and the action button are 44 by 44, and what is drawn smaller is pressed over 44", () => {
+test("on a touch screen every control is at least 44 by 44, and the labeled menu button is never squeezed to 44 across", () => {
   const coarse = src.split("\n").find((line) => line.includes("@media (pointer:coarse){.btn"));
-  assert.match(coarse, /\.pick,\.grip,\.more\{width:44px;height:44px\}/);
-  assert.match(coarse, /\.stage-3 \.target\{min-width:44px;height:44px\}/);
-  assert.doesNotMatch(src, /width:36px;height:44px/);
+  assert.match(coarse, /\.btn,\.btn-small,\.menu-item,\.reopen,\.sort,\.step,\.timer-face\{min-height:44px\}/);
+  assert.match(coarse, /\.pick,\.grip\{width:44px;height:44px\}/);
+  assert.match(coarse, /\.more,\.board \.target\{min-width:44px;min-height:44px;height:44px\}/);
+  assert.match(coarse, /\.rb\{width:44px;height:44px\}/);
+  assert.doesNotMatch(coarse, /\.more[^{]*\{width:/, "a fixed width would cut the menu's label");
+  for (const m of coarse.matchAll(/(?:^|[;{])((?:min-)?(?:width|height)):(\d+)px/g)) assert.ok(Number(m[2]) >= 44, m[0]);
   const reach = src.split("\n").find((line) => line.includes(".st::after"));
-  assert.match(reach, /\.target\{position:relative;justify-content:center;min-width:44px\}/);
-  assert.match(reach, /\.board:not\(\.stage-3\) \.target::after\{content:"";position:absolute;inset:-7px -1px\}/);
   assert.match(reach, /\.st::after\{content:"";position:absolute;inset:-1px\}/);
-  // The plus and the thumbs: 32 drawn with a 1px ring, so 30 inside it and 7 more on
-  // every side is 44 pressed; 44 apart (12 between).
-  const edge = src.split("\n").find((line) => line.includes(".rb::after"));
-  assert.match(edge, /\.rx\{gap:12px\}\.rb::after\{content:"";position:absolute;inset:-7px\}/);
 });
 
 // Drop the third note on the second, whose text is `text`, and read the name the sheet offers.
@@ -3666,11 +3660,11 @@ test("a sticker picked from the book lands on no word where there is room, and o
   const full = laid([[38, 11, 200, 31]]);
   const spots = ["Me too, vinyl", "Me too, pixel", "Thank you, pixel"].map((name) => pick(full, name));
   assert.deepEqual(spots, [[0.027, 1], [0.161, 1], [0.295, 1]], "14, 44 and 74 across");
-  // The plus is not placed: it stands with the thumbs on the note's lower edge.
+  // The plus is never drawn on the note: stickers are added from its menu.
   const bare = laid([[38, 11, 110, 31]]);
   bare.push(session({ cards: [card("c1", "went-well", "one")], stamps: [st("t0", "chat", 0.1, 0.1)] }));
   const plus = addOf(bare.root, "one");
-  assert.equal(plus.hidden, false);
+  assert.equal(plus.hidden, true);
   same(plus.parentNode, one(noteWith(bare.root, "one"), "rx"));
   assert.equal(plus.style.left, undefined, "nothing moves it about");
 });
@@ -5308,8 +5302,8 @@ test("with every usual place taken, the next sticker goes where it is farthest f
   }
 });
 
-test("the split beside the tag is always in sight, so nobody has to read a net score", () => {
-  assert.doesNotMatch(src, /\.brk\{[^}]*opacity:0/);
+test("the split beside the tag shows for the pointer and for keyboard focus, not for focus a mouse press left behind", () => {
+  assert.match(src, /\.note:hover \.brk,\.note:has\(:focus-visible\) \.brk\{opacity:1\}/);
   assert.doesNotMatch(src, /focus-within \.brk/);
 });
 
@@ -5461,12 +5455,12 @@ test("an Add button with nothing to add is a solid ghost, aria-disabled, and bec
   assert.equal(add.disabled, false);
   one(lane(root, "Went well"), "field").type("a note");
   assert.equal(add.getAttribute("aria-disabled"), "false", "text: the accent fill");
-  assert.match(src, /\.composer-row \.btn-primary\[aria-disabled="true"\],\.action-form \.btn-primary\[aria-disabled="true"\]\{opacity:1;/);
+  assert.match(src, /\.btn:disabled,\.btn\[aria-disabled="true"\]\{background:var\(--c-felt-deep\);color:var\(--c-ink-faint\);/);
   assert.match(src, /\.stage-nav \.btn\[aria-disabled="true"\]\{opacity:1;cursor:progress\}/, "a stage change in flight is not drawn as disabled");
 });
 
 test("the strip reserves room for the widest pair of stage buttons, and says the room is anonymous to everyone", () => {
-  assert.match(src, /\.progress\{grid-template-columns:minmax\(0,1fr\) max-content\}\.progress:has\(\.stage-nav:not\(\[hidden\]\)\)\{grid-template-columns:minmax\(0,1fr\) 16\.5rem\}/);
+  assert.match(src, /\.head-controls\{display:flex;flex-wrap:wrap;/);
   assert.match(src, /\.count\{[^}]*color:var\(--c-ink-soft\)\}/);
   assert.match(src, /\.reveal-dot\{[^}]*background:var\(--c-accent\)\}/);
   const { root, push } = load();
@@ -5520,7 +5514,7 @@ test("when the frame refuses the clipboard, Copy actions shows the lines selecte
 });
 
 test("a ghost Add button does not lift on hover, and the stage buttons say when a change is in flight", () => {
-  assert.match(src, /\.stage-next:hover:not\(\[aria-disabled="true"\]\)/);
+  assert.match(src, /\.btn:active\{translate:0 2px\}/);
   assert.match(src, /\.stage-nav \.btn\[aria-disabled="true"\]\{opacity:1;cursor:progress\}/);
   assert.match(src, /:is\(\.stage-0,\.stage-1\) \.rb:not\(\[aria-pressed="true"\]\)/);
   assert.match(src, /@media \(max-width:480px\)\{\.actions-head\{flex-wrap:wrap\}\}/);
@@ -5548,14 +5542,16 @@ test("the board embeds Geist and Geist Mono and sets headings and figures in the
   assert.match(src, /--mono:"Geist Mono",/);
 });
 
-test("the Tabletop palette is written out for light and dark, and the current stage is an ink piece", () => {
+test("the Tabletop palette is written out for light and dark, and the current stage is a ringed segment, not an ink piece", () => {
   assert.match(src, /--c-felt:#F3F4F6;/);
   assert.match(src, /--c-felt:#101216;/);
   assert.match(src, /--table:#14594B;/);
-  assert.match(src, /--table:#17604F;/);
+  assert.match(src, /--table:#12503F;/);
   assert.match(src, /--c-accent:#14171F;--c-accent-ink:#FFFFFF;/);
-  assert.match(src, /\.step\.current,\.step\.current \.step-mark,\.step\.current svg\{color:var\(--c-accent-ink\)\}/);
-  assert.match(src, /\.thumb\{[^}]*background:var\(--c-accent\)/);
+  assert.match(src, /\.step\.current\{color:var\(--c-ink\)\}/);
+  assert.match(src, /\.thumb\{[^}]*background:var\(--c-surface\);box-shadow:inset 0 0 0 2px var\(--c-ink\)/);
+  assert.match(src, /\.steps-wrap\{[^}]*background:var\(--c-felt-deep\)/, "on a sunken track");
+  assert.doesNotMatch(src, /\.thumb\{[^}]*(--c-accent|--shadow-rest)/, "never an ink fill, never an edge");
 });
 
 test("no text is set under 12px, the initials disc included", () => {
@@ -5596,21 +5592,65 @@ test("one agreed action is spoken of in the singular", () => {
   assert.equal(copy(root), "Copy actions");
 });
 
-test("the board holds the core bar: 8px controls, 6px badges, one edged lead, no brass or purple, Geist ordinals, fills in one step", () => {
-  assert.doesNotMatch(src, /border-radius:999px/, "no pills");
-  assert.match(src, /\.btn\{[^}]*border-radius:8px/);
-  assert.match(src, /\.score,\.brk\{[^}]*border-radius:6px/);
-  assert.match(src, /\.src\{[^}]*border-radius:6px/);
-  assert.doesNotMatch(src, /\.btn-primary[^{]*\{[^}]*box-shadow:var\(--shadow-rest\)/, "a primary is flat");
-  assert.match(src, /\.stage-next,\.stage-3 \.action-add\{box-shadow:var\(--shadow-rest\)\}/, "the stage's lead wears the edge");
-  assert.match(src, /\.action-add\[aria-disabled="true"\]\{[^}]*border-style:dashed[^}]*box-shadow:none/, "a disabled lead drops it");
-  assert.doesNotMatch(src, /brass|--c-settled|#5B3A63|#C89BD1/);
-  assert.doesNotMatch(src, /transition:[^;}"]*(box-shadow|background|border-color)/, "edges and fills change in one step");
-  assert.doesNotMatch(src, /\.step-mark\{[^}]*var\(--mono\)/);
+// Every value a core --tt-* token has, light and dark (web/src/tabletop.css).
+const TT = new Set("#F3F4F6 #FFFFFF #E6E8EC #D3D7DE #767E8D #14171F #474F5E #5B6372 #14594B #1D6E5D #0E4339 #F2F7F4 #E3F0EA #F0B429 #B8301F #1B2440 #FFFDF8 #101216 #1A1D23 #20242B #0A0B0E #2B303A #737C8C #F1F2F4 #B5BBC7 #8D95A4 #12503F #19604F #0B362D #5FC9A8 #F0796A #F6F3EA".split(" "));
+const rules = () => [...src.matchAll(/([^{}'\n]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].replace(/^[\s",+]+/, "").trim(), body: m[2] }));
+
+test("each stage has exactly one edged lead for every role, and only the lead wears the edge", () => {
+  const edged = rules().filter((r) => /box-shadow:[^;]*var\(--shadow-rest\)/.test(r.body)).map((r) => r.sel);
+  assert.deepEqual(edged, ["[data-lead]", '.stage-nav [data-lead][aria-disabled="true"]']);
+  assert.doesNotMatch(src, /box-shadow:0 [12]px 0/, "no piece edge drawn by hand");
+  for (const [role, who] of [["facilitator", FACILITATOR], ["participant", PARTICIPANT]]) {
+    for (const stage of [0, 1, 2, 3]) {
+      const { root, push } = load();
+      push(session({ stage, cards: [card("c1", "went-well", "one")] }, who));
+      const leads = all(root, (n) => n.getAttribute("data-lead") !== null && visible(n));
+      assert.equal(leads.length, 1, role + ", stage " + stage + ": " + leads.map((n) => n.textContent).join(" | "));
+    }
+  }
+});
+
+test("a participant's lead is the thing to do now, and Next to vote goes to the first note without their vote", () => {
+  const { root, push, document } = load();
+  push(session({ stage: 0, cards: [card("c1", "went-well", "one")] }, PARTICIPANT));
+  const lead = () => all(root, (n) => n.getAttribute("data-lead") !== null)[0];
+  assert.equal(lead().textContent, "Add a note");
+  push(session({ stage: 2, cards: [card("c1", "went-well", "one"), card("c2", "went-well", "two")] }, PARTICIPANT));
+  assert.equal(lead().textContent, "Next to vote");
+  lead().click();
+  same(document.activeElement, one(noteWith(root, "one"), "more"), "the first note without this viewer's vote");
+  push(session({ stage: 3 }, PARTICIPANT));
+  assert.equal(lead().textContent, "Add action");
+  assert.equal(lead().getAttribute("aria-disabled"), "true", "nothing typed: the disabled lead");
+});
+
+test("dashed means a disabled lead, an empty slot, or a note not yet sent, and nothing else", () => {
+  const dashed = rules().filter((r) => /dashed/.test(r.body)).map((r) => r.sel);
+  assert.deepEqual(dashed, ['[data-lead]:is(:disabled,[aria-disabled="true"])', ".note.slot", ".group.slot", ".ghost"]);
+});
+
+test("no border radius off the core scale, and no color that is not a core token", () => {
+  const allowed = new Set(["0", "1px", "2px", "4px", "6px", "7px", "8px", "10px", "12px", "16px", "20px", "28px", "50%"]);
+  for (const m of src.matchAll(/border-radius:([^;}"]+)/g)) {
+    for (const v of m[1].trim().split(/\s+/)) assert.ok(allowed.has(v), "radius " + m[1]);
+  }
+  for (const m of src.matchAll(/#[0-9A-Fa-f]{6}\b/g)) assert.ok(TT.has(m[0].toUpperCase()), "color " + m[0]);
+  for (const m of src.matchAll(/rgb\((?!var)([^)]*)\)/g)) assert.match(m[1], /^(0 0 0|255 255 255|20 23 31)\//, "rgb(" + m[1] + ")");
+  assert.doesNotMatch(src, /--c-warm|--c-cool|brass|--c-settled/);
+  // A person's own hue is theirs, as core's avatars: the one color not on the palette.
+  assert.deepEqual([...src.matchAll(/.*oklch\(.*/g)].map((m) => m[0].trim().split(" =")[0]), ["person.disc.style.background"]);
+});
+
+test("words are set in Geist; Geist Mono is for figures only", () => {
+  for (const r of rules().filter((r) => /var\(--mono\)/.test(r.body))) {
+    assert.ok(/(score|count|timer-face|keys|kbd|\.mono|--mono:)/.test(r.sel + r.body), r.sel);
+  }
+  assert.match(src, /\.brk\{font-family:var\(--sans\)\}/);
+  assert.match(src, /\.step-mark\{[^}]*var\(--sans\)/);
   assert.match(src, /--sans:"Geist",/);
 });
 
-test("each stage's hint is one short line, and a note's actions are labeled in words", () => {
+test("each stage's hint is one short line, and a note's menu button says what it is in words", () => {
   const { root, push } = load();
   for (const stage of [0, 1, 2, 3]) {
     push(session({ stage }));
@@ -5619,7 +5659,6 @@ test("each stage's hint is one short line, and a note's actions are labeled in w
   }
   push(session({ stage: 3, cards: [card("c1", "went-well", "one")] }));
   const n = noteWith(root, "one");
-  for (const word of ["Options", "Sticker", "Action"]) {
-    assert.ok(all(n, (b) => b.tagName === "BUTTON" && b.textContent.includes(word)).length === 1, word);
-  }
+  assert.equal(one(n, "more").textContent, "Options");
+  assert.deepEqual(byClass(n, "rb").filter(visible).map((b) => b.className.split(" ")[1]), ["rate", "rate"], "on the note: the votes, and only the votes");
 });

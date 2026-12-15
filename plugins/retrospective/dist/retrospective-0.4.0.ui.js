@@ -205,16 +205,16 @@ const RETRO_FONTS = [
     blocker: "scale(1.1,.86)",
     laugh: "rotate(15deg) scale(1.08)",
   });
-  // Each color takes its hue from a host token and fixes how light and how
-  // strong it is, so a sticker reads the same on a light note and a dark one.
+  // Each color is a Tabletop token as it is on a card, which is light in both
+  // themes, so a sticker reads the same on every note.
   const INKS = [
-    ["me-too", "cool", ".6 .13 h"],
-    ["thanks", "stop", ".72 .14 calc(h - 14)"],
-    ["idea", "warm", ".87 .15 calc(h + 8)"],
-    ["quick-win", "go", ".68 .13 h"],
-    ["chat", "accent", ".64 .11 h"],
-    ["blocker", "stop", ".57 .19 h"],
-    ["laugh", "warm", ".8 .16 calc(h - 22)"],
+    ["me-too", "#14171F"],
+    ["thanks", "#B8301F"],
+    ["idea", "#F0B429"],
+    ["quick-win", "#14594B"],
+    ["chat", "#474F5E"],
+    ["blocker", "#B8301F"],
+    ["laugh", "#F0B429"],
   ];
   const STAMPS = bag();
   MEANINGS.forEach(function (m) {
@@ -292,41 +292,40 @@ const RETRO_FONTS = [
 
   // ----------------------------------------------------------------- styles
 
-  // The Tabletop palette, mirrored from web/src/tabletop.css: the frame cannot
-  // read the host's stylesheet. The host still writes its own --color-* tokens
-  // on the root; the board reads --c-* so those cannot repaint it, and takes
-  // only the scheme from the host. Chrome is cool neutral; the lanes sit on the
-  // felt, the only saturated surface; notes are cream cards on it. Marigold
-  // (--signal) means "me / now" and nothing else.
+  // The Tabletop palette, copied value for value from web/src/tabletop.css
+  // (--tt-*): the frame cannot read the host's stylesheet. The host still
+  // writes its own --color-* tokens on the root; the board reads --c-* so
+  // those cannot repaint it, and takes only the scheme from the host. No value
+  // here is one core does not have.
   const LIGHT = [
     "--c-felt:#F3F4F6;--c-felt-deep:#E6E8EC;--c-surface:#FFFFFF;--c-surface-hi:#FFFFFF;",
     "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#D3D7DE;",
     "--c-line-strong:#767E8D;--c-accent:#14171F;--c-accent-ink:#FFFFFF;--c-accent-soft:#E6E8EC;",
-    "--c-warm:#8A6A12;--c-cool:#35609E;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
+    "--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);--card:#FFFDF8;",
     "--table:#14594B;--table-hi:#1D6E5D;--table-deep:#0E4339;",
   ].join("");
   const DARK = [
     "--c-felt:#101216;--c-felt-deep:#0A0B0E;--c-surface:#1A1D23;--c-surface-hi:#20242B;",
     "--c-ink:#F1F2F4;--c-ink-soft:#B5BBC7;--c-ink-faint:#8D95A4;--c-line:#2B303A;",
-    "--c-line-strong:#737C8C;--c-accent:#F1F2F4;--c-accent-ink:#101216;--c-accent-soft:#2B303A;",
-    "--c-warm:#E0B54A;--c-cool:#8DB0E8;--c-go:#5FC9A8;--c-stop:#F0796A;--c-improve:var(--c-ink-soft);",
-    "--table:#17604F;--table-hi:#1E715F;--table-deep:#0F463A;",
+    "--c-line-strong:#737C8C;--c-accent:#F1F2F4;--c-accent-ink:#101216;--c-accent-soft:#0A0B0E;",
+    "--c-go:#5FC9A8;--c-stop:#F0796A;--c-improve:var(--c-ink-soft);--card:#F6F3EA;",
+    "--table:#12503F;--table-hi:#19604F;--table-deep:#0B362D;",
   ].join("");
-  // Pieces stand on a hard edge, not a blur: the piece-edge shadow, as in core.
+  // The piece edge (--tt-edge-piece) is worn by the one lead and nothing else.
   const LIGHT_DEPTH = [
-    "color-scheme:light;--sh:20 23 31;--st-edge:color-mix(in srgb,var(--c-ink) 45%,var(--c-line-strong));",
+    "color-scheme:light;--sh:20 23 31;--st-edge:var(--c-line-strong);",
     "--shadow-rest:0 2px 0 rgb(20 23 31/.28);",
     "--shadow-lift:0 12px 32px rgb(20 23 31/.16),0 2px 6px rgb(20 23 31/.08);",
-    "--shadow-well:inset 0 2px 6px rgb(20 23 31/.12);",
+    "--shadow-well:inset 0 0 0 1px var(--c-line);",
   ].join("");
   const DARK_DEPTH = [
     "color-scheme:dark;--sh:0 0 0;--st-edge:var(--c-line-strong);",
     "--shadow-rest:0 2px 0 rgb(0 0 0/.55);",
     "--shadow-lift:0 14px 36px rgb(0 0 0/.5),0 2px 6px rgb(0 0 0/.4);",
-    "--shadow-well:inset 0 2px 6px rgb(0 0 0/.45);",
+    "--shadow-well:inset 0 0 0 1px var(--c-line);",
   ].join("");
-  // The same in both themes: the felt's ink, marigold, and the card a note is.
-  const TABLE = "--table-ink:#F2F7F4;--table-ink-soft:#E3F0EA;--signal:#F0B429;--card:#FFFDF8;";
+  // The same in both themes: the felt's ink, marigold, the card back.
+  const TABLE = "--table-ink:#F2F7F4;--table-ink-soft:#E3F0EA;--signal:#F0B429;--card-back:#1B2440;--card-play:0 3px 0 rgb(0 0 0/.28),0 6px 14px rgb(0 0 0/.18);";
   // Inside the lanes the chrome tokens are re-pointed at the felt, and inside
   // a note back at the card, so every component rule reads right on both.
   const ON_FELT = [
@@ -336,14 +335,14 @@ const RETRO_FONTS = [
     "--c-surface:transparent;--c-surface-hi:var(--card);",
   ].join("");
   const ON_CARD = [
-    "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#DDD7C6;--c-line-strong:#767E8D;",
-    "--c-felt-deep:#ECE7D9;--c-accent:#14171F;--c-accent-ink:#FFFDF8;--c-accent-soft:#ECE7D9;",
-    "--c-surface-hi:var(--card);--c-warm:#8A6A12;--c-cool:#35609E;--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
-    "--sh:0 0 0;--st-edge:color-mix(in srgb,#14171F 45%,#767E8D);color-scheme:light;",
+    "--c-ink:#14171F;--c-ink-soft:#474F5E;--c-ink-faint:#5B6372;--c-line:#D3D7DE;--c-line-strong:#767E8D;",
+    "--c-felt-deep:#E6E8EC;--c-accent:#14171F;--c-accent-ink:#FFFFFF;--c-accent-soft:#E6E8EC;",
+    "--c-surface-hi:var(--card);--c-go:#14594B;--c-stop:#B8301F;--c-improve:var(--c-ink-soft);",
+    "--sh:0 0 0;--st-edge:#767E8D;color-scheme:light;",
   ].join("");
   const BASE_STYLES = [
     ":root{" + LIGHT + LIGHT_DEPTH + TABLE,
-    '--sans:"Geist","Instrument Sans",-apple-system,"Segoe UI",system-ui,sans-serif;',
+    '--sans:"Geist",-apple-system,"Segoe UI",system-ui,sans-serif;',
     '--display:"Geist","Instrument Sans",system-ui,sans-serif;',
     '--mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}',
     "@media (prefers-color-scheme:dark){:root{" + DARK + DARK_DEPTH + "}}",
@@ -360,9 +359,9 @@ const RETRO_FONTS = [
     "*{scrollbar-color:var(--c-line-strong) transparent;scrollbar-width:thin}",
     // The frame document sets 14px on the root; the host's rem is 16px.
     "html{background:var(--c-felt);font-size:16px}",
-    "body{background:var(--c-felt);color:var(--c-ink);font:16px/24px var(--sans);-webkit-font-smoothing:antialiased}",
+    "body{background:var(--c-felt);color:var(--c-ink);font:15px/22px var(--sans);-webkit-font-smoothing:antialiased}",
     // Prose is the host's 16px. Controls, notes and rows are its 14px, as in the story queue and the kudos wall.
-    ".progress,.authorship,.lane,.actions,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
+    ".progress,.table-foot,.aside,.lane,.select-bar,.toast,.pop{font-size:14px;line-height:20px}",
     "::selection{background:var(--c-accent-soft);color:var(--c-ink)}",
     "::placeholder{color:var(--c-ink-faint);opacity:1}",
     ":focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
@@ -373,126 +372,140 @@ const RETRO_FONTS = [
     "#root{display:flex;min-height:100%;position:relative}",
     ".sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
 
-    // Page: the poker room's gutters and gaps, and its main-plus-aside split.
-    // On a very wide window the board stops growing: a lane wider than a line
-    // of text can be read is no use to anybody.
-    ".board{flex:1;display:flex;flex-direction:column;gap:20px;width:100%;max-width:1760px;min-width:0;margin:0 auto;padding:20px}",
-    "@media (min-width:640px){.board{gap:24px;padding:28px}}",
-    ".panel{background:var(--c-surface);border:1px solid var(--c-line);border-radius:12px;box-shadow:inset 0 0 0 1px var(--c-line)}",
-    ".label{font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
+    // Page: the poker room's frame. A header card and the table card under it
+    // make the main column; one aside, 340px, stands beside them. On a very
+    // wide window the board stops growing.
+    ".board{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;width:100%;max-width:1760px;min-width:0;margin:0 auto;padding:16px}",
+    "@media (min-width:640px){.board{gap:24px;padding:24px}}",
+    ".panel{background:var(--c-surface);border-radius:12px;box-shadow:inset 0 0 0 1px var(--c-line)}",
+    ".label{font:600 13px/18px var(--sans);color:var(--c-ink)}",
     ".mono{font-family:var(--mono);font-variant-numeric:tabular-nums}",
-    ".fine{font-size:13px;color:var(--c-ink-soft);text-wrap:pretty}",
+    ".fine{font-size:13px;line-height:18px;color:var(--c-ink-soft);text-wrap:pretty}",
     ".row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}",
     "h2,h3{font-family:var(--display)}",
-    "h2{font-size:18px;font-weight:700;line-height:24px;letter-spacing:-.025em;overflow-wrap:anywhere}",
+    "h2{font-size:19px;font-weight:700;line-height:24px;letter-spacing:-.01em;overflow-wrap:anywhere}",
 
     "button{font:inherit;cursor:pointer}",
     "button:disabled{cursor:default}",
-    ".btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;font-size:14px;font-weight:700;line-height:20px;transition:translate .14s}",
-    '.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}',
-    ".btn-primary{border:0;padding:10px 20px;color:var(--c-accent-ink);background:var(--c-accent)}",
-    // An Add button with nothing to add is a solid ghost, not a faded accent.
-    '.composer-row .btn-primary[aria-disabled="true"],.action-form .btn-primary[aria-disabled="true"]{opacity:1;padding:9px 19px;border:1px solid var(--c-line-strong);background:transparent;color:var(--c-ink-soft);box-shadow:none;cursor:default}',
-    // One edged lead a stage, as in the core rooms: the facilitator's next
-    // stage, and at Decide, Add action. Every other filled button is flat. A
-    // lead in flight keeps its edge; a lead with nothing to do drops it and is
-    // outlined dashed. It presses down on its edge, it never floats.
-    ".stage-next,.stage-3 .action-add{box-shadow:var(--shadow-rest)}",
-    '.action-form .action-add[aria-disabled="true"]{border-style:dashed;box-shadow:none}',
-    '.stage-next:hover:not([aria-disabled="true"]),.stage-3 .action-add:hover:not([aria-disabled="true"]){translate:0 1px;box-shadow:0 1px 0 rgb(0 0 0/.28)}',
-    '.stage-next:active:not([aria-disabled="true"]),.stage-3 .action-add:active:not([aria-disabled="true"]){translate:0 2px;box-shadow:none}',
-    ".btn-quiet{border:1px solid var(--c-line-strong);padding:8px 16px;background:transparent;color:var(--c-ink-soft)}",
-    ".btn-quiet:hover{background:var(--c-felt-deep)}",
-    ".btn-small{min-height:32px;padding:5px 12px;font-size:13px}",
+    // Core's buttons: 36px, 8px corners, a press, and only the transform
+    // moves; fills and edges change in one step.
+    ".btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--c-ink);font:600 14px/20px var(--sans);transition:translate .14s}",
+    ".btn:active{translate:0 2px}",
+    // A filled button is a flat piece: the ink fill, no edge.
+    ".btn-primary{background:var(--c-accent);color:var(--c-accent-ink)}",
+    ".btn-primary:hover{background:color-mix(in srgb,var(--c-accent) 88%,var(--c-felt))}",
+    ".btn-quiet{background:var(--c-felt-deep);color:var(--c-ink)}",
+    ".btn-quiet:hover{background:color-mix(in srgb,var(--c-felt-deep) 92%,var(--c-line-strong))}",
+    ".btn-small{min-height:32px;padding:0 12px}",
+    // Disabled always reads disabled: a sunken fill and the muted ink.
+    '.btn:disabled,.btn[aria-disabled="true"]{background:var(--c-felt-deep);color:var(--c-ink-faint);box-shadow:none;translate:none;cursor:default}',
+    // The One Edged Lead: the view's lead, set by patchLead, wears the piece
+    // edge, and nothing else does. A lead with nothing to do drops the edge
+    // and is outlined dashed; dashed means that and nothing else.
+    "[data-lead]{box-shadow:var(--shadow-rest)}",
+    '[data-lead]:is(:disabled,[aria-disabled="true"]){box-shadow:none;outline:1px dashed var(--c-line-strong);outline-offset:-1px}',
+    // A stage change in flight is not drawn as disabled: the lead keeps its
+    // fill and its edge, Back its quiet fill.
+    '.stage-nav .btn[aria-disabled="true"]{opacity:1;cursor:progress}',
+    '.stage-nav .btn-primary[aria-disabled="true"]{background:var(--c-accent);color:var(--c-accent-ink)}',
+    '.stage-nav [data-lead][aria-disabled="true"]{box-shadow:var(--shadow-rest);outline:0}',
+    '.stage-nav .btn-quiet[aria-disabled="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
     // The red is mixed toward the ink so the words hold 4.5:1 in both themes.
-    ".danger{border-color:var(--c-stop);color:color-mix(in srgb,var(--c-stop) 75%,var(--c-ink))}",
-    ".field{display:block;width:100%;min-width:0;border:1px solid var(--c-line-strong);border-radius:8px;background:var(--c-surface-hi);color:var(--c-ink);padding:10px 14px;font:inherit;font-size:14px;line-height:20px;caret-color:var(--c-accent)}",
+    ".danger{color:color-mix(in srgb,var(--c-stop) 75%,var(--c-ink))}",
+    ".field{display:block;width:100%;min-width:0;border:1px solid var(--c-line-strong);border-radius:8px;background:var(--c-surface-hi);color:var(--c-ink);padding:8px 12px;font:inherit;font-size:14px;line-height:20px;caret-color:var(--c-accent)}",
     ".field:focus-visible{outline-offset:1px;border-color:var(--c-accent)}",
     ".field:read-only{color:var(--c-ink-soft)}",
-    "textarea.field{height:42px;max-height:122px;padding:10px 12px;resize:none;overflow-y:auto}",
+    "textarea.field{height:38px;max-height:122px;padding:8px 12px;resize:none;overflow-y:auto}",
   ];
 
   const HEADER_STYLES = [
-    // Progress and authorship are two things, in two boxes.
-    ".top{display:flex;flex-wrap:wrap;align-items:stretch;gap:16px 20px}",
-    // The strip is a fixed grid: steps and timer above, hint and stage buttons
-    // below. A viewer with stage buttons gets one fixed column, 16.5rem,
-    // the width of the widest pair ("Back to Group" and "Move to Decide"), so
-    // the hint wraps the same at every stage and never runs into them. A viewer
-    // with none reserves nothing for them. Every cell keeps its size whatever it holds, so neither a stage
-    // change nor a timer starting moves the board underneath.
-    ".progress{flex:1 1 24rem;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px 12px;min-width:0;padding:12px 16px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-felt-deep)}",
-    "@media (min-width:640px){.progress{grid-template-columns:minmax(0,1fr) max-content}.progress:has(.stage-nav:not([hidden])){grid-template-columns:minmax(0,1fr) 16.5rem}}",
-    ".steps-wrap{position:relative;min-width:0}",
-    ".steps{display:flex;flex-wrap:wrap;align-items:center;gap:4px}",
-    // The current stage is a pressed ink piece, as in the core rooms.
-    ".thumb{position:absolute;border-radius:8px;background:var(--c-accent);box-shadow:var(--shadow-rest);transform-origin:0 0}",
-    ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px 0 8px;border-radius:8px;font-weight:700;color:var(--c-ink-faint)}",
-    ".step.reached,.step.current{color:var(--c-ink)}",
-    ".step.current,.step.current .step-mark,.step.current svg{color:var(--c-accent-ink)}",
-    // In flight is not disabled: the stage buttons keep their full strength.
-    '.stage-nav .btn[aria-disabled="true"]{opacity:1;cursor:progress}',
-    ".stage-nav{flex-wrap:nowrap;justify-content:flex-end;align-self:end}",
+    // The header card, as the poker room's: the stage as the title, the lead
+    // and its quiet companions on the right, and the stages under it as a
+    // segmented control. Nothing in it moves when the stage or the timer does.
+    ".top{min-width:0}",
+    ".progress{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 20px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
+    ".head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}",
+    ".head-title{flex:1 1 12rem;min-width:0}",
+    ".kicker{font:500 13px/18px var(--sans);color:var(--c-ink-faint)}",
+    ".room-title{font:700 26px/30px var(--display);letter-spacing:-.02em}",
+    ".head-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}",
+    ".stage-nav,.guest-nav{flex-wrap:nowrap;justify-content:flex-end}",
     ".stage-next{gap:6px}",
     ".stage-back{gap:0;white-space:pre}",
-    ".timer-slot{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:34px}",
-    ".timer-face{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 6px;border:1px solid transparent;border-radius:8px;font-size:16px;font-weight:500;color:var(--c-ink-soft);white-space:nowrap}",
-    ".timer-face .track{stroke:var(--c-line-strong);opacity:.35}",
-    ".timer-face .arc{stroke:var(--c-accent)}",
-    // The core rooms' escalation: the last quarter is bold ink, and time up
-    // is bold stop. The ring and the words say it too, not the color alone.
-    ".timer-face.ending{font-weight:700;color:var(--c-ink)}",
-    ".timer-face.over{color:color-mix(in srgb,var(--c-stop) 75%,var(--c-ink))}",
-    ".timer-face.over .arc{stroke:var(--c-stop)}",
-    ".timer-text{display:inline-block}",
-    ".timer-open{padding:5px 9px}",
-    ".step-mark{display:grid;place-items:center;width:16px;font:600 12px/16px var(--sans);color:var(--c-ink-faint)}",
+    // The stages: a sunken track; the current one is a raised segment with a
+    // 2px inset ink ring, never an ink fill and never an edge.
+    ".steps-wrap{position:relative;align-self:flex-start;max-width:100%;padding:2px;border-radius:8px;background:var(--c-felt-deep)}",
+    ".steps{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}",
+    ".thumb{position:absolute;border-radius:8px;background:var(--c-surface);box-shadow:inset 0 0 0 2px var(--c-ink);transform-origin:0 0}",
+    ".step{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:8px;font-weight:600;color:var(--c-ink-soft);white-space:nowrap}",
+    ".step.reached{color:var(--c-ink-soft)}",
+    ".step.current{color:var(--c-ink)}",
+    ".step-mark{display:grid;place-items:center;width:16px;font:600 13px/18px var(--sans);color:var(--c-ink-faint)}",
+    ".step.current .step-mark{color:var(--c-ink)}",
     ".step svg{color:var(--c-go)}",
-    ".hints{display:grid;margin:0 8px}",
+    ".timer-slot{display:flex;align-items:center;gap:8px}",
+    // The countdown: Geist Mono, as core's timers; the last quarter is bold
+    // ink, time up is bold stop, and the ring says it too.
+    ".timer-face{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px 0 6px;border-radius:8px;font:500 15px/20px var(--mono);font-variant-numeric:tabular-nums;color:var(--c-ink-soft);white-space:nowrap}",
+    ".timer-face .track{stroke:var(--c-line-strong);opacity:.35}",
+    ".timer-face .arc{stroke:var(--c-ink)}",
+    ".timer-face.ending{font-weight:700;color:var(--c-ink)}",
+    ".timer-face.over{font-weight:700;color:color-mix(in srgb,var(--c-stop) 75%,var(--c-ink))}",
+    ".timer-face.over .arc{stroke:var(--c-stop)}",
+    ".timer-paused{font-family:var(--sans)}",
+    ".timer-text{display:inline-block}",
+    ".timer-open{padding:0 10px}",
+    // The stage's hint is the table's foot, as "Your hand" is the poker
+    // room's: one line, never cut off.
+    ".hints{display:grid;min-width:0}",
     ".hint-more{display:none}",
     ".hint{grid-area:1/1;max-width:65ch;color:var(--c-ink-soft);text-wrap:pretty;visibility:hidden}",
     ".hint.shown{visibility:visible}",
-    ".authorship{flex:0 1 27rem;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;padding:12px 16px 12px 20px}",
-    ".auth-text{flex:1 1 11rem;min-width:0}",
-    // The confirmation needs more room than the resting control. It takes it
-    // sideways, from the progress strip, so the board below does not move.
-    ".authorship.armed{flex-basis:36rem}",
-    ".auth-title{font-size:15px;font-weight:700;text-wrap:pretty}",
-    ".reveal-dot{width:10px;height:10px;border-radius:50%;background:var(--c-accent)}",
+    // Authorship is the aside's first section, said in a line and a quiet
+    // button.
+    ".authorship{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;padding:0 0 16px;border-bottom:1px solid var(--c-line)}",
+    ".auth-text{flex:1 1 10rem;min-width:0}",
+    ".auth-title{font:600 14px/20px var(--sans);text-wrap:pretty}",
+    ".reveal-dot{width:8px;height:8px;border-radius:50%;background:var(--c-accent)}",
   ];
-
   const LANE_STYLES = [
-    ".main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}",
-    ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}",
+    // The main column's second card is the table, as the poker room's: the
+    // felt is its top band, railed as core's, and the stage's hint is its
+    // foot. The lanes are regions of one felt, not boxes of their own.
+    ".main{display:contents}",
+    ".table{min-width:0;border-radius:28px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line);overflow:hidden}",
+    ".lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:14px;border-radius:28px 28px 0 0;color:var(--c-ink);background-color:var(--table);background-image:radial-gradient(farthest-corner at 50% 42%,transparent 52%,rgb(0 0 0/.22) 100%),radial-gradient(closest-side,var(--table-hi),transparent);box-shadow:inset 0 1.5px 0 rgb(255 255 255/.16),inset 0 -1px 0 rgb(0 0 0/.3),inset 0 0 0 10px var(--table-deep),inset 0 0 2px 11px rgb(0 0 0/.32),inset 0 22px 30px -8px rgb(0 0 0/.3)}",
     "@media (min-width:860px){.lanes{grid-template-columns:repeat(3,minmax(0,1fr))}}",
-    // The table: the lanes share one felt, lifted in the middle and ringed by
-    // its rail, and stand apart by a hairline, not by boxes of their own.
-    ".lanes{gap:0;padding:12px;border-radius:28px;color:var(--c-ink);background:radial-gradient(120% 90% at 50% 38%,var(--table-hi) 0%,var(--table) 55%,var(--table-deep) 100%);box-shadow:inset 0 0 0 6px var(--table-deep),inset 0 0 0 7px rgb(0 0 0/.22),inset 0 12px 28px rgb(0 0 0/.2)}",
-    ".lanes .lane{border:0;border-radius:16px;background:transparent;box-shadow:none}",
-    ".lanes .lane+.lane{box-shadow:0 -1px 0 rgb(255 255 255/.12)}",
-    "@media (min-width:860px){.lanes .lane+.lane{box-shadow:-1px 0 0 rgb(255 255 255/.12)}}",
-    ".lanes .lane-glyph{color:var(--table-ink);background:rgb(255 255 255/.14)}",
+    ".lanes .lane{border-radius:0;background:transparent;box-shadow:none}",
+    ".lanes .lane-glyph{color:var(--table-ink);background:rgb(255 255 255/.16)}",
+    ".table-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:56px;padding:12px 24px}",
+    // The aside: one card, 340px, beside both, as the poker room's queue.
+    ".aside{display:flex;flex-direction:column;gap:16px;min-width:0;padding:20px 16px;border-radius:12px;background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line)}",
+    ".aside>.panel{border-radius:0;background:transparent;box-shadow:none}",
+    "@media (min-width:1200px){.board{grid-template-columns:minmax(0,1fr) 340px}.top{grid-column:1}.table{grid-column:1}.aside{grid-column:2;grid-row:1/span 2;position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow-y:auto}}",
     ".lane{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px}",
-    ".lane-head{display:flex;align-items:flex-start;gap:10px}",
+    ".lane-head{display:flex;align-items:center;gap:10px}",
     ".lane-title{flex:1;min-width:0}",
     ".prompt{font-size:13px;line-height:18px;color:var(--c-ink-soft);text-wrap:pretty}",
-    ".lane-glyph{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--hue);background:color-mix(in srgb,var(--hue) 14%,transparent)}",
+    ".lane-glyph{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--hue);background:var(--c-felt-deep)}",
     // The lens says what it is in words wherever its lane has room for them.
     ".lane{container-type:inline-size}",
-    ".sort{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border:1px solid var(--c-line-strong);border-radius:8px;background:transparent;color:var(--c-ink-soft);font-size:12px;font-weight:700;line-height:16px;white-space:nowrap}",
+    ".sort{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:8px;background:transparent;color:var(--c-ink-soft);font:600 13px/18px var(--sans);white-space:nowrap}",
     // Below a lane width where the title would wrap beside the words, the
     // lens is its icon alone; its name is still read, and shown on hover.
     "@container (max-width:319px){.sort{padding:0 6px}.sort-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}",
     ".sort:hover{background:var(--c-felt-deep)}",
-    '.sort[aria-pressed="true"]{border-color:var(--c-accent);background:var(--c-accent-soft);color:var(--c-ink)}',
+    '.sort[aria-pressed="true"]{background:var(--c-felt-deep);color:var(--c-ink);box-shadow:inset 0 0 0 2px var(--c-ink)}',
     ".sort-line .fine{flex:1 1 100%}",
     // Above the stickers: one that hangs over a note's edge must not sit on
     // top of the composer or the sort controls.
     ".composer,.sort-line{position:relative;z-index:2}",
-    ".count{display:inline-block;font:12px/24px var(--mono);font-variant-numeric:tabular-nums;color:var(--c-ink-soft)}",
+    ".count{display:inline-block;font:600 13px/24px var(--sans);font-variant-numeric:tabular-nums;color:var(--c-ink-soft)}",
     ".composer-row{display:flex;align-items:flex-end;gap:8px}",
-    ".composer-row .btn{padding:11px 18px}",
-    ".reopen{display:flex;align-items:center;gap:8px;width:100%;height:42px;padding:0 12px;border:1px dashed var(--c-line-strong);border-radius:8px;background:transparent;color:var(--c-ink-soft);font-weight:700}",
+    ".composer-row .btn{min-height:38px}",
+    // Three lanes, three Add buttons: quiet, so none of them outshouts the lead.
+    '.composer-row .btn-primary:not([data-lead]):not([aria-disabled="true"]){background:var(--c-felt-deep);color:var(--c-ink)}',
+    ".reopen{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 12px;border:0;border-radius:8px;background:var(--c-felt-deep);color:var(--c-ink);font:600 14px/20px var(--sans)}",
     ".reopen:hover{background:var(--c-felt-deep)}",
     ".left{margin-top:6px;font-size:13px;color:var(--c-ink-faint)}",
     ".empty{font-size:13px;color:var(--c-ink-faint);text-wrap:pretty}",
@@ -506,8 +519,8 @@ const RETRO_FONTS = [
     ".notes{display:flex;flex-direction:column;gap:26px}",
     ".notes:not(:empty){padding-bottom:12px}",
     ".lane>.notes:not(:empty){margin-top:10px}",
-    ".note{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:6px;padding:5px 8px 5px 4px;background:var(--card);border:1px solid transparent;border-radius:12px;box-shadow:0 2px 0 rgb(0 0 0/.26),0 5px 12px rgb(0 0 0/.16)}",
-    ".note.selected{background:var(--c-accent-soft);border-color:var(--c-accent);box-shadow:0 0 0 1px var(--c-accent),var(--shadow-rest)}",
+    ".note{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:6px;padding:5px 8px 5px 4px;background:var(--card);border:1px solid transparent;border-radius:12px;box-shadow:var(--card-play)}",
+    ".note.selected{background:var(--c-accent-soft);border-color:var(--c-accent);box-shadow:0 0 0 2px var(--c-accent)}",
     // A note's controls are drawn over its stickers, and over a neighbor's:
     // a sticker may cover text, and steps back when the text is pointed at,
     // but it never covers a control.
@@ -523,7 +536,7 @@ const RETRO_FONTS = [
     // with Save and Cancel in a row of the note's own under it, so they are
     // never over a neighbor and never cut off; the note is that much taller
     // while it is edited. It stands over its stickers, which step back.
-    ".note.editing{border-color:var(--c-accent);box-shadow:0 0 0 1px var(--c-accent),var(--shadow-rest);z-index:3}",
+    ".note.editing{border-color:var(--c-accent);box-shadow:0 0 0 2px var(--c-accent);z-index:3}",
     ".note.editing .note-text{display:none}",
     ".note-edit{position:relative;z-index:2;display:block;width:100%;margin:0;padding:6px 0;border:0;outline:0;background:transparent;color:inherit;font:inherit;resize:none;overflow:hidden;overflow-wrap:break-word}",
     ".edit-row{grid-column:2/-1;position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;padding:2px 0 6px}",
@@ -543,13 +556,12 @@ const RETRO_FONTS = [
     ".grip,.more,.target{padding:0;border:0;border-radius:8px;background:transparent;color:var(--c-ink-faint)}",
     ".grip:hover,.more:hover,.target:hover{background:var(--c-felt-deep);color:var(--c-ink)}",
     ".grip{cursor:grab;touch-action:none}",
-    ".more{display:inline-flex;gap:4px;width:auto;padding:0 8px 0 6px;color:var(--c-ink-soft);font-size:12px;font-weight:700}",
+    ".more{display:inline-flex;gap:4px;width:auto;padding:0 8px 0 6px;color:var(--c-ink-soft);font:600 13px/18px var(--sans)}",
     '.more[aria-expanded="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
     ".target{color:var(--c-ink-soft)}",
-    ".board:not(.stage-3) .target .word{display:none}",
     ".target.linked{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 6px;color:var(--c-ink);font-size:13px;font-weight:700}",
     ".lit{outline:2px solid var(--c-accent);outline-offset:1px}",
-    ".note.spot,.group.spot{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
+    ".note.spot,.group.spot{box-shadow:0 0 0 2px var(--c-accent)}",
     // A note being dragged: the copy under the pointer, and the slot it left.
     ".scroll-spot{position:absolute;left:0;width:1px;height:1px;pointer-events:none}",
     ".drag{position:fixed;z-index:4;margin:0;list-style:none;pointer-events:none;box-shadow:var(--shadow-lift);font-size:14px;line-height:20px}",
@@ -559,9 +571,9 @@ const RETRO_FONTS = [
     // Where a drop would go: the lane it would change to, the group it would
     // join, or the note it would be grouped with. While a note is the target
     // the slot steps back, so there is one answer on screen, not two.
-    ".lane.dropzone{border-color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 7%,var(--c-surface));box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
+    ".lane.dropzone{border-color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 7%,var(--c-surface));box-shadow:0 0 0 2px var(--c-accent)}",
     ".group.dropzone{box-shadow:0 0 0 2px var(--c-accent),var(--shadow-well)}",
-    ".note.merge{border-color:var(--c-accent);background:var(--c-accent-soft);box-shadow:0 0 0 2px var(--c-accent),var(--shadow-rest)}",
+    ".note.merge{border-color:var(--c-accent);background:var(--c-accent-soft);box-shadow:0 0 0 2px var(--c-accent)}",
     '.note.merge::after{content:"Group with this";position:absolute;z-index:3;top:-12px;right:10px;padding:1px 10px;border-radius:6px;background:var(--c-accent);color:var(--c-accent-ink);font-size:12px;font-weight:700;line-height:20px}',
     ".note.slot.faded{border-color:transparent}",
     ".dragging,.dragging *{user-select:none;cursor:grabbing!important}",
@@ -571,7 +583,7 @@ const RETRO_FONTS = [
     ".note-text{padding:6px 0;white-space:pre-wrap;overflow-wrap:break-word;border-radius:4px}",
     ".person{grid-column:2/-1;display:flex;align-items:center;gap:8px;min-width:0;padding-bottom:5px;font-size:13px;color:var(--c-ink-soft)}",
     ".person-name{min-width:0;overflow-wrap:anywhere}",
-    ".disc{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:3px;border-radius:50%;font-size:12px;font-weight:700;color:#F4F8FB;background:#3F5466;box-shadow:0 0 0 2px var(--c-surface-hi),0 0 0 3px var(--c-line)}",
+    ".disc{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:3px;border-radius:50%;font-size:12px;font-weight:700;color:var(--card);background:var(--card-back);box-shadow:0 0 0 2px var(--c-surface-hi),0 0 0 3px var(--c-line)}",
     // The score: a small tag on the note's top corner, its ups less its
     // downs with the sign written. Green above nothing and red below it agree
     // with the sign and say nothing by themselves; a note with both ups and
@@ -581,32 +593,35 @@ const RETRO_FONTS = [
     // always written beside it, so nobody has to work out a net score.
     ".tally{position:absolute;top:-10px;right:-6px;z-index:3;display:flex;flex-direction:row-reverse;align-items:center;gap:4px;pointer-events:none}",
     ".score,.brk{display:grid;place-items:center;height:20px;border:1px solid var(--st-edge);border-radius:6px;background:var(--c-surface-hi);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}",
+    ".brk{font-family:var(--sans)}",
     ".score{position:relative;min-width:28px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;color:var(--c-ink-soft)}",
     ".score.pos{color:color-mix(in srgb,var(--c-go) 78%,var(--c-ink))}",
     ".score.neg{color:color-mix(in srgb,var(--c-stop) 78%,var(--c-ink))}",
     '.score.mixed::after{content:"";position:absolute;left:6px;right:6px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(90deg,currentColor calc(var(--u) - 1px),transparent calc(var(--u) - 1px),transparent calc(var(--u) + 1px),var(--c-line-strong) calc(var(--u) + 1px))}',
     ".score b{display:block}",
     ".score.mixed b{translate:0 -1px}",
-    ".brk{padding:0 7px;font-size:12px;line-height:18px;color:var(--c-ink-soft);border-color:var(--c-line-strong)}",
-    // Under the words, in a row of the note's own: the dashed plus for a
-    // sticker, a thumb up and a thumb down, always drawn at full strength and
-    // at least 32px across. Pressed is a filled thumb and a ring.
+    ".brk{padding:0 7px;font-size:12px;line-height:18px;color:var(--c-ink-soft);border-color:var(--c-line-strong);opacity:0;transition:opacity .15s}",
+    // Keyboard focus, not any focus: a thumb pressed with the mouse keeps
+    // focus, and the split must still go when the pointer leaves.
+    ".note:hover .brk,.note:has(:focus-visible) .brk{opacity:1}",
+    // Under the words, in a row of the note's own: a thumb up and a thumb
+    // down, always drawn at full strength. Stickers and actions are in the
+    // note's menu. Pressed is a filled thumb, with no edge.
     ".rx{grid-column:2/-1;justify-self:end;position:relative;z-index:2;display:flex;gap:4px;padding-bottom:5px}",
-    ".rb{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--c-line-strong);border-radius:8px;background:var(--c-surface-hi);color:var(--c-ink-soft);transition:transform .07s ease-out}",
-    ".rb.add-st,.stage-3 .target{display:inline-flex;gap:4px;width:auto;padding:0 10px 0 8px;font-size:12px;font-weight:700}.rb.add-st{border-style:dashed}",
+    ".rb{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:8px;background:var(--c-felt-deep);color:var(--c-ink-soft);transition:transform .07s ease-out}",
     ".rb svg{display:block;width:16px;height:16px;overflow:visible}",
     ".add-st svg{width:14px;height:14px}",
     ".rate.down svg{transform:scaleY(-1)}",
     // Before Vote the thumbs are not the stage's business: quiet, not gone.
-    ':is(.stage-0,.stage-1) .rb:not([aria-pressed="true"]):not(.add-st){border-color:var(--c-line);color:var(--c-ink-faint);background:transparent}',
+    ':is(.stage-0,.stage-1) .rb:not([aria-pressed="true"]):not(.add-st){border-color:transparent;color:var(--c-ink-faint);background:transparent}',
     '.rb:hover,.add-st[aria-expanded="true"]{background:var(--c-felt-deep);color:var(--c-ink)}',
     ".rb:active{transform:translateY(1px) scale(.94)}",
     // Your vote is a pressed piece: green up, red down, white thumb, hard edge.
-    '.rate[aria-pressed="true"]{border-color:var(--c-go);background:var(--c-go);box-shadow:0 2px 0 rgb(0 0 0/.28);color:#FFFFFF}',
+    '.rate[aria-pressed="true"]{border-color:var(--c-go);background:var(--c-go);color:#FFFFFF}',
     '.rate.down[aria-pressed="true"]{border-color:var(--c-stop);background:var(--c-stop)}',
     '.rate[aria-pressed="true"] path{fill:currentColor}',
     ".rb:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}",
-    ".rate.failed{border-style:dashed;border-color:var(--c-stop)}",
+    ".rate.failed{border-color:var(--c-stop);color:var(--c-stop)}",
     // A vote that did not go through says so on its note, with the way to
     // send it again.
     ".oops{position:absolute;right:8px;top:calc(100% + 18px);z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 16px);padding:6px 6px 6px 12px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-size:13px;line-height:18px}",
@@ -628,14 +643,9 @@ const RETRO_FONTS = [
     // print differs. It is placed by its center, as a fraction of the note.
     ":root{" +
       INKS.map(function (k) {
-        return "--k-" + k[0] + ":var(--c-" + k[1] + ");";
+        return "--k-" + k[0] + ":" + k[1] + ";";
       }).join("") +
-      "--st-paper:#FBFAF6;--st-ink:#16293A;--st-rest:drop-shadow(0 1px .6px rgb(var(--sh)/.3)) drop-shadow(0 2px 3px rgb(var(--sh)/.2))}",
-    "@supports (color:oklch(from red l c h)){:root{" +
-      INKS.map(function (k) {
-        return "--k-" + k[0] + ":oklch(from var(--c-" + k[1] + ") " + k[2] + ");";
-      }).join("") +
-      "--st-paper:oklch(from var(--c-warm) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
+      "--st-paper:#FFFDF8;--st-ink:#14171F;--st-rest:drop-shadow(0 1px .6px rgb(var(--sh)/.3)) drop-shadow(0 2px 3px rgb(var(--sh)/.2))}",
     MEANINGS.map(function (m) {
       return ".k-" + m[0] + "{--k:var(--k-" + m[0] + ")}";
     }).join("") + ".k-other{--k:var(--c-felt-deep)}",
@@ -680,18 +690,18 @@ const RETRO_FONTS = [
   ];
 
   const ACTION_STYLES = [
-    ".actions{min-width:0;padding:16px 20px 20px}",
+    ".actions{min-width:0;padding:0}",
     ".actions-head{display:flex;align-items:baseline;gap:10px}",
     ".actions-head h2{flex:1}",
     "@media (max-width:480px){.actions-head{flex-wrap:wrap}}",
     ".action-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}",
-    ".action{padding:4px 12px 8px;border:1px solid var(--c-line);border-radius:12px}",
+    ".action{padding:4px 12px 8px;border-radius:8px;background:var(--c-felt-deep)}",
     ".action-head{display:flex;align-items:flex-start;gap:6px}",
     ".action-text{flex:1;min-width:0;padding-top:6px;font-weight:700;overflow-wrap:anywhere}",
     ".action .more{order:0;margin-right:-6px}",
     ".unowned{padding-top:4px;font-size:13px;color:var(--c-ink-faint)}",
     ".sheet-title{font-size:15px;font-weight:700}",
-    ".actions.deciding{box-shadow:0 0 0 1px var(--c-accent),var(--shadow-rest)}",
+    ".actions.deciding{box-shadow:none}",
     ".sources{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}",
     ".sources li{min-width:0;max-width:100%}",
     ".src{display:flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0 8px 0 6px;border:1px solid var(--c-line);border-radius:6px;background:transparent;color:var(--c-ink-soft);font-size:12px;line-height:16px}",
@@ -705,17 +715,17 @@ const RETRO_FONTS = [
     ".action-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}",
     ".stack{display:flex;flex-direction:column;gap:4px;flex:1 1 12rem;min-width:0}",
     ".stack.narrow{flex:0 1 11rem}",
-    // Wide enough for the poker room's split: the lanes, and the actions beside them.
-    "@media (min-width:1200px){.main{grid-template-columns:minmax(0,1fr) 300px}.actions{position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow-y:auto}.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn{align-self:flex-start}}",
+    // In the aside the form is a column, as the poker room's queue form.
+    "@media (min-width:1200px){.action-form{flex-flow:column nowrap;align-items:stretch}.stack,.stack.narrow{flex:none}.action-form .btn{align-self:flex-start}}",
 
     ".dock{position:fixed;z-index:2;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px 12px;pointer-events:none}",
     ".toast,.select-bar{pointer-events:auto}",
-    ".select-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:100%;max-width:44rem;padding:12px 16px;background:var(--c-surface);border:1px solid var(--c-line);border-radius:12px;box-shadow:var(--shadow-lift)}",
+    ".select-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:100%;max-width:44rem;padding:12px 16px;background:var(--c-surface);border-radius:12px;box-shadow:var(--shadow-lift),inset 0 0 0 1px var(--c-line)}",
     ".select-info{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0}",
     "@media (min-width:640px){.select-info{flex:1 1 12rem}}",
     ".select-count{font-weight:700}",
     ".select-name{flex:1 1 6rem;min-width:0}",
-    ".toast{max-width:34rem;padding:12px 24px;border:1px solid var(--c-line);border-radius:10px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);font-weight:700;text-align:center;text-wrap:pretty}",
+    ".toast{max-width:34rem;padding:12px 20px;border-radius:10px;background:var(--c-ink);color:var(--c-felt);box-shadow:var(--shadow-lift);font-weight:600;text-align:center;text-wrap:pretty}",
   ];
 
   const POPOVER_STYLES = [
@@ -772,14 +782,14 @@ const RETRO_FONTS = [
     ".left3 i{width:8px;height:8px;border:1.5px solid var(--c-line-strong);border-radius:50%}",
     ".left3 i.have{border-color:var(--c-accent);background:var(--c-accent)}",
     ".book{padding:6px;border-radius:12px;background:var(--c-felt);box-shadow:var(--shadow-well)}",
-    ".leaf{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:4px 0;border:1px solid transparent;border-radius:9px}",
+    ".leaf{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:4px 0;border:1px solid transparent;border-radius:8px}",
     ".leaf.active{border-color:var(--c-line);background:var(--c-surface-hi)}",
     ".set{display:flex;align-items:center;gap:6px;padding:2px 6px}",
     ".set kbd,.spine kbd{font:12px/14px var(--mono);color:var(--c-ink-faint)}",
     ".set kbd{padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px}",
     ".set .on{display:none;color:var(--c-accent)}",
     ".set.active .on{display:inline}",
-    ".choice{display:grid;place-items:center;height:50px;padding:0;border:0;border-radius:9px;background:transparent}",
+    ".choice{display:grid;place-items:center;height:50px;padding:0;border:0;border-radius:8px;background:transparent}",
     ".choice .st,.choice .st.px{position:static;margin:0;pointer-events:none}",
     ".choice:hover{background:var(--c-felt-deep)}",
     ".choice:hover .st svg{translate:0 -3px;scale:1.08}",
@@ -795,43 +805,34 @@ const RETRO_FONTS = [
   ];
 
   const RESPONSIVE_STYLES = [
-    "@media (pointer:coarse){.btn,.menu-item{min-height:44px}.pick,.grip,.more{width:44px;height:44px}.stage-3 .target{min-width:44px;height:44px}.board:not(.stage-3) .target{min-height:32px;height:32px}.sort{height:36px}.strip button{width:44px;height:44px}.trail{min-height:44px}.note-text{padding:12px 0}" +
-      // What is drawn smaller than a fingertip is still pressed over 44px.
-      '.target{position:relative;justify-content:center;min-width:44px}.board:not(.stage-3) .target::after{content:"";position:absolute;inset:-7px -1px}.st::after{content:"";position:absolute;inset:-1px}' +
-      // The three buttons on a note's lower row: 32 across, 44 apart, each pressed over 44.
-      '.rx{gap:12px}.rb::after{content:"";position:absolute;inset:-7px}.brk{opacity:1}}',
+    // A fingertip: every control is at least 44px each way (--tt-tap).
+    "@media (pointer:coarse){.btn,.btn-small,.menu-item,.reopen,.sort,.step,.timer-face{min-height:44px}.pick,.grip{width:44px;height:44px}.more,.board .target{min-width:44px;min-height:44px;height:44px}.rb{width:44px;height:44px}.strip button{width:44px;height:44px}.trail{min-height:44px}.note-text{padding:12px 0}.rx{gap:8px}" +
+      '.st::after{content:"";position:absolute;inset:-1px}.brk{opacity:1}}',
 
-    // A phone. The header is two short rows and a hint: the steps shrink to
-    // their numbers around the current one, the hint is one line that opens,
-    // and authorship is a sentence and a button. Everything that floats is a
-    // sheet along the bottom edge, never taller than the screen.
+    // A phone. The header card keeps its title, the four stages by name, and
+    // the lead; the hint wraps rather than being cut. At Decide the aside,
+    // and its lead, come before the lanes. Everything that floats is a sheet
+    // along the bottom edge, never taller than the screen.
     "@media (max-width:600px){",
-    ".top{gap:10px}",
-    ".progress{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px}",
-    ".steps-wrap{flex:1 1 auto}",
-    ".steps{flex-wrap:nowrap;gap:2px}",
-    ".step{min-height:28px;padding:0 6px}",
-    ".step.current{padding:0 10px 0 6px}",
-    ".step:not(.current) .step-name{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}",
-    ".timer-slot{display:contents}",
-    ".timer-face{min-height:28px;font-size:13px}",
-    ".timer-paused{display:none}",
-    ".timer-open{order:4}",
-    ".timer-open>span{display:none}",
-    ".hints{order:2;flex:1 1 100%;min-width:0;display:flex;align-items:flex-start;gap:4px;margin:0 2px;cursor:pointer}",
-    ".hint{display:none;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".hint.shown{display:block}",
-    ".hints.open .hint{white-space:normal}",
-    ".hint-more{flex:none;display:grid;place-items:center;width:24px;height:24px;margin-top:-2px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--c-ink-soft);transition:rotate .15s}",
-    ".hints.open .hint-more{rotate:180deg}",
-    ".stage-nav{order:3;flex:1 1 auto;justify-content:flex-start}",
+    ".progress{padding:12px 14px;gap:10px}",
+    ".room-title{font-size:22px;line-height:26px}",
+    ".head-controls{flex:1 1 100%;justify-content:flex-start}",
+    ".stage-nav,.guest-nav{flex:1 1 auto;justify-content:flex-start}",
     ".back-to{display:none}",
-    ".authorship{padding:8px 12px 8px 16px;gap:6px 12px}",
+    ".steps-wrap{align-self:stretch}",
+    ".step{flex:1 1 0;justify-content:center;gap:4px;padding:0 6px}",
+    ".step-mark{display:none}",
+    ".step.reached .step-mark{display:grid}",
+    ".timer-paused{display:none}",
+    ".timer-open>span{display:none}",
+    ".table{border-radius:20px}",
+    ".lanes{padding:10px;border-radius:0 0 20px 20px}",
+    // The hint is read before the lanes, not under the last of them.
+    ".table{display:flex;flex-direction:column}.table-foot{order:-1;padding:12px 16px;border-bottom:1px solid var(--c-line)}",
+    ".board.stage-3 .aside{order:-1}.top{order:-2}",
     ".auth-text{flex:1 1 6rem}",
-    ".auth-title{font-size:14px}",
     ".authorship:not(.armed) .fine{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}",
     "}",
-    "@media (max-width:600px) and (pointer:coarse){.top .btn{min-height:36px}}",
     "@media (max-width:480px){",
     ".pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;max-height:min(70vh,480px);border-radius:16px}",
     ".sheet{width:auto}",
@@ -864,7 +865,7 @@ const RETRO_FONTS = [
     "19%{transform:translate(-10.15px,-7.5px) rotate(-2.32deg) scale(1.0263)}",
     "25.3%{transform:translate(-8.87px,-5.56px) rotate(-2.03deg) scale(1.0194)}",
     "31.6%{transform:translate(-7.58px,-3.06px) rotate(-1.73deg) scale(1.0107)}",
-    "37.9%{transform:translate(-6.3px,0) rotate(-1.44deg) scale(1);box-shadow:var(--shadow-rest)}",
+    "37.9%{transform:translate(-6.3px,0) rotate(-1.44deg) scale(1);box-shadow:var(--card-play)}",
     "45.7%{transform:translate(-4.82px,0) rotate(-1.1deg)}",
     "53.4%{transform:translate(-3.54px,0) rotate(-.81deg)}",
     "61.2%{transform:translate(-2.46px,0) rotate(-.56deg)}",
@@ -1974,6 +1975,12 @@ const RETRO_FONTS = [
     ]);
     return { el: item, number: number, check: check, status: status };
   });
+  // The header's title: the stage, and where it sits in the four.
+  const stageKicker = el("p", { class: "kicker" });
+  const stageTitle = el("p", { class: "room-title" });
+  // A participant's lead, the thing to do now: write, then vote.
+  const guestLeadWord = el("span");
+  const guestLead = el("button", { type: "button", class: "btn btn-primary guest-lead" }, [guestLeadWord]);
   const stageNextWord = el("span");
   const stageNext = el("button", { type: "button", class: "btn btn-primary btn-small stage-next" }, [stageNextWord, icon(GLYPH.arrow)]);
   const stageBackWord = el("span", { text: "Back" });
@@ -1988,6 +1995,7 @@ const RETRO_FONTS = [
     hintMore.setAttribute("aria-expanded", open ? "true" : "false");
   });
   const stageNav = el("div", { class: "row stage-nav" }, [stageBack, stageNext]);
+  const guestNav = el("div", { class: "row guest-nav" }, [guestLead]);
   let staging = false;
   // Which button was pressed while a change is in flight, "next" or "back".
   let moving = "";
@@ -2003,6 +2011,8 @@ const RETRO_FONTS = [
     const stage = ui.board.stage;
     const held = document.activeElement;
     main.className = "board stage-" + stage;
+    setText(stageKicker, "Stage " + (stage + 1) + " of " + STEPS.length);
+    setText(stageTitle, STEPS[stage]);
     stepViews.forEach(function (v, i) {
       const current = i === stage;
       const done = i < stage;
@@ -2034,6 +2044,7 @@ const RETRO_FONTS = [
       setText(stageBackTo, going ? "" : " to " + STEPS[stage - 1]);
       stageBack.setAttribute("aria-label", "Back to " + STEPS[stage - 1]);
     }
+    patchLead();
     // The button that was pressed may be the one that just went away.
     if (held === stageNext && stageNext.hidden) stageBack.focus();
     if (held === stageBack && stageBack.hidden) stageNext.focus();
@@ -2080,6 +2091,47 @@ const RETRO_FONTS = [
     setStage(ui.board.stage - 1);
   });
 
+
+  // The notes, in the order they are read, that this viewer has not voted on.
+  function unvoted() {
+    return ui.board.cards.filter(function (c) {
+      const note = view.notes[c.id];
+      return note && note.mine !== "up" && note.mine !== "down";
+    });
+  }
+
+  // One edged lead a view, as in the core rooms. The reveal, while it is being
+  // confirmed, outranks the stage; at Decide it is Add action, for everyone;
+  // before that, the facilitator's next stage, and for a participant the thing
+  // to do now. A lead with nothing to do keeps its place, drawn disabled.
+  function patchLead() {
+    const stage = ui.board.stage;
+    const guest = viewerRole() === "participant";
+    guestNav.hidden = !guest || stage === STEPS.length - 1;
+    if (!guestNav.hidden) {
+      setText(guestLeadWord, stage === 2 ? "Next to vote" : "Add a note");
+      guestLead.setAttribute("aria-disabled", stage === 2 && !unvoted().length ? "true" : "false");
+    }
+    const lead = ui.armed ? revealConfirm : stage === STEPS.length - 1 ? actionAdd : guest ? guestLead : stageNext;
+    [revealConfirm, actionAdd, guestLead, stageNext].forEach(function (btn) {
+      if (btn === lead) btn.setAttribute("data-lead", "");
+      else btn.removeAttribute("data-lead");
+    });
+  }
+
+  guestLead.addEventListener("click", function () {
+    if (guestLead.getAttribute("aria-disabled") === "true") return;
+    if (ui.board.stage === 2) {
+      const next = unvoted()[0];
+      if (next) leadOf(view.notes[next.id]).focus();
+      return;
+    }
+    const first = ui.board.columns[0];
+    const lane = first && view.lanes[first.id];
+    if (!lane) return;
+    if (!lane.reopen.hidden) lane.reopen.click();
+    else lane.input.focus();
+  });
   // ------------------------------------------------------------------ timer
 
   // The server sends the time remaining, stamped as it builds each state. The
@@ -2311,6 +2363,7 @@ const RETRO_FONTS = [
   function arm(on) {
     ui.armed = on;
     patchAuthorship();
+    patchLead();
     (on ? revealCancel : revealButton).focus();
   }
 
@@ -2704,7 +2757,7 @@ const RETRO_FONTS = [
       // button, that the note's single-letter keys are heard.
       text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
       author: buildPerson(),
-      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
+      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
       targetCount: el("span", { class: "mono" }),
       up: buildThumb("up"),
       down: buildThumb("down"),
@@ -2713,7 +2766,7 @@ const RETRO_FONTS = [
       scoreText: el("b"),
       split: el("span", { class: "brk" }),
       stamps: el("ul", { class: "stamps", "aria-label": "Stickers" }),
-      add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus), el("span", { class: "word", text: "Sticker" })]),
+      add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus)]),
       sig: "",
     };
     note.pick = el("label", { class: "pick" }, [note.box]);
@@ -2892,7 +2945,7 @@ const RETRO_FONTS = [
     }
     note.votes = card.up + ":" + card.down;
 
-    note.target.hidden = ui.board.stage !== 3 && linked === 0;
+    note.target.hidden = linked === 0;
     note.target.classList.toggle("linked", linked > 0);
     note.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from: " + brief + ". Open." : "Start an action from: " + brief);
     note.targetCount.hidden = linked === 0;
@@ -3478,7 +3531,7 @@ const RETRO_FONTS = [
       more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
       title: el("h3", { tabindex: -1, dir: "auto" }),
       meta: el("p", { class: "group-meta" }),
-      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
+      target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
       targetCount: el("span", { class: "mono" }),
       list: el("ul", { class: "notes" }),
     };
@@ -3563,7 +3616,7 @@ const RETRO_FONTS = [
     setText(group.meta, plural(item.cards.length, "note") + (item.up + item.down ? " · " + signed(item.up - item.down) + (item.down ? " (" + (item.up ? item.up + " up · " : "") + item.down + " down)" : "") : ""));
     group.grip.setAttribute("aria-label", "Drag to reorder group: " + title);
     group.more.setAttribute("aria-label", "Options for group: " + title);
-    group.target.hidden = ui.board.stage !== 3 && linked === 0;
+    group.target.hidden = linked === 0;
     group.target.classList.toggle("linked", linked > 0);
     group.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from group: " + title + ". Open." : "Start an action from group: " + title);
     group.targetCount.hidden = linked === 0;
@@ -5134,9 +5187,9 @@ const RETRO_FONTS = [
         const c = centerOf(stampAt[s.id] || s, m.box);
         stamp.btn.classList.toggle("over", w.width > 0 && w.height > 0 && c[0] + r > w.left && c[0] - r < w.left + w.width && c[1] + r > w.top && c[1] - r < w.top + w.height);
       });
-      // The plus is there while this viewer can add one.
-      const full = roomOn(m.cardId) === 0 || leftFor(m.cardId) === 0;
-      if (m.note.add.hidden !== full) m.note.add.hidden = full;
+      // Stickers are added from the note's menu, as in the core rooms'
+      // cards: the note keeps only its votes in sight.
+      if (!m.note.add.hidden) m.note.add.hidden = true;
     });
   }
 
@@ -6208,8 +6261,15 @@ const RETRO_FONTS = [
 
   // No h1: the frame sits under the host page's own, and a screen reader reads
   // the two documents as one outline. The lanes and the actions are its h2s.
+  // The core room's shape: a header card with the stage and its one lead, the
+  // table card under it (the felt, and a foot with the stage's hint), and one
+  // aside beside them for authorship and the actions.
   const topRow = el("div", { class: "top" }, [
     el("section", { class: "progress", "aria-label": "Stage" }, [
+      el("div", { class: "head" }, [
+        el("div", { class: "head-title" }, [stageKicker, stageTitle]),
+        el("div", { class: "head-controls" }, [timerSlot, stageNav, guestNav]),
+      ]),
       el("div", { class: "steps-wrap" }, [
         thumb,
         el(
@@ -6220,13 +6280,12 @@ const RETRO_FONTS = [
           }),
         ),
       ]),
-      timerSlot,
-      hintRow,
-      stageNav,
     ]),
-    authorship,
   ]);
-  const mainRow = el("div", { class: "main" }, [lanes, actions]);
+  const mainRow = el("div", { class: "main" }, [
+    el("div", { class: "table" }, [lanes, el("div", { class: "table-foot" }, [hintRow])]),
+    el("aside", { class: "aside" }, [authorship, actions]),
+  ]);
   const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
     topRow,
     mainRow,
@@ -6318,6 +6377,7 @@ const RETRO_FONTS = [
     patchAuthorship();
     patchSelection();
     patchTimer();
+    patchLead();
     if (ui.editing && !cardById(ui.editing.id)) rescueDraft(orphaned);
     else if (ui.editing) patchEditor();
     // A teammate can delete the note a menu or a form was opened from. The

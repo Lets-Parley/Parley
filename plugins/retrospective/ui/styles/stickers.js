@@ -6,14 +6,9 @@ export const STICKER_STYLES = [
   // print differs. It is placed by its center, as a fraction of the note.
   ":root{" +
     INKS.map(function (k) {
-      return "--k-" + k[0] + ":var(--c-" + k[1] + ");";
+      return "--k-" + k[0] + ":" + k[1] + ";";
     }).join("") +
-    "--st-paper:#FBFAF6;--st-ink:#16293A;--st-rest:drop-shadow(0 1px .6px rgb(var(--sh)/.3)) drop-shadow(0 2px 3px rgb(var(--sh)/.2))}",
-  "@supports (color:oklch(from red l c h)){:root{" +
-    INKS.map(function (k) {
-      return "--k-" + k[0] + ":oklch(from var(--c-" + k[1] + ") " + k[2] + ");";
-    }).join("") +
-    "--st-paper:oklch(from var(--c-warm) .985 .008 h);--st-ink:oklch(from var(--c-accent) .25 .04 h)}}",
+    "--st-paper:#FFFDF8;--st-ink:#14171F;--st-rest:drop-shadow(0 1px .6px rgb(var(--sh)/.3)) drop-shadow(0 2px 3px rgb(var(--sh)/.2))}",
   MEANINGS.map(function (m) {
     return ".k-" + m[0] + "{--k:var(--k-" + m[0] + ")}";
   }).join("") + ".k-other{--k:var(--c-felt-deep)}",

@@ -19,7 +19,7 @@ export function buildGroup(id) {
     more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     title: el("h3", { tabindex: -1, dir: "auto" }),
     meta: el("p", { class: "group-meta" }),
-    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
+    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
     targetCount: el("span", { class: "mono" }),
     list: el("ul", { class: "notes" }),
   };
@@ -104,7 +104,7 @@ export function patchGroup(group, item) {
   setText(group.meta, plural(item.cards.length, "note") + (item.up + item.down ? " · " + signed(item.up - item.down) + (item.down ? " (" + (item.up ? item.up + " up · " : "") + item.down + " down)" : "") : ""));
   group.grip.setAttribute("aria-label", "Drag to reorder group: " + title);
   group.more.setAttribute("aria-label", "Options for group: " + title);
-  group.target.hidden = ui.board.stage !== 3 && linked === 0;
+  group.target.hidden = linked === 0;
   group.target.classList.toggle("linked", linked > 0);
   group.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from group: " + title + ". Open." : "Start an action from group: " + title);
   group.targetCount.hidden = linked === 0;

@@ -40,7 +40,7 @@ export function buildNote(id) {
     // button, that the note's single-letter keys are heard.
     text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
     author: buildPerson(),
-    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target), el("span", { class: "word", text: "Action" })]),
+    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
     targetCount: el("span", { class: "mono" }),
     up: buildThumb("up"),
     down: buildThumb("down"),
@@ -49,7 +49,7 @@ export function buildNote(id) {
     scoreText: el("b"),
     split: el("span", { class: "brk" }),
     stamps: el("ul", { class: "stamps", "aria-label": "Stickers" }),
-    add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus), el("span", { class: "word", text: "Sticker" })]),
+    add: el("button", { type: "button", class: "rb add-st", "aria-haspopup": "dialog" }, [icon(GLYPH.plus)]),
     sig: "",
   };
   note.pick = el("label", { class: "pick" }, [note.box]);
@@ -228,7 +228,7 @@ export function patchNote(note, card) {
   }
   note.votes = card.up + ":" + card.down;
 
-  note.target.hidden = ui.board.stage !== 3 && linked === 0;
+  note.target.hidden = linked === 0;
   note.target.classList.toggle("linked", linked > 0);
   note.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from: " + brief + ". Open." : "Start an action from: " + brief);
   note.targetCount.hidden = linked === 0;
