@@ -236,21 +236,23 @@ metadata
 expect_failure 'web notices:'
 rm "$archive"
 
-# v0.32.0 also shipped before web notice archives. Its signed inventory
-# still needs the retrospective bundle.
-retag_assets v0.32.0
-metadata
-jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
-run || { cat "$tmp/errors" >&2; exit 1; }
-grep -qF 'Verified signed plugin' "$tmp/report"
-plugin="$tmp/assets/retrospective-$version.parley"
-mv "$plugin" "$tmp/missing-plugin"
-metadata
-expect_failure "missing, empty, duplicate or unhashed asset: ${plugin##*/}"
-mv "$tmp/missing-plugin" "$plugin"
+# These releases shipped a signed inventory before web notice archives.
+# Their retrospective bundle is still required.
+for historical in v0.32.0 v0.33.0; do
+  retag_assets "$historical"
+  metadata
+  jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
+  run || { cat "$tmp/errors" >&2; exit 1; }
+  grep -qF 'Verified signed plugin' "$tmp/report"
+  plugin="$tmp/assets/retrospective-$version.parley"
+  mv "$plugin" "$tmp/missing-plugin"
+  metadata
+  expect_failure "missing, empty, duplicate or unhashed asset: ${plugin##*/}"
+  mv "$tmp/missing-plugin" "$plugin"
+done
 
 # A future tag still needs a valid notice archive even with all other assets present.
-retag_assets v0.33.0
+retag_assets v0.34.0
 archive="$tmp/assets/parley-$tag-web-notices.tar.gz"
 metadata
 expect_failure "missing, empty, duplicate or unhashed asset: ${archive##*/}"
