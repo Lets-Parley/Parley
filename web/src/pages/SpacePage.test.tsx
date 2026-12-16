@@ -251,6 +251,23 @@ describe("SpacePage invites that enroll", () => {
     }
   });
 
+  it("still offers the org when the sign-in mode cannot be read", async () => {
+    view = stranger;
+    const original = outsider(() => undefined);
+    const withMode = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") throw new Error("auth read failed");
+      return withMode(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("button", { name: "Join Acme Corp" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
   // Same race as the signed-out one below: a join refused before the sign-in
   // mode is known cannot tell that an invite may enroll them.
   it("still offers the org when the sign-in mode answers after the session read", async () => {

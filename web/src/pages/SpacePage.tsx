@@ -389,9 +389,9 @@ export function SpacePage() {
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
       // Outside the org: the join door refuses before it looks at the code.
-      // Under a provider an invite may add them, so check the invite and ask
-      // first. A missing space is a different 404 and never offers anything.
-      if (errorCode(e) === "not_org_member" && authMode.data?.mode === "oidc" && (invite.handle || invite.passcode)) {
+      // Under a provider (or a mode that could not be read) an invite may add
+      // them, so check the invite and ask first; the server refuses the rest. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode !== "open" && (invite.handle || invite.passcode)) {
         setPending({});
         void previewEnroll(invite);
         return;
