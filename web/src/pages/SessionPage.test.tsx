@@ -398,7 +398,7 @@ describe("SessionPage wiring", () => {
   it("says so when a member envelope carries no org", async () => {
     mockOrgSlug = "";
     renderApp(<SessionPage />);
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     // A dead end is a page, with a way out for someone who has an account.
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
@@ -443,9 +443,9 @@ describe("SessionPage wiring", () => {
     await userEvent.click(nav().getByRole("button", { name: /^Dana Whitfield/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Dana Whitfield" }));
-    expect(card.getByText("at this table now")).toBeTruthy();
+    expect(card.getByText("in this room now")).toBeTruthy();
     // And the offer to travel says so too: there is nowhere else to go.
-    expect(card.getByText("Already at this table")).toBeTruthy();
+    expect(card.getByText("Already in this room")).toBeTruthy();
   });
 
   // A seated member who is not present in *this* room but is present in
@@ -478,7 +478,7 @@ describe("SessionPage wiring", () => {
 
     const card = within(screen.getByRole("dialog", { name: "Priya Rao" }));
     expect(card.getAllByText(/Sprint Planning/).length).toBeGreaterThan(0);
-    expect(card.getByRole("button", { name: /Go to/ })).toBeTruthy();
+    expect(card.getByRole("button", { name: /^Join / })).toBeTruthy();
   });
 
   it("passes the live connection status through to the room, so a stale link stays silent", async () => {
@@ -839,7 +839,7 @@ describe.each([
     renderApp(routed, { route: "/session/sess-1" });
     expect((await screen.findByTestId("link-guest-banner")).textContent).toMatch(/guest link/i);
     // The redacted envelope must not be mistaken for a failed session read.
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
   });
 
   // The room renders in the Tabletop frame, and a link guest's frame is one
@@ -926,7 +926,7 @@ describe.each([
     );
     // A dead link, not a seat — and the cached identity goes with it, so a
     // reload cannot paint the room back from session storage.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     // A guest has no spaces to go back to; the way onward is the sentence.
     expect(screen.queryByRole("link")).toBe(null);
@@ -1118,7 +1118,7 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
     // Still a link principal, just for another room: the dead end must not
     // send them to a landing page that is for accounts, nor tell them to ask
     // for a space link.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.queryByRole("link")).toBe(null);
     expect(screen.queryByText(/ask a teammate/i)).toBe(null);
     expect(screen.getByText(/ask whoever shared it/i)).toBeTruthy();
@@ -1164,7 +1164,7 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
     );
     // A dead link, not a seat — and the cached identity goes with it, so a
     // reload cannot paint the room back from session storage.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.queryByTestId("link-guest-banner")).toBe(null);
     expect(sessionStorage.getItem("parley.link-guest")).toBe(null);
   });
@@ -1432,7 +1432,7 @@ describe("SessionPage transient session refetch failure", () => {
     const { rerender } = renderApp(routed, { route: "/session/sess-1" });
 
     expect(await screen.findByText("Daily")).toBeTruthy();
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
 
     // Your own turn reads as prose until you choose to edit it.
     const editButton = screen.queryByRole("button", { name: "Edit my update" });
@@ -1445,7 +1445,7 @@ describe("SessionPage transient session refetch failure", () => {
     rerender(routed);
 
     expect(screen.getByText("Daily")).toBeTruthy();
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
     const yesterdayAfter = screen.getAllByRole("textbox")[0] as HTMLTextAreaElement;
     expect(yesterdayAfter.value).toBe("half-typed blocker notes");
   });
@@ -1467,6 +1467,6 @@ describe("SessionPage transient session refetch failure", () => {
     mockSessionError = true;
     mockSessionHasData = false;
     renderApp(routed, { route: "/session/sess-1" });
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
   });
 });

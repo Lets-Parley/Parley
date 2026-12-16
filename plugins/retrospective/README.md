@@ -12,7 +12,7 @@ CSV. This package is that guest, plus the iframe UI.
 ## Build, sign and install
 
 ```sh
-make test bundle                     # dist/retrospective-0.4.0.parley, unsigned
+make test bundle                     # dist/retrospective-0.5.0.parley, unsigned
 make bundle KEY=path/to/signing.key  # the same, signed
 ```
 
@@ -21,7 +21,7 @@ make bundle KEY=path/to/signing.key  # the same, signed
 `plugin.wasm`, and packs it with `manifest.json` and `ui.js`. Make a key with
 `node ../../sdk/plugin-sdk/src/cli.js keygen <prefix>` (or
 `parley plugin keygen`); check a bundle with
-`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.4.0.parley`.
+`parley plugin verify -key "$(cat <prefix>.pub)" dist/retrospective-0.5.0.parley`.
 
 To install, an admin of the default org uploads the `.parley` file on the
 **Plugin catalog** page (`/catalog`), then an
@@ -45,8 +45,8 @@ The grants it asks for:
 - `session:act` — so the iframe can propose the kind's actions
 
 `make dist` also writes the legacy `PLUGIN_DIR` files:
-`dist/retrospective-0.4.0.ui.js` and `dist/retrospective-0.4.0.slots.json`,
-which are committed, and `dist/retrospective-0.4.0.wasm`, which is build output
+`dist/retrospective-0.5.0.ui.js` and `dist/retrospective-0.5.0.slots.json`,
+which are committed, and `dist/retrospective-0.5.0.wasm`, which is build output
 and is not.
 
 ## The board UI
@@ -325,6 +325,9 @@ remaining with each state, so the frame never compares its clock with the
 server's. The frame counts down from there and reads the timer again only when
 its `rev` changes.
 
+Adding actions does not change the grants. The host decides whether an upgrade
+needs a new consent from the capabilities alone, so 0.1.0 to 0.2.0 applies
+without one, and so do 0.2.0 to 0.3.0 and 0.4.0 to 0.5.0, which change only the look.
 Version 0.4.0 asks for `session:history`. Approve it in the existing install's
 upgrade flow to keep the rooms and their board data. New rooms created after
 approval can follow earlier ended rooms, including boards saved by older

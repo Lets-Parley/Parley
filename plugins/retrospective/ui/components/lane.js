@@ -101,6 +101,8 @@ export function buildLane(col) {
     patchComposer(lane);
   });
   lane.input.addEventListener("blur", function () {
+    // The table moving at a stage change blurs too; that is not leaving.
+    if (ui.moving) return;
     lane.open = false;
     patchComposer(lane);
   });

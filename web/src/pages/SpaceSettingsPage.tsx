@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
+import { appWords, api, ApiError, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
 import { useAuthMode, useMe } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { Avatar } from "../components/Avatar";
@@ -32,7 +32,7 @@ const SECTIONS: ReadonlyArray<readonly [string, string, TtIconName]> = [
 /** The server lists at most this many rooms per space (store ListBySpace). */
 const ROOM_LIST_LIMIT = 50;
 
-const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const errText = (e: unknown, fallback: string) => (e instanceof Error ? appWords(e.message) : fallback);
 
 /**
  * The section index, in the shell's nav slot: the phone drawer for free, and
@@ -107,9 +107,9 @@ function Band({ id, title, purpose, danger, children }: { id: string; title: str
   );
 }
 
-/** "Carrie Lawson", "Carrie Lawson and Derek Holt", or the first two ", and N more". */
+/** Up to five owners by name; past that, the first five ", and N more". */
 function ownerList(names: string[]): string {
-  return listNames(names.length <= 2 ? names : [names[0], names[1], `${names.length - 2} more`]);
+  return listNames(names.length <= 5 ? names : [...names.slice(0, 5), `${names.length - 5} more`]);
 }
 
 /**
@@ -147,9 +147,9 @@ export function SpaceSettingsPage() {
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["space", org, slug] });
 
-  if (space.isLoading || me.isLoading) return <Pending>Finding the table…</Pending>;
+  if (space.isLoading || me.isLoading) return <Pending>Finding the space…</Pending>;
   if (!space.data) {
-    return <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />;
+    return <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />;
   }
 
   const sp = space.data;
@@ -192,10 +192,10 @@ export function SpaceSettingsPage() {
                 onChanged={refresh}
                 onError={say}
               />
-              <Band id="people" title="People" purpose="Owners change everything on this page. Members play, and can pick a deck.">
+              <Band id="people" title="People" purpose="Owners change everything on this page. Members play, and pick a deck when they start a room.">
                 <MembersSection org={org} slug={sp.slug} name={sp.name} members={sp.members} meId={me.data?.id ?? ""} onChanged={refresh} onError={say} />
               </Band>
-              <Band id="rooms" title="Rooms" purpose="What a new room starts with: the cards it deals and when a standup opens.">
+              <Band id="rooms" title="Rooms" purpose="What a new room can start with: the decks on offer and when a standup opens. You pick a deck when you start a room.">
                 <div className="tt-card">
                   <DecksPanel org={org} slug={sp.slug} canManage onError={say} />
                   <StandupSchedulePanel org={org} slug={sp.slug} canManage />
@@ -241,7 +241,7 @@ export function SpaceSettingsPage() {
                 </span>
               </p>
               {/* A member picks a deck and sees when the standup opens. */}
-              <Band id="rooms" title="Rooms" purpose="What a new room starts with. Owners change these.">
+              <Band id="rooms" title="Rooms" purpose="What a new room can start with. You pick a deck when you start a room; owners change the list.">
                 <div className="tt-card">
                   <DecksPanel org={org} slug={sp.slug} canManage={false} onError={say} />
                   <StandupSchedulePanel org={org} slug={sp.slug} canManage={false} />
@@ -366,10 +366,10 @@ function useLiveLinks(rooms: SessionSummary[]) {
 function doorCopy(code: boolean, listed: boolean, org: string, links: number, noSignin = false) {
   const g = links ? ` ${links === 1 ? "One guest link is" : `${links} guest links are`} live, each for a single room.` : "";
   // Without sign-in every visitor counts as the org, so "the org" is everyone.
-  const everyone = noSignin ? "Every visitor to this instance" : `Everyone in ${org}`;
+  const everyone = noSignin ? "Every visitor to this server" : `Everyone in ${org}`;
   if (code && listed) return { title: "Behind a join code, and listed", line: `${everyone} can find it, but joining takes the code.${g}`, bad: false };
   if (code) return { title: "Behind a join code, and unlisted", line: `Only an invite link finds it, and joining takes the code. Org admins can still see that it exists.${g}`, bad: false };
-  if (listed && noSignin) return { title: "Anyone who visits can walk in", line: `This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.${g}`, bad: true };
+  if (listed && noSignin) return { title: "Anyone who visits can walk in", line: `This server has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.${g}`, bad: true };
   if (listed) return { title: `Anyone in ${org} can walk in`, line: `Everyone in ${org} can find it and join, with no code asked. Add a join code to change that.${g}`, bad: true };
   return { title: "Open, and unlisted", line: `Nobody finds it by browsing, but anyone holding the invite link can join.${g}`, bad: true };
 }
@@ -510,7 +510,7 @@ function AccessBand({
             {noSignin && !listed ? (
               <p id="h-find-why" data-plain="">
                 <TtIcon name="info" size={16} />
-                Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.
+                Listing needs sign-in. This server has no accounts, so every visitor would count as the org.
               </p>
             ) : (
               <p data-plain="">{listed ? `Shown in the ${orgName} directory.` : "Hidden from the directory."}</p>
@@ -545,7 +545,7 @@ function AccessBand({
               text: !listed
                 ? "Anyone with the invite link can join without a code. You can add one again any time."
                 : noSignin
-                  ? "Every visitor to this instance can find it and join without a code. You can add one again any time."
+                  ? "Every visitor to this server can find it and join without a code. You can add one again any time."
                   : `Everyone in ${orgName} can find it and join without a code. You can add one again any time.`,
             }]}
           />
@@ -926,7 +926,7 @@ function StandupWebhook({ org, slug }: { org: string; slug: string }) {
         ) : hook.error instanceof ApiError && hook.error.status === 503 ? (
           <p className="tt-note" data-webhook-off="">
             <TtIcon name="info" />
-            <span><b>Webhooks are off on this instance.</b> {hook.error.message}</span>
+            <span><b>Webhooks are off on this server.</b> {appWords(hook.error.message)}</span>
           </p>
         ) : (
           <>

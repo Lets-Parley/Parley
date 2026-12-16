@@ -160,6 +160,9 @@ describe("errorText", () => {
 
   it("says room where the server says session", () => {
     expect(errorText(new ApiError(409, "this session has ended"))).toBe("This room has ended");
+    expect(errorText(new ApiError(422, "the bundle is not signed by a key this instance trusts"))).toBe("the bundle is not signed by a key this server trusts");
+    // Whole sentences only: a message that merely contains the word is the server's own.
+    expect(errorText(new ApiError(400, "no instance of that room code exists on this instance yet"))).toBe("no instance of that room code exists on this instance yet");
   });
 
   it("passes the server's own message through untouched", () => {

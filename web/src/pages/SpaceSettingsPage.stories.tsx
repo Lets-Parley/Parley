@@ -179,7 +179,7 @@ export const IntegrationsOff: Story = {
   beforeEach: stubFetch(() => json(503, { error: "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted" })),
   play: async ({ canvasElement }) => {
     const row = integrations(canvasElement);
-    await expect(await row.findByText(/Webhooks are off on this instance/)).toBeVisible();
+    await expect(await row.findByText(/Webhooks are off on this server/)).toBeVisible();
     await expect(row.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
   },
 };

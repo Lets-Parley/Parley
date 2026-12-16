@@ -9,7 +9,7 @@ import { live, notify, toast } from "./components/notices.js";
 import { closePop, layer, placePop } from "./components/popover.js";
 import { describeChanges, settleLanded } from "./bridge/actions.js";
 import {
-  hintRow, patchProgress, placeThumb, stageNav, stepViews, thumb,
+  guestNav, hintRow, patchLead, patchProgress, placeThumb, stageKicker, stageNav, stageTitle, stepViews, thumb,
 } from "./components/stage-bar.js";
 import { patchTimer, timerSlot } from "./components/timer.js";
 import { arm, authorship, patchAuthorship } from "./components/authorship.js";
@@ -34,8 +34,18 @@ import {
 
 // No h1: the frame sits under the host page's own, and a screen reader reads
 // the two documents as one outline. The lanes and the actions are its h2s.
+// The core room's shape: a header card with the stage and its one lead, the
+// table card under it (the felt, and a foot with the stage's hint), and one
+// aside beside them for authorship and the actions.
+// An ended board says so where the stage is read, under its title.
+const endedNotice = el("p", { class: "ended-notice", tabindex: -1, text: "This retro has ended. The board is read-only." });
+endedNotice.hidden = true;
 export const topRow = el("div", { class: "top" }, [
   el("section", { class: "progress", "aria-label": "Stage" }, [
+    el("div", { class: "head" }, [
+      el("div", { class: "head-title" }, [stageKicker, stageTitle, hintRow, endedNotice]),
+      el("div", { class: "head-controls" }, [timerSlot, stageNav, guestNav]),
+    ]),
     el("div", { class: "steps-wrap" }, [
       thumb,
       el(
@@ -46,19 +56,26 @@ export const topRow = el("div", { class: "top" }, [
         }),
       ),
     ]),
-    timerSlot,
-    hintRow,
-    stageNav,
   ]),
-  authorship,
 ]);
-export const mainRow = el("div", { class: "main" }, [lanes, actions]);
-const endedNotice = el("p", { class: "ended-notice panel", tabindex: -1, text: "This retro has ended." });
-endedNotice.hidden = true;
+const table = el("div", { class: "table" }, [lanes]);
+const aside = el("aside", { class: "aside" }, [authorship, actions]);
+export const mainRow = el("div", { class: "main" }, [table, aside]);
+// Reading order is visual order on every width: at Decide the actions, and
+// their lead, come before the lanes; before that the lanes come first. The
+// wide grid places the aside in its own column either way.
+function placeAside() {
+  const first = ui.board.stage === 3 ? aside : table;
+  if (mainRow.children[0] === first) return;
+  const held = document.activeElement;
+  ui.moving = true;
+  mainRow.insertBefore(first, mainRow.children[0]);
+  ui.moving = false;
+  if (held && held !== document.activeElement && held.focus) held.focus();
+}
 let resumeFocus = null;
 
 export const main = el("main", { class: "board", tabindex: -1, "aria-label": "Retrospective board" }, [
-  endedNotice,
   topRow,
   mainRow,
   el("div", { class: "dock" }, [el("div", { role: "status" }, [toast]), selectBar]),
@@ -163,6 +180,7 @@ export function onState(next) {
   if (ui.drawn && before.revealed && !ui.board.revealed) ui.hiddenAgain = true;
   endedNotice.hidden = !ended;
   patchProgress();
+  placeAside();
   patchNotes();
   patchStamps();
   patchLanes();
@@ -171,6 +189,7 @@ export function onState(next) {
   patchAuthorship();
   patchSelection();
   patchTimer();
+  patchLead();
   if (ui.editing && !cardById(ui.editing.id)) rescueDraft(orphaned);
   else if (ui.editing) patchEditor();
   // A teammate can delete the note a menu or a form was opened from. The

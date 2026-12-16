@@ -1,12 +1,12 @@
 export const POPOVER_STYLES = [
   // Menus and sheets float in one layer that scrolls with the page.
   ".layer{position:absolute;top:0;left:0;z-index:3}",
-  ".pop{position:absolute;width:max-content;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--c-line);border-radius:14px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);transform-origin:0 0}",
+  ".pop{position:absolute;width:max-content;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--c-line);border-radius:12px;background:var(--c-surface-hi);box-shadow:var(--shadow-lift);transform-origin:0 0}",
   // A menu: a short title, rows with an icon and a shortcut, a strip of
   // four small buttons for the order, and the one row that cannot be taken
   // back alone under a rule, in the stop color.
   ".menu{display:flex;flex-direction:column;min-width:15rem;padding:6px}",
-  ".menu-item{flex:none;display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--c-ink);text-align:left}",
+  ".menu-item{flex:none;display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--c-ink);text-align:left}",
   ".menu-item svg,.menu-gap{flex:none;width:16px;color:var(--c-ink-soft)}",
   ".menu-item .w{flex:1;min-width:0;overflow-wrap:anywhere}",
   ".menu-item:hover,.menu-item:focus-visible,.strip button:hover,.strip button:focus-visible{background:var(--c-felt-deep)}",
@@ -52,14 +52,14 @@ export const POPOVER_STYLES = [
   ".left3 i{width:8px;height:8px;border:1.5px solid var(--c-line-strong);border-radius:50%}",
   ".left3 i.have{border-color:var(--c-accent);background:var(--c-accent)}",
   ".book{padding:6px;border-radius:12px;background:var(--c-felt);box-shadow:var(--shadow-well)}",
-  ".leaf{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:4px 0;border:1px solid transparent;border-radius:9px}",
+  ".leaf{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:4px 0;border:1px solid transparent;border-radius:8px}",
   ".leaf.active{border-color:var(--c-line);background:var(--c-surface-hi)}",
   ".set{display:flex;align-items:center;gap:6px;padding:2px 6px}",
   ".set kbd,.spine kbd{font:12px/14px var(--mono);color:var(--c-ink-faint)}",
   ".set kbd{padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px}",
   ".set .on{display:none;color:var(--c-accent)}",
   ".set.active .on{display:inline}",
-  ".choice{display:grid;place-items:center;height:50px;padding:0;border:0;border-radius:9px;background:transparent}",
+  ".choice{display:grid;place-items:center;height:50px;padding:0;border:0;border-radius:8px;background:transparent}",
   ".choice .st,.choice .st.px{position:static;margin:0;pointer-events:none}",
   ".choice:hover{background:var(--c-felt-deep)}",
   ".choice:hover .st svg{translate:0 -3px;scale:1.08}",
