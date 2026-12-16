@@ -13,6 +13,7 @@ import { NameGate, useMe } from "../components/NameGate";
 import { JoinCodeBox } from "../components/JoinCodeBox";
 import { buttonLead, buttonQuiet, inputClass } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
+import { Logo } from "../components/Brand";
 import { TtIcon } from "../components/TtIcon";
 import { DeadEnd } from "../components/DeadEnd";
 import { isFullAccount } from "../lib/links";
@@ -129,7 +130,7 @@ export function OrgDirectory() {
     <div data-world="tabletop" data-home="">
       <nav aria-label="Main" data-rail="" data-home-rail="">
         <Link to="/" aria-label="Parley home" data-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <Link to={orgPath(org)} aria-current="page">
           <span data-ic="">
@@ -154,7 +155,7 @@ export function OrgDirectory() {
       </nav>
       <header data-top="">
         <Link to="/" aria-label="Parley home" data-home-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <nav aria-label="Breadcrumb" data-crumbs="" className="flex min-w-0 items-center gap-1">
           {Array.isArray(orgs.data) && orgs.data.length > 0 ? (

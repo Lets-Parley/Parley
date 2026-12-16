@@ -167,7 +167,7 @@ image build (TS6053).
 
 ### Tabletop tokens
 
-The Tabletop redesign is opt-in per page: put `data-world="tabletop"` on the
+Every page draws from the Tabletop tokens: put `data-world="tabletop"` on the
 page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
 `--tt-*` declarations outside that scope or change Maritime `--color-*` values
 for a Tabletop need; `tokens.test.ts` enforces both and gates every Tabletop
