@@ -39,6 +39,16 @@ jq -e --arg tag "$tag" '(.tag_name == $tag) and (.draft == false) and (.prerelea
   fail "expected published stable release $tag"
 
 assets=("parley-$tag-compose.yml" "parley-$tag-kubernetes.yml")
+notice_asset="parley-$tag-web-notices.tar.gz"
+# These releases were published before the workflow produced the web notice archive.
+case "$tag" in
+  v0.27.0|v0.28.0|v0.29.0|v0.30.0|v0.31.0|v0.32.0|v0.33.0)
+    if jq -e --arg name "$notice_asset" 'any(.assets[]; .name == $name)' "$metadata" >/dev/null; then
+      assets+=("$notice_asset")
+    fi
+    ;;
+  *) assets+=("$notice_asset") ;;
+esac
 for suffix in '' '-fips'; do
   for source in '' '-source'; do
     assets+=("parley-$tag$suffix$source.spdx.json" "parley-$tag$suffix$source.cdx.json")
@@ -81,6 +91,9 @@ for asset in "${assets[@]}"; do
   jq -e --arg name "$asset" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size)' "$metadata" >/dev/null ||
     fail "incorrect byte size for $asset"
   case "$asset" in
+    *-web-notices.tar.gz)
+      python3 "$root/scripts/verify-web-notices.py" "$tmp/assets/$asset" --project-notice "$root/NOTICE" >&2
+      ;;
     *.spdx.json) jq -e '.spdxVersion and (.packages | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
     *.cdx.json) jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' "$tmp/assets/$asset" >/dev/null ;;
   esac

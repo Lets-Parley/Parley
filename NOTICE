@@ -40,3 +40,21 @@ Geist and Geist Mono — @fontsource-variable/geist, @fontsource-variable/geist-
   "Geist" and "Geist Mono" (https://github.com/vercel/geist-font), copyright
   The Geist Project Authors, licensed under the "SIL Open Font License 1.1"
   (https://openfontlicense.org). Self-hosted from the npm packages above.
+
+--------------------------------------------------------------------------
+
+JetBrains Mono — @fontsource/jetbrains-mono and web/public/embed-fonts
+
+  "JetBrains Mono" (https://github.com/JetBrains/JetBrainsMono), copyright
+  2020 The JetBrains Mono Project Authors, licensed under the SIL Open Font
+  License 1.1. The embed-only copy matches the package's Latin weight 400
+  normal WOFF2.
+
+--------------------------------------------------------------------------
+
+Instrument Sans — web/public/embed-fonts/instrument-sans-400.woff2
+
+  "Instrument Sans" (https://github.com/Instrument/instrument-sans), copyright
+  2022 The Instrument Sans Project Authors, licensed under the SIL Open Font
+  License 1.1. The embed-only copy matches @fontsource/instrument-sans 5.3.1's
+  Latin weight 400 normal WOFF2.

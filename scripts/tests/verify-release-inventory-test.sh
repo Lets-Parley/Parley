@@ -8,7 +8,9 @@ export INVENTORY_FIXTURE="$tmp"
 mkdir "$tmp/bin" "$tmp/assets"
 export PATH="$tmp/bin:$PATH"
 
+notice_fixture=${1:-}
 tag=v0.27.0
+export FIXTURE_TAG=$tag
 image=ghcr.io/lets-parley/parley
 printf '%s\n' 'standard index' >"$tmp/standard"
 printf '%s\n' 'FIPS index' >"$tmp/fips"
@@ -62,7 +64,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1 $2" in
-  'api repos/Lets-Parley/Parley/releases/tags/v0.27.0') cat "$INVENTORY_FIXTURE/release.json" ;;
+  "api repos/Lets-Parley/Parley/releases/tags/$FIXTURE_TAG") cat "$INVENTORY_FIXTURE/release.json" ;;
   'release download')
     shift 3
     while [ "$#" -gt 0 ]; do
@@ -85,7 +87,7 @@ cat >"$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
-  *'inspect --raw '*'/charts/parley:0.27.0') cat "$INVENTORY_FIXTURE/chart.json" ;;
+  *'inspect --raw '*"/charts/parley:${FIXTURE_TAG#v}") cat "$INVENTORY_FIXTURE/chart.json" ;;
   *'inspect --raw '*-fips) cat "$INVENTORY_FIXTURE/fips" ;;
   *'inspect --raw '*) cat "$INVENTORY_FIXTURE/standard" ;;
   *'plugin verify -allow-unsigned '*) printf '%s\n' 'key id: (unsigned)' ;;
@@ -96,13 +98,14 @@ STUB
 cat >"$tmp/bin/helm" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+version=${FIXTURE_TAG#v}
 case "$1 $2" in
   'pull oci://ghcr.io/lets-parley/charts/parley')
-    cp "$INVENTORY_FIXTURE/chart.tgz" "$6/parley-0.27.0.tgz"
+    cp "$INVENTORY_FIXTURE/chart.tgz" "$6/parley-$version.tgz"
     ;;
-  'show chart') printf 'name: parley\nversion: 0.27.0\nappVersion: "0.27.0"\n' ;;
+  'show chart') printf 'name: parley\nversion: %s\nappVersion: "%s"\n' "$version" "$version" ;;
   'template parley')
-    image="$FIXTURE_IMAGE:0.27.0"
+    image="$FIXTURE_IMAGE:$version"
     case "${*: -1}" in
       image.tag=*) image="$FIXTURE_IMAGE:${@: -1}"; image=${image/:image.tag=/:} ;;
       image.digest=*) image="$FIXTURE_IMAGE@${@: -1}"; image=${image/@image.digest=/@} ;;
@@ -148,6 +151,7 @@ expect_failure() {
 }
 
 metadata
+jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF 'Verified signed plugin' "$tmp/report"
 
@@ -191,7 +195,7 @@ printf '%s\n' '{"bomFormat":"CycloneDX","components":[{}]}' >"$test_asset"
 mv "$tmp/assets/retrospective-$version.parley" "$tmp/assets/retrospective-$version-UNSIGNED.parley"
 metadata
 expect_failure 'ambiguous plugin inventory'
-rm "$tmp/assets/parley-plugin-signing.pub"
+mv "$tmp/assets/parley-plugin-signing.pub" "$tmp/signing-key"
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF '**Unsigned plugin**' "$tmp/report"
@@ -199,4 +203,92 @@ if grep -qF 'Verified signed plugin' "$tmp/report"; then
   echo 'unsigned plugin reported as signed' >&2
   exit 1
 fi
+retag_assets() {
+  local old_tag=$tag artifact name
+  tag=$1
+  export FIXTURE_TAG=$tag
+  for artifact in "$tmp/assets/parley-$old_tag".* "$tmp/assets/parley-$old_tag-"*; do
+    name=${artifact##*/}
+    mv "$artifact" "$tmp/assets/parley-$tag${name#"parley-$old_tag"}"
+  done
+}
+
+# v0.31.0 shipped the 14-asset signed inventory without a web notice archive.
+retag_assets v0.31.0
+mv "$tmp/assets/retrospective-$version-UNSIGNED.parley" "$tmp/assets/retrospective-$version.parley"
+mv "$tmp/signing-key" "$tmp/assets/parley-plugin-signing.pub"
+metadata
+jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
+run || { cat "$tmp/errors" >&2; exit 1; }
+grep -qF 'Verified signed plugin' "$tmp/report"
+for required in "$tmp/assets/"*; do
+  name=${required##*/}
+  mv "$required" "$tmp/missing-asset"
+  metadata
+  expect_failure "missing, empty, duplicate or unhashed asset: $name"
+  mv "$tmp/missing-asset" "$required"
+done
+
+# The historical exemption permits absence. An attached archive still has to validate.
+archive="$tmp/assets/parley-$tag-web-notices.tar.gz"
+printf '%s\n' 'not a tar.gz archive' >"$archive"
+metadata
+expect_failure 'web notices:'
+rm "$archive"
+
+# These releases shipped a signed inventory before web notice archives.
+# Their retrospective bundle is still required.
+for historical in v0.32.0 v0.33.0; do
+  retag_assets "$historical"
+  metadata
+  jq -e '.assets | length == 14' "$tmp/release.json" >/dev/null
+  run || { cat "$tmp/errors" >&2; exit 1; }
+  grep -qF 'Verified signed plugin' "$tmp/report"
+  plugin="$tmp/assets/retrospective-$version.parley"
+  mv "$plugin" "$tmp/missing-plugin"
+  metadata
+  expect_failure "missing, empty, duplicate or unhashed asset: ${plugin##*/}"
+  mv "$tmp/missing-plugin" "$plugin"
+done
+
+# A future tag still needs a valid notice archive even with all other assets present.
+retag_assets v0.34.0
+archive="$tmp/assets/parley-$tag-web-notices.tar.gz"
+metadata
+expect_failure "missing, empty, duplicate or unhashed asset: ${archive##*/}"
+
+notice_dir="$tmp/third-party-notices"
+mkdir "$notice_dir"
+cp "$root/NOTICE" "$notice_dir/NOTICE.txt"
+printf '%s\n' 'JavaScript dependency fixture' >"$notice_dir/javascript-licenses.md"
+printf '%s\n' 'Font license fixture' >"$notice_dir/Fixture Font.txt"
+printf 'Distributed file\tFamily\tSource file\tSHA-256\tLicense file\n' >"$notice_dir/fonts.tsv"
+printf 'assets/test.woff2\tFixture Font\tfiles/test.woff2\t%064d\tFixture Font.txt\n' 0 >>"$notice_dir/fonts.tsv"
+if [ -n "$notice_fixture" ]; then
+  cp "$notice_fixture" "$archive"
+else
+  tar -czf "$archive" -C "$tmp" third-party-notices
+fi
+metadata
+run || { cat "$tmp/errors" >&2; exit 1; }
+grep -Fq "${archive##*/}" "$tmp/report"
+
+printf changed >>"$archive"
+expect_failure 'FAILED'
+
+printf '%s\n' 'not a tar.gz archive' >"$archive"
+metadata
+expect_failure 'web notices:'
+
+printf '%s\n' 'mismatched source notice' >"$notice_dir/NOTICE.txt"
+tar -czf "$archive" -C "$tmp" third-party-notices
+metadata
+expect_failure 'NOTICE.txt differs from the release source'
+
+cp "$root/NOTICE" "$notice_dir/NOTICE.txt"
+rm "$notice_dir/Fixture Font.txt"
+tar -czf "$archive" -C "$tmp" third-party-notices
+metadata
+expect_failure 'missing license Fixture Font.txt'
+
 echo "release inventory fixture checks passed"
