@@ -7,6 +7,7 @@ import { isFullAccount } from "../lib/links";
 import { AccountMenu } from "./AppShell";
 import { useMe } from "./NameGate";
 import { OrgSwitcher } from "./OrgSwitcher";
+import { Logo } from "./Brand";
 import { TtIcon } from "./TtIcon";
 import { TtThemeToggle } from "./TtThemeToggle";
 
@@ -58,7 +59,7 @@ export function AdminFrame({
     <div data-world="tabletop" data-home="" data-admin="" data-page={current}>
       <nav aria-label="Main" data-rail="">
         <Link to="/" aria-label="Parley home" data-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         {railOrg && (
           <Link to={orgPath(railOrg)}>
@@ -85,7 +86,7 @@ export function AdminFrame({
       </nav>
       <header data-top="">
         <Link to="/" aria-label="Parley home" data-home-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <nav aria-label="Breadcrumb" data-crumbs="" className="flex min-w-0 items-center">
           <ol className="flex min-w-0 items-center gap-1">
