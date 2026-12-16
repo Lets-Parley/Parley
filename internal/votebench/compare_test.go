@@ -47,7 +47,8 @@ func TestCompareRejectsInvalidOrUnversionedClaim(t *testing.T) {
 			c := row{
 				workload: workload, WindowValid: true, StorySelects: &count,
 				PreCalibrationStorySelects: 1, PostCalibrationStorySelects: 1,
-				Votes: []sample{{Version: 7, HTTPMS: 1, AllDecodedMS: 2, Bytes: slices.Clone(frames)}, {Version: 8, HTTPMS: 2, AllDecodedMS: 3, Bytes: slices.Clone(frames)}},
+				StoryQueryIDs: []int64{-23, 42},
+				Votes:         []sample{{Version: 7, HTTPMS: 1, AllDecodedMS: 2, Bytes: slices.Clone(frames)}, {Version: 8, HTTPMS: 2, AllDecodedMS: 3, Bytes: slices.Clone(frames)}},
 			}
 			if i == 0 {
 				final := c.Votes[1].Version + 1 + burstVotes
@@ -87,6 +88,9 @@ func TestCompareRejectsInvalidOrUnversionedClaim(t *testing.T) {
 		{"unspecified version", func(r *deliveryReport) { r.Format = 0 }, "report format 0"},
 		{"invalid with numeric evidence", func(r *deliveryReport) { r.Trials[0].Cases[0].WindowValid = false }, "valid measured window"},
 		{"missing count", func(r *deliveryReport) { r.Trials[0].Cases[0].StorySelects = nil }, "valid measured window"},
+		{"null story query IDs", func(r *deliveryReport) { r.Trials[0].Cases[0].StoryQueryIDs = nil }, "lacks valid story query IDs"},
+		{"empty story query IDs", func(r *deliveryReport) { r.Trials[0].Cases[0].StoryQueryIDs = []int64{} }, "lacks valid story query IDs"},
+		{"zero story query ID", func(r *deliveryReport) { r.Trials[0].Cases[0].StoryQueryIDs = []int64{-23, 0} }, "lacks valid story query IDs"},
 		{"error with nominally valid window", func(r *deliveryReport) { r.Trials[0].Cases[0].WindowError = "delivery failed" }, "valid measured window"},
 		{"missing burst", func(r *deliveryReport) {
 			r.Trials[0].Cases[0].BurstFinal = nil
@@ -108,6 +112,12 @@ func TestCompareRejectsInvalidOrUnversionedClaim(t *testing.T) {
 		{"zero decoded time", func(r *deliveryReport) { r.Trials[0].Cases[0].Votes[0].AllDecodedMS = 0 }, "invalid elapsed time"},
 		{"zero frames", func(r *deliveryReport) { r.Trials[0].Cases[0].Votes[0].Bytes[0] = 0 }, "nonpositive frame size"},
 		{"inconsistent frames", func(r *deliveryReport) { r.Trials[0].Cases[0].Votes[0].Bytes[1]++ }, "inconsistent frame sizes"},
+		{"oversize frames", func(r *deliveryReport) {
+			frameSizes := r.Trials[0].Cases[0].Votes[0].Bytes
+			for i := range frameSizes {
+				frameSizes[i] = matrix[0].byteBudget + 1
+			}
+		}, "exceeded 8192-byte budget"},
 		{"nonpositive version", func(r *deliveryReport) { r.Trials[0].Cases[0].Votes[0].Version = 0 }, "nonpositive or nonconsecutive version"},
 		{"version gap", func(r *deliveryReport) { r.Trials[0].Cases[0].Votes[1].Version++ }, "nonpositive or nonconsecutive version"},
 		{"negative reads", func(r *deliveryReport) { *r.Trials[0].Cases[0].StorySelects = -1 }, "invalid sample or story read counts"},

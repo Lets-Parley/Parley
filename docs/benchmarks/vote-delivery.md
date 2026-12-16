@@ -79,8 +79,9 @@ go run ./internal/votebench -compare before.json after.json
 ~~~
 
 The comparison rejects earlier formats, incomplete or invalid windows,
-nonpositive elapsed times or frame sizes, and different frame sizes within
-one vote. The first case of each trial must record a
+and rows missing valid story query IDs. It rejects nonpositive elapsed times
+or frame sizes, frames above the case's byte budget, and different frame
+sizes within one vote. The first case of each trial must record a
 `burst_final_version` nine versions past the last ordered vote (one reset,
 then eight votes) and twelve numeric `burst_skipped_versions_by_client`
 observations from after the reset. A client can skip zero through seven

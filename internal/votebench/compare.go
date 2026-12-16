@@ -7,6 +7,7 @@ import (
 	"go/version"
 	"math"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -103,6 +104,11 @@ func (r deliveryReport) validateComparisonInput() error {
 				row.PreCalibrationStorySelects != 1 || row.PostCalibrationStorySelects != 1 {
 				return fmt.Errorf("trial %d case %d lacks a valid measured window", i+1, j+1)
 			}
+			// pg_stat_statements skips query ID zero. JSON null entries also
+			// decode to zero in []int64.
+			if len(row.StoryQueryIDs) == 0 || slices.Contains(row.StoryQueryIDs, 0) {
+				return fmt.Errorf("trial %d case %d lacks valid story query IDs", i+1, j+1)
+			}
 			w := matrix[j]
 			if row.Stories != w.Stories || row.NoteChars != w.NoteChars || row.Replicas != w.Replicas {
 				return fmt.Errorf("trial %d case %d does not match the workload matrix", i+1, j+1)
@@ -115,6 +121,9 @@ func (r deliveryReport) validateComparisonInput() error {
 			for k, sample := range row.Votes {
 				if err := validateVoteSample(sample, previous); err != nil {
 					return fmt.Errorf("trial %d case %d vote %d: %w", i+1, j+1, k+1, err)
+				}
+				if sample.Bytes[0] > w.byteBudget {
+					return fmt.Errorf("trial %d case %d vote %d: application JSON exceeded %d-byte budget", i+1, j+1, k+1, w.byteBudget)
 				}
 				previous = sample.Version
 			}
