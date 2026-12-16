@@ -113,7 +113,6 @@ const pairs: [string, string, number, string][] = [
   ["action", "surface", UI, "piece button edge"],
   ["stop-solid", "surface", UI, "danger button edge"],
   ["go", "surface", UI, "go button edge"],
-  ["ink-mute", "surface", UI, "away presence ring"],
   ["card-face", "felt", UI, "card edge on felt"],
   ["go", "surface", UI, "checked switch track"],
   ["go", "raised", UI, "checked switch track"],

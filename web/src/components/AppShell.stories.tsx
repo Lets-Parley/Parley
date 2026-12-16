@@ -158,8 +158,8 @@ export const OrgMenuInteraction: Story = {
   },
 };
 
-/** One member away: a hollow ring and the word "away". */
-export const MemberAway: Story = {
+/** Members the feed does not name: no dot and no claim. */
+export const MemberNotNamed: Story = {
   args: { presence: ["carrie"] },
   play: async ({ canvasElement }) => {
     const dots = canvasElement.querySelectorAll("[data-presence]");
@@ -167,7 +167,7 @@ export const MemberAway: Story = {
     for (const dot of dots) await expect(getComputedStyle(dot).overflow).toBe("visible");
   },
 };
-export const MemberAwayDark: Story = { ...MemberAway, globals: { theme: "dark" } };
+export const MemberNotNamedDark: Story = { ...MemberNotNamed, globals: { theme: "dark" } };
 
 /** A room: the nav stays behind its toggle, the status sits after the crumbs. */
 export const Room: Story = { args: { room: true, status: "live" } };
