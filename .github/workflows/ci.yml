@@ -634,6 +634,20 @@ jobs:
             echo "expected -version to report buildx-arg-check, got: ${reported:-<empty>}" >&2
             exit 1
           fi
+      # The release attaches BuildKit SBOMs, and BuildKit pulls its scanner
+      # (docker/buildkit-syft-scanner) from Docker Hub; no mirror carries it.
+      # Same build, cached, so a scanner the runners cannot pull fails a pull
+      # request instead of spending a release tag.
+      - name: Build with the release's SBOM attestation
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          sbom: true
+          provenance: mode=max
+          build-args: |
+            VERSION=buildx-arg-check
+          outputs: type=oci,dest=/tmp/parley-sbom-check.tar
 
   container-scan:
     name: container scan
