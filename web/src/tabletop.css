@@ -1,10 +1,12 @@
-/* Tabletop tokens — opt-in. See DESIGN.md "Adopting the Tabletop scope".
+/* Tabletop tokens. See DESIGN.md "Adopting the Tabletop scope".
 
    Every token is prefixed `--tt-` and declared only under
-   `[data-world="tabletop"]`, so an unmigrated page (no attribute) sees none of
-   them and keeps the Maritime tokens in tokens.css untouched. Light/dark follows
-   the same `<html data-theme>` switch as the rest of the app: pinned dark, or
-   the system asking for dark while light is not pinned. */
+   `[data-world="tabletop"]`, which every page root, the app shell, the admin
+   frame, the dead end, the name gate and the toast region carry. The
+   `--color-*` tokens in tokens.css are a separate, older set and stay
+   untouched. Light/dark follows the same `<html data-theme>` switch as the
+   rest of the app: pinned dark, or the system asking for dark while light is
+   not pinned. */
 
 [data-world="tabletop"] {
   /* Chrome: cool neutral */
@@ -224,9 +226,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important;
 }
 
-/* Components restyled in place (#1065). Each rule needs a Tabletop ancestor,
-   so an unmigrated page keeps its Maritime look. Unlayered, these win over
-   the Tailwind utilities on the same elements. */
+/* Components restyled in place (#1065). Each rule needs a Tabletop ancestor.
+   Unlayered, these win over the Tailwind utilities on the same elements. */
 
 /* Two-tone focus ring for the whole scope; the transparent outline keeps a
    ring in forced-colors mode. */
@@ -238,7 +239,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] dialog[data-modal]:is([data-anchor="center"], [data-anchor="top"]) {
   border: 0; border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float);
 }
-/* Side panels and bottom sheets keep their edge but take the dialog radius and float shadow, not Maritime's. */
+/* Side panels and bottom sheets keep their edge but take the dialog radius and float shadow. */
 [data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float); }
 @media (max-width: 767px) { [data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } }
 [data-world="tabletop"] dialog[data-modal]::backdrop { background: rgb(10 12 16 / 0.45); backdrop-filter: none; }
@@ -354,8 +355,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 
 /* Felt, cards, hand, seats and avatars (#1068). Avatar and Hand set some
-   values inline for the Maritime look, so the overrides here that must beat
-   an inline style carry !important; each stays inside the scope. */
+   values inline, so the overrides here that must beat an inline style carry
+   !important; each stays inside the scope. */
 
 /* Avatars: a pastel disc of the person's hue with ink initials in the
    display face; #14171F on hsl(h 52% 72%) clears 6:1 at every hue. */
@@ -438,7 +439,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   container: hand / inline-size; max-width: none; border-radius: 0; background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); color: var(--tt-ink);
 }
 [data-world="tabletop"] [data-hand-deck] { display: none; }
-[data-world="tabletop"] [data-hand] [data-maritime-only] { display: none; }
 [data-world="tabletop"] [data-hand] .tt-btn svg { display: inline-block; }
 [data-world="tabletop"] [data-hand] h2 { font: 600 var(--tt-t-ui) var(--tt-font-sans); letter-spacing: 0; text-transform: none; color: var(--tt-ink); }
 [data-world="tabletop"] [data-hand] :is([data-hand-status], p) { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft) !important; }
@@ -506,15 +506,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
 }
 
-/* Poker room (PokerRoom.tsx): the existing table sits on the felt. Its
-   Maritime text and lines read in felt ink; its own field color gives way to
-   the felt; card faces keep card ink. Your thrown card is a fixed copy of the
-   hand card, and your seat's real card hides while one is in the air. */
+/* Poker room (PokerRoom.tsx): the table sits on the felt. Its text and lines
+   read in felt ink; card faces keep card ink. Your thrown card is a fixed copy
+   of the hand card, and your seat's real card hides while one is in the air. */
 /* The room's panels (story header, queue) draw on Tabletop's surface. */
 [data-world="tabletop"] [data-felt] {
   padding: 8px 12px 16px;
 }
-[data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
 [data-world="tabletop"] .tt-seat-face { background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play); }
 [data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
 /* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
@@ -528,7 +526,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em;
 }
 [data-world="tabletop"] [data-flyer] svg { width: 56%; height: auto; }
-[data-world="tabletop"] [data-flyer] [data-maritime-only] { display: none; }
 [data-world="tabletop"] [data-result-line] { color: var(--tt-ink); font-family: var(--tt-font-sans); }
 /* Seats in the poker table fill their column; a long name ellipsizes on its
    own line (no ancestor of the emote clips). The waiting count takes the
@@ -572,7 +569,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   background: var(--tt-surface); box-shadow: inset -1px 0 0 var(--tt-line);
 }
 [data-world="tabletop"] [data-rail] [data-logo] { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent); }
-[data-world="tabletop"] [data-rail] [data-logo] svg { width: 26px; height: 26px; }
 [data-world="tabletop"] [data-rail] > a:not([data-logo]) {
   width: 56px; padding: 6px 0 5px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; text-decoration: none;
   font: 600 12px/14px var(--tt-font-sans); color: var(--tt-ink-soft);
@@ -945,7 +941,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--tt-s4);
   min-height: 68px; padding: var(--tt-s3) var(--tt-s4); color: inherit; text-decoration: none;
 }
-[data-world="tabletop"] [data-home-logo] svg { width: 26px; height: 26px; }
 [data-world="tabletop"] [data-home-row]:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
 [data-world="tabletop"] [data-home-row]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-focus); }
 [data-world="tabletop"] [data-home-tile] { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--tt-felt); color: var(--tt-felt-ink); box-shadow: inset 0 0 0 3px var(--tt-felt-deep); }
@@ -1757,7 +1752,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 /* ======================================================================
    Catalog and org admin (#1081): admin-*.html and catalog.html.
    Markup is built for Tabletop (tt-* classes); nothing here remaps the
-   Maritime tokens. AdminFrame reuses the home frame.
+   `--color-*` tokens. AdminFrame reuses the home frame.
    ====================================================================== */
 [data-world="tabletop"][data-admin] [data-home-main] { max-width: calc(1160px + 2 * var(--tt-s8)); gap: var(--tt-s5); }
 [data-world="tabletop"][data-admin][data-page="admin"] [data-home-main] { max-width: calc(1600px + 2 * var(--tt-s8)); }

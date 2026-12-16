@@ -2,7 +2,7 @@ import { TouchHint } from "../components/Throws";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
-import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
+import { useRoundEpoch } from "../lib/roundEpoch";
 import type { RoomProps } from "../lib/kinds";
 import { voteTally, isPlanningStory } from "../lib/derive";
 import { useMediaQuery, useToast } from "../lib/ui";
@@ -329,7 +329,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // The round boundary, found client-side. NOT env.version — the server bumps
   // that on every vote too. See useRoundEpoch.
   const epoch = useRoundEpoch(st.currentStoryId, env.revealed, tally.votedCount);
-  const cueState = useCueAccumulator(epoch, cueFor(tally.votedCount, tally.canVote, env.revealed));
 
   // A new story or a fresh round means a fresh hand — never carry a stale pick.
   // Keyed on the epoch, not on [currentStoryId, revealed]: a pre-reveal Reset
@@ -1312,7 +1311,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       consensus={hasRound && (results?.consensus ?? false)}
       facilitatorId={env.facilitatorId}
       meId={me.id}
-      cueState={hasRound ? cueState : null}
       status={status}
       kicked={hasRound ? kicked : null}
       onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}

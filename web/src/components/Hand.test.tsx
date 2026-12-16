@@ -38,10 +38,10 @@ describe("Hand deck name", () => {
 });
 
 describe("Hand", () => {
-  it("deals one button per card, coffee rendered as its glyph", () => {
+  it("deals one button per card, coffee drawn as its icon", () => {
     renderHand();
     expect(screen.getAllByRole("button")).toHaveLength(deck.length + 1); // + spectate
-    expect(screen.getByRole("button", { name: "Coffee break" }).textContent).toBe("☕");
+    expect(screen.getByRole("button", { name: "Coffee break" }).querySelector("svg.tt-card-icon")).toBeTruthy();
   });
 
   it("groups the cards as 'Your vote' and names the specials", () => {

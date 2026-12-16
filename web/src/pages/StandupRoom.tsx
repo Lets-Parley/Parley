@@ -285,10 +285,8 @@ export function Timer({
   const remaining = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
   const overtime = live && remaining <= 0;
   const shown = Math.max(0, remaining);
-  // Brass marks the facilitator and nothing else (DESIGN.md, the One Brass
-  // Rule), so a turn running short escalates by weight and ink instead of
-  // borrowing authority's hue — which also reads further across a room than a
-  // hue shift does.
+  // A turn running short escalates by weight and ink instead of a hue, which
+  // also reads further across a room than a hue shift does.
   const tone = !live
     ? "font-medium text-[var(--tt-ink-mute)]"
     : remaining <= 0

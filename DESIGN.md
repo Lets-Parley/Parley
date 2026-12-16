@@ -279,21 +279,21 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 
 ### Adopting the Tabletop scope
 
-- Every token is prefixed `--tt-` and declared only under `[data-world="tabletop"]` in `web/src/tabletop.css` (imported once from `tokens.css`). Every page root, the app shell (`AppShell`), the admin frame, the dead end and the name gate carry the attribute; the toast region takes it while a scoped page is on screen. Every component selector in `tabletop.css` leads with the scope (`tabletopScope.test.ts`).
+- Every token is prefixed `--tt-` and declared only under `[data-world="tabletop"]` in `web/src/tabletop.css` (imported once from `tokens.css`). Every page root, the app shell (`AppShell`), the admin frame, the dead end and the name gate carry the attribute; the toast region takes it while a toast is showing. Every component selector in `tabletop.css` leads with the scope (`tabletopScope.test.ts`).
 - Light/dark rides `<html data-theme>`: pinned `dark`, or the system preferring dark while `light` is not pinned. The two dark blocks must stay identical (`tokens.test.ts`). The preference (light | dark | system) lives in `useTheme()` (`web/src/lib/ui.tsx`, key `parley:theme`) and the control cycles all three.
 - Motion: `useMotionPreference()` (`web/src/lib/motionPreference.ts`) returns `reduced` (the OS setting; gate view-level animation on it) and `calm` (`reduced` or the in-app switch, key `parley:calm`; gate celebrations on it). The hook mirrors `reduced` onto `<html class="reduce">`, and `tabletop.css` clamps animation and transition durations to 1ms inside the scope under either signal.
 - Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Composite tokens (focus rings, felt rail, seat rings, the felt image) resolve at the scope root: overriding `--tt-focus` inside a component does not re-theme `--tt-focus-ring`; re-declare the composite.
 - The phone breakpoint is `max-width: 760px`, written literally because a custom property cannot sit in a media query.
-- The Maritime `--color-*` tokens stay declared in `tokens.css`. Seventeen are declared; the sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
+- The Maritime `--color-*` tokens stay declared in `tokens.css`. The sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
 
 ### Known gaps in shipped code
 
 Each of these is a defect against the rules below, not precedent.
-- A disabled dialog lead keeps its edge (`tabletop.css:2641-2642`).
-- The signal, go and danger classes carry the edge by default (`tabletop.css:266,269,909`).
-- Text sits under 12px (`tabletop.css:817,841,2277`, `KindChip.tsx:38`, `SpacePage.tsx:1368`).
-- Pills sit on things that are not people (`tabletop.css:944,1345,1698`).
+- A disabled dialog lead keeps its edge (`tabletop.css:2638-2639`).
+- The signal, go and danger classes carry the edge by default (`tabletop.css:267,270,906`).
+- Text sits under 12px (`tabletop.css:814,838,2274`, `KindChip.tsx:38`, `SpacePage.tsx:1368`).
+- Pills sit on things that are not people (`tabletop.css:941,1342,1695`).
 - "Session", "room code" and "passcode" appear in UI copy.
 - The `EmptyTable` heading is 28px, not Heading (`EmptyTable.tsx:30`), and its pip is dimmed with opacity (`EmptyTable.tsx:25`).
 
@@ -313,7 +313,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 ### Tertiary
 - **Stop Red** (`stop`, wash `stop-wash`): the confirming step of a destructive action, errors, stop text on a destructive row or link, danger-band edges. Dark uses `dark-stop` for text and edges, `dark-stop-solid` for fills, `dark-stop-wash` for washes.
 - **Link Blue** (`link`, dark `dark-link`): declared and contrast-tested, with no shipped use; inline links are ink with a Line Strong underline.
-- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo tile, and the dismiss chip on felt (a 6px rounded square, since round is for people).
+- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo (two cream cards, the front one an 8, on a navy tile; one drawing, `Logo` in `Brand.tsx`), and the dismiss chip on felt (a 6px rounded square, since round is for people).
 
 ### Neutral
 - **Ground** (`ground`), **Surface** (`surface`), **Raised** (`raised`, equal to Surface in light), **Sunken** (`sunken`), **Line** (`line`, hairlines only), **Line Strong** (`line-strong`, the 3:1 boundary of a control), **Ink Soft** (`ink-soft`), **Ink Mute** (`ink-mute`).
