@@ -251,6 +251,30 @@ describe("SpacePage invites that enroll", () => {
     }
   });
 
+  // Same race as the signed-out one below: a join refused before the sign-in
+  // mode is known cannot tell that an invite may enroll them.
+  it("still offers the org when the sign-in mode answers after the session read", async () => {
+    view = stranger;
+    const original = outsider(() => undefined);
+    const withMode = vi.mocked(api).getMockImplementation()!;
+    let answerMode!: () => void;
+    const late = new Promise<void>((resolve) => (answerMode = resolve));
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") await late;
+      return withMode(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await screen.findByText("Platform Team");
+      await waitFor(() => expect(window.location.hash).toBe(""));
+      answerMode();
+      expect(await screen.findByRole("button", { name: "Join Acme Corp" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
   it("lands a room invite on the room once they are in", async () => {
     view = stranger;
     const original = outsider(() => {
@@ -1659,6 +1683,40 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     expect(parked.code).toBeUndefined();
     // And it is out of the address bar already — the whole point of the wipe.
     expect(window.location.hash).toBe("");
+  });
+
+  // The two reads race on a real network. When "nobody is signed in" lands
+  // before "this server uses a provider", the invite must wait for the second
+  // answer: deciding early skips the mint, and the code is already wiped.
+  it("parks the handle when the sign-in mode answers after the session read", async () => {
+    view = locked;
+    let answerMode!: (v: { mode: "oidc" }) => void;
+    const mode = new Promise<{ mode: "oidc" }>((resolve) => (answerMode = resolve));
+    const seen: unknown[][] = [];
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      seen.push([method, path, body]);
+      if (path === "/api/me") return null;
+      if (path === "/api/auth") return mode;
+      if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
+      if (path.endsWith("/decks")) return decks;
+      if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+      if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (path.includes("/plugins/panels")) return [];
+      throw new Error(`unexpected api call: ${path}`);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+
+    await screen.findByText("Platform Team");
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    answerMode({ mode: "oidc" });
+
+    expect(await screen.findByText("Sign in to take a seat")).toBeTruthy();
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}").handle).toBe("HANDLE-1"),
+    );
+    expect(seen).toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/invite", { passcode: "TEAM49" }]);
+    expect(sessionStorage.getItem("parley:pending-invite")).not.toContain("TEAM49");
   });
 
   // A wrong code mints nothing, so there is nothing to park: the mint door

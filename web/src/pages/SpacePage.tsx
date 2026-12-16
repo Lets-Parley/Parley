@@ -363,12 +363,15 @@ export function SpacePage() {
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
-    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading) return;
+    // The sign-in mode decides what attemptJoin does with the invite (park a
+    // handle, offer enrollment), and the code is already out of the address
+    // bar: going before that answer loses the invite under a provider.
+    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading || authMode.isLoading) return;
     setAutoJoined(true);
     // attemptJoin closes over this render's state; the guards above are what
     // keep it to a single run, not the dependency list.
     attemptJoin(invited);
-  }, [invited, autoJoined, isMember, me.isLoading]);
+  }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
 
   async function doJoin(invite: Invite = {}, note?: string) {
     if (joining.current) return;
