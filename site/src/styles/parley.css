@@ -198,6 +198,7 @@
 @media (max-width: 50rem) {
   .hero {
     padding-block: 3rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Stock DOM order puts the screenshot first, so on a phone the fold is
