@@ -500,7 +500,7 @@ export function AppShell({
               {members.map((m) => (
                 <div key={m.userId} data-nav-person="">
                 <button type="button" data-nav-row="" onClick={() => setWho(m.userId)}>
-                  <span data-presence={online.has(m.userId) ? "on" : "away"}>
+                  <span data-presence={online.has(m.userId) || m.at ? "on" : "unknown"}>
                     <Avatar name={m.name} hue={m.avatarHue} icon={m.avatarIcon} size="sm" decorative />
                   </span>
                   <span data-nav-who="">
@@ -509,18 +509,16 @@ export function AppShell({
                         {safeDisplayName(m.name)}
                       </span>
                       {m.guest && <span data-nav-guest="">{GUEST_TELL}</span>}
-                      <span className="sr-only">{online.has(m.userId) ? ", online" : ", offline"}</span>
+                      {(online.has(m.userId) || m.at) && <span className="sr-only">, online</span>}
                     </span>
                     {(() => {
                       const where = m.at
                         ? `in ${sessions?.find((x) => x.id === m.at?.sessionId)?.title ?? "a room"}`
-                        : me?.id === m.userId ? "you" : online.has(m.userId) ? "" : "away";
+                        : me?.id === m.userId ? "you" : "";
                       return (where || m.role === "owner") && (
                         <span data-nav-tells="">
                           {where && (
-                            <span data-nav-where="" aria-hidden={where === "away" || undefined}>
-                              {where}
-                            </span>
+                            <span data-nav-where="">{where}</span>
                           )}
                           {m.role === "owner" && <span data-nav-owner="">Owner</span>}
                         </span>

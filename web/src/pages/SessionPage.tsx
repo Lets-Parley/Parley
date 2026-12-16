@@ -121,6 +121,9 @@ function SessionRoom({ id }: { id: string }) {
     // request that must never be made on its behalf.
     enabled: !!slug && !!org && !guest && !me.isLoading,
     retry: false,
+    // The roster's "in <room>" and its dot come from this read for anyone not
+    // in this room; same cadence as the space page, so neither outlives ~30s.
+    refetchInterval: 30_000,
   });
 
   // Hold the last known seat across a mid-room 401 so the expired-session
