@@ -279,7 +279,7 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 
 ### Adopting the Tabletop scope
 
-- Every token is prefixed `--tt-` and declared only under `[data-world="tabletop"]` in `web/src/tabletop.css` (imported once from `tokens.css`). Every page root, the app shell (`AppShell`), the admin frame, the dead end and the name gate carry the attribute; the toast region takes it while a scoped page is on screen. Every component selector in `tabletop.css` leads with the scope (`tabletopScope.test.ts`).
+- Every token is prefixed `--tt-` and declared only under `[data-world="tabletop"]` in `web/src/tabletop.css` (imported once from `tokens.css`). Every page root, the app shell (`AppShell`), the admin frame, the dead end and the name gate carry the attribute; the toast region takes it while a toast is showing. Every component selector in `tabletop.css` leads with the scope (`tabletopScope.test.ts`).
 - Light/dark rides `<html data-theme>`: pinned `dark`, or the system preferring dark while `light` is not pinned. The two dark blocks must stay identical (`tokens.test.ts`). The preference (light | dark | system) lives in `useTheme()` (`web/src/lib/ui.tsx`, key `parley:theme`) and the control cycles all three.
 - Motion: `useMotionPreference()` (`web/src/lib/motionPreference.ts`) returns `reduced` (the OS setting; gate view-level animation on it) and `calm` (`reduced` or the in-app switch, key `parley:calm`; gate celebrations on it). The hook mirrors `reduced` onto `<html class="reduce">`, and `tabletop.css` clamps animation and transition durations to 1ms inside the scope under either signal.
 - Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
@@ -290,10 +290,10 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 ### Known gaps in shipped code
 
 Each of these is a defect against the rules below, not precedent.
-- A disabled dialog lead keeps its edge (`tabletop.css:2641-2642`).
-- The signal, go and danger classes carry the edge by default (`tabletop.css:266,269,909`).
-- Text sits under 12px (`tabletop.css:817,841,2277`, `KindChip.tsx:38`, `SpacePage.tsx:1368`).
-- Pills sit on things that are not people (`tabletop.css:944,1345,1698`).
+- A disabled dialog lead keeps its edge (`tabletop.css:2638-2639`).
+- The signal, go and danger classes carry the edge by default (`tabletop.css:267,270,906`).
+- Text sits under 12px (`tabletop.css:814,838,2274`, `KindChip.tsx:38`, `SpacePage.tsx:1368`).
+- Pills sit on things that are not people (`tabletop.css:941,1342,1695`).
 - "Session", "room code" and "passcode" appear in UI copy.
 - The `EmptyTable` heading is 28px, not Heading (`EmptyTable.tsx:30`), and its pip is dimmed with opacity (`EmptyTable.tsx:25`).
 

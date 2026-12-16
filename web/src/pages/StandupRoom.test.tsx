@@ -274,8 +274,7 @@ describe("StandupRoom Timer", () => {
   });
 
   it("warns inside the last quarter without wearing brass", () => {
-    // Brass means the facilitator and nothing else (DESIGN.md, the One Brass
-    // Rule). A turn running short is urgency, not authority, so the warning
+    // A turn running short is urgency, not authority, so the warning
     // escalates by weight and ink rather than borrowing the facilitator's hue.
     render(
       <Timer startedAt={START} seconds={90} serverTime="2026-08-18T10:01:10.000Z" live />,

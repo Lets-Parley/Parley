@@ -41,19 +41,14 @@ describe("copy toasts", () => {
     expect(region.textContent).toBe("");
   });
 
-  it("takes the Tabletop look only while a Tabletop page is on screen, not from its own region", async () => {
+  it("takes the Tabletop look while a toast shows, and none while the region is empty", async () => {
     function Say() {
       const say = useToast();
       return <button onClick={() => say("Saved")}>Say</button>;
     }
-    function Page({ tabletop }: { tabletop: boolean }) {
-      return <div data-world={tabletop ? "tabletop" : undefined}><Say /></div>;
-    }
-    const { rerender } = render(<ToastProvider><Page tabletop /></ToastProvider>);
+    render(<ToastProvider><Say /></ToastProvider>);
+    expect(screen.getByRole("status").getAttribute("data-world")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Say" }));
     expect(screen.getByRole("status").getAttribute("data-world")).toBe("tabletop");
-    rerender(<ToastProvider><Page tabletop={false} /></ToastProvider>);
-    await userEvent.click(screen.getByRole("button", { name: "Say" }));
-    expect(screen.getByRole("status").getAttribute("data-world")).toBeNull();
   });
 });

@@ -35,8 +35,7 @@ by hand:
 2. **The legibility contact sheet.** All thirty portraits at 46px and 38px, in
    both themes, on `--color-surface`:
    `cd web && npm install --no-save @resvg/resvg-js && node scripts/portrait-contact-sheet.mjs`
-   Then look at the result at 100% and update the verdict in
-   `site/src/content/docs/project/contrast.mdx`.
+   Then look at the result at 100%.
 
 Ids are the wire format. The twelve retired ones — parrot, kraken, anchor,
 lighthouse, wheel, gull, buoy, crate, rubber-duck, coffee, terminal, pager —

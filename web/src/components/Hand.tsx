@@ -183,14 +183,7 @@ export function Hand({
                   } as CSSProperties
                 }
               >
-                {v === "coffee" ? (
-                  <>
-                    <span data-maritime-only>{faceOf(v)}</span>
-                    <TableIcon name="coffee" className="tt-card-icon hidden" />
-                  </>
-                ) : (
-                  faceOf(v)
-                )}
+                {v === "coffee" ? <TableIcon name="coffee" className="tt-card-icon" /> : faceOf(v)}
               </button>
             );
           })}
