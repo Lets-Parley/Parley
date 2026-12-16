@@ -52,11 +52,6 @@ for suffix in '' '-fips'; do
   done
   cp "$tmp/standard" "$tmp/assets/parley-$tag$suffix.sigstore.json"
 done
-version=$(jq -r .version "$root/plugins/retrospective/manifest.json")
-cp "$root/plugins/retrospective/manifest.json" "$tmp/manifest.json"
-tar -czf "$tmp/assets/retrospective-$version.parley" -C "$tmp" manifest.json
-# shellcheck disable=SC2016 # backticks are literal text in the sed pattern
-sed -n 's/^- public key (for `PLUGIN_TRUSTED_KEYS`): `\([^\x60]*\)`$/\1/p' "$root/SECURITY.md" >"$tmp/assets/parley-plugin-signing.pub"
 
 cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -88,8 +83,6 @@ case "$*" in
   *'inspect --raw '*'/charts/parley:0.27.0') cat "$INVENTORY_FIXTURE/chart.json" ;;
   *'inspect --raw '*-fips) cat "$INVENTORY_FIXTURE/fips" ;;
   *'inspect --raw '*) cat "$INVENTORY_FIXTURE/standard" ;;
-  *'plugin verify -allow-unsigned '*) printf '%s\n' 'key id: (unsigned)' ;;
-  *'plugin verify -key '*) printf '%s\n' 'key id: fixture' ;;
   *) exit 2 ;;
 esac
 STUB
@@ -149,7 +142,13 @@ expect_failure() {
 
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
-grep -qF 'Verified signed plugin' "$tmp/report"
+grep -qF "Verified inventory for" "$tmp/report"
+for stale in retrospective-0.5.0.parley retrospective-0.5.0-UNSIGNED.parley parley-plugin-signing.pub; do
+  printf 'stale asset\n' >"$tmp/assets/$stale"
+  metadata
+  expect_failure 'unexpected plugin asset'
+  rm "$tmp/assets/$stale"
+done
 
 compose="$tmp/assets/parley-$tag-compose.yml"
 cp "$compose" "$tmp/compose"
@@ -181,22 +180,7 @@ metadata
 printf changed >>"$test_asset"
 expect_failure 'FAILED'
 bundle="$tmp/assets/parley-$tag.sigstore.json"
-mv "$bundle" "$tmp/attestation"
-touch "$bundle"
+: >"$bundle"
 metadata
 expect_failure 'missing, empty, duplicate or unhashed asset'
-mv "$tmp/attestation" "$bundle"
-printf '%s\n' '{"bomFormat":"CycloneDX","components":[{}]}' >"$test_asset"
-
-mv "$tmp/assets/retrospective-$version.parley" "$tmp/assets/retrospective-$version-UNSIGNED.parley"
-metadata
-expect_failure 'ambiguous plugin inventory'
-rm "$tmp/assets/parley-plugin-signing.pub"
-metadata
-run || { cat "$tmp/errors" >&2; exit 1; }
-grep -qF '**Unsigned plugin**' "$tmp/report"
-if grep -qF 'Verified signed plugin' "$tmp/report"; then
-  echo 'unsigned plugin reported as signed' >&2
-  exit 1
-fi
 echo "release inventory fixture checks passed"
