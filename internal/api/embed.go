@@ -225,51 +225,59 @@ var embedSigninPage = template.Must(template.New("signin").Parse(`<!doctype html
 <title>Sign in to {{.Label}} — Parley</title>
 <style>
 @font-face {
-  font-family: "Instrument Sans";
-  src: url("/embed-fonts/instrument-sans-400.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Geist Variable";
+  src: url("/embed-fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: "JetBrains Mono";
-  src: url("/embed-fonts/jetbrains-mono-400.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Geist Mono Variable";
+  src: url("/embed-fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 :root {
   color-scheme: light;
-  --color-felt: #E9E7E1;
-  --color-surface: #F7F6F2;
-  --color-surface-hi: #FFFFFF;
-  --color-ink: #12202F;
-  --color-ink-soft: #46596B;
-  --color-line: #C7C4BA;
-  --color-line-strong: #77746D;
-  --color-accent: #1D4E6E;
-  --color-accent-ink: #F4F8FB;
-  --color-stop: #B33326;
-  --font-sans: "Instrument Sans", -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --radius-card: 14px;
-  --radius-chip: 8px;
-  --shadow-rest: 0 1px 2px rgb(18 32 47 / 0.1), 0 2px 8px rgb(18 32 47 / 0.08);
+  --tt-ground: #F3F4F6;
+  --tt-surface: #FFFFFF;
+  --tt-raised: #FFFFFF;
+  --tt-line: #D3D7DE;
+  --tt-line-strong: #767E8D;
+  --tt-ink: #14171F;
+  --tt-ink-soft: #474F5E;
+  --tt-ink-mute: #5B6372;
+  --tt-action: #14171F;
+  --tt-action-ink: #FFFFFF;
+  --tt-stop: #B8301F;
+  --tt-link: #2B50C8;
+  --tt-focus: #14171F;
+  --tt-focus-halo: #FFFFFF;
+  --tt-font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tt-font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --tt-r-control: 8px;
+  --tt-r-card: 12px;
+  --tt-edge-card: inset 0 0 0 1px var(--tt-line);
+  --tt-edge-piece: 0 2px 0 rgb(20 23 31 / 0.28);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --color-felt: #0E1726;
-    --color-surface: #162032;
-    --color-surface-hi: #1E2B3F;
-    --color-ink: #E9E7E1;
-    --color-ink-soft: #A3B1C0;
-    --color-line: #2A3648;
-    --color-line-strong: #6D7A8A;
-    --color-accent: #5FA8D3;
-    --color-accent-ink: #08131F;
-    --color-stop: #E3695C;
-    --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.3);
+    --tt-ground: #101216;
+    --tt-surface: #1A1D23;
+    --tt-raised: #20242B;
+    --tt-line: #2B303A;
+    --tt-line-strong: #737C8C;
+    --tt-ink: #F1F2F4;
+    --tt-ink-soft: #B5BBC7;
+    --tt-ink-mute: #8D95A4;
+    --tt-action: #F1F2F4;
+    --tt-action-ink: #101216;
+    --tt-stop: #F0796A;
+    --tt-link: #8FA8FF;
+    --tt-focus: #F0B429;
+    --tt-focus-halo: #101216;
   }
 }
 * { box-sizing: border-box; }
@@ -280,18 +288,17 @@ body {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: var(--color-felt);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
+  background: var(--tt-ground);
+  color: var(--tt-ink);
+  font-family: var(--tt-font-sans);
   -webkit-font-smoothing: antialiased;
 }
 main {
   width: 100%;
   max-width: 380px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-rest);
+  background: var(--tt-surface);
+  box-shadow: var(--tt-edge-card);
+  border-radius: var(--tt-r-card);
   padding: 28px 24px;
 }
 .logo {
@@ -301,59 +308,79 @@ main {
   display: block;
 }
 h1 {
-  font-size: 1.25rem;
-  line-height: 1.3;
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
   margin: 0 0 12px;
+  text-wrap: balance;
 }
 p {
   margin: 0 0 16px;
-  color: var(--color-ink-soft);
-  line-height: 1.5;
+  color: var(--tt-ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
 }
 p[role="alert"] {
-  color: var(--color-stop);
+  color: var(--tt-stop);
+  font-size: 0.875rem;
   font-weight: 600;
 }
 a {
-  color: var(--color-accent);
+  color: var(--tt-link);
 }
 label {
   display: block;
+  font-size: 0.8125rem;
   font-weight: 600;
   margin-bottom: 8px;
 }
 input#code {
   width: 100%;
-  font-family: var(--font-mono);
+  height: 54px;
+  font-family: var(--tt-font-mono);
   font-size: 1.5rem;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   text-align: center;
-  padding: 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-chip);
-  background: var(--color-surface-hi);
-  color: var(--color-ink);
+  padding: 0 12px;
+  border: 1px solid var(--tt-line-strong);
+  border-radius: var(--tt-r-control);
+  background: var(--tt-raised);
+  color: var(--tt-ink);
   margin-bottom: 16px;
 }
+input#code::placeholder {
+  color: var(--tt-ink-mute);
+  font-weight: 400;
+  opacity: 1;
+}
 input#code:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--tt-focus);
+  outline-offset: 0;
+  border-color: var(--tt-ink);
 }
 button {
   width: 100%;
-  padding: 12px;
-  border: none;
-  border-radius: var(--radius-chip);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-family: var(--font-sans);
-  font-size: 1rem;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--tt-r-control);
+  background: var(--tt-action);
+  color: var(--tt-action-ink);
+  box-shadow: var(--tt-edge-piece);
+  font-family: var(--tt-font-sans);
+  font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
 }
+button:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
 button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 2px var(--tt-focus-halo), 0 0 0 4px var(--tt-focus);
 }
 </style>
 </head>
