@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <!-- Source of site/public/og.png. Render with scripts/render-og.sh; fonts
-       resolve from site/node_modules/@fontsource, so run `npm ci` in site/ first. -->
+       resolve from site/node_modules/@fontsource-variable, so run `npm ci` in site/ first. -->
   <style>
-    @font-face { font-family: "Instrument Sans"; font-weight: 400; src: url("../../../node_modules/@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2"); }
-    @font-face { font-family: "Instrument Sans"; font-weight: 700; src: url("../../../node_modules/@fontsource/instrument-sans/files/instrument-sans-latin-700-normal.woff2"); }
-    @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("../../../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2"); }
-    text { font-family: "Instrument Sans"; }
+    @font-face { font-family: "Geist Variable"; font-weight: 100 900; src: url("../../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"); }
+    text { font-family: "Geist Variable"; }
   </style>
   <rect width="1200" height="630" fill="#1B2440"/>
   <text x="84" y="170" font-size="104" font-weight="700" fill="#FFFDF8" letter-spacing="-2">Parley</text>

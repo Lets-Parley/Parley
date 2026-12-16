@@ -1,5 +1,11 @@
-/* Chart paper and navy ink, matching web/src/tokens.css so the site and the
-   product read as the same thing. Update both together or neither.
+/* Tabletop chrome (cool paper and graphite), matching web/src/tabletop.css so
+   the site and the product read as the same thing. Update both together or
+   neither. Values are copied from the --tt-* tokens: the site cannot import
+   them because they only exist under the app's [data-world="tabletop"] scope.
+
+   The accent is link blue, not felt green or marigold: DESIGN.md reserves
+   felt for a table and marigold for "you" and "now", and a docs page is
+   neither. The one amber left (callouts) is hue-shifted off marigold.
 
    Only accent, background and hairline tokens are overridden: Starlight uses
    its gray scale and --sl-color-white for foreground text, and redefining
@@ -9,91 +15,87 @@
    in dark, --sl-color-text-accent resolves to --sl-color-accent-high (so that
    token is the light end); in light it resolves to --sl-color-accent (so
    accent-high is the dark end). Getting this backwards makes links vanish. */
-@import "@fontsource/instrument-sans/400.css";
-@import "@fontsource/instrument-sans/400-italic.css";
-@import "@fontsource/instrument-sans/600.css";
-@import "@fontsource/instrument-sans/700.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/700.css";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
 
 :root {
-  --sl-color-accent-low: #1c3247;
-  --sl-color-accent: #5fa8d3;
-  --sl-color-accent-high: #cfe3f0;
+  --sl-color-accent-low: #1e2850;
+  --sl-color-accent: #8fa8ff;
+  --sl-color-accent-high: #b8c8ff;
 
-  --sl-color-bg: #0e1726;
-  --sl-color-bg-nav: #0a101b;
-  --sl-color-bg-sidebar: #0a101b;
-  --sl-color-bg-inline-code: #162032;
-  --sl-color-hairline: #2a3648;
-  --sl-color-hairline-light: #2a3648;
-  --sl-color-hairline-shade: #0a101b;
+  --sl-color-bg: #101216;
+  --sl-color-bg-nav: #0a0b0e;
+  --sl-color-bg-sidebar: #0a0b0e;
+  --sl-color-bg-inline-code: #1a1d23;
+  --sl-color-hairline: #2b303a;
+  --sl-color-hairline-light: #2b303a;
+  --sl-color-hairline-shade: #0a0b0e;
 
   /* Starlight builds its aside colors from these hues. Overriding hue only
      keeps its own lightness ramp, so contrast stays where it was; without
-     this the callouts render stock blue/orange/red on a maritime page.
-     Purple collapses onto the accent because Parley has no purple. */
-  --sl-hue-blue: 203;
-  --sl-hue-orange: 40;
+     this the callouts render Starlight's stock palette. Orange sits at 24,
+     clear of marigold (about 42). Purple collapses onto the accent because
+     Parley has no purple. */
+  --sl-hue-blue: 226;
+  --sl-hue-orange: 24;
   --sl-hue-green: 166;
-  --sl-hue-red: 6;
-  --sl-hue-purple: 203;
+  --sl-hue-red: 7;
+  --sl-hue-purple: 226;
 
-  --parley-surface: #162032;
-  --parley-surface-hi: #1e2b3f;
-  /* 3.13:1 against the page. A card's border is the only thing identifying it
-     as a card, so it has to clear 3:1 (WCAG 1.4.11); the old #2a3648 was
-     1.47:1 and effectively invisible. Measured, not estimated. */
-  --parley-line: #556783;
-  --parley-muted: #8494a4;
-  --parley-brass: #d9ae54;
-  --parley-go: #5fbfa6;
-  --parley-stop: #e3695c;
+  --parley-surface: #1a1d23;
+  --parley-surface-hi: #20242b;
+  /* A card's border is the only thing identifying it as a card, so it has to
+     clear 3:1 (WCAG 1.4.11); --tt-line (#2b303a) is hairline-grade only.
+     This is --tt-line-strong. */
+  --parley-line: #737c8c;
+  --parley-muted: #8d95a4;
+  --parley-soft: #b5bbc7;
+  --parley-go: #5fc9a8;
+  --parley-stop: #f0796a;
 
-  --sl-font: "Instrument Sans", -apple-system, "Segoe UI", sans-serif;
-  --sl-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --sl-font: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --sl-content-width: 50rem;
 
-  --parley-radius-card: 14px;
-  --parley-radius-chip: 8px;
+  --parley-radius-card: 12px;
+  --parley-radius-chip: 6px;
 
-  /* Ported from web/src/tokens.css so cards lift the same amount here. */
+  /* Cards lift the way --tt-shadow-float does in the app. */
   --parley-shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.3);
   --parley-shadow-lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.4);
 }
 
 :root[data-theme="light"] {
-  --sl-color-accent-low: #d6e4ee;
-  --sl-color-accent: #1d4e6e;
-  --sl-color-accent-high: #12202f;
+  --sl-color-accent-low: #e4eafb;
+  --sl-color-accent: #2b50c8;
+  --sl-color-accent-high: #1a3187;
 
-  --sl-color-bg: #f7f6f2;
-  --sl-color-bg-nav: #e9e7e1;
-  --sl-color-bg-sidebar: #e9e7e1;
-  --sl-color-bg-inline-code: #e9e7e1;
-  --sl-color-hairline: #c7c4ba;
-  --sl-color-hairline-light: #c7c4ba;
-  --sl-color-hairline-shade: #dbd8d0;
+  --sl-color-bg: #f3f4f6;
+  --sl-color-bg-nav: #e6e8ec;
+  --sl-color-bg-sidebar: #e6e8ec;
+  --sl-color-bg-inline-code: #e6e8ec;
+  --sl-color-hairline: #d3d7de;
+  --sl-color-hairline-light: #d3d7de;
+  --sl-color-hairline-shade: #d3d7de;
 
-  --sl-hue-blue: 203;
-  --sl-hue-orange: 40;
+  --sl-hue-blue: 226;
+  --sl-hue-orange: 24;
   --sl-hue-green: 166;
-  --sl-hue-red: 6;
-  --sl-hue-purple: 203;
+  --sl-hue-red: 7;
+  --sl-hue-purple: 226;
 
-  /* Both were #ffffff, so a card sat at 1.08:1 against the page and the hover
-     lift raised something the eye never read as raised. */
-  --parley-surface: #fdfdfb;
+  /* White on #f3f4f6 is only 1.1:1, so the card border and the shadow carry
+     the edge. */
+  --parley-surface: #ffffff;
   --parley-surface-hi: #ffffff;
-  --parley-line: #948e83;  /* 3.1:1 against the page; was 1.61:1 */
-  --parley-muted: #4f5d6a;
-  --parley-brass: #725411;
-  --parley-go: #266454;
-  --parley-stop: #b33326;
+  --parley-line: #767e8d;
+  --parley-muted: #5b6372;
+  --parley-soft: #474f5e;
+  --parley-go: #14594b;
+  --parley-stop: #b8301f;
 
-  --parley-shadow-rest: 0 1px 2px rgb(18 32 47 / 0.1), 0 2px 8px rgb(18 32 47 / 0.08);
-  --parley-shadow-lift: 0 2px 4px rgb(18 32 47 / 0.12), 0 10px 24px rgb(18 32 47 / 0.16);
+  --parley-shadow-rest: 0 1px 2px rgb(20 23 31 / 0.1), 0 2px 8px rgb(20 23 31 / 0.08);
+  --parley-shadow-lift: 0 2px 4px rgb(20 23 31 / 0.12), 0 10px 24px rgb(20 23 31 / 0.16);
 }
 
 /* Numerals are data: mono and tabular wherever they line up in a column.
@@ -196,6 +198,7 @@
 @media (max-width: 50rem) {
   .hero {
     padding-block: 3rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Stock DOM order puts the screenshot first, so on a phone the fold is
