@@ -392,6 +392,18 @@ describe("audit polish (#882)", () => {
     expect(rows[1].querySelector("[data-nav-where]")).toBeNull();
   });
 
+  it("lights someone in a room even when the presence feed does not name them", () => {
+    stubAuthMode("open");
+    renderShell({
+      members: [makePerson({ userId: "levi", name: "Levi Turner", at: { sessionId: "s2", title: "Retro" } })],
+      presence: [],
+    });
+    const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
+    expect(row.querySelector("[data-presence]")?.getAttribute("data-presence")).toBe("on");
+    expect(row.querySelector(".sr-only")?.textContent).toBe(", online");
+    expect(row.querySelector("[data-nav-where]")?.textContent).toMatch(/^in /);
+  });
+
   it("never puts a sign-out in the open-mode account menu", async () => {
     stubAuthMode("open");
     renderShell();
