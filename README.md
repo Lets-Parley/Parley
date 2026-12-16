@@ -1,7 +1,7 @@
 # Parley
 
-**Planning poker, daily standups and kudos for your team, at your table — plus a
-retrospective as a plugin.** Self-hosted and open source: one Go binary and
+**Planning poker, daily standups, retrospectives and kudos for your team, at your table.**
+Self-hosted and open source: one Go binary and
 Postgres. No account needed in open mode; sign in through OIDC when you want one.
 
 [![ci](https://github.com/lets-parley/parley/actions/workflows/ci.yml/badge.svg)](https://github.com/lets-parley/parley/actions/workflows/ci.yml)
@@ -92,6 +92,18 @@ sit at.
   stuck, which is a fact about the work and not a mark against a name.
 - **Blockers roundup** at the end, ready to copy into a channel.
 
+### Retrospectives
+
+Native Retro requires a build that includes migration 0076. In v0.33.1,
+Retro is available only as a plugin.
+
+Write notes with authors hidden until reveal, group them, vote and agree on
+actions. Follow up on open items in the next retro in the same space. Available
+in every organization and in open mode without installing a plugin.
+
+Existing plugin rooms remain separate. See the
+[upgrade and optional test cleanup guide](https://www.letsparley.io/features/retrospective/#upgrading).
+
 ### Spaces
 
 - **One memorable link per team.** `/o/acme/s/platform-team`, and that's the URL
@@ -121,7 +133,8 @@ sit at.
   already redeemed it, on the spot. Their votes stay in the meeting they took
   part in. Guests vote fully in a poker room, and in a standup take a place in
   the round and get the turn when it comes round to them; starting, advancing
-  and skipping the round stay with the facilitator.
+  and skipping the round stay with the facilitator. In a retro, guests can
+  contribute to the current board. Follow-ups stay with space members.
 
 ### Everything else
 
@@ -131,7 +144,8 @@ sit at.
 - **Live for everyone.** WebSocket-backed, with shared-store session
   revalidation at least every 30 seconds and a reconnect banner that tells the
   truth about the connection instead of silently going stale.
-- **CSV export** for any session: estimates, votes per person, standup entries.
+- **CSV export** for any session: estimates, votes per person, standup entries
+  and retro reports.
   Cells that start with `=` are escaped, so an export can't run formulas in a
   spreadsheet.
 - **Handing the room over.** The facilitator can pass the role to anyone on the
@@ -599,7 +613,7 @@ parallel makes them fight over the schema. See
 |---|---|
 | `cmd/parley` | main — config, boot, graceful shutdown |
 | `internal/api` | HTTP router, identity, spaces, sessions, room codes |
-| `internal/poker`, `internal/standup` | the session kinds |
+| `internal/poker`, `internal/standup`, `internal/retro` | the session kinds |
 | `internal/session` | the registry the kinds plug into, plus CSV |
 | `internal/hub` | WebSocket fan-out and presence |
 | `internal/store` | Postgres queries |
@@ -617,11 +631,6 @@ migration seeding its `session_kinds` row, and an entry in
 Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
 direction — Now, Next, Later, and what is still only being explored — and the
 [project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
-
-The session-kind extension point is in use. The retrospective ships as a
-WebAssembly plugin in a signed release bundle. See the
-[plugin installation guide](https://www.letsparley.io/operations/plugins/) for
-how operators verify and install it.
 
 ## Contributing
 

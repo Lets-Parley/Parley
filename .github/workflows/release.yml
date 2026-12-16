@@ -900,3 +900,20 @@ jobs:
         run: |
           scripts/verify-release-inventory.sh "$GITHUB_REPOSITORY" "$TAG" "$SOURCE" \
             "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare Retro browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Exercise both verified Retro images
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
+        run: |
+          for digest in "$DIGEST" "$FIPS_DIGEST"; do
+            scripts/tests/retro-image-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest"
+            echo "Native Retro passed on $digest" >> "$GITHUB_STEP_SUMMARY"
+          done

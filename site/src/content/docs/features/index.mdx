@@ -1,15 +1,13 @@
 ---
 title: Features
-description: Everything Parley does today — planning poker, daily standup, a retrospective plugin, spaces, guest links, kudos, exports and themes.
+description: Everything Parley does today — planning poker, daily standup, retrospectives, spaces, guest links, kudos, exports and themes.
 ---
 
 import SectionIndex from "../../../components/SectionIndex.astro";
 
-Parley ships two built-in ceremonies: planning poker and a daily standup.
-Both live inside a space, both are live over a WebSocket, and both export to
-CSV. An enabled plugin can add another ceremony in the same full-room slot,
-in a sandboxed frame. The retrospective is that proof: it occupies the room
-without a core commit.
+Planning poker, daily standup and retrospective rooms are built in. All three
+run inside a space, update live over a WebSocket and export to CSV. Plugins
+can add other ceremonies in a sandboxed frame.
 
 What is in this section is what exists, checked against the source rather than
 the plan. Where something is deliberately absent it says so and points at the
@@ -19,7 +17,7 @@ place.
 <SectionIndex items={[
   { title: "Planning poker", href: "/features/planning-poker/", blurb: "Story queue, decks you can add to, hidden votes, and statistics that suit the deck." },
   { title: "Daily standup", href: "/features/daily-standup/", blurb: "Round-robin with a timer, carry-forward, and a blockers roundup." },
-  { title: "Retrospective (plugin)", href: "/features/retrospective/", blurb: "Columns, cards, hidden authorship, grouping, dots, and action items — installed, not compiled in." },
+  { title: "Retrospective", href: "/features/retrospective/", blurb: "Columns, cards, hidden authorship, grouping, votes and follow-up actions." },
   { title: "Spaces and passcodes", href: "/features/spaces-and-passcodes/", blurb: "A memorable link, an 8-character passcode, and a roster that shows who is where." },
   { title: "Guest links", href: "/features/guest-links/", blurb: "One URL into one room, for a day and up to 25 redemptions, and nothing else." },
   { title: "Presenting a room", href: "/features/presenting-a-room/", blurb: "A read-only, large-type view of a room for a shared screen or a Meet presentation." },

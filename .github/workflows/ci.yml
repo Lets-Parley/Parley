@@ -547,6 +547,17 @@ jobs:
           scripts/tests/compose-settings-test.sh "$output/parley-v1.2.3-compose.yml"
       - name: Smoke test Compose settings
         run: scripts/tests/compose-settings-smoke.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare Retro browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Verify native Retro on fresh Compose
+        run: scripts/tests/retro-image-smoke.sh parley:ci
+
       - name: Export image
         run: docker save parley:ci | gzip > parley-ci.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -593,6 +604,17 @@ jobs:
           docker logs parley-ci-fips-app > /tmp/parley-ci-fips-boot.txt 2>&1
           grep -q '"fips140":"on"' /tmp/parley-ci-fips-boot.txt \
             || { echo "FIPS image boot line is missing fips140=on"; cat /tmp/parley-ci-fips-boot.txt >&2; exit 1; }
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare Retro browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Verify native Retro on fresh Compose
+        run: scripts/tests/retro-image-smoke.sh parley:ci-fips
 
   buildx-arg-passthrough:
     name: build-push-action arg passthrough

@@ -5,7 +5,7 @@ description: "Parley's CSV export: the exact columns for each session kind, and 
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/poker/csv.go", "internal/poker/state.go", "internal/standup/csv.go", "internal/standup/state.go", "internal/standup/away.go", "internal/plugin/csv.go", "internal/session/csv.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/poker/csv.go", "internal/poker/state.go", "internal/standup/csv.go", "internal/standup/state.go", "internal/standup/away.go", "internal/retro/csv.go", "internal/retro/board/state.go", "internal/plugin/csv.go", "internal/session/csv.go"]} />
 
 ```
 GET /api/sessions/{id}/export.csv
@@ -64,13 +64,30 @@ The export is a local handoff; it does not create tracker issues or confirm link
 | `session` | The standup session's title |
 | `date` | The scheduled local date, or the UTC creation date for an unscheduled standup, in `YYYY-MM-DD` format |
 
+## Retrospective
+
+```csv
+session_id,session,date,ended_at,stage,revealed,type,item_id,column,group_id,group_title,text,edited,author,up_votes,down_votes,net_votes,stickers,owner,status,source_ids
+```
+
+Each row carries the room ID, title, creation date (UTC), optional end time
+(UTC), stage (0–3) and reveal flag. An empty board has just the header.
+
+- `note` includes the column and group, edit flag, revealed author name if
+  available, vote totals, net score and sticker kinds.
+- `action` includes the typed owner, `open` or `done` and linked note or group IDs.
+- `follow-up` includes the typed owner and `open`, `carry` or `done`.
+
+Sticker kinds and source IDs use a semicolon and space between entries.
+Voter and sticker owner identities stay private. This format is for reporting
+only. Parley cannot import it or roll a room back from it.
+
 ## Plugin-provided kinds
 
 A plugin ceremony has no fixed columns. The file is `id,kind,title,phase` plus
 one column per top-level field of the kind's wire `state` document — the same
 projection the room already broadcasts, never raw storage. Nested values are
-JSON. The retrospective plugin's document is `revealed`, `columns`, `cards`,
-`groups`, `actionItems`; card `authorId` is omitted until reveal.
+JSON.
 
 ## It exports only what you could already see
 
