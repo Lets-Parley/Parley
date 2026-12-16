@@ -21,7 +21,11 @@ Go modules and both npm applications use checked-in lock or checksum files.
 Dependabot checks Go modules, web and documentation npm packages, GitHub
 Actions, and Docker images every week and groups each ecosystem's updates.
 
-The Docker build uses digest-pinned Node, Go, and distroless base images. It
+The Docker build uses digest-pinned Node, Go, and distroless base images. Node
+and Go come from Amazon's public ECR mirror of the Docker official images
+(`public.ecr.aws/docker/library`), at the same digests Docker Hub serves; CI's
+Postgres and the release builders' BuildKit and binfmt images are pinned the
+same way. A digest pin makes the mirror unable to change what is built. It
 copies dependency manifests before source and copies only the source directories
 needed by each stage. The runtime remains a static Go binary in the non-root
 distroless image, with no shell or package manager. A `-fips` image is
