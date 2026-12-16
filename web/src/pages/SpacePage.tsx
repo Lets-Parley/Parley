@@ -351,7 +351,9 @@ export function SpacePage() {
       // state above survives, so nothing is written anywhere and no handle is
       // minted. Only the provider gate leaves the page, and only that case
       // needs something that survives the trip.
-      if (authMode.data?.mode === "oidc") {
+      // An unread mode (its read failed) parks too: a spare handle expires in
+      // five minutes, a missed one strands the visitor with nothing to type.
+      if (authMode.data?.mode !== "open") {
         await parkInvite(org, slug, invite.passcode ?? "");
       }
       setNeedName(true);
@@ -363,12 +365,15 @@ export function SpacePage() {
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
-    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading) return;
+    // The sign-in mode decides what attemptJoin does with the invite (park a
+    // handle, offer enrollment), and the code is already out of the address
+    // bar: going before that answer loses the invite under a provider.
+    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading || authMode.isLoading) return;
     setAutoJoined(true);
     // attemptJoin closes over this render's state; the guards above are what
     // keep it to a single run, not the dependency list.
     attemptJoin(invited);
-  }, [invited, autoJoined, isMember, me.isLoading]);
+  }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
 
   async function doJoin(invite: Invite = {}, note?: string) {
     if (joining.current) return;
@@ -384,9 +389,9 @@ export function SpacePage() {
       say(note ?? "You're seated — pull up a chair");
     } catch (e) {
       // Outside the org: the join door refuses before it looks at the code.
-      // Under a provider an invite may add them, so check the invite and ask
-      // first. A missing space is a different 404 and never offers anything.
-      if (errorCode(e) === "not_org_member" && authMode.data?.mode === "oidc" && (invite.handle || invite.passcode)) {
+      // Under a provider (or a mode that could not be read) an invite may add
+      // them, so check the invite and ask first; the server refuses the rest. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode !== "open" && (invite.handle || invite.passcode)) {
         setPending({});
         void previewEnroll(invite);
         return;

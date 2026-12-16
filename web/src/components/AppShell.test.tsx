@@ -385,10 +385,23 @@ describe("audit polish (#882)", () => {
     });
     const rows = document.querySelectorAll("[data-nav-person] [data-nav-row]");
     expect(rows[0].querySelector(".sr-only")?.textContent).toBe(", online");
-    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(", offline");
+    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(undefined);
+    expect(rows[1].textContent).not.toMatch(/away|offline/i);
     expect(rows[0].querySelector("[data-nav-name]")?.textContent).toBe("Kyle Bennett");
     expect(rows[0].querySelector("[data-nav-guest]")?.textContent).toBe("\u00b7 guest");
-    expect(rows[1].querySelector("[data-nav-where]")?.getAttribute("aria-hidden")).toBe("true");
+    expect(rows[1].querySelector("[data-nav-where]")).toBeNull();
+  });
+
+  it("lights someone in a room even when the presence feed does not name them", () => {
+    stubAuthMode("open");
+    renderShell({
+      members: [makePerson({ userId: "levi", name: "Levi Turner", at: { sessionId: "s2", title: "Retro" } })],
+      presence: [],
+    });
+    const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
+    expect(row.querySelector("[data-presence]")?.getAttribute("data-presence")).toBe("on");
+    expect(row.querySelector(".sr-only")?.textContent).toBe(", online");
+    expect(row.querySelector("[data-nav-where]")?.textContent).toMatch(/^in /);
   });
 
   it("never puts a sign-out in the open-mode account menu", async () => {
@@ -619,14 +632,14 @@ describe("AppShell room frame, round 2", () => {
     stubAuthMode("open");
     const { container } = renderShell({ members: roster.slice(0, 3) });
     const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
-    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "away", "away"]);
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["unknown", "unknown", "unknown"]);
   });
 
   it("lights only the members the presence feed names", () => {
     stubAuthMode("open");
     const { container } = renderShell({ members: roster.slice(0, 3), presence: ["derek"] });
     const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
-    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "on", "away"]);
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["unknown", "on", "unknown"]);
   });
 
   it("keeps a room's nav behind its toggle below 1800px and opens it from there", () => {
