@@ -26,6 +26,7 @@ import (
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/poker"
 	"github.com/lets-parley/parley/internal/poker/publication"
+	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/standup"
 	"github.com/lets-parley/parley/internal/store"
@@ -275,7 +276,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// only be a programming error — fail the process rather than serve a
 	// registry that is missing a kind.
 	kinds := session.NewRegistry()
-	for _, k := range []session.Kind{poker.Kind(), standup.Kind()} {
+	for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
 		if err := kinds.Register(k); err != nil {
 			panic(fmt.Sprintf("wiring session kinds: %v", err))
 		}

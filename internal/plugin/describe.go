@@ -74,7 +74,7 @@ func Describe(g Grant) DescribedGrant {
 		out.Permits = "Can write lines into this server's log, where they sit alongside Parley's own."
 	case CapabilitySessionRead:
 		if g.Scope == "" {
-			out.Permits = "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a planning poker or standup room, or any other plugin's rooms."
+			out.Permits = "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		} else {
 			out.Permits = fmt.Sprintf("Can read the live state of the %q room only, and then only if that room runs a ceremony this plugin provides: who is seated, which of them is looking at its panel, and whatever that ceremony records.", g.Scope)
 		}
@@ -83,14 +83,14 @@ func Describe(g Grant) DescribedGrant {
 		out.Limits = "Each completed room is linked to at most one successor. The host's space-member projection is withheld from signed-link guests."
 	case CapabilitySessionPatch:
 		if g.Scope == "" {
-			out.Permits = "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."
+			out.Permits = "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		} else {
 			out.Permits = fmt.Sprintf("Can change the live state of the %q room only, and then only if that room runs a ceremony this plugin provides — move that room's phase, reveal or hide what it is showing everyone in it.", g.Scope)
 		}
 	case CapabilitySessionAct:
 		// Coarse on purpose: there is no per-action grant, and the scope is not
 		// consulted (the bridge checks the capability name alone).
-		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator, in a room running a ceremony this plugin itself provides. It cannot act in a planning poker or standup room, or any other plugin's rooms."
+		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator, in a room running a ceremony this plugin itself provides. It cannot act in a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		out.Limits = "Parley checks each action as that viewer and allows only actions they may take in that room."
 	case CapabilityJobs:
 		out.Permits = "Can schedule its own work to run later on this server, outside any request a person made."

@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lets-parley/parley/internal/retro/board"
 )
 
 var (
@@ -118,6 +120,19 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if kind == "core.retro" {
+		if _, err := tx.Exec(ctx, "insert into retro_boards(session_id,document) values ($1,$2)", sess.ID, board.New()); err != nil {
+			return Session{}, fmt.Errorf("initializing retrospective: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+            insert into retro_predecessors(previous_session_id, session_id)
+            select id, $1 from sessions
+            where space_id = $2 and kind = $3 and ended_at is not null
+            order by ended_at desc, id desc limit 1
+            on conflict (previous_session_id) do nothing`, sess.ID, spaceID, kind); err != nil {
+			return Session{}, fmt.Errorf("claiming previous retrospective: %w", err)
+		}
 	}
 	if pluginOwned {
 		// The space row is still locked, so two creates cannot pick different
@@ -426,14 +441,24 @@ func (s *Sessions) Rename(ctx context.Context, id, spaceID, title string) error 
 // this is not something a client retries blind, and a 404 is the honest answer
 // when the id names nothing.
 func (s *Sessions) Delete(ctx context.Context, id, spaceID string) error {
-	tag, err := s.Pool.Exec(ctx, "delete from sessions where id = $1 and space_id = $2", id, spaceID)
-	if err != nil {
-		return err
+	_, err := s.DeleteReturningSuccessor(ctx, id, spaceID)
+	return err
+}
+
+// DeleteReturningSuccessor captures the live room to refresh before the
+// predecessor claim cascades away.
+func (s *Sessions) DeleteReturningSuccessor(ctx context.Context, id, spaceID string) (string, error) {
+	var next string
+	err := s.Pool.QueryRow(ctx, `
+        delete from sessions old where old.id=$1 and old.space_id=$2
+        returning coalesce((select s.id::text from retro_predecessors p
+            join sessions s on s.id=p.session_id
+            where p.previous_session_id=old.id and s.space_id=old.space_id
+            and s.kind=old.kind and s.kind='core.retro' and s.ended_at is null),'')`, id, spaceID).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNoSession
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNoSession
-	}
-	return nil
+	return next, err
 }
 
 // SessionSummary is a session plus what the space page shows beside it. None
@@ -470,8 +495,9 @@ type SessionSummary struct {
 	// actually received. This is deliberately narrower than the frozen trend
 	// day's "answered", which also counts "yesterday". Zero for every other
 	// kind.
-	Entries         int
-	EntriesAnswered int
+	Entries                  int
+	EntriesAnswered          int
+	RetroNotes, RetroActions int
 }
 
 // SummariesBySpace is ListBySpace plus each room's activity and progress, in
@@ -502,10 +528,13 @@ func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]Sess
 		select `+prefixedSessionCols+`,
 		       case when s.ended_at is not null then s.ended_at
 		            else greatest(s.created_at, s.facilitator_seen_at, s.speaker_started_at,
-		                          st.newest, e.newest, p.newest) end,
-		       st.total, st.estimated, e.total, e.answered
+		                          st.newest, e.newest, p.newest, r.updated_at) end,
+		       st.total, st.estimated, e.total, e.answered,
+               coalesce(jsonb_array_length(r.document->'cards'),0),
+               coalesce(jsonb_array_length(r.document->'actionItems'),0)
 		from (select `+sessionCols+`, speaker_started_at from sessions
 		      `+where+`) s
+        left join retro_boards r on r.session_id=s.id
 		cross join lateral (
 		    select count(*) filter (where planning_role='planning' and removed_at is null) as total,
 		           count(*) filter (where estimate is not null and ((parent_id is null and split_revision=0) or accepted_scope_revision=scope_revision) and planning_role='planning' and removed_at is null) as estimated,
@@ -530,7 +559,7 @@ func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]Sess
 		var x SessionSummary
 		if err := rows.Scan(&x.ID, &x.SpaceID, &x.Kind, &x.Title, &x.Config, &x.Phase,
 			&x.Revealed, &x.Version, &x.FacilitatorID, &x.FacilitatorSeenAt, &x.CreatedAt, &x.EndedAt, &x.ThrowsEnabled,
-			&x.LastActivityAt, &x.Stories, &x.StoriesEstimated, &x.Entries, &x.EntriesAnswered); err != nil {
+			&x.LastActivityAt, &x.Stories, &x.StoriesEstimated, &x.Entries, &x.EntriesAnswered, &x.RetroNotes, &x.RetroActions); err != nil {
 			return nil, fmt.Errorf("scanning a session summary: %w", err)
 		}
 		out = append(out, x)

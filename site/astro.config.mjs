@@ -38,8 +38,8 @@ export default defineConfig({
         starlightLlmsTxt({
           details:
             "Parley is open source (MIT), one Go binary plus Postgres, run by the team that uses it; there is no hosted service. " +
-            "Planning poker, daily standup and kudos are built in. The retrospective is a WebAssembly plugin: it is not in the image " +
-            "or chart. Plugins are signed .parley bundles (Ed25519). The operator trusts a signer, an admin of the default org uploads " +
+            "Planning poker, daily standup, retrospectives and kudos are built in. " +
+            "Plugins are signed .parley bundles (Ed25519). The operator trusts a signer, an admin of the default org uploads " +
             "bundles to the instance-wide catalog, and each org's admin installs them; every replica re-verifies a bundle against its " +
             "own trust set. Unsigned bundles run only with PLUGIN_ALLOW_UNSIGNED=true; legacy unsigned .wasm files in PLUGIN_DIR are " +
             "read, with a warning, only when no bundle is stored for that version. There is no public plugin registry. In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +

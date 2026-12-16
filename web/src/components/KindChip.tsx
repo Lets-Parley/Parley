@@ -1,3 +1,4 @@
+import { TtIcon } from "./TtIcon";
 import type { CSSProperties } from "react";
 import { kindLabel } from "../lib/kinds";
 
@@ -26,6 +27,8 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
       <Card size={size} />
     ) : kind === "standup" ? (
       <Round size={size} />
+    ) : kind === "core.retro" ? (
+      <TtIcon name="k-retro" size={size === "lg" ? 20 : 16} />
     ) : size === "lg" ? (
       // The picker offers plugin kinds too; they get one neutral piece.
       <Piece />

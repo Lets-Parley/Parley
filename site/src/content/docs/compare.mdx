@@ -29,7 +29,7 @@ standup bot for Slack and Microsoft Teams, so it is compared on standups only.
 | --- | --- | --- | --- | --- | --- | --- |
 | Planning poker | Built in | Built in | Built in ("Sprint Poker") | Built in | Built in | No |
 | Standups | Built in, live round-robin or async | Async check-ins | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Async standups in Slack and Teams |
-| Retrospectives | Plugin, not preinstalled | Built in | Built in, with several templates | Not stated | Built in | No |
+| Retrospectives | Built in | Built in | Built in, with several templates | Not stated | Built in | No |
 | Story mapping | No | Yes | No | Not stated | Not stated | No |
 | Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co | Yes, planitpoker.com | Yes, pointingpoker.com | Yes, geekbot.com |
 | Self-hosting | One Go binary plus Postgres | Single Go binary plus PostgreSQL | Node.js, PostgreSQL, Valkey (commercial license for production) | Not stated | Not stated | Not stated |
@@ -42,11 +42,8 @@ feature.
 
 - **Built in:** [planning poker](/features/planning-poker/), a
   [daily standup](/features/daily-standup/) that runs live (round-robin with a
-  per-person timer) or [async](/features/async-standup-guide/), and
-  [kudos](/features/kudos/).
-- **Retrospective:** a [plugin](/features/retrospective/) running in a Wasm
-  sandbox. It is not preinstalled: an operator builds the bundle, places it in
-  `PLUGIN_DIR`, and enables it for an org.
+  per-person timer) or [async](/features/async-standup-guide/),
+  [retrospectives](/features/retrospective/) and [kudos](/features/kudos/).
 - **No story mapping**, sprint board or other ceremonies today.
 - **Sign-in:** open mode (a display name only), or OpenID Connect. A
   facilitator can also mint a [guest link](/features/guest-links/) that admits
@@ -81,8 +78,7 @@ GitLab, Linear and Forgejo and write points back to Jira or Linear, and its
 retrospectives can be shared as PDF or Markdown. It states that "you won't find
 AI-driven features in the product".
 
-**Where Thunderdome is ahead:** story mapping, retrospectives without an extra
-install step, import from more trackers (GitHub, GitLab, Linear and Forgejo
+**Where Thunderdome is ahead:** story mapping, import from more trackers (GitHub, GitLab, Linear and Forgejo
 as well as Jira), writing points back, more sign-in options than
 Parley, and a hosted option if you do not want to run anything.
 
@@ -168,7 +164,7 @@ outbound standup integration is one signed webhook per space.
   async, with as little to run as possible, and keep everything inside your own
   network under the MIT license.
 - **Thunderdome** if you need story mapping, or want poker, retros and
-  check-ins in one self-hosted app without installing a plugin.
+  check-ins together with tracker write-back.
 - **Parabol** if retrospectives are the main event, you want a wide choice of
   templates and tracker integrations, or you would rather not host anything.
 - **PlanITpoker** or **Pointing Poker** if you only need quick, hosted poker

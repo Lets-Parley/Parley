@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -155,22 +156,28 @@ func TestAnUnscopedGrantSaysSoAndAScopedOneNamesIt(t *testing.T) {
 // A shipped plugin whose manifest asks for something the consent screen cannot
 // explain would tell every operator installing it "Do not grant it".
 func TestShippedPluginCapabilitiesAreAllRecognized(t *testing.T) {
-	raw, err := os.ReadFile("../../plugins/retrospective/manifest.json")
-	if err != nil {
-		t.Fatal(err)
+	paths, err := filepath.Glob("../../plugins/*/manifest.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("discovering shipped plugin manifests: %v", err)
 	}
-	var m struct {
-		Capabilities []Grant `json:"capabilities"`
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.Capabilities) == 0 {
-		t.Fatal("the retrospective manifest declares no capabilities; the test is reading the wrong thing")
-	}
-	for _, g := range m.Capabilities {
-		if d := Describe(g); strings.Contains(d.Permits, "does not recognize") {
-			t.Errorf("the retrospective asks for %q and the consent screen cannot explain it", g.Capability)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m struct {
+			Capabilities []Grant `json:"capabilities"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Capabilities == nil {
+			t.Fatalf("%s missing capabilities", path)
+		}
+		for _, g := range m.Capabilities {
+			if d := Describe(g); strings.Contains(d.Permits, "does not recognize") {
+				t.Errorf("%s asks for unknown capability %q", path, g.Capability)
+			}
 		}
 	}
 }
