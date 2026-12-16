@@ -248,12 +248,12 @@ describe("CatalogPage", () => {
     ] as unknown as typeof catalog.plugins;
     try {
       const { container } = renderApp(<CatalogPage />);
-      const card = await screen.findByRole("region", { name: /^retro/ });
+      const card = await screen.findByRole("region", { name: /^Retrospective/ });
       expect(card.textContent).toContain("2 versions");
-      expect(within(card).getByRole("heading").textContent).toBe("retro 1.1.0");
-      expect(card.textContent).toContain("Retrospective");
+      expect(within(card).getByRole("heading").textContent).toBe("Retrospective 1.1.0");
+      expect(card.textContent).toContain("retro · Signed · Room kind");
       await expectNoViolations(container);
-      await userEvent.click(within(card).getByRole("button", { name: "Details for retro" }));
+      await userEvent.click(within(card).getByRole("button", { name: "Details for Retrospective" }));
       expect(screen.getAllByText("Copy written by the server.")).toHaveLength(1);
       expect(screen.getByText(/adds kv/)).toBeTruthy();
       expect(screen.getAllByRole("row").length).toBeGreaterThanOrEqual(2);
@@ -271,7 +271,7 @@ describe("CatalogPage", () => {
     ] as unknown as typeof catalog.plugins;
     try {
       renderApp(<CatalogPage />);
-      await screen.findByRole("heading", { name: /^standup/ });
+      await screen.findByRole("heading", { name: /^Standup/ });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Type" }), "kinds");
       expect(screen.queryByRole("heading", { name: /^retro/ })).toBeNull();
       expect(screen.getByRole("list", { name: "Available plugins (1)" })).toBeTruthy();
@@ -461,7 +461,7 @@ describe("CatalogPage", () => {
 
     const refusals: Array<[string, () => Promise<Response>, string]> = [
       ["409", async () => new Response(JSON.stringify({ error: "another bundle already holds this plugin name and version" }), { status: 409 }), "another bundle already holds this plugin name and version"],
-      ["422", async () => new Response(JSON.stringify({ error: "the bundle is not signed by a key this instance trusts" }), { status: 422 }), "the bundle is not signed by a key this instance trusts"],
+      ["422", async () => new Response(JSON.stringify({ error: "the bundle is not signed by a key this instance trusts" }), { status: 422 }), "the bundle is not signed by a key this server trusts"],
       ["413", async () => new Response("", { status: 413 }), "That bundle is too large to upload."],
       ["a network error", async () => { throw new TypeError("Failed to fetch"); }, "Can't reach the server — check your connection and try again."],
     ];
@@ -490,6 +490,9 @@ describe("navigation", () => {
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
     // Instance-wide: the crumb names no org.
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe("Catalog");
-    expect(screen.getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
+    // The rail and the phone tab bar both name the page you are on.
+    const mains = screen.getAllByRole("navigation", { name: "Main" });
+    expect(mains.map((n) => n.hasAttribute("data-tabbar"))).toEqual([false, true]);
+    for (const n of mains) expect(within(n).getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
   });
 });

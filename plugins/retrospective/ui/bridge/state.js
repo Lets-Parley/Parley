@@ -75,9 +75,18 @@ export function boardOf(next) {
         id: a.id,
         text: words(a.text),
         owner: words(a.owner),
+        done: a.done === true,
         sourceIds: sources.filter(function (id) {
           return typeof id === "string";
         }),
+      };
+    }),
+    fromLastRetro: rows(b.fromLastRetro).map(function (item) {
+      return {
+        id: item.id,
+        text: words(item.text),
+        owner: words(item.owner),
+        status: item.status === "done" || item.status === "carry" ? item.status : "open",
       };
     }),
   };
@@ -125,6 +134,10 @@ export const ui = {
   // The sheet last placed from, for this visit. The frame has no storage.
   stickerSet: "vinyl",
 };
+
+export function isEnded(session = ui.session) {
+  return !!(session && typeof session.endedAt === "string" && session.endedAt);
+}
 
 export function cardById(id) {
   return ui.board.cards.filter(function (c) {

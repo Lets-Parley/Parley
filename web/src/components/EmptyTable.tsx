@@ -27,7 +27,7 @@ export function EmptyTable({
         <span className="absolute inset-x-1 bottom-0 top-11 rounded-[10px] border border-(color:--tt-line) bg-(--tt-sunken)" />
       </div>
       )}
-      <p className="font-display text-[1.75rem]">{heading}</p>
+      <h2 className="font-display text-[1.75rem] font-bold">{heading}</h2>
       <p className="max-w-[420px] text-center text-sm text-(color:--tt-ink-soft) text-pretty">{body}</p>
       {actions && <div className="flex flex-wrap items-center justify-center gap-2.5">{actions}</div>}
       {footnote && (

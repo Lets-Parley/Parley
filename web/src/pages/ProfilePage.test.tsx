@@ -432,7 +432,7 @@ describe("/profile Jira section", () => {
     sessionStorage.setItem("parley:jira-connect-org", JSON.stringify({ org: "acme", at: Date.now() }));
     openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
     await section();
-    await waitFor(() => expect(live()).toBe("Connected to acme"));
+    await waitFor(() => expect(live()).toBe("Connected to Jira site acme"));
   });
 
   it("ignores a stale return marker and clears it", async () => {
@@ -466,7 +466,7 @@ describe("/profile Jira section", () => {
   it("shows the connected site, and Disconnect confirms first", async () => {
     const calls = openJira({ acme: { connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false } });
     const s = await section();
-    expect(s.getByText("Connected to acme")).toBeTruthy();
+    expect(s.getByText("Connected to Jira site acme")).toBeTruthy();
     await userEvent.click(s.getByRole("button", { name: "Disconnect" }));
     const dlg = await screen.findByRole("dialog");
     expect(dlg.textContent).toMatch(/Atlassian account settings/);
@@ -489,13 +489,13 @@ describe("/profile Jira section", () => {
     expect(calls).toEqual(["PUT acme/connection/site"]);
     expect(pick.disabled).toBe(false);
     expect(document.activeElement).toBe(pick);
-    expect(await s.findByText("Connected to beta")).toBeTruthy();
+    expect(await s.findByText("Connected to Jira site beta")).toBeTruthy();
   });
 
   it("one site and none chosen: chooses it with one request", async () => {
     const calls = openJira({ acme: { connected: true, sites: [sites[0]], needsReconnect: false } });
     const s = await section();
-    expect(await s.findByText("Connected to acme")).toBeTruthy();
+    expect(await s.findByText("Connected to Jira site acme")).toBeTruthy();
     expect(calls).toEqual(["PUT acme/connection/site"]);
     expect(s.queryByText(/Choose/)).toBeNull();
   });
@@ -554,7 +554,7 @@ describe("/profile Jira section", () => {
     await userEvent.click(s.getByRole("button", { name: "Connect Jira" }));
     await s.findByRole("alert");
     await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "beta");
-    expect(await s.findByText("Connected to beta")).toBeTruthy();
+    expect(await s.findByText("Connected to Jira site beta")).toBeTruthy();
     expect(s.queryByRole("alert")).toBeNull();
     await userEvent.selectOptions(s.getByRole("combobox", { name: "Organization" }), "acme");
     expect(await s.findByRole("alert")).toBeTruthy();

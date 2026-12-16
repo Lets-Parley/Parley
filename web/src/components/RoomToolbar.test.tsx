@@ -14,17 +14,17 @@ const toolbar = (onAction = vi.fn()) =>
   render(<RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={onAction} />);
 const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Room options" }));
 
-it("Full celebrations is a checkbox item, on by default, on the app-wide calm preference", async () => {
+it("Celebration animations is a checkbox item, on by default, on the app-wide calm preference", async () => {
   toolbar();
   await openMenu();
-  const calm = screen.getByRole("menuitemcheckbox", { name: "Full celebrations" });
+  const calm = screen.getByRole("menuitemcheckbox", { name: "Celebration animations" });
   expect(calm.getAttribute("aria-checked")).toBe("true");
   await userEvent.click(calm);
   expect(localStorage.getItem("parley:calm")).toBe("1");
   expect(calm.getAttribute("aria-checked")).toBe("false");
 });
 
-it("under OS reduced motion Full celebrations stays focusable, reads off, and does not toggle", async () => {
+it("under OS reduced motion Celebration animations stays focusable, reads off, and does not toggle", async () => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media === "(prefers-reduced-motion: reduce)",
     media,
@@ -35,7 +35,7 @@ it("under OS reduced motion Full celebrations stays focusable, reads off, and do
   toolbar();
   await openMenu();
   await userEvent.keyboard("{End}");
-  const calm = screen.getByRole("menuitemcheckbox", { name: "Full celebrations · off (system setting)" });
+  const calm = screen.getByRole("menuitemcheckbox", { name: "Celebration animations · off (system setting)" });
   expect(document.activeElement).toBe(calm);
   expect(calm.getAttribute("aria-disabled")).toBe("true");
   expect(calm.getAttribute("aria-checked")).toBe("false");

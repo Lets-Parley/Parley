@@ -70,9 +70,9 @@ const opens = (name: RegExp) => async (body: HTMLElement) => void (await userEve
 const [bundlePhone, bundleWide] = dialogLeads(/^Done$/, opens(/^Add a bundle$/));
 export const LeadBundlePhone: Story = bundlePhone;
 export const LeadBundleWide: Story = bundleWide;
-const [detailsPhone, detailsWide] = dialogLeads(/^Close$/, opens(/^Details for lean-coffee$/), false);
+const [detailsPhone, detailsWide] = dialogLeads(/^Close$/, opens(/^Details for Lean coffee$/), false);
 export const LeadDetailsPhone: Story = detailsPhone;
 export const LeadDetailsWide: Story = detailsWide;
-const [installPhone, installWide] = dialogLeads(/^Install in Acme$/, opens(/^Install lean-coffee$/));
+const [installPhone, installWide] = dialogLeads(/^Install in Acme$/, opens(/^Install Lean coffee$/));
 export const LeadInstallPhone: Story = installPhone;
 export const LeadInstallWide: Story = installWide;

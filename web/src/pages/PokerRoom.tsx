@@ -1,5 +1,5 @@
 import { TouchHint } from "../components/Throws";
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
@@ -61,7 +61,7 @@ function dropFrames(i: number): Keyframe[] {
 }
 
 import { spacePath } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import {
   TRAY_CLEARANCE_PX,
@@ -206,6 +206,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
+  // The inline deck after a reveal, keyed to its round so a new round closes it.
+  const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
+  const overrideToggle = useRef<HTMLButtonElement>(null);
+  const overrideId = useId();
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
@@ -302,6 +306,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
   const hero = results ? heroOf(results, st.deck.values) : undefined;
+  const estimateCards = st.deck.values.filter((card) => card !== "?" && card !== "coffee");
+  const overrideValue = override && override.round === st.roundVersion ? override.value : null;
+  const closeOverrideOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || overrideValue == null) return;
+    e.stopPropagation();
+    setOverride(null);
+    overrideToggle.current?.focus();
+  };
   const tally = voteTally(seated, online, current?.votedUserIds ?? [], votes);
   // Who the round is still waiting for, by name. A count alone tells the room
   // that somebody is missing but not whether it is waiting on the one person
@@ -738,12 +750,25 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
     </p>
   ) : null;
+  const splitThis = current && canSplitCurrent && parkedDraftCount === 0 && (
+    <button
+      ref={splitEntry}
+      type="button"
+      data-neutral-control=""
+      className="tt-btn tt-btn-ghost tt-btn-sm touch-hit -ml-2.5 mt-1"
+      onClick={() => setDraftingParentId(current.id)}
+    >
+      Split this story
+    </button>
+  );
   const storyOnTable = current ? (
     <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
-      <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
-        {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
-        {current.ref ? <span className="tt-mono">{current.ref}</span> : currentOrdinal < 0 && <span>ad hoc · no ticket</span>}
-      </p>
+      {(current.ref || (currentOrdinal >= 0 && currentFamily)) && (
+        <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
+          {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
+          {current.ref && <span className="tt-mono">{current.ref}</span>}
+        </p>
+      )}
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
@@ -776,17 +801,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
         </p>
       )}
-      {canSplitCurrent && parkedDraftCount === 0 && (
-        <button
-          ref={splitEntry}
-          type="button"
-          data-neutral-control=""
-          className="tt-btn tt-btn-ghost tt-btn-sm touch-hit mt-1"
-          onClick={() => setDraftingParentId(current.id)}
-        >
-          Split this story
-        </button>
-      )}
+      {!phone && splitThis}
     </div>
   ) : ended ? null : (
     <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
@@ -821,6 +836,76 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
   );
+  // The quiet override: the room's deck inline, opened on `anchor` (the consensus, or the value
+  // already saved), so keeping it is no click and changing it is two.
+  // A committed parent takes only the team's Poker estimate (the server refuses facilitator-set).
+  const canOverride = current?.planningRole !== "context";
+  const overrideControls = (anchor: string, mark: "consensus" | "saved", label: string) => {
+    return (
+      <>
+        <button
+          ref={overrideToggle}
+          type="button"
+          className={buttonQuiet + " min-h-[44px]"}
+          aria-expanded={overrideValue != null}
+          aria-controls={overrideValue != null ? overrideId : undefined}
+          onClick={() => setOverride(overrideValue != null ? null : { round: st.roundVersion, value: anchor })}
+          onKeyDown={closeOverrideOnEscape}
+        >
+          {label}
+        </button>
+        {overrideValue != null && (
+          // Its own row under the verdict, so nothing in that row moves when it opens.
+          <div
+            id={overrideId}
+            role="group"
+            aria-label="Choose a different estimate"
+            data-override-deck=""
+            className="order-last flex basis-full flex-wrap items-center justify-start gap-2 pb-5 max-sm:justify-center"
+            onKeyDown={closeOverrideOnEscape}
+          >
+            <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: 0 }}>
+            {estimateCards.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === overrideValue}
+                data-consensus={v === anchor || undefined}
+                className="hand-card relative flex items-center justify-center"
+                style={{ "--w": "44px", fontSize: v.length > 3 ? ".75rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
+                onClick={() => setOverride({ round: st.roundVersion, value: v })}
+              >
+                {faceOf(v)}
+                {v === anchor && <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap text-[12px] font-semibold text-(color:--tt-ink-soft)"><span className="sr-only">, </span>{mark}</span>}
+              </button>
+            ))}
+            </div>
+            {overrideValue !== anchor && (
+              <button
+                type="button"
+                className={buttonQuiet + " min-h-[44px]"}
+                data-pending={(isAnswerPending && status === "live") || undefined}
+                aria-disabled={isAnswerPending || undefined}
+                onClick={() => {
+                  const value = overrideValue;
+                  const story = current!;
+                  void answerOnce(async () => {
+                    if (await run(() => action(env.id, "story", estimateRequest(story, value, st, true)), { refreshOnConflict: true, what: `save ${faceOf(value)} to ${story.ref || storyName(story)}` })) {
+                      setOverride(null);
+                      setAnnounceKey((k) => k + 1);
+                      setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
+                    }
+                  });
+                }}
+              >
+                Save {faceOf(overrideValue)} instead
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
   const roundVerdict = isFacilitator && !ended && current && (
     <>
       {!env.revealed ? (
@@ -847,18 +932,20 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            {/* Nothing left to deal: ending the session is what is left to do. */}
+            {/* Nothing left to deal: ending the room is what is left to do. */}
             {nextStoryButton || (!questionFan && (
               <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
-                End session
+                End room
               </button>
             ))}
+            {canOverride && estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
           </>
         ) : (
           // Nothing to offer when the room only played "?" or coffee:
           // there is no estimate in that round to write down.
           <>
           {results && hero && (hero.save ? (
+            <>
             <button
               key="save"
               data-after-reveal=""
@@ -881,6 +968,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
+            {canOverride && overrideControls(hero.save, "consensus", "Save a different value")}
+            </>
           ) : (
             hero.label === "median" && (
               // A silent gap here reads as a missing button with no
@@ -911,12 +1000,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   // The revealed round that settled on no card already offers Vote again as
-  // its primary; a Reset beside it was the same action under a second name.
+  // its primary; a second Vote again in the menu would repeat it.
   const isVoteAgainShown = Boolean(env.revealed && current && !(acceptedThisRound && current.estimate) && !hero?.save && !nextStoryButton);
   // The drafting table is tucked and inert, so its round controls stay out of
   // the menu until the drafts are parked or adopted.
   const isRoundMenuOpen = isFacilitator && !ended && !isDraftingOnTable;
   const roundItems: ReactNode[] = [];
+  // A phone has one row for the story's controls, so Split rides in the round menu.
+  if (phone && current && canSplitCurrent && parkedDraftCount === 0) {
+    roundItems.push(<button key="split" className={menuItem + " min-h-[44px]"} onClick={() => setDraftingParentId(current.id)}>Split this story</button>);
+  }
   if (isRoundMenuOpen && current) {
     if (current.parentId) {
       roundItems.push(
@@ -928,7 +1021,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (!isVoteAgainShown) {
       roundItems.push(
         <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
-          Reset
+          Vote again
         </button>,
       );
     }
@@ -951,7 +1044,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
       <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-(color:--tt-ink-mute)">
-        Doesn't reveal anything — the round waits for everyone who has joined, even if they've stepped away.
+        When on, auto-reveal also waits for people who stepped away.
       </span>
     </span>
   );
@@ -1021,7 +1114,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             aria-checked={st.antics ?? false}
             onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
           >
-            Table antics
+            Table effects
             <MenuSwitch />
           </button>
         )
@@ -1237,7 +1330,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           : // Deliberately not a live region: the cue line already announces
             // "n of m voted" on every change.
             waitingOn.length > 0 &&
-            `Waiting on ${waitingOn.length > 5 ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more` : waitingOn.join(", ")}${
+            `Waiting on ${listNames(waitingOn.length > 5 ? [...waitingOn.slice(0, 5), `${waitingOn.length - 5} more`] : waitingOn)}${
               tally.away > 0 ? ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}` : ""
             }`
       }
@@ -1313,7 +1406,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </div>
         </header>
         )}
-        {ended && toolbar}
 
         {fan && !ended && (
           <StoryTree
@@ -1397,6 +1489,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             enter={exit !== "none"}
             ready={!exiting}
             lead={lead === "summary"}
+            tools={ended ? toolbar : undefined}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
           />
           </div>
@@ -1520,7 +1613,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
       </div>
 
-      <div className="contents" hidden={phone && !ended && pane === "table"}>
+      {/* An ended phone room reads its stories once, in the summary above. */}
+      <div className="contents" hidden={phone && (ended || pane === "table")}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}
@@ -1655,19 +1749,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
       {confirmEnd && (
         <ConfirmDialog
-          title="End this session?"
-          action="End session"
+          title="End this room?"
+          action="End room"
           cancel="Keep playing"
           onCancel={() => setConfirmEnd(false)}
           onConfirm={async () => {
             setConfirmEnd(false);
             if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
-              say("Session closed — members can still open the results");
+              say("Room ended — members can still open the results");
             }
           }}
         >
           This ends the round for everyone at the table right now. The results stay in{" "}
-          the space and you can reopen the session afterwards.
+          the space and you can reopen the room afterwards.
         </ConfirmDialog>
       )}
 
@@ -1695,7 +1789,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             placeholder="Wrong room — see you in the retro"
             className="tt-input tt-textarea"
           />
-          <p className="mt-1 text-right font-mono text-[11px] text-(color:--tt-ink-mute)">
+          <p className="mt-1 text-right font-mono text-xs text-(color:--tt-ink-mute)">
             {removeMessage.length}/80
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
@@ -1731,8 +1825,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
       {confirmReset && (
         <ConfirmDialog
-          title="Reset this round?"
-          action="Reset votes"
+          title="Vote again on this story?"
+          action="Vote again"
           cancel="Keep votes"
           onCancel={() => setConfirmReset(false)}
           onConfirm={async () => {
@@ -1740,7 +1834,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             await reset();
           }}
         >
-          Votes are already on the table. Resetting clears{" "}
+          Votes are already on the table. Voting again clears{" "}
           {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
           round — it can't be undone.
         </ConfirmDialog>

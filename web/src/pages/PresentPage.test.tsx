@@ -108,7 +108,7 @@ describe("PresentPage", () => {
 
   it("marks a finished session on the shared display", () => {
     show({ ...poker(true), endedAt: "2026-10-23T12:00:00Z" });
-    expect(screen.getByText("Session ended")).toBeTruthy();
+    expect(screen.getByText("Room ended")).toBeTruthy();
   });
 
   it("shows values and the summary once the round is revealed", async () => {
@@ -380,7 +380,7 @@ describe("PresentPage", () => {
     env.state.currentStoryId = null;
     show(env);
     expect(screen.getByRole("heading", { name: "2 of 3 estimated · 8 points" })).toBeTruthy();
-    expect(screen.getByText("1 not estimated")).toBeTruthy();
+    expect(screen.getByText("1 without a settled estimate")).toBeTruthy();
     const items = within(screen.getByRole("list", { name: "Estimated" })).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual(["First5", "Second3"]);
   });

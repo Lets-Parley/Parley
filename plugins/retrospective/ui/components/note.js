@@ -2,7 +2,7 @@ import { bag } from "../utils/bag.js";
 import { GLYPH } from "../assets/glyphs.js";
 import { el, icon, setText } from "../utils/dom.js";
 import { plural, short } from "../utils/text.js";
-import { actionsFrom, ui, view } from "../bridge/state.js";
+import { actionsFrom, isEnded, ui, view } from "../bridge/state.js";
 import { buildPerson, personById, showPerson } from "./people.js";
 import { animate, motionOn, POP, tick } from "../utils/motion.js";
 import { sayAgain } from "./notices.js";
@@ -35,7 +35,7 @@ export function buildNote(id) {
     voting: false,
     box: el("input", { type: "checkbox" }),
     grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     // The words are a stop for the Tab key: it is from here, and not from a
     // button, that the note's single-letter keys are heard.
     text: el("p", { class: "note-text", dir: "auto", tabindex: 0 }),
@@ -61,12 +61,12 @@ export function buildNote(id) {
   note.scoreTag = el("span", { class: "score" }, [note.scoreText]);
   note.tally = el("div", { class: "tally", role: "img" }, [note.scoreTag, note.split]);
   note.tally.hidden = true;
-  note.rx = el("div", { class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
+  note.rx = el("div", { "data-room-edit": "", class: "rx" }, [note.target, note.add, note.up.btn, note.down.btn]);
   note.target.appendChild(note.targetCount);
   note.el = el("li", { class: "note" }, [
-    el("span", { class: "lead" }, [note.grip, note.pick]),
+    el("span", { "data-room-edit": "", class: "lead" }, [note.grip, note.pick]),
     note.text,
-    el("span", { class: "trail" }, [note.more]),
+    el("span", { "data-room-edit": "", class: "trail" }, [note.more]),
     note.chips,
     note.author.el,
     note.rx,
@@ -124,6 +124,7 @@ export function buildNote(id) {
     editNote(id);
   });
   note.el.addEventListener("keydown", function (ev) {
+    if (isEnded()) return;
     // A letter is a shortcut only when focus is on the note itself or on
     // its words: never from a button, a box that is being typed in, or a
     // sticker, and never while the note's own editor is open. Otherwise
@@ -175,7 +176,7 @@ export function saysHowToMove(grip, owner) {
 // The control focus goes to when it is sent to a note: its checkbox while
 // notes are being picked, its menu button otherwise.
 export function leadOf(note) {
-  return note.pick.hidden ? note.more : note.box;
+  return isEnded() ? note.text : note.pick.hidden ? note.more : note.box;
 }
 
 // The vote control is quiet until a note has votes: "Vote" at zero, the
@@ -228,7 +229,7 @@ export function patchNote(note, card) {
   }
   note.votes = card.up + ":" + card.down;
 
-  note.target.hidden = ui.board.stage !== 3 && linked === 0;
+  note.target.hidden = linked === 0;
   note.target.classList.toggle("linked", linked > 0);
   note.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from: " + brief + ". Open." : "Start an action from: " + brief);
   note.targetCount.hidden = linked === 0;

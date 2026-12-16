@@ -27,7 +27,7 @@ const TYPE: [string, string, number, string?][] = [
   ["micro", "--tt-font-sans", 600], ["code", "--tt-font-mono", 500],
 ];
 const SPACE = ["s1", "s2", "s3", "s4", "s5", "s6", "s8", "s10", "s12"];
-const RADII = ["r-control", "r-card", "r-dialog", "r-table", "r-round", "r-menu-row", "r-tooltip", "r-toast"];
+const RADII = ["r-control", "r-card", "r-dialog", "r-table", "r-round", "r-menu-row", "r-tooltip", "r-badge", "r-toast"];
 const MOTION = ["ease-out", "ease-in", "dur-quick", "dur-move"];
 
 const label: CSSProperties = { font: "600 var(--tt-t-micro) var(--tt-font-sans)", color: "var(--tt-ink)" };

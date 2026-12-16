@@ -12,3 +12,10 @@ const BIDI_FORMAT =
 export function safeDisplayName(name: string): string {
   return name.replace(BIDI_FORMAT, "");
 }
+
+const EN_LIST = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
+
+/** A list of names as US English prose, serial comma included: "Ana, Bo, and Cy". */
+export function listNames(items: string[]): string {
+  return EN_LIST.format(items);
+}

@@ -48,16 +48,16 @@ export const SETTLE = bag({
   blocker: "scale(1.1,.86)",
   laugh: "rotate(15deg) scale(1.08)",
 });
-// Each color takes its hue from a host token and fixes how light and how
-// strong it is, so a sticker reads the same on a light note and a dark one.
+// Each color is a Tabletop token as it is on a card, which is light in both
+// themes, so a sticker reads the same on every note.
 export const INKS = [
-  ["me-too", "settled", ".6 .13 h"],
-  ["thanks", "stop", ".72 .14 calc(h - 14)"],
-  ["idea", "brass", ".87 .15 calc(h + 8)"],
-  ["quick-win", "go", ".68 .13 h"],
-  ["chat", "accent", ".64 .11 h"],
-  ["blocker", "stop", ".57 .19 h"],
-  ["laugh", "brass", ".8 .16 calc(h - 22)"],
+  ["me-too", "#14171F"],
+  ["thanks", "#B8301F"],
+  ["idea", "#F0B429"],
+  ["quick-win", "#14594B"],
+  ["chat", "#474F5E"],
+  ["blocker", "#B8301F"],
+  ["laugh", "#F0B429"],
 ];
 export const STAMPS = bag();
 MEANINGS.forEach(function (m) {

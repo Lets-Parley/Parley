@@ -2,7 +2,7 @@ import { SETTLE, STAMPS, UNKNOWN_KIND } from "../assets/stickers.js";
 import { NOT_KNOWN_MINE, ONLY_PRESSER } from "../constants/board.js";
 import { contains, el, setText, sync } from "../utils/dom.js";
 import { idsOf } from "../utils/text.js";
-import { cardById, ui, view } from "../bridge/state.js";
+import { cardById, isEnded, ui, view } from "../bridge/state.js";
 import {
   animate, FLICK, motionOn, NUDGE, rectOf, SLAP,
 } from "../utils/motion.js";
@@ -27,7 +27,7 @@ function buildStamp(s) {
   const id = s.id;
   const kind = STAMPS[s.kind];
   const stamp = { cardId: s.cardId, timer: 0, at: 0, art: stickerArt(s.kind) };
-  stamp.btn = el("button", { type: "button", class: stickerClass(s.kind), "aria-describedby": "stamp-help", "aria-haspopup": "menu" }, [stamp.art]);
+  stamp.btn = el("button", { type: "button", "data-sticker-control": "", class: stickerClass(s.kind), "aria-describedby": "stamp-help", "aria-haspopup": "menu" }, [stamp.art]);
   stamp.el = el("li", {}, [stamp.btn]);
 
   stamp.btn.addEventListener("keydown", function (ev) {
@@ -294,9 +294,9 @@ export function layoutStickers(ids) {
       const c = centerOf(stampAt[s.id] || s, m.box);
       stamp.btn.classList.toggle("over", w.width > 0 && w.height > 0 && c[0] + r > w.left && c[0] - r < w.left + w.width && c[1] + r > w.top && c[1] - r < w.top + w.height);
     });
-    // The plus is there while this viewer can add one.
-    const full = roomOn(m.cardId) === 0 || leftFor(m.cardId) === 0;
-    if (m.note.add.hidden !== full) m.note.add.hidden = full;
+    // Stickers are added from the note's menu, as in the core rooms'
+    // cards: the note keeps only its votes in sight.
+    if (!m.note.add.hidden) m.note.add.hidden = true;
   });
 }
 
@@ -344,6 +344,7 @@ export function patchStamps() {
           }
         }
         stamp.at = i;
+        stamp.btn.disabled = isEnded();
         putAt(stamp.btn, stampAt[s.id] || s);
         // The tilt is the vinyl set's. Pixel art is drawn square to the
         // screen, so the stored tilt of a pixel sticker is not used.
@@ -384,7 +385,7 @@ export function patchStamps() {
   if (held && held !== document.activeElement && held.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
   // The sticker this viewer just placed takes focus, so the arrow keys can
   // move it at once; unless they have already gone on to something else.
-  if (claimed) {
+  if (claimed && !isEnded()) {
     const now = document.activeElement;
     if (now === document.body || contains(view.notes[claimed.cardId].el, now)) claimed.btn.focus({ preventScroll: true });
   }
