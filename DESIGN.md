@@ -285,7 +285,7 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 - Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Composite tokens (focus rings, felt rail, seat rings, the felt image) resolve at the scope root: overriding `--tt-focus` inside a component does not re-theme `--tt-focus-ring`; re-declare the composite.
 - The phone breakpoint is `max-width: 760px`, written literally because a custom property cannot sit in a media query.
-- The Maritime `--color-*` tokens stay declared in `tokens.css`. Seventeen are declared; the sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
+- The Maritime `--color-*` tokens stay declared in `tokens.css`. The sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
 
 ### Known gaps in shipped code
 
@@ -313,7 +313,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 ### Tertiary
 - **Stop Red** (`stop`, wash `stop-wash`): the confirming step of a destructive action, errors, stop text on a destructive row or link, danger-band edges. Dark uses `dark-stop` for text and edges, `dark-stop-solid` for fills, `dark-stop-wash` for washes.
 - **Link Blue** (`link`, dark `dark-link`): declared and contrast-tested, with no shipped use; inline links are ink with a Line Strong underline.
-- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo tile, and the dismiss chip on felt (a 6px rounded square, since round is for people).
+- **Card Navy** (`card-back`) and **Card Cream** (`card-face`, dark `dark-card-face`): playing cards, the logo (two cream cards, the front one an 8, on a navy tile; one drawing, `Logo` in `Brand.tsx`), and the dismiss chip on felt (a 6px rounded square, since round is for people).
 
 ### Neutral
 - **Ground** (`ground`), **Surface** (`surface`), **Raised** (`raised`, equal to Surface in light), **Sunken** (`sunken`), **Line** (`line`, hairlines only), **Line Strong** (`line-strong`, the 3:1 boundary of a control), **Ink Soft** (`ink-soft`), **Ink Mute** (`ink-mute`).

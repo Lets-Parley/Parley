@@ -40,7 +40,7 @@ rendered from Parley's existing mark (`web/public/favicon.svg`) — see
 Required, 220x140 pixels.
 
 A simple on-brand banner: Parley's mark plus wordmark on the product's own
-navy (`#1D4E6E`). Not a screenshot — a marketing graphic, same as the icon.
+navy (`#1B2440`). Not a screenshot — a marketing graphic, same as the icon.
 
 ## Screenshots (`screenshot-*.png`)
 

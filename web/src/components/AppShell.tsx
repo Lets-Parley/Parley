@@ -404,7 +404,7 @@ export function AppShell({
       {!guest && (
         <nav aria-label="Main" data-rail="" inert={drawerOpen}>
           <Link to="/" aria-label="Parley home" data-logo="">
-            <TtIcon name="mark" size={20} />
+            <Logo size={36} />
           </Link>
           {places.map((p) => (
             <Link key={p.id} to={p.to} aria-current={here === p.id ? "page" : undefined}>

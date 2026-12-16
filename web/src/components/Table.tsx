@@ -933,7 +933,7 @@ export function Table({
         data-cue={cueState ?? "off"}
         data-reveal-ring={revealRing || undefined}
         // Antics: room under the cards for the deepest sink plus its overshoot.
-        className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-go" : ""}`}
+        className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-(--tt-felt-ink)" : ""}`}
         style={{
           background: field,
           "--ring-iy": `${RING_INSET.y}px`,

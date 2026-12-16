@@ -168,7 +168,7 @@ export const UNGATED_TOKENS: { token: string; why: string }[] = [
     why: "brass is a ground for `accent-ink`, never for `ink`. The pair the UI draws is gated; this one is not rendered anywhere.",
   },
   {
-    token: "card-back, pip",
+    token: "card-back",
     why: "not themeable at all — the playing-card faces are artwork, not palette.",
   },
   {
