@@ -810,11 +810,18 @@ describe("PresentPage shared screen", () => {
   });
 
   it("closes the tab on Escape", () => {
+    // Fake timers for the same reason as Exit above.
+    vi.useFakeTimers();
     const close = vi.spyOn(window, "close").mockImplementation(() => {});
-    show(poker(false));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(close).toHaveBeenCalledTimes(1);
-    close.mockRestore();
+    try {
+      show(poker(false));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      close.mockRestore();
+    }
   });
 
   it("shows where to join from the room's space", () => {
