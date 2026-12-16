@@ -4,7 +4,7 @@ import {
   HINTS, LATE_MS, REFUSALS, STEPS, WAIT_MS,
 } from "../constants/board.js";
 import { idsOf, plural, short } from "../utils/text.js";
-import { columnTitle, ui } from "./state.js";
+import { columnTitle, isEnded, ui } from "./state.js";
 import { facilitator, ownerOf, viewerRole } from "../components/people.js";
 import { hideToast, notify, retract } from "../components/notices.js";
 import { clockFace } from "../components/timer.js";
@@ -27,6 +27,10 @@ import { saidKind, topOf } from "../features/sticker-layout.js";
 let watching = [];
 
 export function propose(action, payload, how) {
+  if (isEnded()) {
+    if (how.settle) how.settle("refused");
+    return null;
+  }
   const item = { landed: how.landed, settle: how.settle || function () {}, unsure: how.unsure, refused: bag(how.refused), yesIsEnough: how.yesIsEnough, says: how.says };
   const unsent = function () {
     refuse(item, "That could not be sent. Try again.");
@@ -238,7 +242,14 @@ export function describeChanges(before, after) {
     })[0];
     if (!now) said.push("Action removed: " + short(old.text) + ".");
     else if (now.sourceIds.join() !== old.sourceIds.join()) said.push("The notes behind an action changed: " + short(now.text) + ".");
+    if (now && now.done !== old.done) said.push((now.done ? "Marked done: " : "Reopened: ") + short(now.text) + ".");
     if (now && now.owner !== old.owner) said.push((now.owner ? ownerOf(now.owner).name + " now owns: " : "Nobody owns: ") + short(now.text) + ".");
+  });
+  after.fromLastRetro.forEach(function (item) {
+    const old = before.fromLastRetro.find(function (other) { return other.id === item.id; });
+    if (old && old.status !== item.status) {
+      said.push((item.status === "done" ? "Marked done: " : "Will carry again: ") + short(item.text) + ".");
+    }
   });
   return said.join(" ");
 }

@@ -7,6 +7,7 @@ import {
   api,
   errorCode,
   errorText,
+  isLiveRoom,
   type Deck,
   type Person,
   type SessionSummary,
@@ -19,7 +20,7 @@ import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
 import { KindChip } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
 import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
@@ -176,17 +177,14 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// British English only for the serial comma: "Dana, Bojan and Jalynn", which
-// is how the page has always joined a list of names.
-const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
 /** The day a session was made: the time if that was today, the date otherwise. */
 function sessionDate(iso: string): string {
   const d = new Date(iso);
   if (daysAgo(iso) === 0) {
-    return `Today · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `Today · ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
   }
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
 
@@ -201,7 +199,7 @@ function whoIsIn(s: SessionSummary): string {
   if (named.length === 0) return "";
   const more = s.here - named.length;
   const all = more > 0 ? [...named, `${more} more`] : named;
-  return `${names.format(all)} ${all.length === 1 ? "is" : "are"} in`;
+  return `${listNames(all)} ${all.length === 1 ? "is" : "are"} in`;
 }
 
 export function SpacePage() {
@@ -403,7 +401,7 @@ export function SpacePage() {
   }
 
   if (space.isLoading) {
-    return <Pending>Finding the table…</Pending>;
+    return <Pending>Finding the space…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
   // running, a background refetch failure sets isError while the cached space
@@ -411,7 +409,7 @@ export function SpacePage() {
   // working page with an error on one flaky response.
   if (!space.data) {
     return (
-      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
+      <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />
     );
   }
 
@@ -532,8 +530,8 @@ export function SpacePage() {
   const q = query.trim().toLowerCase();
   const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
   // Ended beats any count: a room that has ended is never live.
-  const live = open.filter((s) => s.here > 0);
-  const idle = open.filter((s) => s.here === 0);
+  const live = open.filter(isLiveRoom);
+  const idle = open.filter((s) => !isLiveRoom(s));
   const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.
@@ -625,13 +623,13 @@ export function SpacePage() {
 
           {all.length === 0 ? (
             <EmptyTable
-              heading="Nothing on the table yet"
-              body={`Share the link from Invite above, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              heading="No rooms yet"
+              body={`Share the link from Invite above, then start a room. Everyone in ${sp.name} can pull up a chair.`}
               actions={
                 <>
                   {offered.some((k) => k.id === "poker") && (
                     <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
-                      Start a poker round
+                      Start a poker room
                     </button>
                   )}
                   {offered.some((k) => k.id === "standup") && (
@@ -836,10 +834,13 @@ function Details({ s }: { s: SessionSummary }) {
   return p?.kind === "poker" && p.total > 0 ? <Agreement text={progressText(p)} part={p.settled} of={p.total} /> : null;
 }
 
-/** Minutes a room ran, from its creation to its close. */
+/** How long a room ran, from its creation to its close: minutes, then hours, then days. */
 function ranFor(s: SessionSummary): string {
   const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
-  return `${min} min`;
+  if (min < 60) return `${min} min`;
+  if (min < 180) return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
 /**
@@ -1164,7 +1165,7 @@ export function RoomManageModal({
     try {
       await api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed });
       onChanged();
-      say("Session renamed");
+      say("Room renamed");
       onClose();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not rename this room.");
@@ -1384,7 +1385,7 @@ export function NewSessionModal({
             in the tab order and its focus ring lands on the chip. */}
         {/* A legend's own top margin is not laid out inside its fieldset, so
             the fieldset carries the mt-4 the old "Kind" span had. */}
-        {/* Arriving from "Start a poker round", the kind is already the
+        {/* Arriving from "Start a poker room", the kind is already the
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">
@@ -1470,11 +1471,11 @@ export function NewSessionModal({
                       hold 8-character ordinals ("smallest", "largerly"), which
                       a fixed-width chip on a nowrap row ran together into an
                       unreadable smear at 375px. */
-                  <span className="mt-2 flex flex-wrap gap-1">
+                  <span className="mt-2 flex flex-wrap gap-0.5">
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-[3px] font-mono text-xs"
                       >
                         {v}
                       </span>

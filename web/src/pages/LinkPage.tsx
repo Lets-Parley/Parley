@@ -91,7 +91,7 @@ export function LinkPage() {
 
   if (!token) {
     return (
-      <DeadEnd title="No seat at this table" why={`${DEAD_LINK} Check that you copied the whole link.`} />
+      <DeadEnd title="No seat in this room" why={`${DEAD_LINK} Check that you copied the whole link.`} />
     );
   }
 

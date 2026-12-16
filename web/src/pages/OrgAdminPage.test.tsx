@@ -481,7 +481,7 @@ describe("org admin hub", () => {
     it("deletes only once the exact space name is typed", async () => {
       const { dialog } = await open();
       const d = within(dialog);
-      expect(d.getByText(/every session in this space and its history/i)).toBeTruthy();
+      expect(d.getByText(/every room in this space and its history/i)).toBeTruthy();
       // A quiet entry point: red waits for the confirming step.
       const entry = d.getByRole("button", { name: "Delete this space…" });
       expect(entry.classList.contains("tt-btn-danger")).toBe(false);
@@ -532,9 +532,9 @@ describe("org admin hub", () => {
       expect(within(dialog).getByText("Unlisted")).toBeTruthy();
     });
 
-    it("warns that claiming gives full access to sessions and history before claiming", async () => {
+    it("warns that claiming gives full access to rooms and history before claiming", async () => {
       const { dialog } = await open("Empty room");
-      expect(within(dialog).getByText(/full access to its sessions/)).toBeTruthy();
+      expect(within(dialog).getByText(/full access to its rooms/)).toBeTruthy();
       await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space…" }));
       expect(mutations()).toEqual([]);
       await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space" }));
@@ -662,7 +662,7 @@ describe("org admin hub", () => {
       expect(alert.textContent).toMatch(/promoted from its existing members/);
       // Archiving never unblocks a revoke; only a delete or a newcomer does.
       expect(alert.textContent).toMatch(/Archiving does not help/);
-      expect(alert.textContent).toMatch(/destroys its sessions and history/);
+      expect(alert.textContent).toMatch(/destroys its rooms and history/);
       expect(alert.textContent).toMatch(/somebody joins/);
       expect(alert.textContent).not.toMatch(/Archive or/);
       expect(within(dialog).queryAllByRole("link")).toHaveLength(0);
@@ -874,15 +874,15 @@ describe("org admin hub", () => {
       const design = (await screen.findByText("Design crit")).closest("tr")!;
       expect(design.querySelector("[data-subline]")!.textContent).toBe("Listed");
       const orphan = screen.getByText("Orphaned").closest("tr")!;
-      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedProtected");
-      // Listed wears an eye, Unlisted an eye with a slash, Protected a lock.
+      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedJoin code");
+      // Listed wears an eye, Unlisted an eye with a slash, Join code a lock.
       expect(design.querySelectorAll("[data-subline] svg")).toHaveLength(1);
       expect(design.querySelector("[data-subline] svg circle")).not.toBeNull();
       expect(orphan.querySelectorAll("[data-subline] svg")).toHaveLength(2);
       expect(orphan.querySelector("[data-subline] svg rect")).not.toBeNull();
-      // On desktop, Protected is its own badge beside Unlisted in Access.
+      // On desktop, Join code is its own badge beside Unlisted in Access.
       const access = orphan.querySelector('td[data-label="Access"]')!;
-      expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Protected"]);
+      expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Join code"]);
     });
 
     it("says last seen as Today/Yesterday with 24-hour time, then the date, and the year only outside this one", () => {

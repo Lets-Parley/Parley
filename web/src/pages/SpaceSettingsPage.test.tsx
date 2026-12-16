@@ -95,7 +95,7 @@ vi.mock("../lib/api", async () => {
       }
       if (path.endsWith("/standup-webhook")) {
         calls.push([method, path, body]);
-        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance");
+        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted");
         // A held read answers with what the server had when it was asked.
         const asked = webhook;
         if (method === "GET" && holdHookGet) {
@@ -263,7 +263,7 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText(/Only an owner can manage this space/)).toBe(null);
-    expect(screen.getByText("Finding the table…")).toBeTruthy();
+    expect(screen.getByText("Finding the space…")).toBeTruthy();
   });
 
   it("locks out the page rather than spinning forever when identity fails to load", async () => {
@@ -353,21 +353,26 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#access", "#people", "#rooms", "#integrations", "#danger",
+      "#access", "#guests", "#people", "#rooms", "#integrations", "#danger",
     ]);
+    // Guest links are per room, so they sit in their own band, outside the Access card.
+    const guests = document.getElementById("guests")!;
+    expect(within(guests).getByRole("heading", { level: 2, name: "Guest links" })).toBeTruthy();
+    expect(within(guests).getByRole("button", { name: "Create link" })).toBeTruthy();
+    expect(within(document.getElementById("access")!).queryByRole("button", { name: "Create link" })).toBeNull();
     // The index replaces the rooms list, and drops the footer link to the page
     // you are already on.
     expect(nav.queryByRole("button", { name: "New room" })).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["access", "people", "rooms", "integrations", "danger"]) {
+    for (const id of ["access", "guests", "people", "rooms", "integrations", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Access", "People", "Rooms", "Integrations", "Danger zone",
+      "Access", "Guest links", "People", "Rooms", "Integrations", "Danger zone",
     ]);
     expect(main.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
+      "Behind a join code, and unlisted", "Who can find it", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
     ]);
   });
 
@@ -1132,13 +1137,13 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     const listedBtn = within(card).getByRole("button", { name: "Listed" }) as HTMLButtonElement;
     await waitFor(() => expect(listedBtn.disabled).toBe(true));
     expect(document.getElementById(listedBtn.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.",
+      "Listing needs sign-in. This server has no accounts, so every visitor would count as the org.",
     );
     expect((within(card).getByRole("button", { name: "Unlisted" }) as HTMLButtonElement).disabled).toBe(false);
     expect(writes()).toEqual([]);
   });
 
-  it("titles a member's page for what it holds, with no index, and names at most two owners", async () => {
+  it("titles a member's page for what it holds, with no index, and names its owners", async () => {
     view = {
       ...base,
       members: [
@@ -1152,7 +1157,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Decks and schedule" })).toBeTruthy();
     expect(screen.getByText(/Only an owner can manage this space/).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 2 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, and Ed. You can see the decks and the standup schedule here.",
     );
     expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
@@ -1202,7 +1207,7 @@ describe("SpaceSettingsPage round 2", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const door = await screen.findByRole("group", { name: "Anyone who visits can walk in" });
     expect(door.querySelector("p")?.textContent).toBe(
-      "This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
+      "This server has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
     );
     expect(screen.queryByText(/Anyone in/)).toBeNull();
   });
@@ -1214,11 +1219,11 @@ describe("SpaceSettingsPage round 2", () => {
     expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector(".tt-nm")?.firstChild?.textContent)).toEqual(["Ada", "Cy", "Bob", "Di"]);
   });
 
-  it("names two owners and counts the third", async () => {
-    view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
+  it("names five owners and counts the rest", async () => {
+    view = { ...base, members: [person("ada", "Ada", "member"), ...["Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"].map((n) => person(n.toLowerCase(), n, "owner"))] } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 1 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, Ed, Flo, and 2 more. You can see the decks and the standup schedule here.",
     );
   });
 
@@ -1268,8 +1273,8 @@ describe("SpaceSettingsPage round 3", () => {
     view = { ...base, visibility: "org" } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await screen.findByRole("group", { name: "Behind a join code, and listed" });
-    await waitFor(() => expect(screen.getByText(/Every visitor to this instance can find it/)).toBeTruthy());
-    expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
+    await waitFor(() => expect(screen.getByText(/Every visitor to this server can find it/)).toBeTruthy());
+    expect(await removeCodeText()).toBe("Every visitor to this server can find it and join without a code. You can add one again any time.");
   });
 
   it("shows a guest link minted on the default room when the rooms arrive after mount", async () => {
@@ -1341,8 +1346,9 @@ describe("SpaceSettingsPage standup webhook", () => {
   it("says webhooks are off when the instance is not configured, with no form", async () => {
     webhookOff = true;
     open();
-    expect(await screen.findByText(/Webhooks are off on this instance/)).toBeTruthy();
-    expect(screen.getByText(/PLUGIN_SECRET_KEY/)).toBeTruthy();
+    expect(await screen.findByText(/Webhooks are off on this server/)).toBeTruthy();
+    // The server's sentence says "this instance"; the page says one word for it.
+    expect(screen.getByText(/PLUGIN_SECRET_KEY/).textContent).toBe("Webhooks are off on this server. standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted");
     expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
   });
 

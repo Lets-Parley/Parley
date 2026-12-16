@@ -12,10 +12,12 @@ describe("MemberCard", () => {
     renderApp(
       <MemberCard member={makePerson({ name: "Priya Raman" })} isYou={false} onClose={() => {}} />,
     );
-    expect(screen.getByText("not in a session right now")).toBeTruthy();
+    expect(screen.getByText("not in a room right now")).toBeTruthy();
     expect(screen.getByText("Nothing to join yet")).toBeTruthy();
-    expect(screen.queryByText("Already at this table")).toBeNull();
-    expect(screen.queryByText("at this table now")).toBeNull();
+    expect(screen.queryByText("Already in this room")).toBeNull();
+    expect(screen.queryByText("in this room now")).toBeNull();
+    // Nothing to join, so nothing to say about who may join.
+    expect(screen.queryByText(/spaces you're a member of/)).toBeNull();
   });
 
   it("still reads as seatless when a session is open but the member is not in one", () => {
@@ -40,7 +42,8 @@ describe("MemberCard", () => {
         onClose={onClose}
       />,
     );
-    const go = screen.getByRole("button", { name: "Go to Sprint 12" });
+    const go = screen.getByRole("button", { name: "Join Sprint 12" });
+    expect(screen.getByText("You can only join rooms in spaces you're a member of.")).toBeTruthy();
     await userEvent.click(go);
     expect(onClose).toHaveBeenCalled();
   });
@@ -54,9 +57,9 @@ describe("MemberCard", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Already at this table")).toBeTruthy();
-    expect(screen.getByText("at this table now")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Go to/ })).toBeNull();
+    expect(screen.getByText("Already in this room")).toBeTruthy();
+    expect(screen.getByText("in this room now")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
   });
 
   it("never offers to navigate to yourself", () => {
@@ -70,7 +73,7 @@ describe("MemberCard", () => {
     );
     expect(screen.getByText("That's you")).toBeTruthy();
     expect(screen.getByText("you · Sprint 12")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Go to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
   });
 
   it("is a native dialog named after the member", () => {

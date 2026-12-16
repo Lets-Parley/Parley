@@ -79,10 +79,10 @@ true`. Consent sentences are not written in the frontend; they come from
 
 Quoted from `Describe` in `internal/plugin/describe.go`:
 
-- **fetch** (scope is an allowlist host): "Can send anything it holds — including session data it has read — to " plus the expanded host summary.
+- **fetch** (scope is an allowlist host): "Can send anything it holds — including room data it has read — to " plus the expanded host summary.
 - **kv** (unscoped): "Can store and read back data of its own on this server, under any key. It cannot see what another plugin stored."
 - **kv** (scoped): "Can store and read back data of its own on this server, under keys beginning \<scope\>. It cannot see what another plugin stored."
-- **secrets** (unscoped): "Can store and read back every secret on this instance — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
+- **secrets** (unscoped): "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
 - **log**: "Can write lines into this server's log, where they sit alongside Parley's own."
 - **session:read** (unscoped): "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a planning poker or standup room, or any other plugin's rooms."
 - **session:patch** (unscoped): "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."

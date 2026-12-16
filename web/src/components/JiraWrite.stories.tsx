@@ -8,7 +8,7 @@ import { JiraWrite, type JiraWriteResult } from "./JiraWrite";
 
 const row = (id: string, ref: string, estimate: string): Row =>
   ({ id, ref, title: ref, notes: "", position: 1, estimate, status: "estimated", votedUserIds: [] }) as Row;
-const stories = [row("s1", "PLAT-412", "8"), row("s2", "PLAT-413", "?")];
+const stories = [row("s1", "PLAT-412", "8"), row("s2", "PLAT-413", "5"), row("s3", "PLAT-414", "?")];
 
 /** Seeds a connected status and answers the write with the story's outcome. */
 const providers: Decorator = (Story, { parameters }) => {
@@ -16,12 +16,16 @@ const providers: Decorator = (Story, { parameters }) => {
   qc.setQueryData(["jira", "acme"], { connected: parameters.connected ?? true, sites: [], needsReconnect: false });
   const result = parameters.result as Omit<JiraWriteResult, "storyId">;
   const status = (parameters.status as number | undefined) ?? 200;
-  const answer = status === 200 ? { results: [{ storyId: "s1", ...result }] } : result;
+  // `results` answers several rows at once; `result` answers PLAT-412 alone.
+  const answer = status === 200 ? { results: (parameters.results as JiraWriteResult[] | undefined) ?? [{ storyId: "s1", ...result }] } : result;
   window.fetch = (() => Promise.resolve(new Response(JSON.stringify(answer), { status }))) as typeof fetch;
   return (
     <QueryClientProvider client={qc}><MemoryRouter>
       <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s4)" }}>
-        <Story />
+        {/* The queue's card, at the queue's width: where the facilitator meets it. */}
+        <div className="tt-card flex flex-col gap-2 p-3.5" style={{ maxWidth: 340 }}>
+          <Story />
+        </div>
       </div>
     </MemoryRouter></QueryClientProvider>
   );
@@ -35,49 +39,152 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Opens the disclosure, writes PLAT-412, and finds the outcome's text. */
-const outcome = (text: string): Story["play"] => async ({ canvasElement }) => {
+/** Opens the disclosure, writes PLAT-412 from its row, and finds the outcome's text. */
+const outcome = (text: string | RegExp): Story["play"] => async ({ canvasElement }) => {
   const page = within(canvasElement);
-  await userEvent.click(page.getByText("Write to Jira", { selector: "summary" }));
-  await userEvent.click(page.getByRole("button", { name: "Write to Jira: 8 for PLAT-412" }));
+  await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+  await userEvent.click(page.getByRole("button", { name: "Write 8 to PLAT-412" }));
   await expect(await page.findByText(text)).toBeTruthy();
   // Quiet: no control here wears the lead's edge.
   await expect(edgedControls(canvasElement)).toHaveLength(0);
 };
+const phone = { viewport: { value: "phone", isRotated: false } };
+const dark = { theme: "dark" };
 
 export const Closed: Story = {
   parameters: { result: { outcome: "written" } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Write to Jira", { selector: "summary" }).closest("details")).not.toHaveAttribute("open");
+    const page = within(canvasElement);
+    await expect(page.getByText("Write to Jira", { selector: "summary *" }).closest("details")).not.toHaveAttribute("open");
+    // Nothing written yet: no tally.
+    await expect(page.queryByText(/written/i)).toBeNull();
+  },
+};
+export const Open: Story = {
+  parameters: { result: { outcome: "written" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await expect(page.getByRole("button", { name: "Write all 2" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Write 8 to PLAT-412" })).toBeVisible();
+    // ? has no number for Jira: a word, and no button.
+    await expect(page.getByText("Not a number")).toBeVisible();
+    await expect(page.queryByRole("button", { name: /PLAT-414/ })).toBeNull();
     await expect(edgedControls(canvasElement)).toHaveLength(0);
   },
 };
-export const Written: Story = { parameters: { result: { outcome: "written", key: "PLAT-412" } }, play: outcome("Written to PLAT-412") };
-export const Replaced: Story = { parameters: { result: { outcome: "replaced", key: "PLAT-412" } }, play: outcome("Replaced in PLAT-412") };
-export const Conflict: Story = { parameters: { result: { outcome: "conflict", current: 5, key: "PLAT-412" } }, play: outcome("Replace Jira's 5 with 8?") };
+export const OpenNarrow: Story = { ...Open, globals: phone };
+export const OpenDark: Story = { ...Open, globals: dark };
+/** One story: the batch button names it, and the row has no second button. */
+export const OneStory: Story = {
+  args: { stories: [row("s1", "PLAT-412", "8")] },
+  parameters: { result: { outcome: "written", key: "PLAT-412" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await expect(page.getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(page.getByRole("button", { name: "Write PLAT-412" }));
+    await expect(await page.findByText("All written")).toBeTruthy();
+    await expect(page.queryAllByRole("button")).toHaveLength(0);
+  },
+};
+/** Jira busy for a lone story: one button to retry, not two. */
+export const OneStoryTryAgain: Story = {
+  args: { stories: [row("s1", "PLAT-412", "8")] },
+  parameters: { result: { outcome: "try_again" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write PLAT-412" }));
+    await expect(await page.findByText("Jira was busy")).toBeTruthy();
+    await expect(page.getAllByRole("button")).toHaveLength(1);
+    await expect(page.getByRole("button", { name: "Write PLAT-412" })).toBeTruthy();
+  },
+};
+export const Written: Story = {
+  parameters: { result: { outcome: "written", key: "PLAT-412" } },
+  play: async (ctx) => {
+    await outcome("Written")!(ctx as never);
+    const page = within(ctx.canvasElement);
+    await expect(page.getByText("1 of 2 written")).toBeTruthy();
+    // One left with its own Write: no second button for it.
+    await expect(page.getByRole("button", { name: "Write 5 to PLAT-413" })).toBeTruthy();
+    await expect(page.queryByRole("button", { name: /^Write (all|the other)/ })).toBeNull();
+  },
+};
+export const WrittenDark: Story = { ...Written, globals: dark };
+export const WrittenMoved: Story = { parameters: { result: { outcome: "written", key: "PLAT-500" } }, play: outcome("Written to PLAT-500") };
+/** Stopped partway: the row left behind keeps a button. */
+export const LaterAfterWritten: Story = {
+  parameters: { results: [{ storyId: "s1", outcome: "written", key: "PLAT-412" }, { storyId: "s2", outcome: "later", reason: "limit" }] },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write all 2" }));
+    await expect(await page.findByText("1 of 2 written")).toBeTruthy();
+    await expect(page.getByRole("button", { name: "Write 5 to PLAT-413" })).toBeTruthy();
+  },
+};
+export const AllWritten: Story = {
+  parameters: { results: [{ storyId: "s1", outcome: "written", key: "PLAT-412" }, { storyId: "s2", outcome: "written", key: "PLAT-413" }] },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write all 2" }));
+    await expect(await page.findByText("All written")).toBeTruthy();
+    await expect(page.queryAllByRole("button")).toHaveLength(0);
+  },
+};
+export const Replaced: Story = { parameters: { result: { outcome: "replaced", key: "PLAT-412" } }, play: outcome("Replaced") };
+export const Conflict: Story = {
+  parameters: { result: { outcome: "conflict", current: 5, key: "PLAT-412" } },
+  play: async (ctx) => {
+    await outcome("Jira has 5")!(ctx as never);
+    await expect(within(ctx.canvasElement).getByRole("button", { name: "Replace with 8" })).toBeTruthy();
+  },
+};
+export const ConflictNarrow: Story = { ...Conflict, globals: phone };
+export const ConflictDark: Story = { ...Conflict, globals: dark };
 export const NeedsConfirm: Story = {
   parameters: { result: { outcome: "needs_confirm", key: "PLAT-412", summary: "Rate-limit the join endpoint" } },
-  play: outcome("Write 8 to PLAT-412 'Rate-limit the join endpoint'?"),
+  play: async (ctx) => {
+    await outcome("Rate-limit the join endpoint")!(ctx as never);
+    await expect(within(ctx.canvasElement).getByText("Confirm")).toBeTruthy();
+    await expect(within(ctx.canvasElement).getByRole("button", { name: "Write 8 to PLAT-412" })).toBeTruthy();
+  },
 };
+export const NeedsConfirmNarrow: Story = { ...NeedsConfirm, globals: phone };
+export const NeedsConfirmDark: Story = { ...NeedsConfirm, globals: dark };
 export const Refused: Story = { parameters: { result: { outcome: "refused", reason: "not a number" } }, play: outcome("Not written: not a number") };
-export const TryAgain: Story = { parameters: { result: { outcome: "try_again" } }, play: outcome("Jira is busy. Try again shortly.") };
-export const NotApplied: Story = { parameters: { result: { outcome: "not_applied", current: 3 } }, play: outcome("Jira kept 3, not 8") };
+export const TryAgain: Story = {
+  parameters: { result: { outcome: "try_again" } },
+  play: async (ctx) => {
+    await outcome("Jira was busy")!(ctx as never);
+    await expect(within(ctx.canvasElement).getByRole("button", { name: "Try again" })).toBeTruthy();
+  },
+};
+export const NotApplied: Story = { parameters: { result: { outcome: "not_applied", current: 3 } }, play: outcome("Jira kept 3") };
 export const Later: Story = {
   parameters: { result: { outcome: "later", reason: "time" } },
   play: async (ctx) => {
-    await outcome("Not written yet")!(ctx as never);
-    await expect(within(ctx.canvasElement).getByRole("button", { name: "Write the rest" })).toBeTruthy();
+    const page = within(ctx.canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write 8 to PLAT-412" }));
+    // Told to come back: the row's button returns, and the batch still covers both.
+    await expect(await page.findByRole("button", { name: "Write all 2" })).toBeTruthy();
+    await expect(page.getByRole("button", { name: "Write 8 to PLAT-412" })).toBeTruthy();
   },
 };
 export const NoField: Story = {
   parameters: { status: 409, result: { error: "x", reason: "noField" } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await userEvent.click(page.getByText("Write to Jira", { selector: "summary" }));
-    await userEvent.click(page.getByRole("button", { name: "Write saved estimates" }));
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(page.getByRole("button", { name: "Write all 2" }));
     await expect(await page.findByRole("link", { name: "Space settings › Integrations" })).toHaveAttribute("href", "/o/acme/s/team/settings#integrations");
   },
 };
+export const NoFieldDark: Story = { ...NoField, globals: dark };
 export const NotConnected: Story = {
   parameters: { connected: false, result: { outcome: "written" } },
   play: async ({ canvasElement }) => {

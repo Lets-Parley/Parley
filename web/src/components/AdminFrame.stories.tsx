@@ -56,8 +56,18 @@ export const Admin: Story = {
   },
 };
 export const AdminDark: Story = { ...Admin, globals: { theme: "dark" } };
-export const AdminPhone: Story = { globals: phone };
-export const AdminPhoneDark: Story = { globals: { ...phone, theme: "dark" } };
+/** A phone swaps the rail for the tab bar the space shell has, pinned to the bottom. */
+export const AdminPhone: Story = {
+  globals: phone,
+  play: async ({ canvasElement }) => {
+    const bar = canvasElement.querySelector<HTMLElement>("[data-tabbar]")!;
+    await expect(bar).toBeVisible();
+    await expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual(["Spaces", "Catalog", "Admin", "You"]);
+    await expect(within(bar).getByRole("link", { name: "Admin" })).toHaveAttribute("aria-current", "page");
+    await expect(Math.round(bar.getBoundingClientRect().bottom)).toBe(window.innerHeight);
+  },
+};
+export const AdminPhoneDark: Story = { ...AdminPhone, globals: { ...phone, theme: "dark" } };
 export const AdminWide: Story = { globals: wide };
 export const AdminWideDark: Story = { globals: { ...wide, theme: "dark" } };
 /** The catalog is instance-wide: no org in the trail, and the rail reaches your first org. */

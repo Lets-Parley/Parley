@@ -128,14 +128,14 @@ describe("StoryQueue progress", () => {
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points so far");
   });
 
-  it("drops \"so far\" and says never dealt once the room has ended", () => {
+  it("drops \"so far\" and still says to go once the room has ended", () => {
     renderApp(
       <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} ended isFacilitator={false}
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points");
-    expect(screen.getByRole("img", { name: "1 estimated, 2 not dealt" })).toBeTruthy();
-    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNot dealt");
+    expect(screen.getByRole("img", { name: "1 estimated, 2 to go" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedTo go");
   });
 
   it("leaves points out when an estimate is not a number", () => {
@@ -169,11 +169,14 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={list} currentStoryId="s4" isFacilitator
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Unestimated")).toBeTruthy();
-    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Unestimated")).toBeNull();
+    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Not estimated")).toBeTruthy();
+    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Not estimated")).toBeNull();
     // A row that has had its turn is not reordered (prototype `movable`).
     expect(screen.queryByRole("button", { name: "Reorder Set up CI" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Reorder On the table" })).toBeTruthy();
+    // An icon with a name and a tip, not the word on every row.
+    const reorder = screen.getByRole("button", { name: "Reorder On the table" });
+    expect(reorder.textContent).toBe("");
+    expect(reorder.getAttribute("data-tip")).toBe("Reorder");
   });
 
   it("offers no reorder on an estimated story", () => {
@@ -566,7 +569,7 @@ describe("StoryQueue", () => {
           onDismiss={vi.fn()}
         />,
       );
-      expect(screen.getByText("1 estimated, 1 not estimated, 1 to review")).toBeTruthy();
+      expect(screen.getByText("1 estimated, 1 without an estimate, 1 needs review")).toBeTruthy();
     });
   });
 });
@@ -610,20 +613,20 @@ describe("StoryQueue progress", () => {
     expect(heading.className).not.toContain("font-mono");
     expect(heading.className).not.toContain("uppercase");
     expect(screen.getByText("3.5")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "2 estimated, 1 left unestimated, 1 to go" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 not estimated, 1 to go" })).toBeTruthy();
   });
 
   it("calls a revised split child's estimate needs review, as the summary does, never not dealt", () => {
     const stale = { ...base, id: "e", ref: "", title: "Revised", position: 5, estimate: "5", status: "estimated" as const, estimateNeedsReview: true };
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
-    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
+    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 not estimated, 1 to go" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewNot estimatedTo go");
   });
 
   it("says need, not needs, when two estimates need review", () => {
     const stale = (id: string, position: number) => ({ ...base, id, ref: "", title: "Revised " + id, position, estimate: "5", status: "estimated" as const, estimateNeedsReview: true });
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale("e", 5), stale("f", 6)]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 not estimated, 1 to go" })).toBeTruthy();
   });
 });
 

@@ -7,7 +7,7 @@ import { useFanReflow } from "../lib/fanMotion";
 import type { ConnectionStatus } from "../lib/socket";
 import { focusedParentId, splitFanOf, storyName } from "../lib/splitFan";
 import { StoryTree } from "../components/StoryTree";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
 import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
@@ -72,7 +72,6 @@ function leave(to: string, navigate: (to: string) => unknown) {
 
 const NO_REACTIONS: ReceivedReaction[] = [];
 
-const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
 
 /**
@@ -208,7 +207,7 @@ export function PresentView({
           {brand}
           <span className="tt-p-room">{env.title}</span>
           {live ? (
-            <span className="tt-p-live">{env.endedAt ? "Session ended" : "Live"}</span>
+            <span className="tt-p-live">{env.endedAt ? "Room ended" : "Live"}</span>
           ) : (
             <p role="status" className="tt-p-status">
               {status === "removed" || status === "kicked"
@@ -295,7 +294,7 @@ function PokerEnded({ env, exit }: { env: Envelope; exit: ReactNode }) {
   const total = points === null ? "" : ` · ${points} ${points === 1 ? "point" : "points"}`;
   return (
     <>
-      <Head exit={exit} sub={left > 0 ? `${left} not estimated` : "Every story was estimated"}>
+      <Head exit={exit} sub={left > 0 ? `${left} without a settled estimate` : "Every story was estimated"}>
         {estimated.length} of {planning.length} estimated{total}
       </Head>
       <section className="tt-p-table" aria-label="Room">

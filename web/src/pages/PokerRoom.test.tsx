@@ -56,6 +56,28 @@ it("puts the phone's Deal lead in the table header and reports a failed deal the
   const alert = await screen.findByText(/deal refused/);
   expect(alert.closest("[hidden]")).toBeNull();
 });
+it.each([
+  ["desktop", false],
+  ["phone", true],
+])("keeps Split this story under the title on a desk and in the round menu on a phone: %s", async (_, phone) => {
+  phoneView(phone);
+  renderApp(<PokerRoom env={envelope({ facilitatorId: me.id })} me={me} />);
+  expect(screen.queryAllByRole("button", { name: "Split this story" }).length).toBe(phone ? 0 : 1);
+  await userEvent.click(screen.getByRole("button", { name: "Round actions" }));
+  expect(screen.queryAllByRole("button", { name: "Split this story" }).length).toBe(1);
+  if (!phone) return;
+  await userEvent.click(screen.getByRole("button", { name: "Split this story" }));
+  expect(await screen.findByRole("textbox", { name: "Name a story, then press Enter" })).toBeTruthy();
+});
+it.each([
+  ["desktop", false],
+  ["phone", true],
+])("lists an ended room's stories once on a phone, in the summary: %s", (_, phone) => {
+  phoneView(phone);
+  renderApp(<PokerRoom env={envelope({ endedAt: "2026-08-18T10:00:10.000Z" })} me={me} />);
+  expect(document.querySelector("[data-summary-slot]")!.closest("[hidden]")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Story queue", hidden: true }).closest("[hidden]") !== null).toBe(phone);
+});
 
 it("leads with a split's Deal when the queue holds only splits", () => {
   phoneView(false);
@@ -420,7 +442,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1ZebraNot dealt", "PLAT-2Already saved5", "PLAT-3AppleNot dealt"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1ZebraTo go", "PLAT-2Already saved5", "PLAT-3AppleTo go"]);
   });
 
   it("includes a story left mid-vote, even while it is still current", () => {
@@ -454,7 +476,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Saved first3", "PLAT-2Left on the tableUnestimated"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Saved first3", "PLAT-2Left on the tableNot estimated"]);
   });
 
   it("lists leftovers by missing estimate, not by status", () => {
@@ -485,7 +507,7 @@ describe("PokerRoom ended session", () => {
         me={me}
       />,
     );
-    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Number saved, status still voting5", "PLAT-2No number, status already estimatedNot dealt"]);
+    expect(within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1).map((tr) => tr.textContent)).toEqual(["PLAT-1Number saved, status still voting5", "PLAT-2No number, status already estimatedTo go"]);
   });
 
   it("shows a done state when every story was estimated, not an empty list", () => {
@@ -531,9 +553,9 @@ describe("PokerRoom ended session", () => {
       />,
     );
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
-    expect(screen.getByText("1 never dealt")).toBeTruthy();
+    expect(screen.getByText("1 to go")).toBeTruthy();
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row").slice(1);
-    expect(rows.map((tr) => tr.textContent)).toEqual(["First5", "Second3", "ThirdNot dealt"]);
+    expect(rows.map((tr) => tr.textContent)).toEqual(["First5", "Second3", "ThirdTo go"]);
     expect(screen.getByText(/^Ended Aug 18, /)).toBeTruthy();
     // The way out comes after the summary, not between the heading and it.
     const back = screen.getByRole("link", { name: "Back to the space" });
@@ -725,22 +747,22 @@ describe("PokerRoom save offer", () => {
     return env;
   }
 
-  it("starts the Reset confirm on the safe choice", async () => {
+  it("starts the Vote again confirm on the safe choice", async () => {
     renderApp(<PokerRoom env={revealed(4)} me={dana} />);
-    // No card to save, so Vote again is the one way back — no second Reset
+    // No card to save, so Vote again is the one way back — no second one
     // beside it, and none behind the menu either.
     await openRoomMenu();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Vote again" })).toHaveLength(1);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Vote again" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep votes" }));
   });
 
-  it("keeps Reset in the menu when the round has a card to save", async () => {
+  it("keeps Vote again in the menu when the round has a card to save", async () => {
     renderApp(<PokerRoom env={revealed(3)} me={dana} />);
     expect(screen.getByRole("button", { name: "Save 3 to story" })).toBeTruthy();
     await openRoomMenu();
-    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
   });
 
   it("offers no save when the median is not a card in the deck", () => {
@@ -772,6 +794,202 @@ describe("PokerRoom save offer", () => {
     // The chip is the visible confirmation; a toast on top made it two.
     expect(said.closest("[data-question-announcement]")).toBeTruthy();
   });
+
+  it("saves a different card from the deck as a facilitator-set estimate, without a menu", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    Object.assign(env.state.stories[0], { contentRevision: 4, scopeRevision: 2 });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    const toggle = screen.getByRole("button", { name: "Save a different value" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(toggle);
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    expect(within(deck).getAllByRole("button", { pressed: false }).map((b) => b.textContent)).toEqual(["1", "2", "5", "8"]);
+    expect(within(deck).getByRole("button", { pressed: true }).textContent).toBe("3, consensus");
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    const [path, init] = roomCalls(fetchSpy)[0] as [string, RequestInit];
+    expect(path).toBe("/api/sessions/sess-1/actions/story");
+    expect(JSON.parse(String(init.body))).toEqual({
+      storyId: "story-1",
+      estimate: "8",
+      acceptanceMode: "facilitator-set",
+      expectedRevision: 4,
+      expectedScopeRevision: 2,
+    });
+  });
+
+  it("keeps the consensus save the one edged lead with the deck open", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    expect([...document.querySelectorAll("[data-lead]")].map((el) => el.textContent)).toEqual(["Save 3 to story"]);
+  });
+
+  it("closes the inline deck on Escape and returns focus to its control", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    const toggle = screen.getByRole("button", { name: "Save a different value" });
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.tab();
+    expect(document.activeElement?.textContent).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("offers no confirm until a card other than the consensus is picked", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    expect(within(deck).getByRole("button", { name: /^3 ?, ?consensus$/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(deck).queryByRole("button", { name: /instead$/ })).toBeNull();
+    await userEvent.click(within(deck).getByRole("button", { name: "5" }));
+    expect(within(deck).getByRole("button", { name: "Save 5 instead" })).toBeTruthy();
+  });
+
+  it("closes the inline deck on Escape with focus still on its control", async () => {
+    renderApp(<PokerRoom env={revealed(3)} me={dana} />);
+    const toggle = screen.getByRole("button", { name: "Save a different value" });
+    await userEvent.click(toggle);
+    expect(document.activeElement).toBe(toggle);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("stops offering the consensus on a child once its override is saved", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    env.state.stories.unshift({ id: "parent", ref: "", title: "Checkout", notes: "", position: 0, estimate: null, status: "pending", votedUserIds: [] });
+    Object.assign(env.state.stories[1], { parentId: "parent", contentRevision: 4, scopeRevision: 0 });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    // What the server broadcasts: a save over the revealed round records that round.
+    const saved = structuredClone(env);
+    Object.assign(saved.state.stories[1], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5 });
+    rerender(<PokerRoom env={saved} me={dana} />);
+    expect(screen.queryByRole("button", { name: /^Save Poker estimate/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
+    expect(screen.getByText(/^Saved 8 to/)).toBeTruthy();
+  });
+
+  it("refreshes the room when an override save conflicts, and the next save closes the deck", async () => {
+    let saves = 0;
+    const env = revealed(3);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/plugins/panels")) return Promise.resolve(new Response("[]", { status: 200 }));
+      if (url.includes("/jira/connection")) return Promise.resolve(new Response("", { status: 404 }));
+      if (url.includes("/actions/story")) {
+        saves++;
+        return Promise.resolve(saves === 1
+          ? new Response(JSON.stringify({ error: "story changed; review latest" }), { status: 409 })
+          : new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(env), { status: 200 }));
+    });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    await userEvent.click(within(deck).getByRole("button", { name: "8" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(roomCalls(fetchSpy).map(([, init]) => (init as RequestInit | undefined)?.method ?? "GET")).toEqual(["PATCH", "GET"]));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Choose a different estimate" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    expect(screen.queryByRole("group", { name: "Choose a different estimate" })).toBeNull();
+  });
+
+  it("offers the new round's save after an override on a top-level story", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    Object.assign(env.state.stories[0], { contentRevision: 4, scopeRevision: 0 });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save a different value" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Choose a different estimate" })).getByRole("button", { name: "8" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save 8 instead" }));
+    await screen.findByText("Estimate 8 set by the facilitator");
+    const saved = structuredClone(env);
+    Object.assign(saved.state.stories[0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5 });
+    rerender(<PokerRoom env={saved} me={dana} />);
+    // Same round: the override reads as saved.
+    expect(screen.getByText("Saved 8 to")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save 3 to story" })).toBeNull();
+    // A new round settles on 5: the room offers that save, not a stale "Saved 8".
+    const revoted = structuredClone(saved);
+    revoted.state.roundVersion = 8;
+    revoted.state.stories[0].results = { histogram: [{ value: "5", count: 2 }], median: 5, average: 5, consensus: true };
+    rerender(<PokerRoom env={revoted} me={dana} />);
+    expect(screen.getByRole("button", { name: "Save 5 to story" }).hasAttribute("data-lead")).toBe(true);
+    expect(screen.getByRole("button", { name: "Save a different value" })).toBeTruthy();
+    expect(screen.queryByText("Saved 8 to")).toBeNull();
+  });
+
+  it("still reads a legacy estimate with no accepted round as saved", () => {
+    const env = revealed(3);
+    Object.assign(env.state.stories[0], { estimate: "5", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: null });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText("Saved 5 to")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save 3 to story" })).toBeNull();
+  });
+
+  it("lets the facilitator change a value already saved this round", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    Object.assign(env.state.stories[0], { estimate: "3", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: 7, contentRevision: 5, scopeRevision: 0 });
+    const { rerender } = renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText("Saved 3 to")).toBeTruthy();
+    // The quiet control follows the lead, as it does before the save.
+    const lead = screen.getByRole("button", { name: "End room" });
+    expect(lead.compareDocumentPosition(screen.getByRole("button", { name: "Change the saved value" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Change the saved value" }));
+    const deck = screen.getByRole("group", { name: "Choose a different estimate" });
+    expect(within(deck).getByRole("button", { name: /^3 ?, ?saved$/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(deck).queryByRole("button", { name: /instead$/ })).toBeNull();
+    await userEvent.click(within(deck).getByRole("button", { name: "5" }));
+    await userEvent.click(within(deck).getByRole("button", { name: "Save 5 instead" }));
+    await screen.findByText("Estimate 5 set by the facilitator");
+    const [path, init] = roomCalls(fetchSpy)[0] as [string, RequestInit];
+    expect(path).toBe("/api/sessions/sess-1/actions/story");
+    expect(JSON.parse(String(init.body))).toEqual({ storyId: "story-1", estimate: "5", acceptanceMode: "facilitator-set", expectedRevision: 5, expectedScopeRevision: 0 });
+    const changed = structuredClone(env);
+    Object.assign(changed.state.stories[0], { estimate: "5", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 6 });
+    rerender(<PokerRoom env={changed} me={dana} />);
+    expect(screen.getByText("Saved 5 to")).toBeTruthy();
+  });
+
+  it.each([
+    ["a flat story", false],
+    ["a split child", true],
+  ])("reads an override on %s as saved from the server alone, as after a reload", (_, isChild) => {
+    const env = revealed(3);
+    env.state.roundVersion = 7;
+    if (isChild) {
+      env.state.stories.unshift({ id: "parent", ref: "", title: "Checkout", notes: "", position: 0, estimate: null, status: "pending", votedUserIds: [] });
+      Object.assign(env.state.stories[1], { parentId: "parent" });
+    }
+    Object.assign(env.state.stories[isChild ? 1 : 0], { estimate: "8", status: "estimated", estimateProvenance: "facilitator-set", acceptedRoundVersion: 7, contentRevision: 5, scopeRevision: 0 });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    expect(screen.getByText(/^Saved 8 to/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Save (Poker estimate )?3 to/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Change the saved value" })).toBeTruthy();
+  });
+
+  it("does not offer a member a different value", () => {
+    const env = revealed(3);
+    renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
+  });
 });
 
 describe("PokerRoom no story on the table", () => {
@@ -786,7 +1004,7 @@ describe("PokerRoom no story on the table", () => {
   it("offers neither Reveal nor Reset when nothing is dealt", () => {
     renderApp(<PokerRoom env={idle()} me={dana} />);
     expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vote again" })).toBeNull();
     expect(screen.getByText("No story on the table")).toBeTruthy();
   });
 
@@ -820,20 +1038,20 @@ describe("PokerRoom no story on the table", () => {
     await openRoomMenu();
     const rows = within(screen.getByRole("group", { name: "Round settings" })).getAllByRole("switch");
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
-    rows.push(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    rows.push(screen.getByRole("menuitemcheckbox", { name: "Table effects" }));
     for (const row of rows) {
       expect(row.querySelectorAll(".tt-switch")).toHaveLength(1);
       expect(row.lastElementChild?.className).toContain("tt-switch");
     }
   });
 
-  it("keeps Table antics beside Full celebrations in the room menu, and toggles it", async () => {
+  it("keeps Table effects beside Celebration animations in the room menu, and toggles it", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
     renderApp(<PokerRoom env={idle()} me={dana} />);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     const rows = screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent);
-    expect(rows.indexOf("Full celebrations") - rows.indexOf("Table antics")).toBe(1);
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table antics" }));
+    expect(rows.indexOf("Celebration animations") - rows.indexOf("Table effects")).toBe(1);
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Table effects" }));
     expect(roomCalls(spy).some((c) => String(c[0]).endsWith("/actions/config") && String((c[1] as RequestInit).body) === '{"antics":true}')).toBe(true);
   });
 
@@ -855,7 +1073,7 @@ describe("PokerRoom header actions", () => {
     const menu = await openRoomMenu();
     const round = within(menu).getByRole("group", { name: "This round" });
     expect(within(round).getByRole("button", { name: "Leave unestimated" })).toBeTruthy();
-    expect(within(round).queryByRole("button", { name: "End session" })).toBeNull();
+    expect(within(round).queryByRole("button", { name: "End room" })).toBeNull();
     await openRoomMenu("Room options");
     expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
   });
@@ -919,7 +1137,7 @@ describe("PokerRoom end session", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
     await openRoomMenu("Room options");
     await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
-    await screen.findByText("End this session?");
+    await screen.findByText("End this room?");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep playing" }));
   });
 
@@ -930,11 +1148,11 @@ describe("PokerRoom end session", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={dana} />);
     await openRoomMenu("Room options");
     await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
-    expect(await screen.findByText("End this session?")).toBeTruthy();
+    expect(await screen.findByText("End this room?")).toBeTruthy();
     expect(roomCalls(del).length).toBe(0);
     screen.getByRole("button", { name: "Keep playing" }).click();
     await waitFor(() =>
-      expect(screen.queryByText("End this session?")).toBeNull(),
+      expect(screen.queryByText("End this room?")).toBeNull(),
     );
     expect(roomCalls(del).length).toBe(0);
   });
@@ -942,7 +1160,7 @@ describe("PokerRoom end session", () => {
   it("does not offer End session to a non-facilitator", () => {
     renderApp(<PokerRoom env={envelope({ facilitatorConnected: true })} me={me} />);
     expect(
-      screen.queryByRole("button", { name: "End session" }),
+      screen.queryByRole("button", { name: "End room" }),
     ).toBeNull();
   });
 
@@ -954,7 +1172,7 @@ describe("PokerRoom end session", () => {
       />,
     );
     expect(
-      screen.queryByRole("button", { name: "End session" }),
+      screen.queryByRole("button", { name: "End room" }),
     ).toBeNull();
   });
 });
@@ -1084,7 +1302,7 @@ describe("PokerRoom link guest", () => {
     const guestMe: Me = { id: "guest-1", name: "Priya Raman", avatarHue: 200 };
     renderApp(<PokerRoom env={env} me={guestMe} guest />);
     expect(screen.queryByText("Export CSV")).toBeNull();
-    expect(screen.queryByRole("button", { name: "End session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
     expect(screen.queryByRole("button", { name: /spectat/i })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Auto-reveal/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Wait for absent voters/ })).toBeNull();
@@ -1137,7 +1355,7 @@ describe("PokerRoom waiting list", () => {
   it("leads with you while you have not voted", () => {
     const env = envelope({ presence: ["dana", "marcus"] });
     renderApp(<PokerRoom env={env} me={dana} />);
-    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Marcus Okonjo");
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you and Marcus Okonjo");
   });
 
   it("names you first and folds the rest past five", () => {
@@ -1147,7 +1365,7 @@ describe("PokerRoom waiting list", () => {
       presence: ["dana", ...names.map((_, i) => `u${i}`)],
     });
     renderApp(<PokerRoom env={env} me={dana} />);
-    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Ann Ash, Bo Birch, Cy Cedar, Di Dogwood and 2 more");
+    expect(screen.getByText(/Waiting on/).textContent).toBe("Waiting on you, Ann Ash, Bo Birch, Cy Cedar, Di Dogwood, and 2 more");
   });
 
   it("tells a member who has not voted only about themselves", () => {
@@ -1745,7 +1963,7 @@ it("redacts the whole room when reading authority is refused during reconciliati
 
 it("keeps room and queue counts at two planning units when an adopted parent gets a new proposal",()=>{
   const env=envelope({facilitatorId:me.id});const parent={...env.state.stories[0],planningRole:"context" as const,estimate:"13"};env.state.stories=[parent,{...parent,id:"api",title:"API",parentId:parent.id,planningRole:"planning",estimate:"3"},{...parent,id:"ui",title:"UI",parentId:parent.id,planningRole:"planning",estimate:"5"},{...parent,id:"draft",title:"New proposal",parentId:parent.id,planningRole:"proposed",estimate:null}];env.state.currentStoryId="api";
-  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});expect(within(queue).getByText("2 estimated, 0 not estimated · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
+  renderApp(<PokerRoom env={env} me={me}/>);const queue=screen.getByRole("complementary",{name:"Story queue"});expect(within(queue).getByText("2 estimated, 0 without an estimate · 1 drafted")).toBeTruthy();expect(within(queue).getByText(/· 2 stories$/)).toBeTruthy();expect(screen.getByText("Split into 2 stories · 1 more drafted")).toBeTruthy();expect(within(screen.getByRole("region",{name:"On the table"})).getByText(/^1 of 2/)).toBeTruthy();expect(within(queue).queryByText(/3 stories/)).toBeNull();
 });
 
 it("groups unfinished children beneath context and names stale accepted estimates", () => {
@@ -1767,7 +1985,7 @@ it("groups unfinished children beneath context and names stale accepted estimate
   const row = (title: string) => within(table).getByTitle(title).closest("tr")!;
   expect(within(row("UI")).getByText("Needs review · previous 5")).toBeTruthy();
   expect(within(row("API")).getByText("3")).toBeTruthy();
-  expect(within(row("Remaining scope")).getByText("Unestimated")).toBeTruthy();
+  expect(within(row("Remaining scope")).getByText("Not estimated")).toBeTruthy();
   expect(within(row("Remaining scope")).getByText("Blocked by API · Planning dependency · Completion not checked")).toBeTruthy();
   expect(within(row("Remaining scope")).getByText("Blocked by Removed permissions · Needs review · blocker unavailable or changed")).toBeTruthy();
 });
@@ -1873,7 +2091,7 @@ describe("splitting the story on the table", () => {
     expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
     // The table is tucked and inert, so the round's own controls stay out.
     expect(screen.queryByRole("button", { name: "Round actions" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vote again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Leave unestimated" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Auto-reveal" })).toBeNull();
     expect(screen.queryByRole("group", { name: "This round" })).toBeNull();
@@ -1984,7 +2202,7 @@ describe("splitting the story on the table", () => {
     expect(within(ticket()).getByRole("heading", { name: "Rate-limit the join endpoint" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reveal" })).toBeTruthy();
     await openRoomMenu();
-    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Round actions" }));
     expect(screen.getByText("2 draft stories")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Stories in this split" })).toBeNull();
@@ -2216,12 +2434,14 @@ describe("splitting the story on the table", () => {
     });
     renderApp(<PokerRoom env={env} me={me} />);
     await userEvent.click(screen.getByRole("button", { name: "Show the split" }));
+    await userEvent.click(screen.getByRole("button", { name: "More for Shared counter" }));
     await userEvent.click(screen.getByRole("button", { name: "Set estimate for Shared counter" }));
     await userEvent.click(screen.getByRole("button", { name: "Estimate Shared counter at 5" }));
     await userEvent.click(screen.getByRole("button", { name: "Confirm estimating Shared counter at 5" }));
     await waitFor(() => expect(fetchSpy.mock.calls.some((call) => call[1]?.method === "PATCH")).toBe(true));
     const sent = JSON.parse(fetchSpy.mock.calls.find((call) => call[1]?.method === "PATCH")![1]!.body as string);
     expect(sent).toMatchObject({ storyId: "b", estimate: "5", endRound: true, expectedCurrentStoryId: "b", expectedRoundVersion: 9 });
+    await userEvent.click(screen.getByRole("button", { name: "More for Throttle per key" }));
     await userEvent.click(screen.getByRole("button", { name: "Change estimate for Throttle per key" }));
     await userEvent.click(screen.getByRole("button", { name: "Estimate Throttle per key at 5" }));
     await waitFor(() => expect(fetchSpy.mock.calls.filter((call) => call[1]?.method === "PATCH").length).toBe(2));
@@ -2241,6 +2461,7 @@ describe("splitting the story on the table", () => {
     });
     renderApp(<PokerRoom env={env} me={me} />);
     await userEvent.click(screen.getByRole("button", { name: "Show the split" }));
+    await userEvent.click(screen.getByRole("button", { name: "More for Throttle per key" }));
     await userEvent.click(screen.getByRole("button", { name: "Change estimate for Throttle per key" }));
     await userEvent.click(screen.getByRole("button", { name: "Estimate Throttle per key at 5" }));
     const refusal = await screen.findByRole("alert");
@@ -2632,6 +2853,20 @@ describe("estimating a committed split one story after another", () => {
     expect(bodyOf(actionCalls(spy)[0])).toMatchObject({ storyId: "parent", estimate: "8", acceptanceMode: "poker", expectedRoundVersion: ROUND });
   });
 
+  it("offers no override on a committed ticket, before or after its Poker save", () => {
+    const { env } = committed({ current: "parent" });
+    settle(env, "b", "c");
+    Object.assign(story(env, "parent"), { parentEstimateAnsweredRevision: 3, votedUserIds: ["dana"], votes: [{ userId: "dana", value: "8" }], results: { histogram: [{ value: "8", count: 1 }], median: 8, average: 8, consensus: true } });
+    const { rerender } = renderApp(<PokerRoom env={env} me={me} />);
+    expect(screen.getByRole("button", { name: /^Save .*8/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save a different value" })).toBeNull();
+    const saved = structuredClone(env);
+    Object.assign(story(saved, "parent"), { estimate: "8", status: "estimated", estimateProvenance: "poker", acceptedRoundVersion: ROUND });
+    rerender(<PokerRoom env={saved} me={me} />);
+    expect(screen.getAllByText(/^Saved 8 to/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Change the saved value" })).toBeNull();
+  });
+
   describe("after the QA gate", () => {
     const pending = () =>
       vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
@@ -2984,6 +3219,20 @@ describe("estimating a committed split one story after another", () => {
       expect(items[2].textContent).toContain("waits on Cart");
       expect(within(rail()).queryByRole("button", { name: /^More for / })).toBeNull();
       expect(within(screen.getByRole("region", { name: "On the table" })).getByRole("heading", { name: "Cart" })).toBeTruthy();
+    });
+
+    it("names a story with no number by whether it was dealt, in the rail as in the queue", () => {
+      const { env } = committed({ revealed: false });
+      env.state.stories = env.state.stories.map((row) =>
+        row.id === "b" ? { ...row, estimate: null, status: "voting" } : row.id === "c" ? { ...row, estimate: null, status: "pending" } : row,
+      );
+      renderApp(<PokerRoom env={env} me={me} />);
+      const items = within(rail()).getAllByRole("listitem");
+      // Payment was dealt and left; Address has never been on the table.
+      expect(items[1].textContent).toContain("Not estimated");
+      expect(items[1].textContent).not.toContain("To go");
+      expect(items[2].textContent).toContain("To go");
+      expect(items[2].textContent).not.toContain("Not estimated");
     });
 
     it("deals another story from the rail at once when it holds no votes, and through the fresh-round question when it does", async () => {
@@ -3434,7 +3683,7 @@ describe("estimating a committed split one story after another", () => {
       // The summary lays over the stage while the room still leaves.
       await waitFor(() => expect(document.querySelector("[data-summary][data-enter]")).toBeTruthy());
       expect(document.querySelector("[data-room-leaving]")).toBeTruthy();
-      expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("Not dealt");
+      expect(queue.querySelector("[data-seg-legend]")!.textContent).toContain("To go");
       expect(queue.querySelector('[aria-current="true"]')).toBeNull();
       expect(within(queue).queryByRole("button", { name: "Add story" })).toBeNull();
     });
@@ -3851,31 +4100,42 @@ describe("after the third QA gate", () => {
     it("opens the estimate menu with focus on the menu itself and the current estimate marked, so Enter, Enter after Escape sends nothing", async () => {
       const server = simulatedRoom(committedSplit());
       renderApp(<PokerRoom env={committedSplit()} me={me} />);
-      const opener = screen.getByRole("button", { name: "Change estimate for Alpha" });
-      opener.focus();
-      await userEvent.keyboard("{Enter}");
-      const menu = screen.getByRole("group", { name: "Estimate for Alpha" });
+      // The estimate opens from the card's one menu, by keyboard all the way, and hands focus back to it.
+      const opener = screen.getByRole("button", { name: "More for Alpha" });
+      const openEstimate = async () => {
+        opener.focus();
+        await userEvent.keyboard("{Enter}");
+        screen.getByRole("button", { name: "Change estimate for Alpha" }).focus();
+        await userEvent.keyboard("{Enter}");
+        return screen.getByRole("group", { name: "Estimate for Alpha" });
+      };
+      const menu = await openEstimate();
       expect(document.activeElement).toBe(menu);
       expect(within(menu).getByRole("button", { name: "Estimate Alpha at 8" }).getAttribute("aria-current")).toBe("true");
       expect(within(menu).getByRole("button", { name: "Estimate Alpha at 5" }).hasAttribute("aria-current")).toBe(false);
-      await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(document.activeElement).toBe(opener));
-      await userEvent.keyboard("{Enter}");
-      await userEvent.keyboard("{Enter}");
-      expect(server.sent).toEqual([]);
       await userEvent.keyboard("{ArrowDown}");
       expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "Estimate for Alpha" })).getByRole("button", { name: "Estimate Alpha at 1" }));
       await userEvent.keyboard("{ArrowDown}");
       expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "Estimate for Alpha" })).getByRole("button", { name: "Estimate Alpha at 2" }));
       await userEvent.keyboard("{ArrowUp}");
       expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "Estimate for Alpha" })).getByRole("button", { name: "Estimate Alpha at 1" }));
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(document.activeElement).toBe(opener));
+      // Back in through the keyboard: Enter, Enter on the reopened estimate menu itself picks no card.
+      const reopened = await openEstimate();
+      expect(document.activeElement).toBe(reopened);
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("group", { name: "Estimate for Alpha" })).toBeTruthy();
+      expect(server.sent).toEqual([]);
     });
 
     it("sends one estimate when Enter is held on a card in the estimate menu", async () => {
       const server = simulatedRoom(committedSplit());
       renderApp(<PokerRoom env={committedSplit()} me={me} />);
-      const opener = screen.getByRole("button", { name: "Change estimate for Alpha" });
+      const opener = screen.getByRole("button", { name: "More for Alpha" });
       await userEvent.click(opener);
+      await userEvent.click(screen.getByRole("button", { name: "Change estimate for Alpha" }));
       screen.getByRole("button", { name: "Estimate Alpha at 5" }).focus();
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(document.activeElement).toBe(opener));
@@ -3890,6 +4150,7 @@ describe("after the third QA gate", () => {
       const server = simulatedRoom(committedSplit({ current: "a" }));
       renderApp(<PokerRoom env={committedSplit({ current: "a" })} me={me} />);
       await userEvent.click(screen.getByRole("button", { name: "Show the split" }));
+      await userEvent.click(screen.getByRole("button", { name: "More for Alpha" }));
       await userEvent.click(screen.getByRole("button", { name: "Change estimate for Alpha" }));
       await userEvent.click(screen.getByRole("button", { name: "Estimate Alpha at 5" }));
       const confirm = screen.getByRole("button", { name: "Confirm estimating Alpha at 5" });
@@ -3918,16 +4179,26 @@ describe("after the third QA gate", () => {
     it("links nothing on Enter, Enter, Space, Space after the Blocked by menu is closed with Escape", async () => {
       const server = simulatedRoom(committedSplit());
       renderApp(<PokerRoom env={committedSplit()} me={me} />);
-      const opener = screen.getByRole("button", { name: "Set what Alpha is blocked by" });
-      opener.focus();
-      await userEvent.keyboard("{Enter}");
-      expect(document.activeElement).toBe(screen.getByRole("group", { name: "Alpha is blocked by" }));
+      const opener = screen.getByRole("button", { name: "More for Alpha" });
+      const openBlockedBy = async () => {
+        opener.focus();
+        await userEvent.keyboard("{Enter}");
+        screen.getByRole("button", { name: "Set what Alpha is blocked by" }).focus();
+        await userEvent.keyboard("{Enter}");
+        return screen.getByRole("group", { name: "Alpha is blocked by" });
+      };
+      const first = await openBlockedBy();
+      expect(document.activeElement).toBe(first);
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(document.activeElement).toBe(opener));
+      // Back in through the keyboard: the keys land on the reopened Blocked by menu and tick nothing.
+      const menu = await openBlockedBy();
+      expect(document.activeElement).toBe(menu);
       await userEvent.keyboard("{Enter}");
       await userEvent.keyboard("{Enter}");
       await userEvent.keyboard(" ");
       await userEvent.keyboard(" ");
+      expect(within(menu).getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(true);
       expect(server.sent).toEqual([]);
     });
 
@@ -3941,12 +4212,13 @@ describe("after the third QA gate", () => {
       expect(isRepeatIgnored(screen.getByRole("button", { name: /^Deal Alpha/ }))).toBe(true);
       expect(isRepeatIgnored(screen.getByRole("button", { name: "Deal Unrelated ticket" }))).toBe(true);
       await openRoomMenu();
-      expect(isRepeatIgnored(screen.getByRole("button", { name: "Reset" }))).toBe(true);
-      await userEvent.click(screen.getByRole("button", { name: "Reset" }));
-      expect(isRepeatIgnored(screen.getByRole("button", { name: "Reset votes" }))).toBe(true);
+      expect(isRepeatIgnored(screen.getByRole("button", { name: "Vote again" }))).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: "Vote again" }));
+      expect(isRepeatIgnored(screen.getByRole("button", { name: "Vote again" }))).toBe(true);
       await userEvent.click(screen.getByRole("button", { name: "Keep votes" }));
       await userEvent.click(screen.getByRole("button", { name: "Show the split" }));
       expect(isRepeatIgnored(screen.getByRole("button", { name: "More for Alpha" }))).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: "More for Alpha" }));
       await userEvent.click(screen.getByRole("button", { name: "Set what Alpha is blocked by" }));
       expect(isRepeatIgnored(within(screen.getByRole("group", { name: "Alpha is blocked by" })).getAllByRole("checkbox")[0])).toBe(true);
       await userEvent.keyboard("{Escape}");
@@ -3964,7 +4236,7 @@ describe("after the third QA gate", () => {
       const reveal = screen.getByRole("button", { name: "Reveal votes for Beta" });
       fireEvent.click(reveal);
       fireEvent.click(reveal);
-      const reset = screen.getByRole("button", { name: "Reset" });
+      const reset = screen.getByRole("button", { name: "Vote again" });
       fireEvent.click(reset);
       fireEvent.click(reset);
       await waitFor(() => expect(server.sent.length).toBeGreaterThan(0));
@@ -4810,14 +5082,17 @@ describe("a phone poker room", () => {
   });
 });
 
-it("sets the ad hoc header in sans, not the ticket mono", () => {
+it("sets the ad hoc header in sans, with no ticket line above it", () => {
   const env = envelope({ facilitatorId: me.id });
   env.state.stories = [
     { id: "q", ref: "", title: "", notes: "", position: 0, status: "pending", votedUserIds: [], estimate: null },
   ] as unknown as Envelope["state"]["stories"];
   env.state.currentStoryId = "q";
-  renderApp(<PokerRoom env={env} me={me} />);
-  expect(screen.getByText("ad hoc · no ticket").className).not.toMatch(/font-mono/);
+  const { container } = renderApp(<PokerRoom env={env} me={me} />);
+  // No Eyebrow: nothing stacks above the title when there is no ticket.
+  expect(container.querySelector("[data-ticket-line]")).toBeNull();
+  expect(screen.queryByText(/no ticket/i)).toBeNull();
+  expect(screen.getByRole("heading", { name: "ad hoc round" }).className).not.toMatch(/font-mono/);
 });
 
 describe("PokerRoom Jira import", () => {
@@ -4894,10 +5169,10 @@ describe("PokerRoom Jira write", () => {
     it(`writes saved estimates from ${room}, and a conflict asks before replacing`, async () => {
       const spy = writeFetch();
       renderApp(<PokerRoom env={withSaved(endedAt)} me={dana} />);
-      await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-      await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" }));
-      expect(await screen.findByText("Replaced in PLAT-9")).toBeTruthy();
+      await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+      await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Replace with 8" }));
+      expect(await screen.findByText("Replaced")).toBeTruthy();
       expect(sent(spy)).toEqual([{ all: true }, { storyIds: ["story-9"], replace: ["story-9"] }]);
     });
   }
@@ -4907,19 +5182,21 @@ describe("PokerRoom Jira write", () => {
       ? { storyId: "story-9", outcome: "written", key: "PLAT-10" }
       : { storyId: "story-9", outcome: "needs_confirm", key: "PLAT-10", summary: "Moved issue", ref: "PLAT-9" }] }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write to Jira: 8 for PLAT-9" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Write 8 to PLAT-10 'Moved issue'?" }));
-    const done = await screen.findByText("Written to PLAT-10");
-    await waitFor(() => expect(document.activeElement).toBe(done));
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    expect(await screen.findByText("Moved issue")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-10" }));
+    // Jira answered with another key, so the row names it.
+    await screen.findByText("Written to PLAT-10");
+    await waitFor(() => expect(document.activeElement?.id).toBe("jira-result-story-9"));
     expect(sent(spy)[1]).toEqual({ storyIds: ["story-9"], confirm: [{ storyId: "story-9", key: "PLAT-9" }] });
   });
 
   it("names the missing field and links to the space's settings", async () => {
     writeFetch(() => [409, { error: "no field", reason: "noField" }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.click(screen.getByRole("button", { name: "Write saved estimates" }));
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
     expect((await screen.findByRole("link", { name: "Space settings › Integrations" })).getAttribute("href")).toBe("/o/acme/s/platform-team/settings#integrations");
   });
 
@@ -4928,16 +5205,16 @@ describe("PokerRoom Jira write", () => {
     renderApp(<PokerRoom env={withSaved(null)} me={{ id: "carrie", name: "Carrie Lawson", avatarHue: 20 }} />);
     await screen.findByRole("complementary", { name: /Story queue/ });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText("Write to Jira", { selector: "summary" })).toBeNull();
+    expect(screen.queryByText("Write to Jira", { selector: "summary *" })).toBeNull();
     expect(sent(spy)).toEqual([]);
   });
 
   it("sends one request for a double click", async () => {
     const spy = writeFetch(conflictThenReplace, true);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
-    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary" }));
-    await userEvent.dblClick(screen.getByRole("button", { name: "Write saved estimates" }));
-    await screen.findByRole("button", { name: "Replace Jira's 5 with 8?" });
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Write PLAT-9" }));
+    await screen.findByRole("button", { name: "Replace with 8" });
     expect(sent(spy)).toHaveLength(1);
   });
 });

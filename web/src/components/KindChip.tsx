@@ -35,7 +35,7 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
     return (
       <span
         title={name}
-        className="inline-block max-w-full min-w-0 truncate rounded-full border border-(color:--tt-line) px-2 py-0.5 align-middle text-[11px] font-semibold text-(color:--tt-ink-soft)"
+        className="inline-block max-w-full min-w-0 truncate rounded-(--tt-r-badge) border border-(color:--tt-line) px-2 py-0.5 align-middle text-xs font-semibold text-(color:--tt-ink-soft)"
       >
         {name}
       </span>

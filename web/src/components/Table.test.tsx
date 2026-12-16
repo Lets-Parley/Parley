@@ -441,13 +441,13 @@ describe("Table", () => {
   it("lists spectators separately and keeps them out of the count", () => {
     const nina = makePerson({ userId: "nina", name: "Nina Kowalski", spectator: true });
     renderTable({ spectators: [nina], votedUserIds: ["dana"] });
-    expect(screen.getByText("spectators")).toBeTruthy();
+    expect(screen.getByText("Spectators")).toBeTruthy();
     expect(screen.getByText("1 of 3 voted")).toBeTruthy();
   });
 
   it("hides the spectator rail when there are none", () => {
     renderTable();
-    expect(screen.queryByText("spectators")).toBeNull();
+    expect(screen.queryByText("Spectators")).toBeNull();
   });
 
   it("gives every seat state a text equivalent on the card, tied to the right seat", () => {

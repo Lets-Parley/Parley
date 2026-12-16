@@ -818,7 +818,7 @@ func TestApprovalRefusesAKindTakenWhileItWaited(t *testing.T) {
 }
 
 // A session:read grant scoped to one session reaches the room frame only in
-// that room: describe.go promises "that session only", and the browser builds
+// that room: describe.go promises "that room only", and the browser builds
 // a view for any room whose grant list names session:read.
 func TestAScopedSessionReadGrantReachesOnlyItsRoom(t *testing.T) {
 	scoped := State{Grants: []Grant{{Capability: CapabilitySessionRead, Scope: "room-a"}, {Capability: CapabilityLog}}}

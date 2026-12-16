@@ -1,7 +1,7 @@
 import { GLYPH } from "../assets/glyphs.js";
 import { el, icon, setText } from "../utils/dom.js";
 import { plural } from "../utils/text.js";
-import { actionsFrom, groupById, ui, view } from "../bridge/state.js";
+import { actionsFrom, groupById, isEnded, ui, view } from "../bridge/state.js";
 import { toggles } from "./popover.js";
 import { openMenu } from "./menu.js";
 import { SORTED_OFF } from "./lane.js";
@@ -15,11 +15,11 @@ import { openLinks } from "./links.js";
 
 export function buildGroup(id) {
   const group = {
-    grip: el("button", { type: "button", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
-    more: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    grip: el("button", { type: "button", "data-room-edit": "", class: "grip", "aria-describedby": "grip-help" }, [icon(GLYPH.grip)]),
+    more: el("button", { type: "button", "data-room-edit": "", class: "more", "aria-haspopup": "menu" }, [icon(GLYPH.dots, 3), el("span", { class: "word", text: "Options" })]),
     title: el("h3", { tabindex: -1, dir: "auto" }),
     meta: el("p", { class: "group-meta" }),
-    target: el("button", { type: "button", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
+    target: el("button", { type: "button", "data-room-edit": "", class: "target", "aria-haspopup": "dialog" }, [icon(GLYPH.target)]),
     targetCount: el("span", { class: "mono" }),
     list: el("ul", { class: "notes" }),
   };
@@ -86,6 +86,7 @@ export function buildGroup(id) {
     openLinks(id, group.target);
   });
   group.head.addEventListener("keydown", function (ev) {
+    if (isEnded()) return;
     const way = ev.altKey && ARROWS[ev.key];
     if (!way) return;
     ev.preventDefault();
@@ -104,7 +105,7 @@ export function patchGroup(group, item) {
   setText(group.meta, plural(item.cards.length, "note") + (item.up + item.down ? " · " + signed(item.up - item.down) + (item.down ? " (" + (item.up ? item.up + " up · " : "") + item.down + " down)" : "") : ""));
   group.grip.setAttribute("aria-label", "Drag to reorder group: " + title);
   group.more.setAttribute("aria-label", "Options for group: " + title);
-  group.target.hidden = ui.board.stage !== 3 && linked === 0;
+  group.target.hidden = linked === 0;
   group.target.classList.toggle("linked", linked > 0);
   group.target.setAttribute("aria-label", linked ? plural(linked, "action") + " from group: " + title + ". Open." : "Start an action from group: " + title);
   group.targetCount.hidden = linked === 0;

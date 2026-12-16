@@ -5,7 +5,7 @@ import {
 } from "../constants/board.js";
 import { contains, el, icon, setText, sync } from "../utils/dom.js";
 import { idsOf, plural, short } from "../utils/text.js";
-import { cardById, groupById, ui, view } from "../bridge/state.js";
+import { cardById, groupById, isEnded, ui, view } from "../bridge/state.js";
 import { buildPerson, ownerOf, showPerson } from "./people.js";
 import { animate, GLIDE, motionOn, NUDGE } from "../utils/motion.js";
 import { closePop, openPop, toggles } from "./popover.js";
@@ -14,13 +14,14 @@ import { propose } from "../bridge/actions.js";
 import { notify } from "./notices.js";
 import { leadOf } from "./note.js";
 import { forgetMissing } from "../features/render.js";
+import { followUps, patchFollowUps } from "./follow-ups.js";
 
 // ----------------------------------------------------------- action items
 
 const actionCount = el("span", { class: "count", "aria-hidden": "true" });
 const actionList = el("ul", { class: "action-list" });
 const actionDone = el("p", { class: "fine" });
-const actionCopy = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Copy actions" });
+const actionCopy = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Copy actions" });
 // The plugin frame may not write to the clipboard, so the fallback is the
 // text itself, selected, for the reader's own copy key.
 const actionBox = el("textarea", { class: "field", readonly: "", rows: 4, "aria-label": "Actions, to copy" });
@@ -34,9 +35,9 @@ const actionEmpty = el("p", {
 });
 export const actionText = el("input", { id: "action-text", class: "field", maxlength: NOTE_LIMIT, placeholder: "e.g. Move standup to 9:30", dir: "auto" });
 const actionOwner = el("input", { id: "action-owner", class: "field", maxlength: OWNER_LIMIT, placeholder: "Nobody yet", dir: "auto" });
-const actionAdd = el("button", { type: "button", class: "btn btn-primary", text: "Add action" });
-export const actionReopen = el("button", { type: "button", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
-export const actionForm = el("div", { class: "action-form" }, [
+export const actionAdd = el("button", { type: "button", class: "btn btn-primary action-add", text: "Add action" });
+export const actionReopen = el("button", { type: "button", "data-room-edit": "", class: "reopen" }, [icon(GLYPH.plus), el("span", { text: "Add an action" })]);
+export const actionForm = el("div", { "data-room-edit": "", class: "action-form" }, [
   el("div", { class: "stack" }, [el("label", { class: "label", for: "action-text", text: "Action" }), actionText]),
   el("div", { class: "stack narrow" }, [el("label", { class: "label", for: "action-owner", text: "Owner (optional)" }), actionOwner]),
   actionAdd,
@@ -45,6 +46,7 @@ export const actions = el("section", { class: "actions panel", "aria-labelledby"
   el("div", { class: "actions-head" }, [el("h2", { id: "actions-title", text: "What we will do about it" }), actionCount]),
   actionDone,
   actionBoxWrap,
+  followUps,
   actionEmpty,
   actionList,
   el("div", { class: "action-foot" }, [actionReopen, actionForm, actionCopy]),
@@ -75,7 +77,7 @@ export function sourceOf(id) {
   const card = cardById(id);
   const group = groupById(id);
   if (card && view.notes[id]) return { el: view.notes[id].el, focus: leadOf(view.notes[id]), kind: "note", name: card.text, lane: card.columnId };
-  if (group && view.groups[id]) return { el: view.groups[id].el, focus: view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
+  if (group && view.groups[id]) return { el: view.groups[id].el, focus: isEnded() ? view.groups[id].title : view.groups[id].more, kind: "group", name: group.title, lane: group.columnId };
   return null;
 }
 
@@ -90,15 +92,21 @@ export function clearSpot() {
 
 function goTo(id) {
   const source = sourceOf(id);
-  if (!source) return;
-  source.focus.focus();
-  if (source.el.scrollIntoView) source.el.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
-  source.el.classList.add("spot");
-  if (motionOn()) animate(source.el, { transform: "translateY(2px)" }, NUDGE);
+  if (source) spotOn(source.el, source.focus);
+}
+
+// Also the participant's "Vote on the next note": a pointer press does not
+// show focus, so the ring is what says where it went.
+export function spotOn(target, focus) {
+  clearSpot();
+  focus.focus();
+  if (target.scrollIntoView) target.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" });
+  target.classList.add("spot");
+  if (motionOn()) animate(target, { transform: "translateY(2px)" }, NUDGE);
   // Set after this event has finished, so the press that asked for it
   // does not also clear it.
   setTimeout(function () {
-    spot = source.el;
+    spot = target;
   }, 0);
 }
 
@@ -192,16 +200,17 @@ function openOwner(id, anchor) {
 function buildAction(id) {
   const row = {
     text: el("p", { class: "action-text", dir: "auto" }),
+    status: el("p", { class: "fine", text: "Done" }),
     owner: buildPerson(),
     sources: el("ul", { class: "sources", "aria-label": "From" }),
     unowned: el("p", { class: "unowned", text: "Unassigned" }),
-    menu: el("button", { type: "button", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
+    menu: el("button", { type: "button", "data-room-edit": "", class: "more", "aria-haspopup": "menu", title: "Options" }, [icon(GLYPH.dots, 3)]),
     more: el("button", { type: "button", class: "src" }),
     chips: bag(),
     wide: false,
   };
   row.moreItem = el("li", {}, [row.more]);
-  row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.sources, row.owner.el, row.unowned]);
+  row.el = el("li", { class: "action" }, [el("div", { class: "action-head" }, [row.text, row.menu]), row.status, row.sources, row.owner.el, row.unowned]);
   toggles(row.menu, function () {
     const item = actionById(id);
     if (!item) return;
@@ -211,6 +220,22 @@ function buildAction(id) {
         icon: GLYPH.owner,
         run: function () {
           openOwner(id, row.menu);
+        },
+      },
+      {
+        label: item.done ? "Reopen action" : "Mark done",
+        icon: GLYPH.check,
+        run: function () {
+          const done = !item.done;
+          closePop(true);
+          propose("set-action-done", { actionId: id, done: done }, {
+            landed: function (board) {
+              return board.actionItems.some(function (action) {
+                return action.id === id && action.done === done;
+              });
+            },
+            unsure: "Could not confirm the action was updated.",
+          });
         },
       },
       { sep: true },
@@ -274,6 +299,7 @@ function patchSources(row, item) {
 }
 
 export function patchActions() {
+  patchFollowUps();
   const fresh = [];
   const listed = ui.board.actionItems.map(function (item) {
     if (!view.actions[item.id]) {
@@ -282,6 +308,7 @@ export function patchActions() {
     }
     const row = view.actions[item.id];
     setText(row.text, item.text);
+    row.status.hidden = !item.done;
     row.owner.el.hidden = !item.owner;
     row.unowned.hidden = !!item.owner;
     if (item.owner) showPerson(row.owner, ownerOf(item.owner));
@@ -291,7 +318,7 @@ export function patchActions() {
   });
   forgetMissing(view.actions, idsOf(ui.board.actionItems));
   sync(actionList, listed);
-  actionEmpty.hidden = listed.length > 0;
+  actionEmpty.hidden = listed.length > 0 || !followUps.hidden;
   setText(actionCount, listed.length ? String(listed.length) : "");
   actionCopy.hidden = ui.board.stage !== 3 || listed.length === 0;
   setText(actionCopy, listed.length === 1 ? "Copy action" : "Copy actions");

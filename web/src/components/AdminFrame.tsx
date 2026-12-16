@@ -126,6 +126,30 @@ export function AdminFrame({
       <main id="main" data-home-main="">
         {children}
       </main>
+      <nav aria-label="Main" data-tabbar="">
+        {railOrg && (
+          <Link to={orgPath(railOrg)}>
+            <TtIcon name="spaces" />
+            Spaces
+          </Link>
+        )}
+        <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
+          <TtIcon name="catalog" />
+          Catalog
+        </Link>
+        {railOrg && railAdmin && (
+          <Link to={adminPath(railOrg)} aria-current={current === "admin" ? "page" : undefined}>
+            <TtIcon name="admin" />
+            Admin
+          </Link>
+        )}
+        {me && full && (
+          <Link to="/profile" aria-current={current === "profile" ? "page" : undefined}>
+            <TtIcon name="user" />
+            You
+          </Link>
+        )}
+      </nav>
     </div>
   );
 }

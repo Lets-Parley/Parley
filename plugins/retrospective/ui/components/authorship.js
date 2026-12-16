@@ -2,7 +2,7 @@ import { el, setText } from "../utils/dom.js";
 import { ui } from "../bridge/state.js";
 import { facilitator, viewerRole } from "./people.js";
 import { propose } from "../bridge/actions.js";
-import { onlyFacilitator } from "./stage-bar.js";
+import { onlyFacilitator, patchLead } from "./stage-bar.js";
 
 // ------------------------------------------------------------- authorship
 
@@ -12,11 +12,11 @@ const revealButton = el("button", { type: "button", class: "btn btn-quiet btn-sm
   el("span", { class: "reveal-dot", "aria-hidden": "true" }),
   el("span", { text: "Reveal authors" }),
 ]);
-const revealConfirm = el("button", { type: "button", class: "btn btn-brass btn-small", text: "Reveal to everyone" });
+export const revealConfirm = el("button", { type: "button", class: "btn btn-primary btn-small", text: "Reveal to everyone" });
 const revealCancel = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Not yet" });
 const revealArmed = el("div", { class: "row" }, [revealConfirm, revealCancel]);
-const concealButton = el("button", { type: "button", class: "btn btn-quiet btn-small", text: "Hide authors again" });
-export const authorship = el("section", { class: "authorship panel", "aria-label": "Authorship" }, [
+const concealButton = el("button", { type: "button", class: "btn btn-ghost btn-small", text: "Hide authors again" });
+export const authorship = el("section", { "data-room-edit": "", class: "authorship panel", "aria-label": "Authorship" }, [
   el("div", { class: "auth-text" }, [authTitle, authLine]),
   revealButton,
   revealArmed,
@@ -61,6 +61,7 @@ export function patchAuthorship() {
 export function arm(on) {
   ui.armed = on;
   patchAuthorship();
+  patchLead();
   (on ? revealCancel : revealButton).focus();
 }
 

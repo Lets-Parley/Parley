@@ -65,7 +65,7 @@ the CSV export.
 It opens with one question: **did that land?** It is answered with one of three
 follow-through chips, grouped as *How did it go?*:
 
-- **Done** closes it as landed. It leaves the list unless you undo the answer.
+- **Landed** closes it as landed. It leaves the list unless you undo the answer.
 - **Still on it** carries it into the next standup, and the count of how many
   times it has carried goes up by one — once per standup, however many times
   you answer. Still on it, a **Change** and Still on it again in the same
@@ -76,7 +76,7 @@ follow-through chips, grouped as *How did it go?*:
 
 Every answer resolves the row in place rather than leaving the buttons looking
 dead. **Still on it** leaves the commitment open, so it keeps a **Change** next
-to it and a mis-click can be corrected without reloading the page. **Done** and
+to it and a mis-click can be corrected without reloading the page. **Landed** and
 **Dropped** show **Landed.** or **Dropped.** in the row with **Undo** for up to
 five seconds. Undo restores the open commitment without changing its carry
 count.
@@ -86,10 +86,10 @@ on now**. It has carried over from nowhere, so it is not asked "did that land?"
 — there is nothing yet to answer. It joins **Carrying over** at the next
 standup, if it is still open.
 
-To withdraw a commitment, open **Commitment actions** (···) and choose **Remove**.
-Unlike **Dropped**, removal leaves no record that the commitment existed.
-Removal cannot be undone. The confirmation puts keyboard focus on **Keep it**.
-Everything here is scoped to you — the answer, the removal and
+To withdraw a commitment, open **Commitment actions** (···) and choose **Delete**.
+Unlike **Dropped**, deleting leaves no record that the commitment existed.
+Deleting cannot be undone. The confirmation puts keyboard focus on **Keep it**.
+Everything here is scoped to you — the answer, the deletion and
 the add all act on your own commitments only, whoever is facilitating.
 
 A commitment still open after **two** standups' worth of Still on it answers is marked
@@ -110,7 +110,7 @@ A commitment is at most 500 characters.
 ## Saying you are ready
 
 Anyone in the round can flip an **I'm ready** toggle while everyone gathers, and
-the room lists who has signaled and who is still writing — in words, not only in
+the room lists who has signaled and who is still writing, with you as **You** — in words, not only in
 color. Once you are ready the button becomes a **Ready** state with a quiet
 **Undo**, and focus moves to it. Undo sends the state you want (not ready) rather
 than flipping whatever the server last saw, so a retry cannot land you on the
@@ -190,8 +190,8 @@ Everyone stays clickable after the round finishes, skipped people included.
 
 ## Handing the standup over
 
-The facilitator has a **Hand off** control in the header, next to End session.
-It passes the chair, which owns End session and Reopen, so an async standup
+The facilitator has a **Hand off** control in the header, next to End standup.
+It passes the chair, which owns End standup and Reopen, so an async standup
 offers it too.
 It opens the roster; picking a name moves the role there and then, with no
 waiting and nothing for the recipient to accept. Everyone in the room is told
@@ -203,7 +203,7 @@ can take the chair. Guests are offered neither control.
 
 ## Ending the standup
 
-The facilitator has an **End session** control in the header. It closes the
+The facilitator has an **End standup** control in the header. It closes the
 session the same way poker's does: the room stops being live, and the entries
 and the blockers roundup stay readable in the space afterwards. If the room
 update is delayed, the page confirms the close without covering the form.
@@ -217,7 +217,7 @@ a channel afterwards.
 <Screenshot
   light={blockersLight}
   dark={blockersDark}
-  alt="The end of a standup round: 6 of 7 spoke with Rafael Ortiz skipped, a Blockers panel of three lines, each naming a person and the blocker they wrote with its own Copy button and a Copy blockers button above, a Thank somebody panel, and the six updates on file."
+  alt="The end of a standup round: 6 of 7 spoke with Rafael Ortiz skipped, a Blockers panel of three lines, each naming a person and the blocker they wrote with its own Copy button and a Copy blockers button above, a Thank someone panel, and the six updates on file."
   caption="Only the people who wrote a blocker appear. The text is already formatted for the channel it is about to be pasted into."
 />
 
@@ -323,8 +323,8 @@ rooms.
 
 **Away days** takes a first and a last day. It sits under your own update in an
 open async standup and beside the participation trend on the space page, so it
-can be set before any standup opens. On those days you are not listed as owing
-an answer in any async standup, and you are not counted in the trend. Away days
+can be set before any standup opens. On those days you are not counted as missing
+in any async standup, and you are not counted in the trend. Away days
 are yours: they apply in every space you are in, only you can set or remove
 them, and a signed-link guest has none. `GET`, `POST` and `DELETE /api/me/away`
 are the same thing through the API.
@@ -344,7 +344,7 @@ already counted.
 
 ### Team participation trend
 
-A space that holds standups shows **Standup participation** to its members:
+A space that holds standups shows **Standup rhythm** to its members:
 for each of the last 12 completed weeks, the share of eligible people who
 answered that week's scheduled async standups. It is a team ratio only. No
 endpoint, column or response computes participation per person, and the

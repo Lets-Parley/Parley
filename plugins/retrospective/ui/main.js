@@ -1,7 +1,7 @@
 import { parley, root } from "./bridge/host.js";
 import { fontFaces, STYLES } from "./styles/sheet.js";
 import { contains, el, setText } from "./utils/dom.js";
-import { boardOf, cardById, selectedIds, ui, view } from "./bridge/state.js";
+import { boardOf, cardById, isEnded, selectedIds, ui, view } from "./bridge/state.js";
 import {
   concealWave, glideFrom, measure, motionOn, revealWave,
 } from "./utils/motion.js";
@@ -9,7 +9,7 @@ import { live, notify, toast } from "./components/notices.js";
 import { closePop, layer, placePop } from "./components/popover.js";
 import { describeChanges, settleLanded } from "./bridge/actions.js";
 import {
-  hintRow, patchProgress, placeThumb, stageNav, stepViews, thumb,
+  guestNav, hintRow, patchLead, patchProgress, placeThumb, stageKicker, stageNav, stageTitle, stepViews, thumb,
 } from "./components/stage-bar.js";
 import { patchTimer, timerSlot } from "./components/timer.js";
 import { arm, authorship, patchAuthorship } from "./components/authorship.js";
@@ -34,8 +34,18 @@ import {
 
 // No h1: the frame sits under the host page's own, and a screen reader reads
 // the two documents as one outline. The lanes and the actions are its h2s.
+// The core room's shape: a header card with the stage and its one lead, the
+// table card under it (the felt, and a foot with the stage's hint), and one
+// aside beside them for authorship and the actions.
+// An ended board says so where the stage is read, under its title.
+const endedNotice = el("p", { class: "ended-notice", tabindex: -1, text: "This retro has ended. The board is read-only." });
+endedNotice.hidden = true;
 export const topRow = el("div", { class: "top" }, [
   el("section", { class: "progress", "aria-label": "Stage" }, [
+    el("div", { class: "head" }, [
+      el("div", { class: "head-title" }, [stageKicker, stageTitle, hintRow, endedNotice]),
+      el("div", { class: "head-controls" }, [timerSlot, stageNav, guestNav]),
+    ]),
     el("div", { class: "steps-wrap" }, [
       thumb,
       el(
@@ -46,14 +56,26 @@ export const topRow = el("div", { class: "top" }, [
         }),
       ),
     ]),
-    timerSlot,
-    hintRow,
-    stageNav,
   ]),
-  authorship,
 ]);
-export const mainRow = el("div", { class: "main" }, [lanes, actions]);
-export const main = el("main", { class: "board", "aria-label": "Retrospective board" }, [
+const table = el("div", { class: "table" }, [lanes]);
+const aside = el("aside", { class: "aside" }, [authorship, actions]);
+export const mainRow = el("div", { class: "main" }, [table, aside]);
+// Reading order is visual order on every width: at Decide the actions, and
+// their lead, come before the lanes; before that the lanes come first. The
+// wide grid places the aside in its own column either way.
+function placeAside() {
+  const first = ui.board.stage === 3 ? aside : table;
+  if (mainRow.children[0] === first) return;
+  const held = document.activeElement;
+  ui.moving = true;
+  mainRow.insertBefore(first, mainRow.children[0]);
+  ui.moving = false;
+  if (held && held !== document.activeElement && held.focus) held.focus();
+}
+let resumeFocus = null;
+
+export const main = el("main", { class: "board", tabindex: -1, "aria-label": "Retrospective board" }, [
   topRow,
   mainRow,
   el("div", { class: "dock" }, [el("div", { role: "status" }, [toast]), selectBar]),
@@ -91,6 +113,13 @@ function applyScheme(tokens) {
 export function onState(next) {
   // null means the viewer is in a room this plugin does not provide.
   if (!next) return;
+  const ended = isEnded(next);
+  const closing = ended && !isEnded();
+  const reopening = !ended && isEnded();
+  if (closing && ui.gesture) {
+    ui.heldState = null;
+    ui.gesture.end({ type: "pointercancel" });
+  }
   if (ui.drag) {
     ui.heldState = next;
     return;
@@ -131,11 +160,27 @@ export function onState(next) {
     });
   }
 
+  if (closing) {
+    // Keep an inline draft in the frame for a possible reopen. Close any
+    // sheet and hand off focus if the active control is about to disappear.
+    if (inPop) resumeFocus = ui.pop.anchor;
+    else if (contains(main, wasFocused)) {
+      for (let node = wasFocused; node !== main; node = node.parentNode) {
+        if (node.getAttribute("data-room-edit") !== null || node.getAttribute("data-sticker-control") !== null) {
+          resumeFocus = wasFocused;
+          break;
+        }
+      }
+    }
+    closePop(false);
+  }
   ui.session = next;
   ui.board = boardOf(next);
   const orphaned = ui.editing && !cardById(ui.editing.id) ? (before.cards.filter(function (c) { return c.id === ui.editing.id; })[0] || {}).columnId : null;
   if (ui.drawn && before.revealed && !ui.board.revealed) ui.hiddenAgain = true;
+  endedNotice.hidden = !ended;
   patchProgress();
+  placeAside();
   patchNotes();
   patchStamps();
   patchLanes();
@@ -144,6 +189,7 @@ export function onState(next) {
   patchAuthorship();
   patchSelection();
   patchTimer();
+  patchLead();
   if (ui.editing && !cardById(ui.editing.id)) rescueDraft(orphaned);
   else if (ui.editing) patchEditor();
   // A teammate can delete the note a menu or a form was opened from. The
@@ -164,7 +210,7 @@ export function onState(next) {
 
   // Moving a node drops its focus. Nothing a teammate does may take focus
   // away or scroll the page, so it goes back, quietly, to whatever held it.
-  if (wasFocused && wasFocused !== document.activeElement && wasFocused.isConnected && document.activeElement === document.body) {
+  if (!ended && wasFocused && wasFocused !== document.activeElement && wasFocused.isConnected && document.activeElement === document.body) {
     wasFocused.focus({ preventScroll: true });
   }
   // Focus on a note that was deleted goes to the note now in its place, or
@@ -177,11 +223,24 @@ export function onState(next) {
     const heir = left.length ? leadOf(view.notes[left[Math.min(lost.at, left.length - 1)].id]) : lane.row.hidden ? lane.reopen : lane.input;
     heir.focus({ preventScroll: true });
   }
+  if (closing && resumeFocus) endedNotice.focus({ preventScroll: true });
+  if (reopening) {
+    if (wasFocused === endedNotice) {
+      const target = resumeFocus && resumeFocus.isConnected ? resumeFocus : main;
+      target.focus({ preventScroll: true });
+      if (document.activeElement === document.body) main.focus({ preventScroll: true });
+    }
+    resumeFocus = null;
+  }
   if (boxes) glideFrom(boxes);
   ui.landingBoxes = null;
   if (motionOn() && ui.board.revealed && !before.revealed) revealWave();
   if (motionOn() && !ui.board.revealed && before.revealed) concealWave(named);
-  if (ui.drawn) setText(live, describeChanges(before, ui.board));
+  if (ui.drawn) {
+    // Focus reads the notice when a control disappears. If it stays in
+    // place, the live region announces the transition instead.
+    setText(live, closing ? (resumeFocus ? "" : endedNotice.textContent) : describeChanges(before, ui.board));
+  }
   ui.drawn = true;
 }
 
