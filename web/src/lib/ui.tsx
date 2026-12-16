@@ -112,7 +112,7 @@ export function useMediaQuery(query: string): boolean {
 /** `fallback` is text the toast could not put on the clipboard: it is shown
  *  selectable and stays until dismissed or replaced. */
 const ToastCtx = createContext<(msg: string, fallback?: string) => void>(() => {});
-type Toast = { msg: string; fallback?: string; world?: string };
+type Toast = { msg: string; fallback?: string };
 
 export function useToast() {
   return useContext(ToastCtx);
@@ -124,14 +124,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const say = useCallback((msg: string, fallback?: string) => {
     clearTimeout(timer.current);
-    // The region lives above every page, so it takes the Tabletop look only
-    // while a migrated page is on screen.
-    const world = document.querySelector('[data-world="tabletop"]:not([data-toast])') ? "tabletop" : undefined;
     if (!msg && !fallback) {
       setToast(null);
       return;
     }
-    setToast({ msg, fallback, world });
+    setToast({ msg, fallback });
     if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
 
@@ -146,11 +143,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           screen readers never announce a region that appears together with
           its first message, because they only watch regions that already
           exist. Empty, it has no box and nothing to see. */}
-      <div role="status" aria-live="polite" data-toast="" data-world={toast?.world}>
+      <div role="status" aria-live="polite" data-toast="" data-world={toast ? "tabletop" : undefined}>
         {toast && (
           <div
             className={
-              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-[var(--tt-line,var(--color-line))] bg-[var(--tt-raised,var(--color-surface-hi))] px-6 py-3 text-sm font-bold shadow-lift" +
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-(color:--tt-line) bg-(color:--tt-raised) px-6 py-3 text-sm font-bold shadow-lift" +
               (toast.fallback ? " flex items-center gap-2.5" : "")
             }
             style={{
@@ -167,7 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => setToast(null)}
                   aria-label="Dismiss"
-                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-[var(--tt-ink-mute,var(--color-ink-faint))] hover:text-[var(--tt-ink,var(--color-ink))]"
+                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-(color:--tt-ink-mute) hover:text-(color:--tt-ink)"
                 >
                   <CloseIcon />
                 </button>

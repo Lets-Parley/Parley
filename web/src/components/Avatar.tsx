@@ -83,12 +83,10 @@ export function Avatar({
         background: `hsl(${art.hue} 52% ${art.lightness}%)`,
         color: "#14171F",
         boxShadow:
-          "0 0 0 2px var(--tt-surface, var(--color-surface)), 0 0 0 3px var(--tt-line, var(--color-line))",
-        // The initials are not held to 4.5:1 — every avatar carries the name
-        // as text, in aria-label and usually beside it, so the glyphs are a
-        // redundant mark. 0.7 is a legibility floor, not a compliance one:
-        // it measures 2.90:1 light / 3.73:1 dark at the worst hue in the arc,
-        // against 2.23 / 3.05 at the old 0.55. See the contrast doc.
+          "0 0 0 2px var(--tt-surface), 0 0 0 3px var(--tt-line)",
+        // Inside the Tabletop scope [data-dim] overrides this with the quiet
+        // --tt-dim-* disc at full opacity (tabletop.css), which keeps the
+        // initials at AA; see the contrast page.
         opacity: spectator || dim ? 0.7 : 1,
       }}
       data-avatar-disc
@@ -108,11 +106,11 @@ export function Avatar({
       {facilitator && (
         <span
           data-facilitator-dot
-          className="absolute -right-px -bottom-px rounded-full bg-[var(--tt-felt,var(--color-brass))]"
+          className="absolute -right-px -bottom-px rounded-full bg-(--tt-felt)"
           style={{
             width: Math.max(8, px * 0.26),
             height: Math.max(8, px * 0.26),
-            boxShadow: "0 0 0 2px var(--tt-surface, var(--color-surface))",
+            boxShadow: "0 0 0 2px var(--tt-surface)",
           }}
           title="Facilitator"
           role="img"

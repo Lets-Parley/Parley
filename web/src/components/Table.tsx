@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Person } from "../lib/api";
-import { cueVar, type CueState } from "../lib/cue";
 import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { voteTally } from "../lib/derive";
@@ -223,7 +222,7 @@ const CONFETTI_COLORS = ["#ffd54a", "#ff7ab8", "#6fe3c4", "#8ab6ff", "#fff1b8"];
  * Deterministic stand-in for Math.random, keyed by (pair, particle, axis).
  *
  * Not for the aesthetics — for stability. This app re-renders the table on
- * every websocket frame (a presence blip, a late vote, a cue change), and a
+ * every websocket frame (a presence blip, a late vote), and a
  * fresh random per render would rewrite each particle's animation string and
  * restart all of them mid-flight.
  */
@@ -361,7 +360,6 @@ export function Table({
   consensus,
   facilitatorId,
   meId,
-  cueState = null,
   status = "live",
   onRemove,
   kicked = null,
@@ -397,8 +395,6 @@ export function Table({
   consensus: boolean;
   facilitatorId: string;
   meId: string;
-  /** Owned and accumulated by PokerRoom. null when the light is cut. */
-  cueState?: CueState | null;
   /** The socket's state, and the only thing that tells a rejoin from a blip. */
   status?: ConnectionStatus;
   /**
@@ -917,10 +913,6 @@ export function Table({
     seatBoxes.current = last;
   });
 
-  // Background-color only, and never a transform or filter: this div is an
-  // ancestor of the per-seat `perspective: 600px` containers, and either one
-  // would flatten the flip's 3D context.
-  const field = cueState ? `var(${cueVar(cueState)})` : "var(--color-felt-deep)";
   const count = revealed
     ? `${votedCount} ${votedCount === 1 ? "vote" : "votes"} on the table`
     : `${votedCount} of ${canVote} voted`;
@@ -930,17 +922,13 @@ export function Table({
       <div
         ref={fieldRef}
         data-testid="table-field"
-        data-cue={cueState ?? "off"}
         data-reveal-ring={revealRing || undefined}
         // Antics: room under the cards for the deepest sink plus its overshoot.
         className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-(--tt-felt-ink)" : ""}`}
-        style={{
-          background: field,
-          "--ring-iy": `${RING_INSET.y}px`,
-          // Under reduced motion tokens.css leaves only a short color
-          // transition here. There is no JS interpolation to stop.
-          transition: "background-color var(--dur-flip) var(--ease-settle)",
-        } as CSSProperties}
+        // Never a transform or filter on this div: it is an ancestor of the
+        // per-seat `perspective: 600px` containers, and either one would
+        // flatten the flip's 3D context.
+        style={{ "--ring-iy": `${RING_INSET.y}px` } as CSSProperties}
       >
         {hasRound && (
           // The projected-screen question is "are we waiting on anyone?", and
@@ -1180,10 +1168,7 @@ export function Table({
         />
       </div>
 
-      {/* One live region for the whole table. The cue itself has no words: it
-          is a wash of color over the field, and its steps are internal
-          codenames that meant nothing to anyone reading them. The count is the
-          plain-language form of the same fact, so it is the only voice here. */}
+      {/* One live region for the whole table: the count is the only voice here. */}
       {hasRound && (
       <p role="status" className="sr-only">
         {/* Pre-reveal the count is already on the field at 1.5rem, so it is

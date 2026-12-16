@@ -21,11 +21,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Maritime, unchanged.
-export const Default: Story = {};
-export const Dark: Story = { globals: { theme: "dark" } };
-export const Picked: Story = { args: { selected: "5" } };
-
 const tabletop = (width: number | string): Decorator =>
   function World(Story) {
     return (

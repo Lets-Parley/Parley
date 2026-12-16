@@ -3,7 +3,7 @@ import { ThrowsProvider } from "../components/Throws";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PokerRoom, leaveTimes } from "./PokerRoom";
-import { makePerson, pageStatus, renderApp } from "../test/render";
+import { makePerson, renderApp } from "../test/render";
 import type { Envelope, Me } from "../lib/api";
 import { expectNoViolations } from "../test/axe";
 
@@ -295,72 +295,7 @@ function bigEnv(seats: number, voted: number, online = seats, over: Partial<Enve
   return env;
 }
 
-const cue = () => screen.getByTestId("table-field").getAttribute("data-cue");
-
-describe("PokerRoom daybreak cue", () => {
-  it("steps the field with the room, and only reaches day on the reveal", () => {
-    const { rerender } = renderApp(<PokerRoom env={bigEnv(5, 0)} me={me} />);
-    expect(cue()).toBe("overcast");
-    rerender(<PokerRoom env={bigEnv(5, 1)} me={me} />);
-    expect(cue()).toBe("first-light");
-    rerender(<PokerRoom env={bigEnv(5, 5)} me={me} />);
-    expect(cue()).toBe("daybreak");
-    rerender(<PokerRoom env={bigEnv(5, 5, 5, { revealed: true })} me={me} />);
-    expect(cue()).toBe("day");
-  });
-
-  // Criterion 5, at the layer that owns the accumulator. A Table-level test
-  // would only prove Table renders its prop.
-  it("does not step down when a silent seat reconnects", () => {
-    const { rerender } = renderApp(<PokerRoom env={bigEnv(3, 2, 2)} me={me} />);
-    expect(pageStatus().textContent).toContain("2 of 2");
-    expect(cue()).toBe("daybreak");
-    rerender(<PokerRoom env={bigEnv(3, 2, 3)} me={me} />);
-    expect(pageStatus().textContent).toContain("2 of 3");
-    expect(cue()).toBe("daybreak");
-  });
-
-  it("holds daybreak when reconnections drag the ratio back under a threshold", () => {
-    // 2 of 5 is r=0.40 — DAYBREAK. Two reconnections make it 2 of 7, r=0.29,
-    // which is FIRST LIGHT raw. The accumulator must not walk the light back.
-    const { rerender } = renderApp(<PokerRoom env={bigEnv(7, 2, 5)} me={me} />);
-    expect(cue()).toBe("daybreak");
-    rerender(<PokerRoom env={bigEnv(7, 2, 7)} me={me} />);
-    expect(pageStatus().textContent).toContain("2 of 7");
-    expect(cue()).toBe("daybreak");
-  });
-
-  // Criterion 6. env.version cannot express this: the server bumps it on every
-  // vote too, so the accumulator would reset mid-round. The signal is the vote
-  // count falling to zero, which only a reset can do.
-  it("returns to overcast on a reset that never revealed anything", () => {
-    const { rerender } = renderApp(<PokerRoom env={bigEnv(5, 3)} me={me} />);
-    expect(cue()).toBe("daybreak");
-    // Same story, revealed still false — the two things the old effect watched.
-    const after = bigEnv(5, 0);
-    expect(after.state.currentStoryId).toBe("story-1");
-    expect(after.revealed).toBe(false);
-    rerender(<PokerRoom env={after} me={me} />);
-    expect(cue()).toBe("overcast");
-  });
-
-  // The reveal flag is load-bearing in the DOWNWARD direction only. Going up,
-  // the ratchet reaches DAY on rank alone and would look right even with the
-  // epoch never bumping; coming back down with the votes still standing, only
-  // the epoch reset can let the light fall.
-  it("falls back off day when a reveal is taken back with the votes still in", () => {
-    const { rerender } = renderApp(
-      <PokerRoom env={bigEnv(5, 1, 5, { revealed: true })} me={me} />,
-    );
-    expect(cue()).toBe("day");
-    const hidden = bigEnv(5, 1);
-    expect(hidden.state.currentStoryId).toBe("story-1");
-    expect(hidden.state.stories[0].votedUserIds.length).toBe(1);
-    rerender(<PokerRoom env={hidden} me={me} />);
-    expect(pageStatus().textContent).toContain("1 of 5");
-    expect(cue()).toBe("first-light");
-  });
-
+describe("PokerRoom round boundary", () => {
   it("clears the picked card on a pre-reveal reset", () => {
     const voted = bigEnv(5, 3);
     voted.state.deck = { name: "fibonacci", values: ["1", "2", "3"], ordinal: false };

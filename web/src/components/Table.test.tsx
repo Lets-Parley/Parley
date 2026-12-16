@@ -509,26 +509,10 @@ describe("Table", () => {
 
   // Criterion 7. One live region, or two voices talk over each other.
   it("keeps the count in a single status element", () => {
-    renderTable({ votedUserIds: ["dana"], cueState: "first-light" });
+    renderTable({ votedUserIds: ["dana"] });
     const live = screen.getAllByRole("status");
     expect(live).toHaveLength(1);
     expect(live[0].textContent).toBe("1 of 3 voted");
-  });
-
-  // The cue is a wash of color, and its step names are internal codenames.
-  // Printing them told a user nothing the "n of m voted" line does not.
-  it("never spells the cue's codename out on screen", () => {
-    for (const state of ["overcast", "first-light", "daybreak", "day"] as const) {
-      const { container, unmount } = renderTable({ votedUserIds: ["dana"], cueState: state });
-      expect(container.textContent).not.toMatch(/overcast|first light|daybreak/i);
-      unmount();
-    }
-  });
-
-  it("says nothing about the light when the light is cut", () => {
-    renderTable({ votedUserIds: ["dana"], cueState: null });
-    expect(screen.getByRole("status").textContent).toBe("1 of 3 voted");
-    expect(field().getAttribute("style")).not.toContain("--cue-");
   });
 
   // Criterion 8. A helper that finds something is not a helper that scopes.
@@ -560,47 +544,10 @@ describe("Table", () => {
     expect(container.querySelector(".overflow-x-auto")).toBeNull();
   });
 
-  // Criterion 3. The animating ground touches exactly one element, and every
-  // mark sits on a fixed-luminance token instead.
-  it("keeps every mark off the animating field", () => {
-    const { container } = renderTable({ votedUserIds: ["dana"], cueState: "daybreak" });
-    const cued = container.querySelectorAll('[style*="--cue-"]');
-    expect(cued).toHaveLength(1);
-    expect(cued[0]).toBe(field());
-    expect(seat("Dana").getByRole("img", { name: "voted" }).className).toContain("tt-seat-back");
-    expect(container.querySelector('[class*="ring-"], [class*="tt-seat-back"]')).toBeTruthy();
-  });
-
-  // Criterion 4. There is no JS interpolation to stop — the arc is a CSS
-  // transition, which tokens.css's reduced-motion rule already kills. What
-  // this proves is that nothing schedules frames behind its back.
-  it("lands straight on the target state under reduced motion", () => {
-    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
-    vi.spyOn(window, "matchMedia").mockReturnValue({
-      matches: true,
-      media: "(prefers-reduced-motion: reduce)",
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    } as unknown as MediaQueryList);
-    renderTable({ votedUserIds: ["dana", "marcus"], cueState: "daybreak" });
-    expect(field().getAttribute("data-cue")).toBe("daybreak");
-    expect(field().getAttribute("style")).toContain("--cue-daybreak");
-    expect(raf).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
-
-  it("names the field state for each step of the arc", () => {
-    for (const state of ["overcast", "first-light", "daybreak", "day"] as const) {
-      const { unmount } = renderTable({ cueState: state });
-      expect(field().getAttribute("style")).toContain(`var(--cue-${state})`);
-      unmount();
-    }
-  });
-
   it("carries the waiting count on the field, and says it only once", () => {
     // It shipped at 11px under the field — unreadable from across the room
     // it is projected into. Big on the field, spoken once by the live region.
-    renderTable({ votedUserIds: ["dana"], cueState: "first-light" });
+    renderTable({ votedUserIds: ["dana"] });
     const big = screen.getByTestId("waiting-count");
     // Pinned exact: votedCount and canVote sit on either side of the slash,
     // so a swap between them would read as plausible if only substrings were
@@ -618,7 +565,7 @@ describe("Table", () => {
   });
 
   it("hands the field back to the seats once the votes are up", () => {
-    renderTable({ votedUserIds: ["dana"], revealed: true, cueState: "day" });
+    renderTable({ votedUserIds: ["dana"], revealed: true });
     // Fades out but still holds its height, so the seats do not rise at the reveal.
     expect(screen.getByTestId("waiting-count").style.animation).toBe("fade-out 220ms ease-in both");
     // The words do not change under the fade: still the pre-reveal line.

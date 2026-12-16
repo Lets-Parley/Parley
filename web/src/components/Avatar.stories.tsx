@@ -39,8 +39,6 @@ export const Faces: Story = {
 export const FacesDark: Story = { ...Faces, globals: { theme: "dark" } };
 // Out-of-range digits and unknown ids fall back to initials.
 export const FaceFallback: Story = { args: { icon: "a-d000000", size: "lg" }, decorators: [tabletop] };
-// Outside the scope the Maritime chip is unchanged.
-export const Maritime: Story = { args: { facilitator: true, size: "lg" } };
 
 // Offline in the Tabletop scope: a quiet disc, not opacity, so the initials
 // keep AA (the a11y check runs on this story in both themes).
