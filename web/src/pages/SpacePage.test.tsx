@@ -1719,6 +1719,30 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     expect(sessionStorage.getItem("parley:pending-invite")).not.toContain("TEAM49");
   });
 
+  // A failed mode read is not "no provider": the code is already out of the
+  // address bar, so parking a handle is the only way it survives.
+  it("parks the handle when the sign-in mode cannot be read", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (_method: string, path: string) => {
+      if (path === "/api/me") return null;
+      if (path === "/api/auth") throw new Error("auth read failed");
+      if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
+      if (path.endsWith("/decks")) return decks;
+      if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+      if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (path.includes("/plugins/panels")) return [];
+      throw new Error(`unexpected api call: ${path}`);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+
+    await screen.findByText("Platform Team");
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}").handle).toBe("HANDLE-1"),
+    );
+    expect(sessionStorage.getItem("parley:pending-invite")).not.toContain("TEAM49");
+  });
+
   // A wrong code mints nothing, so there is nothing to park: the mint door
   // refuses it exactly as the join door would.
   it("parks nothing when the passcode is refused at the mint door", async () => {

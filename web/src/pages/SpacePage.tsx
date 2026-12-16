@@ -351,7 +351,9 @@ export function SpacePage() {
       // state above survives, so nothing is written anywhere and no handle is
       // minted. Only the provider gate leaves the page, and only that case
       // needs something that survives the trip.
-      if (authMode.data?.mode === "oidc") {
+      // An unread mode (its read failed) parks too: a spare handle expires in
+      // five minutes, a missed one strands the visitor with nothing to type.
+      if (authMode.data?.mode !== "open") {
         await parkInvite(org, slug, invite.passcode ?? "");
       }
       setNeedName(true);
